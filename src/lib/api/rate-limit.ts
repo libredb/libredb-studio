@@ -14,10 +14,10 @@
  * There are no timers here. A setInterval would hold the event loop open and leak one per process;
  * entries expire lazily on access instead.
  *
- * Memory bound: MAX_ENTRIES_PER_BUCKET (1000) x 9 buckets = 9000 counters total. Each counter is a
+ * Memory bound: MAX_ENTRIES_PER_BUCKET (1000) x 10 buckets = 10000 counters total. Each counter is a
  * map entry keyed by up to MAX_KEY_LENGTH (200) UTF-16 characters (~400 bytes) plus a small
  * {count, resetAt, notified} object and Map/object overhead, so the realistic bound is roughly
- * 4.5-5.4 MB, not a flat "100 bytes per counter" - correct this comment again if either constant
+ * 5-6 MB, not a flat "100 bytes per counter" - correct this comment again if either constant
  * changes. Nobody may add a second, unbounded map alongside these.
  *
  * Capacity is partitioned PER BUCKET, not shared across buckets: see pruneIfAtCapacity. A single
@@ -30,8 +30,20 @@
  * bucket can only ever evict entries already in that same bucket's own store.
  */
 
+import type { EditableSettingName } from "@/lib/settings/definitions";
+import { readSetting, type SettingReading, type SettingSource } from "@/lib/settings/values";
+
 export type RateLimitBucket =
-  "login_client" | "login_account" | "passkey_client" | "ai" | "query" | "upload" | "import" | "paste" | "anon";
+  | "login_client"
+  | "login_account"
+  | "passkey_client"
+  | "ai"
+  | "query"
+  | "upload"
+  | "import"
+  | "paste"
+  | "settings"
+  | "anon";
 
 export interface RateLimitDecision {
   allowed: boolean;
@@ -50,11 +62,27 @@ export class RateLimitError extends Error {
   }
 }
 
-interface BucketSpec {
+/** A budget of two settings, which the environment or the stored settings hold. */
+interface ConfiguredBucket {
+  maxVar: EditableSettingName;
+  windowVar: EditableSettingName;
+  maxDefault: number;
+  windowDefault: number;
+}
+
+/** A budget only the operator sets, with two variables. */
+interface EnvironmentBucket {
+  environmentOnly: true;
   maxVar: string;
   windowVar: string;
   maxDefault: number;
   windowDefault: number;
+}
+
+/** A budget no variable changes. */
+interface FixedBucket {
+  max: number;
+  windowSeconds: number;
 }
 
 interface Counter {
@@ -74,7 +102,11 @@ const MAX_KEY_LENGTH = 200;
 const MAX_LIMIT = 1_000_000;
 const MAX_WINDOW_SECONDS = 86_400;
 
-const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
+/** Exported for Admin, Settings, which shows the variables and defaults this module reads (src/lib/settings/screen.ts). */
+export const BUCKETS: Record<Exclude<RateLimitBucket, "settings" | "anon">, ConfiguredBucket> & {
+  settings: FixedBucket;
+  anon: EnvironmentBucket;
+} = {
   // Failed logins per client key. The sixth within the window returns 429.
   login_client: {
     maxVar: "RATE_LIMIT_LOGIN_MAX",
@@ -279,9 +311,20 @@ const BUCKETS: Record<RateLimitBucket, BucketSpec> = {
     maxDefault: 30,
     windowDefault: 60,
   },
+  // The routes of Admin, Settings (/api/admin/settings and below it), which read and store the settings of this server
+  // and reach no user database. Its budget is fixed, so that no value of a rate limit can keep an administrator from the
+  // page that shows it.
+  settings: { max: 120, windowSeconds: 60 },
   // Bounds permission_denied audit volume from unauthenticated probes. Without it an internet
-  // scanner can fill a container log volume.
-  anon: { maxVar: "RATE_LIMIT_ANON_MAX", windowVar: "RATE_LIMIT_ANON_WINDOW_SEC", maxDefault: 5, windowDefault: 300 },
+  // scanner can fill a container log volume. It stays in the environment: src/proxy.ts and the routes without a session
+  // spend it, and neither has the stored settings checked first.
+  anon: {
+    environmentOnly: true,
+    maxVar: "RATE_LIMIT_ANON_MAX",
+    windowVar: "RATE_LIMIT_ANON_WINDOW_SEC",
+    maxDefault: 5,
+    windowDefault: 300,
+  },
 };
 
 /**
@@ -298,16 +341,17 @@ const bucketStores: Record<RateLimitBucket, Map<string, Counter>> = {
   upload: new Map(),
   import: new Map(),
   paste: new Map(),
+  settings: new Map(),
   anon: new Map(),
 };
 
 /**
- * A clamped integer from the environment. One helper rather than a branch per variable, so the
- * coverage cost of eighteen configurable numbers is one small tested function.
+ * A clamped integer from the text of a setting. One helper rather than a branch per variable, so the
+ * coverage cost of nineteen configurable numbers is one small tested function.
  * A value of 0 for a *_MAX means unlimited; the caller decides what 0 means for its own variable.
  * Unlike the boolean flags in src/lib/security/config.ts, an out-of-range number here silently
  * falls back rather than warning: these are budget knobs, not a security posture toggle, and this
- * function backs sixteen of them plus TRUSTED_PROXY_HOPS - warning here would either fire on every
+ * function backs eighteen of them plus TRUSTED_PROXY_HOPS - warning here would either fire on every
  * request or need its own per-variable latch for a case that isn't a security-relevant mistake.
  */
 export function parsePositiveInt(value: string | undefined, fallback: number, max: number): number {
@@ -317,13 +361,30 @@ export function parsePositiveInt(value: string | undefined, fallback: number, ma
   return Math.min(parsed, max);
 }
 
-function limitFor(bucket: RateLimitBucket): { max: number; windowSeconds: number } {
+/** The text of a value that is known. An unknown one counts as none: it must not stop every route. */
+function textOf(reading: SettingReading): string | undefined {
+  return "text" in reading ? reading.text : undefined;
+}
+
+/**
+ * The budget of `bucket` as it is now. decide() asks for it on each request, so a changed number holds for the next one;
+ * a window that is already running keeps the end it was opened with.
+ */
+export function limitFor(
+  bucket: RateLimitBucket,
+  source: SettingSource = readSetting,
+): { max: number; windowSeconds: number } {
   const spec = BUCKETS[bucket];
+  if ("max" in spec) return spec;
+  const [max, window] =
+    "environmentOnly" in spec
+      ? [process.env[spec.maxVar], process.env[spec.windowVar]]
+      : [textOf(source(spec.maxVar)), textOf(source(spec.windowVar))];
   return {
-    max: parsePositiveInt(process.env[spec.maxVar], spec.maxDefault, MAX_LIMIT),
+    max: parsePositiveInt(max, spec.maxDefault, MAX_LIMIT),
     // A window of 0 would make every request its own window, which reads as "configured a limit"
     // while enforcing nothing. One second is the smallest honest answer.
-    windowSeconds: Math.max(1, parsePositiveInt(process.env[spec.windowVar], spec.windowDefault, MAX_WINDOW_SECONDS)),
+    windowSeconds: Math.max(1, parsePositiveInt(window, spec.windowDefault, MAX_WINDOW_SECONDS)),
   };
 }
 

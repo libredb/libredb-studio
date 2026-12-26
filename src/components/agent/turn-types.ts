@@ -70,6 +70,7 @@ export type AgentTurnFact =
 export type AgentTurnStep =
   | { readonly kind: "schema"; readonly objectCount: number }
   | { readonly kind: "schema-unread" }
+  | { readonly kind: "column-values-unread" }
   | { readonly kind: "schema-part-unread"; readonly part: string; readonly reason: string }
   | {
       readonly kind: "read";
@@ -102,13 +103,14 @@ export type AgentWorkingStep =
   | { readonly kind: "looking-up" | "values"; readonly table: string | null };
 
 /** The endings of a run that are no answer and no failure of the server. */
-type EndedWithoutAnswer = Exclude<
+export type EndedWithoutAnswer = Exclude<
   AgentRunStopReason,
   "report-composed" | "answered-in-text" | "model-stopped" | "cancelled"
 >;
 
 /** What can go wrong between the panel and Studio's server, with no run that could record it. */
 type SendingFailureCause =
+  | "agent-off"
   | "refused"
   | "studio-unreachable"
   | "asked-too-often"
@@ -123,12 +125,14 @@ type SendingFailureCause =
 
 /**
  * Why there is no answer, or none that is whole. The recorded reasons, the limits a run can reach, and what the browser
- * learns without a run: a question that is too long to send, a model that cannot call tools, a session that ended.
+ * learns without a run: stored settings Studio does not know, a question that is too long to send, a model that cannot
+ * call tools, a session that ended.
  */
 export type AgentFailureCause =
   | Exclude<AgentRunFailureReason, "model-unavailable">
   | EndedWithoutAnswer
   | "model-not-set-up"
+  | "settings-unknown"
   | "model-unreachable"
   | "question-too-long"
   | "model-cannot-read"

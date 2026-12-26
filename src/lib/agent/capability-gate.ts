@@ -38,7 +38,7 @@
  * case the probe's docblock already warns about), so a cached refusal would outlive the
  * problem. Re-probing costs a round trip to someone whose runs are already failing.
  *
- * **The cache key is the model's identity**, its reasoning effort included, so a
+ * **The cache key is the model's identity**, its address and its reasoning effort included, so a
  * configuration change misses by construction. There is no invalidation hook to
  * forget to call, and no TTL to tune:
  * the thing that would change the answer also changes the key. The one case it cannot
@@ -51,6 +51,7 @@ import type { AgentCapabilityRefusal } from "./capability-probe";
 import { probeAgentModel } from "./capability-probe";
 import { type AgentModel, createAgentModel } from "./model-adapter";
 import { LLMConfigError } from "@/lib/llm/types";
+import { resolveConfig } from "@/lib/llm/utils/config";
 import { logger } from "@/lib/logger";
 
 export type AgentCapabilityGateVerdict =
@@ -67,7 +68,7 @@ export type AgentCapabilityGateVerdict =
  * schema. Measured on three sizes of one reasoning family, which land here and then produce
  * the correct action 15 times out of 15 when asked for one.
  */
-function onlyLacksToolCalling(refusal: AgentCapabilityRefusal): boolean {
+export function onlyLacksToolCalling(refusal: AgentCapabilityRefusal): boolean {
   // Read off `disproved`, not `missing`, and the difference is the whole judgement.
   // `missing` is what the run needed and did not get, so a model that never called a
   // tool is missing schema-valid arguments too — there were no arguments to validate.
@@ -87,8 +88,10 @@ function onlyLacksToolCalling(refusal: AgentCapabilityRefusal): boolean {
 const established = new Set<string>();
 
 // The reasoning effort is part of the identity because the probe sends it and a model can refuse
-// one effort while taking another (GPT-6.1 Sol has no "none").
-const identityOf = (model: AgentModel): string => `${model.provider}:${model.modelId}:${model.effort ?? ""}`;
+// one effort while taking another (GPT-6.1 Sol has no "none"). The address is, because two servers can
+// serve different models under one name.
+const identityOf = ({ provider, apiUrl, modelId, effort }: AgentModel): string =>
+  JSON.stringify([provider, apiUrl, modelId, effort]);
 
 /** Test seam. A process-wide cache is exactly the state a suite must be able to clear. */
 export function resetAgentCapabilityCache(): void {
@@ -101,19 +104,23 @@ export function resetAgentCapabilityCache(): void {
  * a statement about a model's capabilities, and the start path must not gain a new way
  * to fail. The drive builds its own model moments later and reports that honestly.
  *
- * The one construction failure passed on is an `LLM_MODEL_EFFORT` the model does not take
- * (`effort_refused`), and it is checked in every mode, planning included. Building sends
- * nothing: `createAgentModel` asks the SDK's own request preparation, offline. Every mode
- * sends that effort, so a plan run would otherwise open, pay for a first turn the SDK sent at
- * another effort, and fail as `model-unavailable`; the route answers this error with its
- * sentence instead (503 `LLM_CONFIG`).
+ * Two construction failures are passed on, in every mode, planning included, and the route
+ * answers them with their sentence (503 `LLM_CONFIG`). One is an `LLM_MODEL_EFFORT` the model
+ * does not take (`effort_refused`). Building sends nothing: `createAgentModel` asks the SDK's
+ * own request preparation, offline. Every mode sends that effort, so a plan run would otherwise
+ * open, pay for a first turn the SDK sent at another effort, and fail as `model-unavailable`.
+ * The other is a stored setting whose value is not known (`settings_unknown`): the run could
+ * only open and fail.
  */
 export async function admitAgentModel(mode: AgentRunMode): Promise<AgentCapabilityGateVerdict> {
+  const config = resolveConfig();
   let model: AgentModel;
   try {
-    model = await createAgentModel();
+    model = await createAgentModel({ resolved: config });
   } catch (error) {
-    if (error instanceof LLMConfigError && error.reason === "effort_refused") throw error;
+    if (error instanceof LLMConfigError && (error.reason === "effort_refused" || error.reason === "settings_unknown")) {
+      throw error;
+    }
     logger.warn("Model could not be built for the capability gate; starting the run anyway", {
       route: "agent/capability-gate",
       error: error instanceof Error ? error.name : "unknown",
@@ -129,7 +136,7 @@ export async function admitAgentModel(mode: AgentRunMode): Promise<AgentCapabili
 
   let result: Awaited<ReturnType<typeof probeAgentModel>>;
   try {
-    result = await probeAgentModel(model);
+    result = await probeAgentModel(model, { config });
   } catch (error) {
     // A configuration error is not inconclusive: the model refused what the configuration
     // sends (an `LLM_MODEL_EFFORT` it does not take), and the run's first turn would raise the

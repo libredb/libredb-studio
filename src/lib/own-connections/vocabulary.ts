@@ -8,7 +8,7 @@
 /**
  * Every condition that keeps Agent, Plan and MCP off a user's own connections, in the order the
  * availability answer lists them: the three agent holds, the custom connections switch, the
- * browser-only storage and the switch itself.
+ * browser-only storage, the switch itself, and a stored value of the switch that Studio does not know.
  */
 export const OWN_CONNECTIONS_UNMET = [
   "GOVERNANCE_HOLD",
@@ -17,6 +17,7 @@ export const OWN_CONNECTIONS_UNMET = [
   "CUSTOM_CONNECTIONS_OFF",
   "STORAGE_LOCAL",
   "SWITCH_OFF",
+  "SETTINGS_UNKNOWN",
 ] as const;
 
 export type OwnConnectionsUnmet = (typeof OWN_CONNECTIONS_UNMET)[number];

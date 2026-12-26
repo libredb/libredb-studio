@@ -10,7 +10,10 @@ import {
   UploadFileUnreadable,
   UploadRefusal,
 } from "@/components/object-upload/upload-requests";
+import { type ObjectRouteError, objectRouteErrorBody } from "@/lib/api/object-route";
+import { uploadMaxBytes } from "@/lib/api/object-upload-limits";
 import type { DatabaseConnection } from "@/lib/types";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
 
 /** The requests of an upload (#3874): what is sent for a file, and what each way to end is told as. */
 
@@ -107,6 +110,24 @@ describe("a look and a whole file", () => {
       const error = await failure(putWhole(CONNECTION, fileOf(5), CONSENT, live()));
       expect(error).toBeInstanceOf(UploadRefusal);
       expect(error.message).toBe(body.json.error);
+    }
+  });
+
+  test("a limit the server cannot tell is told in the server's words, and nothing was written", async () => {
+    const upload = await begun(fileOf(UPLOAD_PART_BYTES + 1));
+    // The route's own answer, since the client takes a 5xx without a code for a proxy's.
+    const refusal = (await failure(
+      (async () => uploadMaxBytes(() => ({ from: "unknown", reason: "unread" })))(),
+    )) as ObjectRouteError;
+    answer = () => Response.json(objectRouteErrorBody(refusal), { status: refusal.status });
+    for (const asked of [
+      () => lookAt(CONNECTION, OBJECT, live()),
+      () => putWhole(CONNECTION, fileOf(5), CONSENT, live()),
+      () => upload.finish(),
+    ]) {
+      const error = await failure(asked());
+      expect(error).toBeInstanceOf(UploadRefusal);
+      expect(error.message).toBe(unknownSettingSentence("OBJECT_UPLOAD_MAX_BYTES", "unread"));
     }
   });
 

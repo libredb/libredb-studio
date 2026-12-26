@@ -23,6 +23,8 @@ import {
 } from "@/lib/api/object-download";
 import { ObjectRouteError } from "@/lib/api/object-route";
 import { QueryCancelledError, QueryError } from "@/lib/db/errors";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { useStoredSettings } from "../../../helpers/stored-settings";
 
 const set = process.env.OBJECT_DOWNLOAD_MAX_BYTES;
 afterEach(() => {
@@ -97,6 +99,38 @@ describe("the operator's limit", () => {
       expect(() => downloadMaxBytes()).toThrow(
         `OBJECT_DOWNLOAD_MAX_BYTES must be a whole number of bytes, or 0 to turn downloads off, got ${JSON.stringify(raw)}`,
       );
+    }
+  });
+
+  test("is the stored one where the environment sets none, 0 included", () => {
+    delete process.env.OBJECT_DOWNLOAD_MAX_BYTES;
+    const remove = useStoredSettings({ OBJECT_DOWNLOAD_MAX_BYTES: "7" });
+    try {
+      expect(downloadMaxBytes()).toBe(7);
+      process.env.OBJECT_DOWNLOAD_MAX_BYTES = "5";
+      expect(downloadMaxBytes()).toBe(5);
+    } finally {
+      remove();
+    }
+    expect(downloadMaxBytes(() => ({ from: "store", text: "0" }))).toBe(0);
+  });
+
+  test("is refused while the stored one is not known, 503, unless the environment sets it", async () => {
+    delete process.env.OBJECT_DOWNLOAD_MAX_BYTES;
+    for (const reason of ["unread", "refused", "invalid"] as const) {
+      const unknown = await failure(() => downloadMaxBytes(() => ({ from: "unknown", reason })));
+      expect(unknown).toBeInstanceOf(ObjectRouteError);
+      expect(unknown).toMatchObject({
+        status: 503,
+        message: unknownSettingSentence("OBJECT_DOWNLOAD_MAX_BYTES", reason),
+      });
+    }
+    const remove = useStoredSettings("unread");
+    try {
+      process.env.OBJECT_DOWNLOAD_MAX_BYTES = "5";
+      expect(downloadMaxBytes()).toBe(5);
+    } finally {
+      remove();
     }
   });
 

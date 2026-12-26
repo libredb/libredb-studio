@@ -268,7 +268,7 @@ describe("the agent panel's module boundary", () => {
     "turn-notes.ts",
     "turn-queries.ts",
     "turn-steps.ts",
-    "turn.ts",
+    "turn-types.ts",
     "use-agent-artifact.ts",
     "use-model-window.ts",
   ];

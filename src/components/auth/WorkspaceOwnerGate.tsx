@@ -1,9 +1,10 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { ViewLoading } from "@/components/LazyView";
 import { WorkspaceClaimValue } from "@/hooks/use-workspace-claim";
-import { reportSessionEnded } from "@/lib/config/base-path";
+import { onWorkspaceOwnerMismatch, reportSessionEnded } from "@/lib/config/base-path";
 import { logger } from "@/lib/logger";
 import { WORKSPACE_OWNER_KEY } from "@/lib/storage/local-storage";
 import {
@@ -32,7 +33,8 @@ type GateState =
  * unknown address), so whenever the tab is shown again it asks which account is signed in, and
  * reloads the same way when that is no longer the account it rendered for. A session that has
  * ended, at the first check or when the tab is shown again, shows no page and no message: the tab
- * goes to sign in, as every page does when the server reports an ended session. In local mode the
+ * goes to sign in, as every page does when the server reports an ended session, except a page that
+ * holds typed text and says it stays (`onSessionEnded`), which this gate then keeps. In local mode the
  * page renders after the storage mode is known, with the copy as it is. The page is rendered with
  * the claim it was checked for (`useWorkspaceClaim`), so the storage mode is read once each time
  * the page opens and every reader under the gate works from that answer. When the storage mode or
@@ -57,7 +59,8 @@ export function WorkspaceOwnerGate({ children }: Readonly<{ children: ReactNode 
         if (left || cancelled) return false;
         left = true;
         stopListening();
-        setState({ step: "checking" });
+        // At once, so that a page which asks before it is closed is gone when the tab reloads.
+        flushSync(() => setState({ step: "checking" }));
         return true;
       };
       const leave = () => {
@@ -79,10 +82,10 @@ export function WorkspaceOwnerGate({ children }: Readonly<{ children: ReactNode 
           },
           // Not knowing the account now says nothing about a switch: this page stays as it
           // is, and the next request a page sends meets the session check as usual. A session
-          // that has ended is known: the page goes, and the tab goes to sign in.
+          // that has ended is known: the tab goes to sign in and the page goes, unless it stays.
           (err: unknown) => {
             if (err instanceof SessionEndedError) {
-              if (drop()) reportSessionEnded();
+              if (!left && !cancelled && !reportSessionEnded()) drop();
               return;
             }
             logger.warn("Could not ask which account is signed in when the tab was shown again", {
@@ -93,7 +96,9 @@ export function WorkspaceOwnerGate({ children }: Readonly<{ children: ReactNode 
       };
       window.addEventListener("storage", onStorage);
       document.addEventListener("visibilitychange", onShown);
+      const stopMismatch = onWorkspaceOwnerMismatch(leave);
       stopListening = () => {
+        stopMismatch();
         window.removeEventListener("storage", onStorage);
         document.removeEventListener("visibilitychange", onShown);
       };

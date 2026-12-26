@@ -9,6 +9,7 @@ import { defaultClientCatalog, renderWithEngineCatalog as render } from "../help
 import { withGrants } from "../helpers/planted-client-catalog";
 import { ConnectionAiAccess } from "@/components/agent/ConnectionAiAccess";
 import { ConnectionModal } from "@/components/ConnectionModal";
+import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
 import { ownAgentCredentialSentence } from "@/lib/own-connections/sentences";
 import type { DatabaseConnection } from "@/lib/types";
 
@@ -54,6 +55,7 @@ describe("ConnectionModal with the AI access panel", () => {
             form={form}
             fromSeedFile={false}
             ownConnections={{ state: "answered", availability: { available: true, unmet: [] } }}
+            readMasking={() => DEFAULT_MASKING_CONFIG}
           />
         )}
       />,

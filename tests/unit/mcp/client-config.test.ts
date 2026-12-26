@@ -3,13 +3,20 @@
  * snippet per client in that client's own documented keys, with the token read from the
  * environment where the client expands a variable and a plain placeholder where it does not.
  */
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   MCP_TOKEN_ENV_NAME,
   MCP_TOKEN_PLACEHOLDER,
   MCP_VSCODE_INPUT_ID,
   mcpClientConfigs,
 } from "@/lib/mcp/client-config";
+import { mcpAddress } from "@/lib/mcp/setting-rules";
+import { platformTimeoutMs } from "../../helpers/platform-timeout";
+import { missingPosixShell, posixShell, testIf } from "../../helpers/posix-tools";
+
+setDefaultTimeout(platformTimeoutMs(40_000));
 
 const URL = "https://studio.example.com/tools/libredb/api/mcp";
 const configs = mcpClientConfigs(URL);
@@ -33,7 +40,7 @@ describe("the snippets", () => {
       mcpServers: { libredb: { type: "http", url: URL, headers: { Authorization: "Bearer ${LIBREDB_MCP_TOKEN}" } } },
     });
     expect(snippet("claude-code-cli")).toBe(
-      `claude mcp add --transport http libredb ${URL} --header "Authorization: Bearer \${LIBREDB_MCP_TOKEN}"`,
+      `claude mcp add --transport http libredb '${URL}' --header "Authorization: Bearer \${LIBREDB_MCP_TOKEN}"`,
     );
   });
 
@@ -95,6 +102,43 @@ describe("the snippets", () => {
       "LIBREDB_MCP_TOKEN",
       "<your-mcp-token>",
       "libredb-mcp-token",
+    ]);
+  });
+});
+
+describe("an address of any characters a path may hold", () => {
+  const read = mcpAddress(`https://studio.test/;echo$IFS'RAN'|tee$IFS'/dev/stderr';"\\\${HOME}\`id\`&/api/mcp`);
+  const address = "address" in read ? read.address : "";
+  const given = mcpClientConfigs(address);
+  const of = (id: string) => given.find((config) => config.id === id)!.snippet;
+
+  // The characters of a shell stay in the path of an address, and a double quote, a backslash and a brace do not. So the
+  // quoted text of TOML ends where it should, and no client finds a variable of its own in the address.
+  test("stands in JSON and TOML as it is", () => {
+    expect(address).toStartWith("https://studio.test/;echo$IFS'RAN'|tee$IFS'/dev/stderr';");
+    expect(address).not.toMatch(/["\\{}]/);
+    expect(Bun.TOML.parse(of("codex"))).toMatchObject({ mcp_servers: { libredb: { url: address } } });
+    for (const { language, snippet: text } of given) {
+      if (language === "json") expect(JSON.stringify(JSON.parse(text))).toContain(JSON.stringify(address));
+    }
+  });
+
+  testIf(missingPosixShell("bash"), "is one argument of the shell line, and nothing but claude runs", () => {
+    const token = randomUUID();
+    const { stdout, stderr, status } = spawnSync(
+      posixShell("bash")!,
+      ["-c", `claude() { printf '%s\\n' "$@"; }\n${of("claude-code-cli")}`],
+      {
+        encoding: "utf8",
+        env: { NODE_ENV: "test", PATH: process.env.PATH, [MCP_TOKEN_ENV_NAME]: token },
+        timeout: 20_000,
+      },
+    );
+    expect({ status, stderr }).toEqual({ status: 0, stderr: "" });
+    expect(stdout.trimEnd().split("\n")).toEqual([
+      ...["mcp", "add", "--transport", "http", "libredb"],
+      address.replaceAll("'", "%27"),
+      ...["--header", `Authorization: Bearer ${token}`],
     ]);
   });
 });

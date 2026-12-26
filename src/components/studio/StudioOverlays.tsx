@@ -13,6 +13,7 @@ import { ObjectUploadDialog, type ObjectUploadRequest } from "@/components/objec
 import { lazyRetry } from "@/lib/lazy";
 import { quoteObjectPath, quoteTypedName } from "@/lib/query-generators";
 import { servedEngine } from "@/lib/catalog/client-catalog";
+import type { MaskingRules } from "@/lib/agent/column-values-masking";
 import type { OwnConnectionsKnown } from "@/lib/connection-policy";
 import { ConnectionAiAccess } from "@/components/agent/ConnectionAiAccess";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
@@ -54,6 +55,8 @@ interface StudioOverlaysProps {
   onConnectConnection: (connection: DatabaseConnection) => void;
   /** What the browser knows of whether Agent, Plan and MCP may use the user's own connections, for the AI access panel. */
   ownConnections: OwnConnectionsKnown;
+  /** The person's masking rules, for the AI access panel. */
+  readMasking: () => MaskingRules;
   createTableModalOpen: boolean;
   /** Where the table is created: the container path of the folder it was asked for in. */
   createTableContainer?: readonly string[];
@@ -97,6 +100,7 @@ export function StudioOverlays({
   onCloseConnectionModal,
   onConnectConnection,
   ownConnections,
+  readMasking,
   createTableModalOpen,
   createTableContainer,
   onCloseCreateTable,
@@ -150,6 +154,7 @@ export function StudioOverlays({
                   form={form}
                   fromSeedFile={edited !== null && hasSeedOrigin(edited)}
                   ownConnections={ownConnections}
+                  readMasking={readMasking}
                 />
               )}
             />

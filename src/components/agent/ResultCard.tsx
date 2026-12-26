@@ -23,7 +23,7 @@ import { Fold } from "./Fold";
 import { FactLines } from "./Notice";
 import { QueryButtons, QueryText } from "./QueryCard";
 import { visibleColumns, WIDEST_COLUMN_PX } from "./result-columns";
-import type { AgentTurnFact, AgentTurnResult } from "./turn";
+import type { AgentTurnFact, AgentTurnResult } from "./turn-types";
 
 /** Where the rows of a result are: the page reads them from the server, which holds them for a while only. */
 export type AgentResultRows =

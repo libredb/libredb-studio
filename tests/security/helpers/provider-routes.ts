@@ -63,6 +63,12 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
     "reads the provider set versions and the replicas' reports from the app's own storage backend; no database or LLM provider and no package code (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/providers-rollout.test.ts)",
   "admin/seed-sources":
     "reads the operator seed sources' status for the admin Overview card: seed files on disk and the process environment, and never a database or LLM provider (GET, no POST export). It still calls guardRoute with the query bucket and answers 403 to a non-admin (tests/api/admin/seed-sources.test.ts)",
+  "admin/settings":
+    "lists the settings of this server for Admin, Settings and saves the ones the page edits, in the app's own storage backend (STORAGE_PROVIDER), and never opens a user database or asks an LLM provider. It calls guardRoute with the settings bucket and answers 403 to a non-admin (tests/api/admin/settings.test.ts, tests/api/admin/settings-save.test.ts)",
+  "admin/settings/copy":
+    "copies settings from the process environment into the app's own storage backend (STORAGE_PROVIDER), by name, and never opens a user database or asks an LLM provider. It calls guardRoute with the settings bucket, answers 401 without a session and 403 to a non-admin (tests/api/admin/settings-copy.test.ts)",
+  "admin/settings/revert":
+    "says what going back to an earlier version of the stored settings changes, and writes that version's values as a new one, in the app's own storage backend; no user database and no LLM provider. It calls guardRoute with the settings bucket, answers 401 without a session and 403 to a non-admin (tests/api/admin/settings-revert.test.ts)",
   "admin/storage-owners":
     "lists and decides who the storage rows of earlier releases belong to, in the app's own storage backend (STORAGE_PROVIDER), not a user database or LLM provider. It calls guardRoute with the query bucket, answers 401 without a session and 403 to a non-admin (tests/api/admin/storage-owners.test.ts)",
   "agent/config":
@@ -163,6 +169,8 @@ export const CONNECTION_ROUTES: Readonly<Record<string, Readonly<Record<string, 
 export const PROVIDER_ROUTES_WITHOUT_A_CONNECTION_BODY: Readonly<Record<string, string>> = {
   "admin/fleet-health":
     "resolves each item of its `connections` list through resolveServedConnection on its own and reports a refusal as that item's error, so it never answers one connection's refusal for the whole request (tests/api/admin/fleet-health.test.ts)",
+  "admin/settings/model-test":
+    "asks the configured AI model one fixed question for Admin, Settings and takes no connection: its body holds only settings of the model, and it answers 403 to a non-admin (tests/api/admin/settings-model-test.test.ts)",
   "agent/runs":
     "takes only a connectionId, which it resolves as a seed id, never an inline connection; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
   "agent/runs/[runId]/results/[resultId]/read":

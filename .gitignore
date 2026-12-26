@@ -137,6 +137,8 @@ data-e2e-firestore/
 data-e2e-unknown-seed/
 # e2e/agent-window.spec.ts's server (playwright.config.ts) keeps its agent runs here.
 data-e2e-agent/
+# e2e/admin-settings.spec.ts's server (playwright.config.ts) keeps the settings the spec saves here.
+data-e2e-settings/
 # Local Docker test volumes and any stray embedded-db files
 .docker-data*/
 # The agent runtime's durable ledger: with WORKFLOW_LOCAL_DATA_DIR unset it resolves

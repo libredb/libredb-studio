@@ -26,7 +26,7 @@ services:
     stop_grace_period: 30s
     ports:
       - "3000:3000"
-    # Uncomment if you enable the bundled PostgreSQL service below:
+    # Uncomment if you enable the bundled database service below:
     # depends_on:
     #   libredb-postgres:
     #     condition: service_healthy
@@ -34,15 +34,23 @@ services:
       # -----------------------------------------------------------------------
       # AUTHENTICATION — local provider. ADMIN_PASSWORD is required (without it
       # the login screen shows a clear config error); USER_* is optional.
+      # Unless STORAGE_PROVIDER is local, these seed the accounts on the first start
+      # only: change them later under Admin, Accounts (docs/STORAGE.md, "Accounts").
       # -----------------------------------------------------------------------
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@libredb.org}        # admin: full access + maintenance tools
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      # true for one start applies ADMIN_PASSWORD to an account that exists already.
+      ADMIN_PASSWORD_RESET: ${ADMIN_PASSWORD_RESET:-}
       # Optional lower-privilege account (query execution only). Omit USER_PASSWORD
       # to run admin-only — no default user password is ever assumed.
       USER_EMAIL: ${USER_EMAIL:-user@libredb.org}
       USER_PASSWORD: ${USER_PASSWORD:-}
       # JWT signing secret — min 32 chars. Generate: openssl rand -base64 32
+      # Keep it: it also opens the saved passwords, unless the key below is set.
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env (min 32 chars)}
+      # A key of its own for the saved passwords, min 32 chars. Set it before the first
+      # start: a key added later cannot open what is saved already (docs/STORAGE.md).
+      # STORAGE_ENCRYPTION_KEY: ${STORAGE_ENCRYPTION_KEY:?set STORAGE_ENCRYPTION_KEY in .env}
 
       # Auth provider: "local" (default, email/password) or "oidc" (SSO)
       NEXT_PUBLIC_AUTH_PROVIDER: ${NEXT_PUBLIC_AUTH_PROVIDER:-local}
@@ -60,31 +68,31 @@ services:
 
       # -----------------------------------------------------------------------
       # STORAGE — where connections/config are persisted (server-side)
-      #   "local"    (default) browser localStorage, zero config
-      #   "sqlite"   server file, single-node persistent (uncomment volume below)
+      #   "sqlite"   (default here) server file on the volume below, single-node persistent
+      #   "local"    browser localStorage; Admin, Settings is then read-only
       #   "postgres" multi-node persistent (uncomment the postgres service below)
       # -----------------------------------------------------------------------
-      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-sqlite}
       # STORAGE_SQLITE_PATH: ${STORAGE_SQLITE_PATH:-/app/data/libredb-storage.db}
-      # STORAGE_POSTGRES_URL: ${STORAGE_POSTGRES_URL:-postgresql://postgres:postgres@libredb-postgres:5432/libredb_storage?sslmode=disable}
+      # STORAGE_POSTGRES_URL: ${STORAGE_POSTGRES_URL:-postgresql://postgres:${STORAGE_POSTGRES_PASSWORD}@libredb-postgres:5432/libredb_storage?sslmode=disable}
 
       # -----------------------------------------------------------------------
       # AI / LLM  (optional) — provider: gemini | openai | ollama | custom
       # -----------------------------------------------------------------------
-      # LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      # LLM_PROVIDER: ${LLM_PROVIDER:-}            # gemini when unset
       # LLM_API_KEY: ${LLM_API_KEY}                # required for gemini/openai
-      # LLM_MODEL: ${LLM_MODEL:-gemini-2.5-flash}
+      # LLM_MODEL: ${LLM_MODEL:-}                  # the provider's default model when unset
       # LLM_API_URL: ${LLM_API_URL}                # ollama/custom only, e.g. http://host:11434/v1
       # LLM_MODEL_EFFORT: ${LLM_MODEL_EFFORT}      # openai only: none|minimal|low|medium|high|xhigh|max
       # LLM_CONTEXT_WINDOW: ${LLM_CONTEXT_WINDOW}  # tokens the agent may count on, e.g. 32768
 
       # -----------------------------------------------------------------------
       # AGENT RUNTIME — standalone only, and there is no flag to turn it on.
-      # It appears once a model is configured through the LLM_* settings above
-      # (there is no second place for an API key) AND the ledger path below is
-      # writable. Uncomment the line below to keep the AI configuration and have
-      # no agent — including on an upgrade, where an LLM_API_KEY that used to
-      # power NL2SQL now brings an agent with it.
+      # It appears once a model is configured, through the LLM_* settings above
+      # or, with STORAGE_PROVIDER sqlite or postgres, on Admin, Settings, AND the
+      # ledger path below is writable. Uncomment the line below to keep the AI
+      # configuration and have no agent, also on an upgrade, where an LLM_API_KEY
+      # that used to power NL2SQL now brings an agent with it.
       # -----------------------------------------------------------------------
       # LIBREDB_AGENT_ENABLED: "false"
       # Durable backend for run state. "local" (default) keeps it on disk behind
@@ -99,13 +107,14 @@ services:
       # WORKFLOW_LOCAL_DATA_DIR: ${WORKFLOW_LOCAL_DATA_DIR:-/app/data/workflow}
 
       # -----------------------------------------------------------------------
-      # MCP SERVER: off unless LIBREDB_MCP_ENABLED says on. An AI client of your
-      # own reads schemas and runs bounded, read-only statements in each
-      # engine's own language at /api/mcp with a token minted on the settings
-      # screen. MCP needs no LLM provider: the model runs in the client. The URL
-      # is the address clients use, with your BASE_PATH, and every token is
-      # bound to it; changing the label revokes every token at once. See
-      # docs/MCP.md.
+      # MCP SERVER: off unless LIBREDB_MCP_ENABLED says on or, with
+      # STORAGE_PROVIDER sqlite or postgres, an administrator turns it on under
+      # Admin, Settings. An AI client of your own reads schemas and runs bounded,
+      # read-only statements in each engine's own language at /api/mcp with a
+      # token each person makes on the MCP page of their own settings. MCP needs
+      # no LLM provider: the model runs in the client. The URL is the address
+      # clients use, with your BASE_PATH, and every token is bound to it;
+      # changing the label revokes every token at once. See docs/MCP.md.
       # -----------------------------------------------------------------------
       # LIBREDB_MCP_ENABLED: "true"
       # LIBREDB_MCP_URL: ${LIBREDB_MCP_URL:-http://localhost:3000/api/mcp}
@@ -126,11 +135,11 @@ services:
       # SEED_CONFIG_PATH: /app/config/seed-connections.yaml
       # SEED_CACHE_TTL_MS: ${SEED_CACHE_TTL_MS:-60000}
 
-    # volumes:
-    #   # SQLite storage persistence (STORAGE_PROVIDER=sqlite):
-    #   - libredb-data:/app/data
-    #   # Seed connections file (read-only):
-    #   - ./seed-connections.yaml:/app/config/seed-connections.yaml:ro
+    volumes:
+      # Studio's store, generated credentials and the agent's run history:
+      - libredb-data:/app/data
+      # Seed connections file (read-only):
+      # - ./seed-connections.yaml:/app/config/seed-connections.yaml:ro
 
     # Image runs as node:24.16.0-trixie-slim (no curl/wget) — use Node's built-in fetch.
     # BASE_PATH must match a custom image built with that prefix (docs/REVERSE_PROXY.md, "Serving under a path").
@@ -144,7 +153,9 @@ services:
   # ---------------------------------------------------------------------------
   # Optional: PostgreSQL backend for STORAGE_PROVIDER=postgres
   # To enable: uncomment this service, the STORAGE_POSTGRES_URL env above,
-  # the depends_on block above, and the pgdata volume below.
+  # the depends_on block above, and the pgdata volume below, and set
+  # STORAGE_POSTGRES_PASSWORD in .env. Letters and digits only, because it also
+  # stands in the URL. Generate: openssl rand -hex 24
   # ---------------------------------------------------------------------------
   # libredb-postgres:
   #   image: postgres:18
@@ -152,7 +163,7 @@ services:
   #   restart: unless-stopped
   #   environment:
   #     POSTGRES_USER: postgres
-  #     POSTGRES_PASSWORD: postgres
+  #     POSTGRES_PASSWORD: ${STORAGE_POSTGRES_PASSWORD:?set STORAGE_POSTGRES_PASSWORD in .env}
   #     POSTGRES_DB: libredb_storage
   #   volumes:
   #     # PostgreSQL 18+ images expect the mount at /var/lib/postgresql, not /var/lib/postgresql/data.
@@ -165,6 +176,6 @@ services:
   #     timeout: 5s
   #     retries: 5
 
-# volumes:
-#   libredb-data:   # SQLite storage persistence
-#   pgdata:         # PostgreSQL storage persistence
+volumes:
+  libredb-data:   # /app/data: Studio's store, credentials, agent runs
+  # pgdata:       # PostgreSQL storage persistence

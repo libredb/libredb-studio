@@ -27,6 +27,10 @@ mock.module("@/components/admin/tabs/StorageOwnersTab", () => ({
   StorageOwnersTab: () => React.createElement("div", { "data-testid": "storage-owners-tab" }, "StorageOwnersTab"),
 }));
 
+mock.module("@/components/admin/tabs/SettingsTab", () => ({
+  SettingsTab: () => React.createElement("div", { "data-testid": "settings-tab" }, "SettingsTab"),
+}));
+
 mock.module("@/components/admin/tabs/AccountsTab", () => ({
   AccountsTab: () => React.createElement("div", { "data-testid": "accounts-tab" }, "AccountsTab"),
 }));
@@ -38,6 +42,7 @@ const { default: AdminAuditPage } = await import("@/app/admin/audit/page");
 const { default: AdminAccountsPage } = await import("@/app/admin/accounts/page");
 const { default: AdminStorageOwnersPage } = await import("@/app/admin/storage-owners/page");
 const { default: AdminProvidersPage } = await import("@/app/admin/providers/page");
+const { default: AdminSettingsPage } = await import("@/app/admin/settings/page");
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
@@ -87,5 +92,11 @@ describe("Admin section pages", () => {
     const { getByTestId } = render(<AdminProvidersPage />);
     expect(getByTestId("admin-content-providers")).not.toBeNull();
     expect(getByTestId("provider-packages-tab")).not.toBeNull();
+  });
+
+  test("settings page renders SettingsTab", () => {
+    const { getByTestId } = render(<AdminSettingsPage />);
+    expect(getByTestId("admin-content-settings")).not.toBeNull();
+    expect(getByTestId("settings-tab")).not.toBeNull();
   });
 });

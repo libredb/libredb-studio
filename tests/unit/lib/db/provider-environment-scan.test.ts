@@ -24,6 +24,11 @@ const BOOT_PREFLIGHT = "src/lib/config/egress-preflight.ts";
 // context, with the socket egress service built from it.
 const OPEN_CHECK = "src/lib/db/open-check.ts";
 const PACKAGE_OPEN_CONTEXT = "src/lib/provider-host/open-context.ts";
+// The guard holds for the address of the AI model too: `src/lib/settings/stored-source.ts` leaves a stored one out of
+// force while it is on, so only the environment names it.
+const STORED_SETTINGS_SOURCE = "src/lib/settings/stored-source.ts";
+// `src/lib/settings/locks.ts` names the guard to the administrator who would save one.
+const SETTINGS_LOCKS = "src/lib/settings/locks.ts";
 
 async function readsTheSetting(source: string, fileName = "probe.ts", variable = VARIABLE): Promise<boolean> {
   const [found] = await settingReads([{ source, fileName }], variable);
@@ -143,8 +148,10 @@ describe("control 0.6: a setting core owns has one reader, and only the listed c
     expect(await readsTheSetting(readFileSync(join(process.cwd(), READER), "utf8"), READER)).toBe(true);
   });
 
-  test("the modules that import src/lib/db/egress-decision.ts are the boot preflight, the provider factory, the open check and the package open context", () => {
-    expect(importersOfTheReader()).toEqual([BOOT_PREFLIGHT, FACTORY, OPEN_CHECK, PACKAGE_OPEN_CONTEXT].sort());
+  test("the modules that import src/lib/db/egress-decision.ts are the boot preflight, the provider factory, the open check, the package open context, the source of the stored settings and their locks", () => {
+    expect(importersOfTheReader()).toEqual(
+      [BOOT_PREFLIGHT, FACTORY, OPEN_CHECK, PACKAGE_OPEN_CONTEXT, STORED_SETTINGS_SOURCE, SETTINGS_LOCKS].sort(),
+    );
   });
 });
 

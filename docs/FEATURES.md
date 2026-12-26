@@ -64,6 +64,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 
 - **Object tree:** every container and object the engine declares, filtered by name, with each object's actions in its row menu.
 - **Keys panel:** a key browser for engines whose objects are keys or paths, with a menu on each key that opens it, copies its full name and runs the actions the engine declares for its keys.
+- **Objects as files:** where the engine offers it, an object or a key is downloaded byte for byte, an image is shown on its page, and a file is uploaded into a folder or over an object that is there.
 - **Source tab:** an object's definition opens read-only, and where the engine declares an edit it is applied after a preview.
 - **ER diagram:** tables and their foreign keys, laid out automatically, with search, a minimap below a few hundred tables, and PNG or SVG export.
 - **Schema diff:** two snapshots, or two connections, compared side by side, with migration DDL where the engine declares it.
@@ -73,12 +74,17 @@ Which engines a feature reaches is the engine's own declaration: the generated [
   Execution has one time limit of 60 seconds or the connection’s shorter statement timeout. A pending database call can outlast that limit and delay rollback. If rollback is unconfirmed, check the database before retrying and use ROLLBACK in the editor if the transaction remains open.
   In standalone Studio, Apply Migration runs it on the active connection, after a confirmation that names the tables it changes and the databases and schemas they are in, as far as the connection says which it opens.
   Where the engine can run its DDL in one transaction a failure rolls all of it back; elsewhere it runs statement by statement and stops at the first failure, and the statements before that one stay applied.
-  A server that speaks such an engine's protocol but commits DDL by itself keeps what ran, which the comparison shows once it is read again after the run.
+  When a statement succeeds and that transaction is already over, before Studio has sent COMMIT, Studio stops there and says that it does not know whether what it sent was applied.
+  The schema is then read again, and the comparison shows what is there.
 - **Snapshot timeline:** saved snapshots on a timeline; any two are compared.
 
 ## Administration
 
-- **Admin dashboard:** Overview, Operations, Monitoring, Security, Accounts, Audit and Provider packages tabs, for the admin role only; with OIDC sign-in and server storage a Storage owners tab decides whose the saved work of earlier versions is ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)); with `LIBREDB_PROVIDER_INSTALL=store` the Provider packages tab installs provider packages from the verified catalog ([PROVIDER_HOST.md](PROVIDER_HOST.md)).
+- **Admin dashboard:** Overview, Operations, Monitoring, Security, Accounts, Audit, Provider packages and Settings tabs, for the admin role only; with OIDC sign-in and server storage a Storage owners tab decides whose the saved work of earlier versions is ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)); with `LIBREDB_PROVIDER_INSTALL=store` the Provider packages tab installs provider packages from the verified catalog ([PROVIDER_HOST.md](PROVIDER_HOST.md)).
+- **Settings:** every setting `.env.example` documents for the server, by group and with a search: its value, or for a secret only that it is set, where the value comes from and how to change it.
+  With server storage, an administrator sets up the AI model and MCP and changes the switches of the agent and its model call timeout, the rate limits and the file limits there: a saved value needs no restart, and one set in the environment wins and locks its field.
+  Settings that stand in the environment are copied to Studio there, and the page lists the lines of the environment that can go afterwards.
+  **History** lists the newest 20 versions of the saved settings with who changed what and when, and goes back to one after showing what that changes; a version never holds a key.
 - **Monitoring:** Overview, Performance, Queries, Sessions, Tables, Storage and Pool panels, each drawn where the engine reports it and named where it does not.
 - **Trends and thresholds:** live metric charts with healthy, warning and critical colours and a refresh interval from 5 to 60 seconds.
 - **Maintenance:** the maintenance operations the engine declares, each confirmed before it runs.
@@ -101,7 +107,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 
 ![The agent's panel with a question, the answer in text, a card with five of the 200 rows it read and the opened line of its steps; the grid beside it holds all 200 rows](../public/screenshots/agent-answer.png)
 
-- **Models:** Gemini by default, OpenAI, Ollama or any OpenAI-compatible endpoint, set by `LLM_*` variables.
+- **Models:** Gemini by default, OpenAI, Ollama or any OpenAI-compatible endpoint, set and tested on Admin, Settings without a restart, or set by `LLM_*` variables ([setup](llms/setup.md)).
 - **No model configured:** an administrator sees in the place of the database agent what is missing and everybody else sees no agent, the confirmation runs without the risk analysis, and the AI Explain tab and the profiler's summary answer with the setting that is missing.
 - **Database agent:** in a panel beside the editor you ask about the connected database in your own words, and ask on in the same conversation ([guide](AGENT_GUIDE.md), [data flow](AGENT_DATA_FLOW.md)).
   The answer is text, with the first rows it read in a card below it; all of them open in the results grid.
@@ -109,6 +115,11 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **What the agent may do:** under the box you choose whether it reads data with read-only queries or only suggests queries that you run yourself.
   Where the only reading an engine allows is what its server reports about itself, the choice is that one.
   None of them lets it change anything.
+- **Column values for the agent:** a tick in a connection's AI access, off by default, sends the model the values of columns with few different values with the schema, where the engine's provider package declares how to read them.
+  A value that repeats can be sent whatever it is, a person's name among them.
+  It counts only for a question that may read data, and before the first question the panel says that such values are sent where a question would send them.
+  The columns a masking rule names are left out, also while masking is switched off.
+  With a masking rule of your own that is a pattern, not a plain column name, no values are sent, and AI access names that rule on a connection you can edit.
 - **The agent's queries:** you open a query in a new editor tab, check it and run it.
   One that changes data, or may, says so and was not run.
 - **Ask from where you are:** a selection, a failed query, a plan, a result or a table goes to the agent with one press, and its query can replace the text you asked about as one undoable edit.
@@ -125,7 +136,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Single sign-on:** OpenID Connect with PKCE and role mapping from a claim ([OIDC](OIDC.md)), or the OpenShift OAuth server ([OpenShift](OPENSHIFT.md)).
 - **Launch sign-in:** a hosting platform signs a user in with a short-lived signed link ([launch](LAUNCH.md)).
 - **Roles:** admin and user; the admin role reaches the dashboard, maintenance and connection management.
-- **MCP server:** an AI client of your own reads Studio's connections through MCP, off by default, with tokens from the settings page.
+- **MCP server:** an AI client of your own reads Studio's connections through MCP, off by default, set up on Admin, Settings without a restart where Studio stores its data on the server, or by `LIBREDB_MCP_*` variables, with tokens each person makes on the MCP page of their own settings ([MCP](MCP.md)).
 
 ## Running Studio
 

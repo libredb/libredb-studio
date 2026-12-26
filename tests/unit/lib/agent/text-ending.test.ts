@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   announcesACall,
+  holdsNothing,
+  isOnlyBrackets,
   markerText,
   OUT_OF_TIME,
   POINT_AT_RESULT,
@@ -44,6 +46,24 @@ describe("what the run is told", () => {
     }
     expect(readAnswerText(markerText("r1", false, 11)).named).toEqual([]);
     expect(readAnswerText(markerText("r12", true, 11)).named).toEqual(["r12"]);
+  });
+
+  test.each([
+    ["no row", [], true],
+    ["a count of nothing", [{ count: 0 }], true],
+    ["the same as an engine writes a large number", [{ count: "0" }], true],
+    ["the same as a bigint", [{ count: BigInt(0) }], true],
+    ["a sum of nothing beside its count", [{ count: "0", total: null, average: "0.00" }], true],
+    ["a test for a row", [{ exists: false }], true],
+    ["a count", [{ count: 3 }], false],
+    ["a count beside a sum of nothing", [{ count: 3, total: null }], false],
+    ["an empty text, which is a value somebody stored", [{ note: "" }], false],
+    ["a name", [{ name: "0-9" }], false],
+    ["two rows", [{ count: 0 }, { count: 0 }], false],
+    ["a list that holds a zero", [{ counts: [0] }], false],
+    ["a stored object whose text cannot be asked for", [{ settings: { toString: "x" } }], false],
+  ] as const)("a result holds nothing: %s", (_, rows, nothing) => {
+    expect(holdsNothing(rows)).toBe(nothing);
   });
 
   test("the marker alone on the last line leaves the sentences before it whole", () => {
@@ -91,6 +111,24 @@ describe("a turn that announces a call and stops", () => {
       "",
     ]) {
       expect({ text, announces: announcesACall(text, holds) }).toEqual({ text, announces: false });
+    }
+  });
+});
+
+describe("a reply that is only a pair of brackets", () => {
+  test("is one pair on one line, and nothing beside it", () => {
+    for (const text of ["[2026-11-01]", " [Ankara, Bursa]\n", "[]"]) {
+      expect({ text, only: isOnlyBrackets(text) }).toEqual({ text, only: true });
+    }
+    for (const text of [
+      "[2026-11-01] was the best month.",
+      "[Anka](https://example.org)",
+      "[a] [b]",
+      "[2026-01-01,2026-02-01)",
+      "[a\nb]",
+      "",
+    ]) {
+      expect({ text, only: isOnlyBrackets(text) }).toEqual({ text, only: false });
     }
   });
 });

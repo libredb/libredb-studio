@@ -111,6 +111,23 @@ function isGovernanceRuntime(file: string): boolean {
   );
 }
 
+/** The stored settings: the service the server's boot starts, what it reads and signs with, and what answers them. */
+const SETTINGS_RUNTIME = [
+  "src/lib/settings/accepted.ts",
+  "src/lib/settings/model-key.ts",
+  "src/lib/settings/stored-source.ts",
+  "src/lib/settings/stored.ts",
+  "src/lib/settings/screen.ts",
+  "src/lib/settings/change.ts",
+  "src/lib/settings/save.ts",
+  "src/lib/settings/going-back.ts",
+  "src/lib/settings/model-test.ts",
+  "src/lib/settings/model-test-answer.ts",
+  "src/lib/settings/validate.ts",
+  "src/lib/settings/warnings.ts",
+  "src/lib/storage/settings-record.ts",
+];
+
 const entries = tsupEntryPoints();
 const emitted = walkFrom(entries, "only-values");
 const declared = walkFrom(entries, "values-and-types");
@@ -168,5 +185,11 @@ describe("the published package", () => {
   test("no tsup entry point reaches the governance runtime or src/lib/query-events", () => {
     expect([...emitted.reached].filter(isGovernanceRuntime).map(relative)).toEqual([]);
     expect([...declared.reached].filter(isGovernanceRuntime).map(relative)).toEqual([]);
+  });
+
+  test("no tsup entry point reaches the stored settings", () => {
+    const reached = [...declared.reached].map(relative);
+    expect(SETTINGS_RUNTIME.filter((module) => !fs.existsSync(path.join(ROOT, module)))).toEqual([]);
+    expect(SETTINGS_RUNTIME.filter((module) => reached.includes(module))).toEqual([]);
   });
 });

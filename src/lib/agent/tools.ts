@@ -63,6 +63,7 @@
  * `mock.module`, which has no undo within the process it runs in.
  */
 
+import type { AgentColumnValues } from "@libredb/provider-sdk/agent";
 import {
   AGENT_READING_PANELS,
   type HealthInfo,
@@ -207,7 +208,7 @@ import { endsInText } from "./goal-rule-of-run";
 import { ASSUMED_WINDOW_TOKENS } from "./context/window/model-window";
 import { isEarlierResult, resultNameOf, withCorrelationIds } from "./result-ids";
 import type { ShownRows } from "./text-answer";
-import { markerText, OUT_OF_TIME, resultNameText } from "./text-ending";
+import { holdsNothing, LOOK_AT_THE_VALUES, markerText, OUT_OF_TIME, resultNameText } from "./text-ending";
 import {
   type AgentSchemaToolName,
   describeTablesInput,
@@ -542,14 +543,16 @@ export interface AgentResultHandover {
  * name only. `earlier` is a result of an earlier question.
  */
 const resultNote = (
-  { answersInText }: AgentToolContext,
+  { answersInText, mayQuery }: AgentToolContext,
   { resultId, results }: Required<AgentResultHandover>,
   { operationId, summary }: Pick<AgentArtifactReference, "operationId" | "summary">,
+  { rows }: Pick<QueryResult, "rows">,
   earlier = false,
 ): string => {
   if (answersInText !== true) return handoverText(resultId);
   if (!isStatementReadOperation(operationId)) return resultNameText(resultId);
-  return markerText(resultId, earlier || results > 1, summary.rowCount);
+  const marker = markerText(resultId, earlier || results > 1, summary.rowCount);
+  return mayQuery !== false && holdsNothing(rows) ? `${marker} ${LOOK_AT_THE_VALUES}` : marker;
 };
 
 /**
@@ -1723,7 +1726,7 @@ export function heldResultText(
     handover,
     operationId: artifact.operationId,
     label: storedLabel(artifact.operationId),
-    note: resultNote(context, handover, artifact),
+    note: resultNote(context, handover, artifact, stored.value),
   }).text;
 }
 
@@ -1804,7 +1807,7 @@ export function readResultTool(
     // Evidence is verified against the run that reports, so only a result of its own can be cited. An answer in text
     // may point at any result of the conversation.
     ...(found.runId === context.runId || context.answersInText === true
-      ? { note: resultNote(context, handover, artifact, found.runId !== context.runId) }
+      ? { note: resultNote(context, handover, artifact, stored.value, found.runId !== context.runId) }
       : {}),
     ...(request.rows === undefined ? {} : { rows: request.rows }),
     ...(columns === undefined ? {} : { columns: [...new Set(columns.flatMap(({ column }) => column ?? []))] }),
@@ -2660,7 +2663,7 @@ export async function runAuditedAgentCall(
   // changes hands, and it is where the model needs the form: the live runs that failed were HOLDING the id and still
   // never produced the object, so naming an id is demonstrably not the same as saying how to cite it. The name is the
   // server's own, so nothing untrusted is spliced into this sentence.
-  const note = resultNote(context, handover, artifact);
+  const note = resultNote(context, handover, artifact, result);
   // A catalog read's rows go to the server alone, so they are not rendered into a text of up to 16 MiB nobody reads.
   if (forServer) return { kind: "completed", artifact, modelText: note };
   const { text, rowsShown } = resultText(context, result, {
@@ -3802,8 +3805,9 @@ function topLevelListing(
 /**
  * One server-composed statement, taken as part of a run's grounding.
  *
- * The narrow companion to `readCatalogForGrounding`, for the one composed statement
- * that is not a catalog KIND: an embedded engine's statistics table availability probe, which has
+ * The narrow companion to `readCatalogForGrounding`, for the two composed statements
+ * that are not a catalog KIND: the reading of column values (`column-values.ts`), whose rows go to the
+ * server and which asks for `"catalog"` limits, and an embedded engine's statistics table availability probe, which has
  * to be its own statement because that engine resolves table names at prepare time (see
  * `composeStatisticsAvailabilityProbe`). The caller composes it — this layer neither
  * accepts nor builds SQL from anything a model wrote — and the statement guard,
@@ -3812,12 +3816,14 @@ function topLevelListing(
 export async function readStatementForGrounding(
   context: AgentToolContext,
   request: { readonly sql: string; readonly label: string },
+  resultLimits?: AgentResultLimits,
 ): Promise<AgentToolOutcome> {
   return executeAgentOperation(context, {
     operationId: "sql.query.read",
     sql: request.sql,
     label: request.label,
     grounding: true,
+    ...(resultLimits === undefined ? {} : { resultLimits }),
   });
 }
 
@@ -4907,6 +4913,7 @@ export async function profileTableTool(
  * @param inventory What the drive shows the model of its schema; the tools are offered only where it holds an object
  *   (`offeredTools`).
  * @param share The most tokens the answer may take.
+ * @param values The values of columns this drive read, which `describe_tables` shows.
  */
 export function schemaToolAnswer(
   context: AgentToolContext,
@@ -4914,6 +4921,7 @@ export function schemaToolAnswer(
   name: AgentSchemaToolName,
   input: unknown,
   share: number,
+  values?: AgentColumnValues,
 ): ({ readonly kind: "answered" } & SchemaToolAnswer) | AgentToolUnavailable {
   if (context.mode !== "agent") return unavailable("MODE_HAS_NO_TOOLS");
   if (inventory === null) throw new Error(`agent tool layer: ${name} was called in a run that captured no inventory`);
@@ -4925,7 +4933,10 @@ export function schemaToolAnswer(
   }
   const parsed = parseToolInput(describeTablesInput, input);
   if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
-  return { kind: "answered", ...describeTables(inventory, parsed.value, options) };
+  return {
+    kind: "answered",
+    ...describeTables(inventory, parsed.value, { ...options, ...(values === undefined ? {} : { values }) }),
+  };
 }
 
 /**

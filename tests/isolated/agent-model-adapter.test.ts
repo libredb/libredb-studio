@@ -30,6 +30,11 @@ import {
   OVERFLOW_ANSWERS,
   type OverflowAnswer,
 } from "../fixtures/llm/context-overflow";
+import {
+  GOOGLE_COMPATIBLE_KEY_REFUSED,
+  GOOGLE_KEY_REFUSED,
+  GOOGLE_KEY_REFUSED_STATUS,
+} from "../fixtures/llm/refused-key";
 
 /**
  * T4's bar in one sentence: the agent's model instances are built from the
@@ -291,6 +296,32 @@ describe("createAgentModel reads the existing LLM settings surface", () => {
 
     expect(request.url).toBe("https://api.openai.com/v1/responses");
     expect(request.headers.authorization).toBe("Bearer sk-configured");
+  });
+
+  test("a configuration that is resolved already is taken as it is, and no setting is read again", async () => {
+    process.env.LLM_PROVIDER = "openai";
+    process.env.LLM_API_KEY = "sk-from-env";
+    process.env.LLM_MODEL_EFFORT = "low";
+    const recording = recordingFetch(chatCompletion({ role: "assistant", content: "pong" }));
+    // No key: an override would leave the one of the environment in its place.
+    const resolved: LLMConfig = { provider: "custom", model: "mixtral", apiUrl: "https://llm.internal/v1" };
+
+    const read = await recordEnvReads(async () => {
+      const { model } = await createAgentModel({ resolved, fetch: recording.fetch });
+      await generateText({ model, prompt: "ping", maxRetries: 0 });
+    });
+
+    expect([...read].filter((key) => key.startsWith("LLM_"))).toEqual([]);
+    expect(recording.requests[0]?.url).toBe("https://llm.internal/v1/chat/completions");
+    expect(recording.requests[0]?.headers.authorization).toBeUndefined();
+    expect(recording.requests[0]?.body.model).toBe("mixtral");
+  });
+
+  test("the model carries the address it is asked at, and none where the configuration resolves to none", async () => {
+    const resolved: LLMConfig = { provider: "custom", model: "mixtral", apiUrl: "https://llm.internal/v1" };
+    expect((await createAgentModel({ resolved })).apiUrl).toBe("https://llm.internal/v1");
+    const gemini = await createAgentModel({ config: { provider: "gemini", apiKey: randomUUID() } });
+    expect("apiUrl" in gemini).toBe(false);
   });
 
   test("defaults to Gemini — the repository's default provider — and calls Google's endpoint", async () => {
@@ -796,6 +827,63 @@ describe("a request larger than the model's window, through the real adapter ove
       if (refusal.status === 500) expect(isRetryableError(mapped)).toBe(true);
     },
   );
+});
+
+describe("Google's answer to a key it does not know, through the real adapter over HTTP", () => {
+  // Every kind meets it: a proxy in front of Google is configured as `custom`.
+  const kinds = ["gemini", "custom", "ollama", "openai"] as const;
+
+  test.each(kinds)("%s: the answer to the request is a refused key, with what the server said", async (kind) => {
+    const failure = await streamedFailure(kind, () => jsonResponse(GOOGLE_KEY_REFUSED, GOOGLE_KEY_REFUSED_STATUS));
+    const mapped = mapAgentModelError(failure, kind);
+
+    expect(mapped).toBeInstanceOf(LLMAuthError);
+    expect(mapped.provider).toBe(kind);
+    expect(mapped.stated).toEqual({
+      status: GOOGLE_KEY_REFUSED_STATUS,
+      code: "INVALID_ARGUMENT",
+      message: GOOGLE_KEY_REFUSED.error.message,
+    });
+    expect(isRetryableError(mapped)).toBe(false);
+  });
+
+  test("the same body in an array, as Google's compatible endpoint wraps its errors", async () => {
+    const failure = await streamedFailure("custom", () => jsonResponse([GOOGLE_KEY_REFUSED], 400));
+
+    expect(mapAgentModelError(failure, "custom")).toBeInstanceOf(LLMAuthError);
+  });
+
+  test("with status 429 it stays a rate limit", async () => {
+    const failure = await streamedFailure("gemini", () => jsonResponse(GOOGLE_KEY_REFUSED, 429));
+
+    expect(mapAgentModelError(failure, "gemini")).toBeInstanceOf(LLMRateLimitError);
+  });
+
+  test("an error frame inside a stream", async () => {
+    const failure = await streamedFailure("gemini", () => eventStream(GOOGLE_KEY_REFUSED));
+
+    expect(mapAgentModelError(failure, "gemini")).toBeInstanceOf(LLMAuthError);
+  });
+
+  test("a frame the SDK's schema refused, which keeps the body as its value", async () => {
+    // The compatible schema takes a text or a number as `code`, so a list there is a frame it cannot read.
+    const frame = { error: { ...GOOGLE_KEY_REFUSED.error, code: [400] } };
+    const failure = await streamedFailure("custom", () => eventStream(frame));
+
+    expect((failure as { value?: unknown }).value).toEqual(frame);
+    expect(mapAgentModelError(failure, "custom")).toBeInstanceOf(LLMAuthError);
+  });
+
+  test.each([
+    ["the sentence without the reason", GOOGLE_COMPATIBLE_KEY_REFUSED],
+    ["another reason", { error: { message: "Bad field.", details: [{ reason: "BAD_FIELD" }, null, "x"] } }],
+    ["details that are no list", { error: { message: "Bad field.", details: { reason: "API_KEY_INVALID" } } }],
+    ["the reason only inside the sentence", { error: { message: "API_KEY_INVALID" } }],
+  ])("a 400 with %s stays a stream error", async (_, body) => {
+    const failure = await streamedFailure("custom", () => jsonResponse(body, 400));
+
+    expect(mapAgentModelError(failure, "custom")).toBeInstanceOf(LLMStreamError);
+  });
 });
 
 // ─── the openai kind speaks the Responses API, statelessly ──────────────────

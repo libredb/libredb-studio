@@ -45,6 +45,8 @@ export interface UserPayload {
    * compared with that account's current value on every request. Env and OIDC sessions omit it.
    */
   sessionVersion?: number;
+  /** When the person signed in, in whole seconds: a session issued again without a sign-in keeps it, unlike `iat`. */
+  signedInAt?: number;
   /**
    * The ID token's `sub`, set only on sessions the OIDC callback mints; password, passkey and
    * launch sessions omit it. A private name, because the registered `sub` already holds the
@@ -76,9 +78,16 @@ export interface UserPayload {
   claimRoles?: string[];
 }
 
-export async function signJWT(payload: UserPayload, lifetimeSeconds = sessionTtlSeconds()) {
-  // One clock reading for both claims, so exp minus iat is exactly the lifetime.
-  const issuedAt = Math.floor(Date.now() / 1000);
+function nowSeconds(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+/** One clock reading, `issuedAt`, sets both `iat` and `exp`, so exp minus iat is exactly the lifetime. */
+export async function signJWT(
+  payload: UserPayload,
+  lifetimeSeconds = sessionTtlSeconds(),
+  issuedAt: number = nowSeconds(),
+) {
   return await new SignJWT({ ...payload })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt(issuedAt)
@@ -289,25 +298,9 @@ function retryMarkerCookie(): Promise<CookieScope> {
   return studioCookie(ACCESS_REVIEW_RETRY_COOKIE, getBasePath() || "/");
 }
 
-export async function login(
-  role: Role,
-  username?: string,
-  sessionVersion?: number,
-  identity?: { subject: string; issuer: string; sessionHandle?: string; ownerRule?: typeof OWNER_RULE },
-  claimRoles?: string[],
-  lifetimeSeconds?: number,
-) {
-  // Only the OIDC and OpenShift callbacks pass an identity, so every other sign-in signs exactly the claims it did
-  // before; only the OpenShift callback passes a session handle and a lifetime (the token's expiry caps it).
-  const idp = identity ? { idpSubject: identity.subject, idpIssuer: identity.issuer } : {};
-  const handle = identity?.sessionHandle === undefined ? {} : { sessionHandle: identity.sessionHandle };
-  const rule = identity?.ownerRule === undefined ? {} : { ownerRule: identity.ownerRule };
-  const claims = claimRoles && claimRoles.length > 0 ? { claimRoles } : {};
-  const lifetime = lifetimeSeconds ?? sessionTtlSeconds();
-  const token = await signJWT(
-    { role, username: username || role, sessionVersion, ...idp, ...handle, ...rule, ...claims },
-    lifetime,
-  );
+/** Signs the session and sets its cookie, both for `lifetime` seconds from `issuedAt`. */
+async function issueSession(payload: UserPayload, lifetime: number, issuedAt: number): Promise<void> {
+  const token = await signJWT(payload, lifetime, issuedAt);
   const cookieStore = await cookies();
   const scope = await sessionCookie();
   cookieStore.set(scope.name, token, {
@@ -322,6 +315,45 @@ export async function login(
     path: scope.path,
   });
   deletePlainSessionCookie(cookieStore, scope);
+}
+
+/** Issues the session of someone who has just signed in. After any other event the session is renewed (renewSession). */
+export async function login(
+  role: Role,
+  username?: string,
+  sessionVersion?: number,
+  identity?: { subject: string; issuer: string; sessionHandle?: string; ownerRule?: typeof OWNER_RULE },
+  claimRoles?: string[],
+  lifetimeSeconds?: number,
+) {
+  // Only the OIDC and OpenShift callbacks pass an identity, so every other sign-in signs none of its claims; only the
+  // OpenShift callback passes a session handle and a lifetime (the token's expiry caps it).
+  const idp = identity ? { idpSubject: identity.subject, idpIssuer: identity.issuer } : {};
+  const handle = identity?.sessionHandle === undefined ? {} : { sessionHandle: identity.sessionHandle };
+  const rule = identity?.ownerRule === undefined ? {} : { ownerRule: identity.ownerRule };
+  const claims = claimRoles && claimRoles.length > 0 ? { claimRoles } : {};
+  const lifetime = lifetimeSeconds ?? sessionTtlSeconds();
+  const signedInAt = nowSeconds();
+  await issueSession(
+    { role, username: username || role, sessionVersion, signedInAt, ...idp, ...handle, ...rule, ...claims },
+    lifetime,
+    signedInAt,
+  );
+}
+
+/**
+ * Issues the caller's own session again after a change of their account ended the others. That is no sign-in, so the
+ * new session keeps the time of the sign-in, when the old one names it, and the old one's end.
+ */
+export async function renewSession(
+  session: UserPayload & { readonly exp?: number },
+  role: Role,
+  sessionVersion: number,
+): Promise<void> {
+  const { username, signedInAt, exp } = session;
+  if (typeof exp !== "number") throw new Error("The session carries no end, so it cannot be issued again");
+  const issuedAt = nowSeconds();
+  await issueSession({ role, username, sessionVersion, signedInAt }, exp - issuedAt, issuedAt);
 }
 
 export async function logout() {

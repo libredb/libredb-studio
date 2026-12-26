@@ -13,6 +13,7 @@ import { emitAuditEvent, MAX_AUDIT_FIELD_LENGTH, type AuditReason } from "@/lib/
 import { governanceEnabled } from "@/lib/governance/config";
 import { accessReviewEnabled } from "@/lib/kubernetes-access/config";
 import { logger } from "@/lib/logger";
+import { settingsUpToDate } from "@/lib/settings/values";
 import { claimTotpStep, verifyTotp } from "@/lib/totp";
 
 const ROUTE = "POST /api/auth/login";
@@ -33,6 +34,7 @@ const PASSWORD_LOGIN_DISABLED_MESSAGE =
   "Password sign-in is disabled: this server signs in through the identity provider only";
 
 export async function POST(request: NextRequest) {
+  await settingsUpToDate();
   const ip = clientAddress(request);
   const clientKey = ip;
 

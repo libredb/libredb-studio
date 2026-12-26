@@ -14,7 +14,7 @@ import {
   serverSaid,
 } from "./failure-copy";
 import { Fold } from "./Fold";
-import type { AgentTurnFact, AgentTurnFailure } from "./turn";
+import type { AgentTurnFact, AgentTurnFailure } from "./turn-types";
 
 /**
  * What the server knows and the model's text does not say. Set apart from that text by a mark and a smaller size, and

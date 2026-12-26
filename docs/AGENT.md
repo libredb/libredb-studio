@@ -11,8 +11,8 @@ The *ledger* is where each run is recorded while it works.
 
 ## Turning it on
 
-There is no switch to turn the agent on.
-Studio derives it from two facts at run time: a model is configured through the `LLM_*` variables (see [llms/setup.md](./llms/setup.md)), and the run ledger has a writable directory.
+Nobody has to switch the agent on.
+Studio derives it from two facts at run time: a model is configured, on **Admin, Settings** or through the `LLM_*` variables (see [llms/setup.md](./llms/setup.md)), and the run ledger has a writable directory.
 Configuring a model is the opt-in.
 
 `LIBREDB_AGENT_ENABLED` is the off-switch.
@@ -20,7 +20,13 @@ Configuring a model is the opt-in.
 `true`, `on` or `1` are accepted and mean the default, which cannot conjure a model.
 Any other value is logged as a warning and ignored.
 
-Three settings hold the agent off whatever else is set, because a run cannot yet carry what each of them needs:
+With server storage, an administrator changes four settings on **Admin, Settings**, under **Agent**, without a restart: the agent's switch, AI on users' connections, the conversation context and the model call timeout, which is how long Studio waits for one answer of the model.
+The first line of the card says whether the agent runs or what is in its way.
+Before a save, the card says what turning the agent off does, and what turning AI on users' connections on or off does.
+A variable in the environment wins and locks its field.
+People who have Studio open see the agent come or go after they load the page again.
+
+Three settings hold the agent off whatever else is set, and the switch for users' connections with it, because a run cannot yet carry what each of them needs:
 
 - `GOVERNANCE_SOURCE` set (governance mode, see [GOVERNANCE.md](./GOVERNANCE.md)).
 - `KUBERNETES_ACCESS_REVIEW` on.
@@ -39,12 +45,35 @@ The reasons, one per operator action:
 | --- | --- |
 | `GOVERNANCE_HOLD` | Governance mode is on; the agent does not run under it. |
 | `ACCESS_REVIEW_HOLD` | The Kubernetes access review or a sign-in mode other than `local` or `oidc` is on. |
-| `OPERATOR_DISABLED` | `LIBREDB_AGENT_ENABLED` is negative, or the runtime setting `agent.enabled` is false. |
+| `OPERATOR_DISABLED` | `LIBREDB_AGENT_ENABLED` is negative, in the environment or as a stored setting, or the runtime setting `agent.enabled` is false. |
 | `NO_MODEL_CONFIGURED` | No valid `LLM_*` configuration; the detail names the problem. |
+| `SETTINGS_UNKNOWN` | Studio does not know the stored value of `LIBREDB_AGENT_ENABLED` or of a setting of the model; the detail names the setting and what to do. |
 | `LEDGER_UNAVAILABLE` | The ledger directory cannot be created or written; point `WORKFLOW_LOCAL_DATA_DIR` at a writable one. |
 | `LEDGER_INCOMPATIBLE` | The ledger already there was written by a release this one cannot read; move it aside. |
 | `UNSANCTIONED_WORLD_TARGET` | `WORKFLOW_TARGET_WORLD` has a value outside the two accepted ones. |
 | `IMPLICIT_HOSTED_WORLD` | `VERCEL_DEPLOYMENT_ID` is set and `WORKFLOW_TARGET_WORLD` is not. |
+
+### When the agent is off or a setting is not known
+
+While the reason is `SETTINGS_UNKNOWN`, no question begins, and the agent's routes answer 503 with the sentence of the setting, so an open conversation stays in the panel.
+A question that is being answered goes on with the configuration it began with.
+A question that was accepted and not begun ends as failed with the reason `internal`, and the server log names the setting.
+
+While the agent is switched off, held off or without a model, its routes answer 404 with the code `AGENT_OFF`, or `LLM_UNCONFIGURED` where no model is set up.
+The panel then says that the agent is switched off, or that no model is set up, and keeps the conversation.
+The conversations are listed again once the agent is on.
+**Stop** works in all of these states; only under a hold is it off too.
+
+Two switches also end a question that is being answered: `LIBREDB_AGENT_ENABLED`, and `LIBREDB_AI_ON_USER_CONNECTIONS` for a question on a connection the user keeps on the server.
+Studio asks them before each request to the model and before each session a run opens on its connection, so a running statement ends first.
+A question that was accepted and not begun ends the same way.
+The run is recorded as failed, with the `stopReason` `agent-switched-off` or `own-connections-switched-off`, and the panel says which one it was.
+Another server on the same store learns of a change at its next look at the settings, which it takes at most every 5 seconds.
+
+A run nobody drives any more, because its process died, is taken over by the resume sweep.
+The sweep has the stored settings checked while a setting is not known, and before it drives a run it has found.
+It leaves the run for a later pass while the agent is off, and a run on a user's own connection also while the switch for those is not known.
+A server that nobody uses and that knows the agent to be off learns only with its next request that the agent was switched on again.
 
 ## The context window
 
@@ -55,14 +84,15 @@ A number from a catalogue does not change, so that one is read once and kept unt
 | Basis | Who stated it |
 | --- | --- |
 | `served` | The running server: llama.cpp, vLLM, SGLang, Ollama or LM Studio says what it runs the model with. |
-| `declared` | A catalogue says what the model accepts: a hosted provider's model list, Gemini, or Studio's own list for OpenAI's endpoint. |
+| `declared` | A catalogue says what the model accepts: a hosted provider's model list, Gemini, Ollama Cloud, or Studio's own list for OpenAI's endpoint. |
 | `setting` | `LLM_CONTEXT_WINDOW`. |
 | `assumed` | Nobody. Studio works with 32,768 tokens and says so. |
 
 `LLM_CONTEXT_WINDOW` lowers a served window and never raises it, because the server would refuse or cut what is longer.
 Over a declared window it decides in both directions.
 A value that is not a whole number above zero keeps the agent off, with the reason `NO_MODEL_CONFIGURED`.
-The length a model was trained for is never used, because it does not say what the server gives.
+The length a model was trained for is not used, because it does not say what the server gives.
+Only Ollama Cloud's is, because it serves each model with all of it.
 
 The size of the window decides what Studio does (`src/lib/agent/context/window/ranges.ts`):
 
@@ -113,8 +143,10 @@ What changes least stands first, so that a model server can reuse what it comput
 4. The tables chosen for this question, with their columns.
 5. What Studio read beside the schema, such as row estimates.
 6. What the person attached, one message each.
-7. The question.
+7. The question, and behind it the day it was asked on.
 8. The steps of this question.
+
+The day is read in the time zone of the Studio server, which is UTC in the images unless `TZ` is set, so around midnight the person or the database can be on another day.
 
 Within one question a request only grows at its end, until it passes the size where shortening starts.
 One change comes earlier: when a run is left with only the tools that finish it and `read_result`, its list of tools is another one, so the server reads that request from its beginning again.
@@ -133,6 +165,7 @@ The question and its attachments are never shortened, and no model writes a summ
 The size of a request is what the server reported for the last step and an estimate of what came after it.
 What the server reports also corrects the estimate, by a factor between 0.7 and 1.5.
 On a server that cuts without an error, each request also states how long the reply may be, so that a long reply does not push out the beginning.
+That is at most 32,768 tokens, with the model's thinking in it.
 
 A server can still refuse a request as too large.
 Studio then sends one smaller request, and never the same one again.
@@ -165,12 +198,19 @@ A table is one line: `orders(id int8 pk, customer_id int8 > customers.id, placed
 `pk` is the primary key, and `>` points to the column a foreign key refers to.
 Notes before the first name say what could not be read and what was inferred from samples.
 
+Where the connection allows it, a question asked with **Can read data** also shows the values of text columns that hold few: `state text in ('closed', 'opened')`.
+Studio reads them from the engine's statistics with one more statement and scans no table for them, so a new or a rare value can be missing, and the text says so.
+A column that a masking rule names shows none ([AGENT_DATA_FLOW.md](AGENT_DATA_FLOW.md#what-a-run-sends) has the rules).
+If every table fits only without the values, none are shown.
+Where the tables are chosen by the question, their lines show the values, so fewer tables can be described: about a fifth fewer with one or two short lists for a table, far fewer with long ones; every name stays in the list, and `describe_tables` answers any of them.
+When the values cannot be read, the question goes on without them and the steps under the answer say so.
+
 With **Can read data** the model can look up the rest, wherever the schema holds at least one object:
 
 | Tool | What it answers |
 | --- | --- |
 | `search_schema` | Up to 20 tables that match the given words, the best match first, with the names of their columns. |
-| `describe_tables` | Up to 20 tables by name, with columns, keys and indexes, or the nearest names where one does not exist. |
+| `describe_tables` | Up to 20 tables by name, with columns, keys and indexes, and the values of columns where the schema may show them, or the nearest names where one does not exist. |
 
 Both read the schema Studio already holds, so they send nothing to the database and spend no statement.
 Where that schema is not complete, they say so and do not call a table missing.
@@ -235,7 +275,8 @@ A connection kept only in the browser cannot be rebuilt on the server, and the p
 Where an engine's grant requires it, the connection carries a read credential of its own (`agentUser` and `agentPassword`); see [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md#an-agent-credential).
 
 A user's own stored connection is opened by the id `own:<id>`, from the signed-in user's own storage row only.
-It needs `LIBREDB_AI_ON_USER_CONNECTIONS=true`, `STORAGE_PROVIDER` set to `sqlite` or `postgres`, custom connections on and none of the three holds above; the panel names each condition that is not met.
+It needs `LIBREDB_AI_ON_USER_CONNECTIONS` on, in the environment or on **Admin, Settings**, `STORAGE_PROVIDER` set to `sqlite` or `postgres`, custom connections on and none of the three holds above; the panel names each condition that is not met.
+Where Studio does not know the stored value of that switch, the agent stays off such connections, and the panel says that instead.
 The switch only adds reach: the agent still needs a model.
 In the standalone app the user sets the connection's agent credential in the connection dialog's AI access panel, where the panel checks it against the engine's form as the server does.
 Before a question on such a connection is sent, the browser's pending changes are pushed, and the question goes only once the server took them.
@@ -318,13 +359,14 @@ Each result of a statement that has rows tells the model that the person sees th
 Only one of more than ten rows also tells it that the person sees all of them, to call them "the rows below" and not to write them out, so the values of a short result stay in the answer.
 The model hears of the marker from the second result of its run on, and at every result of an earlier question it looks at, and is asked to write it alone on the last line of the answer.
 With one result of its own there is nothing to choose, and that result opens anyway.
+A result that holds nothing, no row or one row of only zeros, nulls and falses, asks the model to look at the values of the column before it says that there is none, because the column can hold another word than the one the query compared it with.
 The last row of a read that was shown in part is counted as if it followed the first ones, so after a further read the number of rows the model was shown can be off by one.
 What `read_result` showed is not on the ledger, so after a restart the number of rows the model was shown can be too low, and an earlier result opens only by its name.
 A marker inside a fenced block or inline code, or straight after a letter as in `arr[r3]`, is a part of a query and stays.
 A number in the text is not checked against the rows.
 
 An empty turn is asked for the answer twice.
-A turn that only announces a call, one that writes out a read query before anything was read, and one that is only JSON are asked about once each, whatever else the run was asked.
+A turn that only announces a call, one that writes out a read query before anything was read, and one that is only JSON or a pair of brackets, such as `[2026-11-01]` where the name of a result belongs, are asked about once each, whatever else the run was asked.
 A query written for a question with text of the editor or a failed query attached is the answer, and is not asked about.
 A text that ends in a fenced block of nothing but the arguments of a tool its request offered announces a call too, unless the words before it end with a question.
 Each is the answer when it comes again, except a reply that is nothing but such arguments: that is a call no tool was named for, and the run ends as not answered.
@@ -360,13 +402,17 @@ A drive may try to repair 3 statements that failed at the database; a policy ref
 The model turns and the repairs are counted per drive, so a resumed run counts both again; the statement count, the database time and the wall clock cover the whole run.
 An objective is at most 4,000 characters.
 
-One model call may take `AGENT_MODEL_TURN_TIMEOUT_MS`, 90 seconds by default.
+One model call may take `AGENT_MODEL_TURN_TIMEOUT_MS`, 90 seconds by default and also while its stored value is not known.
 Raise it for a local model; a value that is not a positive whole number is ignored, and the value is capped below half the smallest workflow deadline.
+A model's own `turnTimeoutMs` ([llms/model-tuning.md](./llms/model-tuning.md)) wins over it, and a question under way keeps the value it began with.
 `AGENT_MODEL_TUNING_PATH` points at a JSON file of per-model settings that replaces Studio's measured entry for each model it names; [llms/model-tuning.md](./llms/model-tuning.md) has the format.
 A missing or invalid file is ignored, and `GET /api/agent/config` tells an admin which happened.
 
 A model request that breaks in transport is sent again, at most twice in a drive.
 A request the model server refuses for its size is followed by [one smaller request](#how-a-request-is-built), and the two are one turn.
+A reply whose last 4,000 characters hold nothing new, every 40 of them stood in it before, is stopped, and the model is asked again.
+It is told why, unless it is being asked for its answer anyway.
+That happens once in a drive, in agent mode, and only while a turn and the time for it are left; what the model writes then is taken as it comes.
 A reply that is cut at the output limit is answered with one request to go on where the model reads; a cut plan ends the run as failed with the reason `model-output-limit`, and its text is kept but never read as a plan.
 
 On an engine that bills every read, a run may spend at most 10,000 billed reads across its drives.
@@ -422,6 +468,7 @@ The earlier answers are text whatever tool recorded them, so a run that files a 
 Its report cites only what this question read: a citation of an earlier result is refused, and the refusal says to leave the repeated claims out or to run that query again.
 
 `LIBREDB_AGENT_THREAD_CONTEXT=false` sends no earlier question to the model, and the panel says so.
+It is the same while Studio does not know the stored value of that setting.
 Where the earlier questions cannot be handed over, because of that setting or because the connection was pointed at another database since, the question is asked in the same conversation without them and `thread.declined` says why.
 
 ### One question at a time
@@ -454,6 +501,7 @@ The routes and the panel read the ledger, not process memory, so a run started b
 
 `WORKFLOW_LOCAL_DATA_DIR` defaults to `.workflow-data` under the working directory.
 The container image sets it to `/app/data/workflow`, `docker-compose.yml` restates it, and the npx launcher uses `~/.libredb-studio/workflow-data`.
+The Linux packages, Homebrew, the snap, the Windows packages and the desktop app use `workflow-data` in the directory of `STORAGE_SQLITE_PATH`, with PostgreSQL storage too.
 With OIDC sign-in a run and the history belong to the identity provider's subject, not to the display name ([OIDC.md](./OIDC.md#session-identity)).
 The run history lists each user's 50 newest finished conversations; older ones leave the listing, not the ledger.
 A question is written to the user's history index when it is asked and again when it ends, so `GET /api/agent/conversations` shows one that is still being answered.
@@ -506,6 +554,8 @@ Every route needs a signed-in session.
 `DELETE /api/agent/runs/<runId>` writes the wish to stop on the run's ledger, and from then on the run ends as `cancelled`, also when an answer, a report or a failure arrives after it.
 What it had read and said until then stays.
 
+It works also while the agent is off or a setting is not known ([when the agent is off](#when-the-agent-is-off-or-a-setting-is-not-known)).
+
 Where the process that is asked also drives the run, the model call under way is aborted at once, and nothing the model asked for in it is done (`src/lib/agent/run-stops.ts`).
 A drive in another process reads the wish between two turns and before each database step, so there a model call goes on until it is answered or its time is over.
 The run then waits in the background for a statement the database is already running, for at most the 10 seconds a statement has, and for a model that is being loaded into its server's memory before the first turn.
@@ -543,7 +593,7 @@ Where the end holds an escape or a control character, which can hide a part of a
 A turn that did not end by itself, because it was stopped, broke, ran out of time or reached its length limit, can have been cut inside a secret: what is held back of it is neither shown nor recorded.
 When a turn's text holds a secret, Studio's sentence takes the place of the rest of that turn's text.
 
-The same stream holds the notes on the work, each with its time (`AgentRunNote` in `src/lib/agent/types.ts`): a look into the schema (`schema-looked-up`), what the model wrote before a tool call (`text-before-call`) and that older messages are sent short from here on (`request-shortened`).
+The same stream holds the notes on the work, each with its time (`AgentRunNote` in `src/lib/agent/types.ts`): a look into the schema (`schema-looked-up`), what the model wrote before a tool call (`text-before-call`), that older messages are sent short from here on (`request-shortened`) and that a run that went on could not read the values of columns again (`column-values-unread`).
 They are no ledger events, because an older release refuses a ledger with a kind it does not know, and none of them reaches the model or counts as evidence.
 A note stands after a step that ended at that very time (`tool-completed`, `tool-refused`), and before every other entry of that time and every entry of a later one.
 
@@ -589,8 +639,8 @@ What a user lost:
 | --- | --- | --- |
 | `LIBREDB_AGENT_ENABLED` | derived | The off-switch. |
 | `LIBREDB_AGENT_THREAD_CONTEXT` | on | Whether the model is sent the earlier questions of a conversation. |
-| `LLM_CONTEXT_WINDOW` | what the server states | How many tokens the agent may count on. |
-| `AGENT_MODEL_TURN_TIMEOUT_MS` | 90000 | How long one model call may take. |
+| `LLM_CONTEXT_WINDOW` | what the server states | How many tokens the agent may count on; also a field on **Admin, Settings**. |
+| `AGENT_MODEL_TURN_TIMEOUT_MS` | 90000 | The model call timeout: how long one model call may take. |
 | `AGENT_MODEL_TUNING_PATH` | none | A per-model settings file. |
 | `WORKFLOW_TARGET_WORLD` | `local` | The ledger backend. |
 | `WORKFLOW_LOCAL_DATA_DIR` | `.workflow-data` | Where the `local` backend writes. |
@@ -600,6 +650,7 @@ What a user lost:
 | `LIBREDB_AGENT_STALE_RUN_AFTER_MS` | derived | How old a running run must be before the sweep claims it. |
 | `LIBREDB_AI_ON_USER_CONNECTIONS` | off | Whether a run may read a connection a user keeps in server storage. |
 
-`LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `LLM_CONTEXT_WINDOW`, `AGENT_MODEL_TURN_TIMEOUT_MS`, `VERCEL_DEPLOYMENT_ID`, `LIBREDB_AGENT_STALE_RUN_AFTER_MS` and `LIBREDB_AI_ON_USER_CONNECTIONS` are read on each use.
+`LIBREDB_AGENT_ENABLED`, `LIBREDB_AGENT_THREAD_CONTEXT`, `AGENT_MODEL_TURN_TIMEOUT_MS` and `LIBREDB_AI_ON_USER_CONNECTIONS` are read from the environment first, then from the settings saved on **Admin, Settings** ([STORAGE.md](STORAGE.md#the-settings-tables)).
+They are read on each use, as `LLM_CONTEXT_WINDOW`, `VERCEL_DEPLOYMENT_ID` and `LIBREDB_AGENT_STALE_RUN_AFTER_MS` are.
 `WORKFLOW_TARGET_WORLD`, `WORKFLOW_LOCAL_DATA_DIR`, `AGENT_MODEL_TUNING_PATH` and `LIBREDB_AGENT_RESUME_SWEEP_INTERVAL_MS` take effect at the next start: the workflow runtime builds its backend once per process from `WORKFLOW_TARGET_WORLD` and `WORKFLOW_LOCAL_DATA_DIR`, the tuning file is read once, and the sweep's interval is set when the server starts.
 Each variable is described with an example in `.env.example`.

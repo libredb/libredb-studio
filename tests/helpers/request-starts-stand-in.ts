@@ -6,8 +6,8 @@
  * Node.js and on Bun by tests/unit/lib/shutdown-drain-runtimes.test.ts. The source counts subscriptions and
  * unsubscriptions and hands each published message to every handler still subscribed, synchronously, as Node.js does.
  * The server records each `close` and `closeIdleConnections` call; the response is an EventEmitter whose `end()` emits
- * `close` once, as a finished response does, and whose `abort()` emits it too, as a response whose client went away
- * does. It records each header set on it and drops each one removed, and `sendHeaders()` marks its headers sent, after
+ * `finish` and `close` once, as a finished response does, and whose `abort()` emits `close` alone, as a response whose
+ * client went away does. It records each header set on it and drops each one removed, and `sendHeaders()` marks its headers sent, after
  * which `setHeader()` and `removeHeader()` throw, as Node.js's do. A message names a socket, a plain object that stands
  * for one connection.
  */
@@ -72,9 +72,9 @@ export function standInServer(): StandInServer {
 }
 
 export interface StandInResponse extends EventEmitter {
-  /** Ends the response as a finished one does: emits `close` once. */
+  /** Ends the response as a finished one does: emits `finish` and `close` once. */
   end(): void;
-  /** Ends the response as one whose client went away does: emits `close` once. */
+  /** Ends the response as one whose client went away does: emits `close` once, and no `finish`. */
   abort(): void;
   /** Whether its headers have gone out. */
   headersSent: boolean;
@@ -92,15 +92,16 @@ export interface StandInResponse extends EventEmitter {
 export function standInResponse(): StandInResponse {
   const response = new EventEmitter() as StandInResponse;
   let closed = false;
-  const close = () => {
+  const close = (finished: boolean) => {
     if (closed) return;
     closed = true;
+    if (finished) response.emit("finish");
     response.emit("close");
   };
   const headers: Record<string, string> = {};
   Object.assign(response, {
-    end: close,
-    abort: close,
+    end: () => close(true),
+    abort: () => close(false),
     headersSent: false,
     headers,
     setHeader(name: string, value: string) {

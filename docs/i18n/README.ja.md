@@ -50,6 +50,7 @@ LibreDB StudioはPostgreSQLプロジェクトに掲載されているほか、Or
 - エンジンが対応していれば、ER図、マイグレーションDDL付きのスキーマ差分、スナップショットタイムラインも使えます。
 - 自分の言葉で質問できるデータベースエージェントが、読み取り専用のクエリを実行し、読み取った行を文章の下に示して答え、新しいタブで開いて実行できるクエリを表示します。Gemini、OpenAI、Ollama、または任意のOpenAI互換モデルで動きます（[エージェントガイド](../AGENT_GUIDE.md)）。
 - 既定では無効のMCPサーバを通じて、自分のAIクライアントから、明示的に許可した接続のスキーマを読み、読み取り専用のクエリを実行できます（[MCP](../MCP.md)）。
+- データをサーバに保存する構成では、管理者がAIモデル、エージェント、MCP、レート制限、ファイルの上限をブラウザの設定ページから再起動なしで変更でき、環境変数で設定した値が優先されます（[管理](../FEATURES.md#administration)）。
 - 2要素認証コードとパスキーに対応したローカルアカウント、あるいはOpenID ConnectかOpenShiftによるシングルサインオンを利用でき、管理者とユーザーのロール、監査ログも備えています。
 - エンジンが対応していれば管理者向けの監視とメンテナンスができ、シード接続を使えば、チームは最初のログイン時から自分たちのデータベースを利用できます（[シード接続](../SEED_CONNECTIONS.md)）。
 
@@ -58,7 +59,7 @@ Studioでできることを領域ごとにすべてまとめたものは [docs/F
 ## クイックスタート
 
 ```bash
-docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 http://localhost:3000 を開き、初回起動時にターミナルに表示されるパスワードで `admin@libredb.org` としてログインします。
@@ -73,7 +74,7 @@ Dockerがなくても、Node.js 24以降があれば `npx @libredb/studio` で�
 
 | チャネル | コマンド |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx（Node.js 24以降） | `npx @libredb/studio` |
 | Homebrew（6.0.13以降） | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |

@@ -40,28 +40,31 @@ export function currentAppPath(): string {
  */
 export const SESSION_REQUIRED_CODE = "AUTH_REQUIRED";
 
-let sessionEndedHandler: (() => void) | null = null;
+const sessionEndedHandlers: (() => boolean | void)[] = [];
 
 /**
  * Registers what the page does when an API call reports that the session has ended, and returns
- * the function that removes it. Only the standalone app registers one (its root layout). An
- * application that embeds the published components and handles sign-in itself registers nothing,
- * and a 401 then reaches its own code untouched, as before.
+ * the function that removes it. The handler registered last is the one called: the standalone app
+ * registers one for every page (its root layout), and a page that holds typed text puts its own
+ * before it for as long as it does, which answers true: the page stays open. An application that
+ * embeds the published components and handles sign-in itself registers nothing, and a 401 then
+ * reaches its own code untouched, as before.
  */
-export function onSessionEnded(handler: () => void): () => void {
-  sessionEndedHandler = handler;
+export function onSessionEnded(handler: () => boolean | void): () => void {
+  sessionEndedHandlers.push(handler);
   return () => {
-    if (sessionEndedHandler === handler) sessionEndedHandler = null;
+    const at = sessionEndedHandlers.lastIndexOf(handler);
+    if (at !== -1) sessionEndedHandlers.splice(at, 1);
   };
 }
 
 /**
  * Reports that the session has ended, from a check that is not an appFetch answer (GET
- * /api/auth/me answering 401): the registered handler sends the tab to sign in. Nothing happens
- * without one.
+ * /api/auth/me answering 401): the registered handler sends the tab to sign in, or answers that the
+ * page stays, which this returns. Nothing happens without one.
  */
-export function reportSessionEnded(): void {
-  sessionEndedHandler?.();
+export function reportSessionEnded(): boolean {
+  return sessionEndedHandlers.at(-1)?.() === true;
 }
 
 /**
@@ -71,14 +74,14 @@ export function reportSessionEnded(): void {
  * and never throws: a body that is not JSON is simply not that answer.
  */
 async function noticeSessionEnded(response: Response): Promise<void> {
-  if (response.status !== 401 || sessionEndedHandler === null) return;
+  if (response.status !== 401 || sessionEndedHandlers.length === 0) return;
   let body: unknown;
   try {
     body = await response.clone().json();
   } catch {
     return;
   }
-  if ((body as { code?: unknown } | null)?.code === SESSION_REQUIRED_CODE) sessionEndedHandler?.();
+  if ((body as { code?: unknown } | null)?.code === SESSION_REQUIRED_CODE) reportSessionEnded();
 }
 
 /**
@@ -118,10 +121,32 @@ function withWorkspaceOwner(path: string, init: [RequestInit?], owner: string | 
   return [{ ...init[0], headers }];
 }
 
+let leaveForOtherAccount: (() => void) | null = null;
+
 /**
- * The browser copy this tab claimed belongs to a different account than the one signed in now
- * (another tab signed in as someone else). The tab reloads, so the owner check runs again for the
- * account signed in now. Reads a clone and never throws, as noticeSessionEnded does.
+ * Registers how the page leaves when an API call reports that the browser copy is another
+ * account's now, in place of the plain reload, and returns the function that removes it.
+ */
+export function onWorkspaceOwnerMismatch(leave: () => void): () => void {
+  leaveForOtherAccount = leave;
+  return () => {
+    if (leaveForOtherAccount === leave) leaveForOtherAccount = null;
+  };
+}
+
+/**
+ * Leaves the page because the browser copy this tab claimed belongs to a different account than the
+ * one signed in now (another tab signed in as someone else): as the registered handler does, or by a
+ * reload, so the owner check runs again for the account signed in now.
+ */
+export function reportWorkspaceOwnerMismatch(): void {
+  if (leaveForOtherAccount === null) window.location.reload();
+  else leaveForOtherAccount();
+}
+
+/**
+ * Leaves the page (reportWorkspaceOwnerMismatch) when `response` names a different account than this
+ * tab's claim. Reads a clone and never throws, as noticeSessionEnded does.
  */
 async function noticeOwnerMismatch(response: Response, owner: string | null): Promise<void> {
   if (response.status !== 409 || owner === null) return;
@@ -131,7 +156,7 @@ async function noticeOwnerMismatch(response: Response, owner: string | null): Pr
   } catch {
     return;
   }
-  if ((body as { code?: unknown } | null)?.code === WORKSPACE_OWNER_MISMATCH_CODE) window.location.reload();
+  if ((body as { code?: unknown } | null)?.code === WORKSPACE_OWNER_MISMATCH_CODE) reportWorkspaceOwnerMismatch();
 }
 
 /**

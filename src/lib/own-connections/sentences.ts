@@ -30,7 +30,9 @@ const SENTENCES: Readonly<Record<OwnConnectionsUnavailableReason, string>> = {
   STORAGE_LOCAL:
     "Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to sqlite or postgres.",
   SWITCH_OFF:
-    "Agent, Plan and MCP are off for your own connections on this server. The operator who runs Studio turns them on by setting LIBREDB_AI_ON_USER_CONNECTIONS to true.",
+    "Agent, Plan and MCP are off for your own connections on this server. An administrator turns them on with LIBREDB_AI_ON_USER_CONNECTIONS.",
+  SETTINGS_UNKNOWN:
+    "Studio cannot use its stored settings, so it does not know whether Agent, Plan and MCP may use your own connections, and keeps them off. An administrator can see why on Admin, Settings.",
   POLICY_UNREAD:
     "Studio could not read this server's connection policy, so it cannot tell whether Agent, Plan and MCP can use your own connections. Reload the page to read it again.",
 };
@@ -171,6 +173,28 @@ export const OWN_CONNECTIONS_AVAILABLE_SENTENCE =
 /** What the AI access panel says, alone, of a connection from the operator's seed file. */
 export const SEED_CONNECTION_AI_ACCESS_SENTENCE =
   "This connection comes from the operator's seed file, so its AI access is set there.";
+
+/** What the AI access panel says of a seed connection that sends the values of columns, and of one that does not. */
+export const SEED_COLUMN_VALUES_ON_SENTENCE =
+  "With Can read data, the agent's model is sent the values of columns with few different values. Masked columns are left out.";
+export const SEED_COLUMN_VALUES_OFF_SENTENCE =
+  "The values of columns with few different values are not sent to the agent's model.";
+
+/** Why no values of columns are sent on a connection that has them on: one sentence per reason. */
+export const COLUMN_VALUES_RULES_UNREAD_SENTENCE =
+  "No values are sent, because your masking rules could not be read from the server yet.";
+
+export function columnValuesPatternSentence(rule: string): string {
+  return `No values are sent, because your masking rule ${rule} is a pattern, and only plain column names can be left out.`;
+}
+
+export function columnValuesNameTooLongSentence(rule: string, most: number): string {
+  return `No values are sent, because your masking rule ${rule} holds a column name longer than ${most} characters.`;
+}
+
+export function columnValuesTooManyNamesSentence(most: number): string {
+  return `No values are sent, because your masking rules hold more than ${most} column names.`;
+}
 
 /** What the AI access panel says in place of the agent credential fields of an engine that takes none. */
 export function ownNoAgentCredentialSentence(engineLabel: string): string {

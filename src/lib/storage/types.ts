@@ -80,7 +80,7 @@ export const STORAGE_COLLECTIONS: StorageCollection[] = [
  * Server-side storage provider interface.
  * Implements the Strategy Pattern — SQLite and PostgreSQL both implement this.
  */
-export interface ServerStorageProvider extends PasskeyStore, ProviderSetStore, OwnerClaimStore {
+export interface ServerStorageProvider extends PasskeyStore, ProviderSetStore, OwnerClaimStore, SettingsStore {
   /** Create tables if they don't exist */
   initialize(): Promise<void>;
   /** Get all collections for a user */
@@ -642,6 +642,75 @@ export interface ProviderSetStore {
   pruneReplicas(seenBefore: string): Promise<number>;
   /** Every stored connection's owner, id, name and type, read without opening anything, and the rows that do not read. */
   listConnectionEngines(): Promise<StoredConnectionEngines>;
+}
+
+/**
+ * The highest version Studio writes: the last number of PostgreSQL's INTEGER, and the same on SQLite, so both follow one
+ * rule.
+ */
+export const HIGHEST_SETTINGS_VERSION = 2_147_483_647;
+
+/** One version of the deployment's settings: the document's text and Studio's signature over exactly that text. */
+export interface SettingsVersionRow {
+  readonly version: number;
+  readonly document: string;
+  readonly signature: string;
+}
+
+/** What the two settings tables hold. */
+export interface StoredSettings {
+  /** The highest version; null when there is none. */
+  readonly newest: SettingsVersionRow | null;
+  /** Every row of `settings_secrets`, by name, whether a version stands beside it or not. */
+  readonly sealed: Readonly<Record<string, string>>;
+}
+
+export interface SettingsWrite {
+  /** The version the change was made on, 0 for a store that holds none. The save writes the one after it. */
+  readonly base: number;
+  readonly document: string;
+  readonly signature: string;
+  /** The sealed values to insert or replace, by name. */
+  readonly seal: Readonly<Record<string, string>>;
+  /**
+   * The names whose sealed value goes, or `allBut` for every row but the ones it names, which reaches those too that
+   * `readNewestSettings` hands over none of. A sealed name that goes ends removed.
+   */
+  readonly remove: readonly string[] | { readonly allBut: readonly string[] };
+}
+
+/** A save on a base that is not the highest version, which is `version`. Nothing was written. */
+export class SettingsConflict extends Error {
+  constructor(readonly version: number) {
+    super(`settings save refused: the store is at version ${version}`);
+    this.name = "SettingsConflict";
+  }
+}
+
+/**
+ * The deployment's settings (docs/STORAGE.md, "The settings tables"). The store judges no document and no signature: it
+ * hands back the text it was given. Versions start at 1, and a row at 0 or below, which Studio never writes, is not
+ * read. A sealed value is sealed by the caller, so the credential decorator forwards every method unchanged. No sealed
+ * row goes by itself: `readNewestSettings` shows all of them, and a save says which ones go.
+ *
+ * On PostgreSQL each read rejects when its statement has no answer after 2 seconds. Getting a connection, a new one or a
+ * free one, comes before that and has no limit. A `limit` or a `version` that is no whole number from 1 to
+ * `HIGHEST_SETTINGS_VERSION` is a RangeError, and nothing is sent.
+ */
+export interface SettingsStore {
+  /** The highest version and every sealed value, in one statement that returns one row. */
+  readNewestSettings(): Promise<StoredSettings>;
+  /** The newest `limit` versions, newest first. */
+  listSettingsVersions(limit: number): Promise<SettingsVersionRow[]>;
+  /** Null when the store does not hold it. */
+  readSettingsVersion(version: number): Promise<SettingsVersionRow | null>;
+  /**
+   * In one transaction: `SettingsConflict` when the highest version is not `base`; otherwise the version after it, the
+   * sealed values and the removals. A base at `HIGHEST_SETTINGS_VERSION` is a RangeError, and nothing is sent.
+   */
+  saveSettings(write: SettingsWrite): Promise<void>;
+  /** Whether the role the store signs in with, or the one it acts as, is a superuser; null where a store has no roles. */
+  storeRoleIsSuperuser(): Promise<boolean | null>;
 }
 
 /**

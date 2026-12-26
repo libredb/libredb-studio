@@ -2,18 +2,18 @@ import { OAuthError, OAuthErrorCode, type AuthInfo, type OAuthTokenVerifier } fr
 import { jwtVerify, SignJWT, type JWTPayload } from "jose";
 import type { Role } from "@/lib/auth";
 import { getJwtSecret } from "@/lib/config/auth-env";
-import { McpConfigError, readMcpTokenLabel, readMcpTokenTtlDays, readMcpUrl } from "./config";
+import { McpConfigError, mcpProblems, readMcpTokenLabel, readMcpTokenTtlDays, readMcpUrl } from "./config";
 
 /**
- * The credential an MCP client presents on /api/mcp (#246), verified by src/proxy.ts and again by
- * the route:
+ * The credential an MCP client presents on /api/mcp (#246), verified by the route, and before it by
+ * src/proxy.ts while the environment holds the address and the token label:
  *
  *  - Not a session, by construction rather than by inspection. The signing key is DERIVED from
  *    JWT_SECRET under "libredb.mcp.token:" plus the configured label, so a session token does not
  *    verify here and an MCP token does not verify as a session. The fixed prefix frames the label,
  *    so no configured value can reproduce the session key.
- *  - Revoked as a whole only by rotating LIBREDB_MCP_TOKEN_LABEL, which changes the key under every
- *    token at once; the route also refuses the token of a stored account that changed since it was
+ *  - Revoked as a whole by a change of the label, in the environment or on Admin, Settings, which
+ *    changes the key under every token at once; the route also refuses the token of a stored account that changed since it was
  *    minted (./account-check.ts). Nothing about a token is stored, so there is no per-token
  *    revocation and no list.
  *  - Bound to one deployment: aud is the canonical LIBREDB_MCP_URL, read from configuration and
@@ -99,7 +99,7 @@ export async function mintMcpToken(owner: McpTokenOwner, clock: () => number = D
   const url = readMcpUrl();
   const ttl = readMcpTokenTtlDays();
   if (!label.ok || !url.ok || !ttl.ok) {
-    throw new McpConfigError([label, url, ttl].flatMap((setting) => (setting.ok ? [] : [setting.problem])));
+    throw new McpConfigError(mcpProblems([label, url, ttl]));
   }
   const issuedAt = Math.floor(clock() / 1000);
   const expiresAt = issuedAt + ttl.value * DAY_SECONDS;
@@ -124,6 +124,8 @@ export async function mintMcpToken(owner: McpTokenOwner, clock: () => number = D
 
 export async function verifyMcpToken(token: string): Promise<McpTokenClaims> {
   const label = readMcpTokenLabel();
+  // Read beside the label, before the first await, so that a token is judged by the settings of one moment.
+  const url = readMcpUrl();
   if (!label.ok) throw new McpTokenError("channel_unconfigured");
   // Outside the try on purpose: a missing JWT_SECRET is the server's fault, not the token's.
   const key = await mcpSigningKey(label.value);
@@ -154,7 +156,6 @@ export async function verifyMcpToken(token: string): Promise<McpTokenClaims> {
   ) {
     throw new McpTokenError("invalid");
   }
-  const url = readMcpUrl();
   if (!url.ok) throw new McpTokenError("channel_unconfigured");
   if (aud !== url.value) throw new McpTokenError("invalid");
   return {

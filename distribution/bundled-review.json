@@ -1088,10 +1088,12 @@
           "editor": "gated",
           "maintenance": "gated",
           "objectEdit": "gated",
-          "objectUpload": "absent",
+          "objectUpload": "gated",
           "transaction": "absent"
         },
-        "uploadKinds": {}
+        "uploadKinds": {
+          "key": 1572864
+        }
       }
     }
   },
@@ -4793,10 +4795,12 @@
           "editor": "gated",
           "maintenance": "absent",
           "objectEdit": "absent",
-          "objectUpload": "absent",
+          "objectUpload": "gated",
           "transaction": "absent"
         },
-        "uploadKinds": {}
+        "uploadKinds": {
+          "object": 51539607552
+        }
       }
     }
   },

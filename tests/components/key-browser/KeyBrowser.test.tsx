@@ -3,7 +3,7 @@ import "../../helpers/mock-sonner";
 import "../../helpers/mock-navigation";
 
 import { describe, test, expect, afterEach } from "bun:test";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../../helpers/mock-fetch";
 
@@ -87,6 +87,17 @@ function renderBrowser(capability = CAPABILITY, onOpenKey?: (key: string, type: 
 /** The panel on an engine that declares a level to choose from, which is what Redis is. */
 function renderLevel(request?: KeyPatternRequest, level: ContainerLevelSpec = LEVEL) {
   return render(<KeyBrowser connection={CONNECTION} capability={CAPABILITY} databaseLevel={level} request={request} />);
+}
+
+/**
+ * Whether a walk control is off. It says so in `aria-disabled` and never in `disabled`, whose browser behaviour is to
+ * take the focus off a button that turns off under a press (#3868). happy-dom keeps that focus, so the attribute is
+ * what a test here can hold.
+ */
+function isOff(label: string): boolean {
+  const button = screen.getByRole("button", { name: label }) as HTMLButtonElement;
+  expect(button.disabled).toBe(false);
+  return button.getAttribute("aria-disabled") === "true";
 }
 
 /** The progress line's text, which is the one number the panel promises to keep honest. */
@@ -333,7 +344,7 @@ describe("KeyBrowser", () => {
      * that ignored the reader.
      */
     for (const label of ["Scan more", "Scan all"]) {
-      expect((screen.getByRole("button", { name: label }) as HTMLButtonElement).disabled).toBe(true);
+      expect(isOff(label)).toBe(true);
     }
   });
 
@@ -417,8 +428,37 @@ describe("KeyBrowser", () => {
     // A spent cursor is the only end-of-walk signal there is, and a button that stayed enabled would
     // re-walk a key space it has already seen.
     await waitFor(() => {
-      expect((screen.getByText("Scan more") as HTMLButtonElement).disabled).toBe(true);
+      expect(isOff("Scan more")).toBe(true);
     });
+  });
+
+  test("Scan all keeps the focus through its walk, and asks nothing once the walk is over", async () => {
+    let call = 0;
+    mockGlobalFetch({
+      "/api/db/keys/scan": () => {
+        call += 1;
+        return page([`app:${call}`], call < 4 ? String(call) : "0");
+      },
+    });
+    renderBrowser();
+    await waitFor(() => {
+      expect(isOff("Scan all")).toBe(false);
+    });
+
+    const all = screen.getByText("Scan all");
+    all.focus();
+    fireEvent.click(all);
+    await waitFor(() => {
+      expect(call).toBe(4);
+      expect(isOff("Scan all")).toBe(true);
+    });
+    expect(document.activeElement).toBe(all);
+
+    fireEvent.click(all);
+    fireEvent.click(screen.getByText("Scan more"));
+    // A press that asked would have sent its request in the click, before this render.
+    expect(call).toBe(4);
+    expect(isOff("Scan more")).toBe(true);
   });
 
   test("Stop ends the loop and leaves the walk resumable", async () => {
@@ -746,6 +786,193 @@ describe("KeyBrowser", () => {
       // The pattern is built from the prefix, and the cursor starts at `"0"` because this row's own
       // walk is what moves it from there.
       expect(body).toMatchObject({ pattern: "app:*", cursor: "0" });
+    });
+
+    test("uses aria-disabled while loading and ignores a second press without disabling the button", async () => {
+      let resolveSecond!: (value: ReturnType<typeof page>) => void;
+      let call = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": () => {
+          call += 1;
+          if (call === 1) return page(["app:env"], "9");
+          return new Promise<ReturnType<typeof page>>((resolve) => {
+            resolveSecond = resolve;
+          });
+        },
+      });
+      renderBrowser();
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0"]);
+      });
+
+      fireEvent.click(screen.getByText("app:*"));
+      const more = screen.getByTestId("key-browser-load-more") as HTMLButtonElement;
+      more.focus();
+      fireEvent.click(more);
+
+      await waitFor(() => {
+        expect(more.getAttribute("aria-disabled")).toBe("true");
+      });
+      expect(more.disabled).toBe(false);
+
+      fireEvent.click(more);
+      expect(fetchMock.mock.calls.length).toBe(2);
+
+      resolveSecond(page(["app:last"], "0"));
+      await waitFor(() => {
+        expect(screen.queryByTestId("key-browser-load-more")).toBeNull();
+      });
+      // The row went with the focus on it, so the row that took its place has it, once the effect of that commit has run.
+      await waitFor(() => {
+        expect((document.activeElement as HTMLElement).getAttribute("role")).toBe("treeitem");
+      });
+      expect(document.activeElement?.textContent).toContain("app:last");
+    });
+
+    test("hands the focus on from where the last press left the row, not from where the first one found it", async () => {
+      let call = 0;
+      mockGlobalFetch({
+        "/api/db/keys/scan": () => {
+          call += 1;
+          if (call === 1) return page(["app:a"], "9");
+          return call === 2 ? page(["app:b", "app:c"], "11") : page(["app:d", "app:e"], "0");
+        },
+      });
+      renderBrowser();
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0"]);
+      });
+      fireEvent.click(screen.getByText("app:*"));
+      // The row keeps the focus as the first page pushes it down, so no focus event says where it stands now.
+      const more = screen.getByTestId("key-browser-load-more");
+      more.focus();
+      fireEvent.click(more);
+      await waitFor(() => {
+        expect(rows()).toContain("app:c@1");
+      });
+      expect(document.activeElement).toBe(more);
+
+      fireEvent.click(more);
+      await waitFor(() => {
+        expect(screen.queryByTestId("key-browser-load-more")).toBeNull();
+      });
+      await waitFor(() => {
+        expect((document.activeElement as HTMLElement).getAttribute("role")).toBe("treeitem");
+      });
+      expect(document.activeElement?.textContent).toContain("app:d");
+    });
+
+    test("scrolls to the row that takes its place when the pages have pushed it out of the window", async () => {
+      const keys = (from: number) => Array.from({ length: 60 }, (_, index) => `app:k${from + index}`);
+      let call = 0;
+      mockGlobalFetch({
+        "/api/db/keys/scan": () => {
+          call += 1;
+          return page(keys(100 * call), call === 3 ? "0" : String(call));
+        },
+      });
+      renderBrowser();
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0"]);
+      });
+      fireEvent.click(screen.getByText("app:*"));
+      const tree = screen.getByRole("tree");
+      Object.defineProperty(tree, "clientHeight", { configurable: true, value: 240 });
+      tree.scrollTop = KEY_ROW_HEIGHT * 52;
+      fireEvent.scroll(tree);
+      const more = screen.getByTestId("key-browser-load-more");
+      act(() => more.focus());
+      fireEvent.click(more);
+      await waitFor(() => {
+        expect(more.getAttribute("data-row")).toBe("121");
+      });
+
+      fireEvent.click(more);
+      await waitFor(() => {
+        expect(screen.queryByTestId("key-browser-load-more")).toBeNull();
+      });
+      // Its parent's slot in the sticky strip is one row tall, so the row is scrolled to just below it.
+      await waitFor(() => {
+        expect(tree.scrollTop).toBe(KEY_ROW_HEIGHT * 120);
+      });
+      expect(document.activeElement).toBe(document.body);
+      fireEvent.scroll(tree);
+      expect((document.activeElement as HTMLElement).getAttribute("role")).toBe("treeitem");
+      expect(document.activeElement?.textContent).toContain("app:k300");
+    });
+
+    test("leaves the focus where the reader put it when the row goes", async () => {
+      let land!: () => void;
+      let call = 0;
+      mockGlobalFetch({
+        "/api/db/keys/scan": async () => {
+          call += 1;
+          if (call === 1) return page(["app:env"], "9");
+          await new Promise<void>((resolve) => {
+            land = resolve;
+          });
+          return page(["app:last"], "0");
+        },
+      });
+      render(
+        <>
+          <textarea aria-label="Editor" />
+          <KeyBrowser connection={CONNECTION} capability={CAPABILITY} />
+        </>,
+      );
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0"]);
+      });
+      fireEvent.click(screen.getByText("app:*"));
+      const more = screen.getByTestId("key-browser-load-more");
+      more.focus();
+      fireEvent.click(more);
+
+      // The page is still on its way when the reader goes back to the statement.
+      screen.getByLabelText("Editor").focus();
+      land();
+      await waitFor(() => {
+        expect(screen.queryByTestId("key-browser-load-more")).toBeNull();
+      });
+      expect(document.activeElement).toBe(screen.getByLabelText("Editor"));
+
+      // And a page that lands later, with the focus on nothing, does not bring it back into the tree.
+      screen.getByLabelText("Editor").blur();
+      fireEvent.click(screen.getByTestId("key-browser-refresh"));
+      await waitFor(() => {
+        expect(call).toBe(3);
+      });
+      land();
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0", "app:last@1"]);
+      });
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    test("does not take the focus from the filter, whose first letter takes the row away", async () => {
+      let call = 0;
+      mockGlobalFetch({
+        "/api/db/keys/scan": () => {
+          call += 1;
+          return page([`app:env${call}`], "9");
+        },
+      });
+      renderBrowser();
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0"]);
+      });
+      fireEvent.click(screen.getByText("app:*"));
+      const user = userEvent.setup();
+      await user.click(screen.getByTestId("key-browser-load-more"));
+      await waitFor(() => {
+        expect(rows()).toEqual(["app:*@0", "app:env1@1", "app:env2@1"]);
+      });
+
+      const filter = screen.getByLabelText("Filter the keys found") as HTMLInputElement;
+      await user.click(filter);
+      await user.keyboard("env2");
+      expect(filter.value).toBe("env2");
+      expect(document.activeElement).toBe(filter);
     });
 
     test("stops offering itself for a prefix whose own walk came back spent", async () => {
@@ -1454,8 +1681,8 @@ describe("KeyBrowser", () => {
       expect(progress()).toBe("Scanned 10000/12000");
 
       // The two controls that take pages do not offer one...
-      expect((screen.getByText("Scan more") as HTMLButtonElement).disabled).toBe(true);
-      expect((screen.getByText("Scan all") as HTMLButtonElement).disabled).toBe(true);
+      expect(isOff("Scan more")).toBe(true);
+      expect(isOff("Scan all")).toBe(true);
 
       // ...and a prefix's own row does not either: a scoped page would be filtered, deduplicated and
       // dropped, so an offer that cannot deliver is worse than none. The cursor is still live, which
@@ -2842,7 +3069,7 @@ describe("a panel listed one level at a time", () => {
         "Holding 10,000 keys and folders, which is this panel's limit. Narrow the prefix to list a smaller part of the key space.",
       );
     });
-    expect((screen.getByText("List more") as HTMLButtonElement).disabled).toBe(true);
+    expect(isOff("List more")).toBe(true);
     expect(progress()).toBe("Listed 10000");
     held.unmount();
     restoreGlobalFetch();
@@ -2897,8 +3124,8 @@ describe("a panel listed one level at a time", () => {
       expect(screen.queryByTestId("key-browser-held")).not.toBeNull();
     });
 
-    expect((screen.getByText("List more") as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByText("List all of this level") as HTMLButtonElement).disabled).toBe(true);
+    expect(isOff("List more")).toBe(true);
+    expect(isOff("List all of this level")).toBe(true);
   });
 
   test("a folder above a handed-over prefix claims no listing, and opening it after a close lists its level", async () => {

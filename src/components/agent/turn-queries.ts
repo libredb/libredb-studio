@@ -6,7 +6,7 @@
  */
 import type { AgentRunEvent, AgentSuggestedQuery } from "@/lib/agent/types";
 import type { AgentTimelineItem } from "./timeline";
-import type { AgentQueryEffect, AgentTurnFact, AgentTurnQuery } from "./turn";
+import type { AgentQueryEffect, AgentTurnFact, AgentTurnQuery } from "./turn-types";
 
 type EventOf<K extends AgentRunEvent["kind"]> = Extract<AgentRunEvent, { kind: K }>;
 

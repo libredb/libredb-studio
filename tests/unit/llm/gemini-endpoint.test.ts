@@ -5,13 +5,13 @@ import {
   resolveGeminiSdkBaseUrl,
 } from "@/lib/llm/utils/gemini-endpoint";
 
-// One `LLM_API_URL` is read two ways because the two installed SDKs disagree about
+// One `LLM_API_URL` is read two ways because its two consumers disagree about
 // whether the version segment belongs to the base URL. These tests pin the seam;
 // tests/unit/llm/gemini-provider.test.ts and tests/isolated/agent-model-adapter.test.ts
 // pin that each consumer actually reaches the resolved host.
 
 describe("resolveGeminiChatBaseUrl", () => {
-  test("returns undefined when nothing is configured, so the SDK keeps its Google default", () => {
+  test("returns undefined when nothing is configured, so Google's own server is asked", () => {
     expect(resolveGeminiChatBaseUrl(undefined)).toBeUndefined();
   });
 
@@ -20,7 +20,7 @@ describe("resolveGeminiChatBaseUrl", () => {
     expect(resolveGeminiChatBaseUrl("   ")).toBeUndefined();
   });
 
-  test("strips the version segment, because the SDK appends the version itself", () => {
+  test("strips the version segment, because the chat surface appends the version itself", () => {
     expect(resolveGeminiChatBaseUrl("https://proxy.example.com/v1beta")).toBe("https://proxy.example.com");
     expect(resolveGeminiChatBaseUrl("https://proxy.example.com/v1")).toBe("https://proxy.example.com");
     expect(resolveGeminiChatBaseUrl("https://proxy.example.com/v1alpha")).toBe("https://proxy.example.com");

@@ -40,6 +40,9 @@ const TABLE_KEYWORDS: ReadonlyMap<string, { readonly list: boolean; readonly par
  */
 const NOT_A_TABLE_NAME: ReadonlySet<string> = new Set(["ONLY", "LATERAL", "UNNEST", "VALUES", "SELECT", "DUAL"]);
 
+/** The functions of the SQL standard that take a FROM between their arguments, as in `EXTRACT(YEAR FROM o.placed_at)`. */
+const TAKES_FROM: ReadonlySet<string> = new Set(["EXTRACT", "TRIM", "SUBSTRING", "OVERLAY"]);
+
 /** Where the next token starts: past whitespace and comments, and nothing else. */
 function skipTrivia(sql: string, index: number): number {
   let i = index;
@@ -186,6 +189,11 @@ export function readStatementTables(sql: string): readonly string[] {
   const defined = new Set<string>();
   /** The last name read at each parenthesis depth, for the `name AS (` shape. */
   const pending: (string | undefined)[] = [];
+  /** Whether the parentheses open at each depth hold the arguments of one of the functions of `TAKES_FROM`. */
+  const takesFrom: boolean[] = [];
+  /** The last word read, and the text of the one before it. */
+  let last = { text: "", end: 0 };
+  let beforeLast = "";
   let depth = 0;
   let i = 0;
 
@@ -199,6 +207,8 @@ export function readStatementTables(sql: string): readonly string[] {
 
     if (sql[i] === "(") {
       depth += 1;
+      takesFrom[depth] = TAKES_FROM.has(last.text) && skipTrivia(sql, last.end) === i;
+      last = { text: "", end: i };
       i += 1;
       continue;
     }
@@ -214,7 +224,13 @@ export function readStatementTables(sql: string): readonly string[] {
       continue;
     }
 
-    const rule = TABLE_KEYWORDS.get(word.text);
+    // What follows is a value: an argument of such a function, or what `IS [NOT] DISTINCT FROM` compares with.
+    const isBeforeAValue =
+      word.text === "FROM" &&
+      (takesFrom[depth] || (last.text === "DISTINCT" && (beforeLast === "IS" || beforeLast === "NOT")));
+    beforeLast = last.text;
+    last = word;
+    const rule = isBeforeAValue ? undefined : TABLE_KEYWORDS.get(word.text);
     if (rule !== undefined) {
       i = readTablePosition(sql, word.end, rule, referenced);
       continue;

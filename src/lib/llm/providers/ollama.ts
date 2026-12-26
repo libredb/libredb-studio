@@ -5,9 +5,16 @@
 
 import { BaseLLMProvider } from "../base-provider";
 import type { RetryOptions } from "../utils/retry";
-import { type LLMConfig, type LLMStreamOptions, LLMStreamError, LLMConfigError } from "../types";
+import {
+  type LLMConfig,
+  type LLMStreamOptions,
+  LLMStreamError,
+  LLMConfigError,
+  LLMOwnStreamError,
+  refusedStream,
+} from "../types";
 import { createStreamFromSSEResponse } from "../utils/streaming";
-import { DEFAULT_API_URLS, validModelEffort } from "../utils/config";
+import { DEFAULT_API_URLS, shownAddress, validModelEffort } from "../utils/config";
 import { logger } from "@/lib/logger";
 
 // ============================================================================
@@ -75,12 +82,12 @@ export class OllamaProvider extends BaseLLMProvider {
     messages: Array<{ role: string; content: string }>,
     options: LLMStreamOptions,
   ): Promise<Response> {
-    const response = await fetch(`${this.baseUrl}/chat/completions`, {
+    const response = await this.send(this.chatCompletionsUrl(this.baseUrl), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        // Ollama accepts 'ollama' or empty string as API key
-        Authorization: "Bearer ollama",
+        // Ollama itself asks for no key and accepts any; a proxy in front of it may ask for the configured one
+        Authorization: `Bearer ${this.config.apiKey || "ollama"}`,
       },
       body: JSON.stringify({
         model,
@@ -118,7 +125,7 @@ export class OllamaProvider extends BaseLLMProvider {
       throw new LLMConfigError(`Model not found. Make sure "${this.config.model}" is pulled in Ollama.`, "ollama");
     }
 
-    throw new LLMStreamError(`Ollama API error: ${errorMessage}`, "ollama");
+    throw refusedStream(`Ollama API error: ${errorMessage}`, "ollama", response.status);
   }
 
   /**
@@ -137,7 +144,10 @@ export class OllamaProvider extends BaseLLMProvider {
 
     // Connection errors - Ollama not running
     if (message.includes("econnrefused") || message.includes("fetch failed") || message.includes("network")) {
-      return new LLMStreamError(`Cannot connect to Ollama at ${this.baseUrl}. Make sure Ollama is running.`, "ollama");
+      return new LLMOwnStreamError(
+        `Cannot connect to Ollama at ${shownAddress(this.baseUrl, this.config.apiKey)}. Make sure Ollama is running.`,
+        "ollama",
+      );
     }
 
     return new LLMStreamError(error.message, "ollama");

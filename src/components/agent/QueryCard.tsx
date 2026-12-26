@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { BUTTONS, changeBody, OPEN_NAMES, QUERY_HEADINGS, REFUSED_BY_ENGINE_CHECK } from "./copy";
 import { FactLines, Quoted } from "./Notice";
 import { type ReplaceAction, ReplaceButton } from "./ReplaceButton";
-import type { AgentQueryEffect, AgentTurnQuery } from "./turn";
+import type { AgentQueryEffect, AgentTurnQuery } from "./turn-types";
 
 /** A query's text exactly as it is, wider lines scrolling inside their own box. */
 export function QueryText({ statement }: { readonly statement: string }) {

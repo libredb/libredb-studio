@@ -17,6 +17,7 @@ Any other request needs one of these:
 
 The proxy is not the only check: every route that reaches a database or a model verifies the session again and applies its rate limit ([`src/lib/api/require-session.ts`](../src/lib/api/require-session.ts)).
 An agent route that starts model work is counted with the questions (20 in 60 seconds by default); one that reads what is stored, runs a recorded statement again or stops a run is counted with the queries (120 in 60 seconds).
+`/api/admin/settings`, `/api/admin/settings/copy` and `/api/admin/settings/revert` share a limit of their own, 120 in 60 seconds for all their methods, which no setting changes; the model test is counted with the questions.
 An administrator-only route answers a signed-in user without the `admin` role with 403 and the code `ADMIN_REQUIRED`.
 
 A state-changing request (any method but `GET`, `HEAD` and `OPTIONS`) must come from Studio's own host: its `Origin` or `Referer` host must match, or it must carry neither and be `application/json`.
@@ -61,7 +62,7 @@ An `own:` id is opened only from the caller's own storage row, while `GET /api/c
 { "customConnections": true, "ownConnections": { "available": false, "unmet": ["STORAGE_LOCAL", "SWITCH_OFF"] } }
 ```
 
-`unmet` lists every condition that keeps it off, in this order: `GOVERNANCE_HOLD`, `ACCESS_REVIEW_HOLD`, `SIGN_IN_MODE_HOLD`, `CUSTOM_CONNECTIONS_OFF`, `STORAGE_LOCAL` and `SWITCH_OFF` (`LIBREDB_AI_ON_USER_CONNECTIONS` is off).
+`unmet` lists every condition that keeps it off, in this order: `GOVERNANCE_HOLD`, `ACCESS_REVIEW_HOLD`, `SIGN_IN_MODE_HOLD`, `CUSTOM_CONNECTIONS_OFF`, `STORAGE_LOCAL`, `SWITCH_OFF` (`LIBREDB_AI_ON_USER_CONNECTIONS` is off) and `SETTINGS_UNKNOWN` (Studio does not know the stored value of that switch, and keeps it off).
 While any is unmet an `own:` id is answered 403 `OWN_CONNECTIONS_UNAVAILABLE`, with a sentence for each condition.
 An empty id after `own:`, or one that starts with `seed:`, is answered 400; an id the caller has no connection under is answered 404 `CONNECTION_NOT_FOUND`, whoever else may hold it; a store that cannot be read is answered 503.
 A stored connection that breaks a rule, such as an agent credential its engine does not take, is answered 400 with what to change, and one with a secret the server could not open is answered 409 naming the field to enter again ([STORAGE.md](STORAGE.md#connections-the-server-opens-for-their-owner)).
@@ -99,6 +100,10 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/admin/providers/packages/[name]` | DELETE | admin | Applies a removal plan, `?plan=<id>`, of one provider package. |
 | `/api/admin/providers/rollout` | GET | admin | The desired provider set version, each replica's report with its failed install, if any, and the set's history. |
 | `/api/admin/seed-sources` | GET | admin | The operator's seed sources and what each loaded ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md)). |
+| `/api/admin/settings` | GET, POST | admin | Every setting of the server: its value, or only that it is set, and where it comes from; saves the ones the page edits ([Saving settings](#saving-settings)). |
+| `/api/admin/settings/copy` | POST | admin | Copies settings from the environment of the server into its store ([Copying settings from the environment](#copying-settings-from-the-environment)). |
+| `/api/admin/settings/model-test` | POST | admin | Asks the AI model once whether the agent can work with it, also with values that are not saved ([Testing the AI model](#testing-the-ai-model)). |
+| `/api/admin/settings/revert` | GET, POST | admin | What going back to an earlier version of the stored settings changes, and going back ([Going back to an earlier version](#going-back-to-an-earlier-version)). |
 | `/api/admin/storage-owners` | GET, POST | admin | Lists the storage rows an earlier release filed under an OIDC user's claims and who offered for them; approves, rejects or deletes them ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 | `/api/engines` | GET | session | The engine catalog the browser reads: every engine the server serves, with its declared data. |
 | `/api/connections/managed` | GET | session | The connections the operator seeded that this user may use. |
@@ -129,8 +134,8 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/db/objects/search` | POST | session | Searches object names across containers. |
 | `/api/db/objects/inventory` | POST | session | The bulk inventory the agent, the diagram and the schema diff read. |
 | `/api/db/objects/source` | POST | session | One object's definition text. |
-| `/api/db/objects/content` | POST | session | What one object's stored bytes are, or the object as a file, whose size is in `X-LibreDB-Object-Size`: a client that received fewer bytes has no whole file. |
-| `/api/db/objects/upload` | POST | session | Puts a file under an object's name, whole or in parts, after a look at what it would replace: `action` is `look`, `whole`, `begin`, `part`, `finish` or `abort`. A write answers what it stored, `changed`, nothing stored, or `unconfirmed`, it may be stored; after any answer that is not Studio's it may be stored too, so look before you send it again. |
+| `/api/db/objects/content` | POST | session | What one object's stored bytes are, or the object as a file, whose size is in `X-LibreDB-Object-Size`: a client that received fewer bytes has no whole file. While the stored download limit is not known, both answers are 503 `SETTINGS_UNKNOWN`. |
+| `/api/db/objects/upload` | POST | session | Puts a file under an object's name, whole or in parts, after a look at what it would replace: `action` is `look`, `whole`, `begin`, `part`, `finish` or `abort`. A write answers what it stored, `changed`, nothing stored, or `unconfirmed`, it may be stored; after any answer that is not Studio's it may be stored too, so look before you send it again. While the stored upload limit is not known, every action but `abort` answers 503 `SETTINGS_UNKNOWN`. |
 | `/api/db/objects/request` | POST | session | The request text an engine's dialect writes for an object or a row action. |
 | `/api/db/objects/edit-plan` | POST | session | Builds a sealed plan for an edited definition. |
 | `/api/db/objects/edit-apply` | POST | session | Applies a sealed plan exactly as previewed. |
@@ -141,11 +146,11 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/agent/window` | GET | session | How many tokens the configured model is served with, who said so, and under 32,768 how to raise it (`fix`). |
 | `/api/agent/conversations` | GET | session | Lists the session's conversations, newest first, one that is being answered included, each with its `state`: `working`, `answered`, `not-answered`, `failed` or `stopped`. Pages by `limit` and `cursor`, as the list of runs does. |
 | `/api/agent/conversations/[conversationId]` | GET | session | One conversation with its turns: each question, its `permission` (null for a run an earlier Studio opened), its `attachments`, its state, what the run recorded, the `notes` on its work and the answer's text. `earlierShortened` is how many earlier questions the model did not get in full, and is absent where it got all of them, where the run has not ended and where it recorded nothing. A schema capture is sent as the stream sends it. Another person's conversation answers the 404 of one that does not exist. The end of a run that failed because of the model's server holds `modelError`, for an administrator only: [what the model's server said](#what-the-models-server-said). |
-| `/api/agent/runs` | GET, POST | session | Lists the session's finished runs; opens a run. A run is opened with a `permission`: `read-data`, `suggest-only` or `server-activity`; a body without one is a 400. `conversationId` asks a further question of a conversation: 409 with `workingRunId` while one is being answered, and the 404 of a conversation that does not exist for another person's. `attachments` is a list of at most four: text of an editor tab, an error, a table or the statement of a result ([what goes with a question](./AGENT.md#what-a-person-attaches-to-a-question)); one that is too long is a 400 that says the number. |
+| `/api/agent/runs` | GET, POST | session | Lists the session's finished runs; opens a run. A run is opened with a `permission`: `read-data`, `suggest-only` or `server-activity`; a body without one is a 400. `conversationId` asks a further question of a conversation: 409 with `workingRunId` while one is being answered, and the 404 of a conversation that does not exist for another person's. `attachments` is a list of at most four: text of an editor tab, an error, a table or the statement of a result ([what goes with a question](./AGENT.md#what-a-person-attaches-to-a-question)); one that is too long is a 400 that says the number. `columnValues` is `{ "except": ["column name"] }`, only with `read-data`: it lets the schema show the values of columns that hold few, where the connection allows it, but not those of the named columns, compared in any letter case ([what the model sees of a schema](./AGENT.md#what-the-model-sees-of-a-schema)). It takes at most 500 names of 1 to 128 characters; anything else is a 400, and without it no values are read. |
 | `/api/agent/runs/[runId]` | GET, PATCH, DELETE | session | One run's state; pauses or resumes it; asks it to stop, which also aborts the model call where this process drives the run. A resume is 409 with `workingRunId` while another question of the conversation is being answered, and 409 without it where a later question continued the conversation. GET sends a schema capture as the stream does. An administrator also gets [what the model's server said](#what-the-models-server-said). |
 | `/api/agent/runs/[runId]/stream` | GET | session | The run's timeline as newline-delimited JSON, until it ends, and between its lines the text of the answer while it is written: `{"kind":"answer-text","turn":4,"text":"..."}`, and `{"kind":"answer-text-end","turn":4,"final":false}` when that turn was not the answer. The notes on the work come there too, each with its time in `atMs`: `schema-looked-up`, `text-before-call` and `request-shortened`. Every request starts from the beginning. A schema capture is sent with an empty `objects` list and the number of its objects, `objectCount`. An administrator also gets [what the model's server said](#what-the-models-server-said). |
 | `/api/agent/runs/[runId]/artifacts/[correlationId]` | GET | session | The rows of one result the run stored, for up to one hour after the run ends. |
-| `/api/agent/runs/[runId]/results/[resultId]/read` | POST | session | Runs the statement behind one result of a run again, read-only and as the signed-in person, and answers its rows. Never a statement from the request. A 409, and a 400 of the database, names its `reason`; a 404 and a 403 carry only their sentence. |
+| `/api/agent/runs/[runId]/results/[resultId]/read` | POST | session | Runs the statement behind one result of a run again, read-only and as the signed-in person, and answers its rows. Never a statement from the request. A 409, and a 400 of the database, names its `reason`; a 404 and a 403 carry only their sentence, except the 404 [while the agent is off](#while-the-agent-is-off). |
 | `/api/mcp` | GET, POST, DELETE | MCP token | The MCP server, for a user's own MCP client. |
 | `/api/mcp/token` | GET, POST | session | Whether MCP is ready for this user; mints a token. |
 | `/api/storage/config` | GET | public | Which storage mode the server runs ([STORAGE.md](STORAGE.md)). |
@@ -153,14 +158,236 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/storage/[collection]` | PUT | session | Replaces one stored collection. |
 | `/api/storage/owner` | GET | session | Whether the user's earlier rows wait for an administrator ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 
+## A migration whose transaction ended early
+
+`/api/db/schema-migration` runs a migration in one transaction where the engine can.
+When a statement succeeds and that transaction is already over, before Studio has sent COMMIT, the server may have committed it or rolled it back, and Studio does not know which.
+The answer then has the `status` `interrupted`, and its `message` names that statement.
+The statements that ran are in `unconfirmedStatements`, never in `appliedStatements`, also when the last statement was the one.
+The statements after it are not sent and are in `notExecutedStatements`.
+`rollback` is `{"attempted":false,"outcome":"unknown"}` and `schemaRefreshRecommended` is true: the refreshed schema shows whether the migration was applied.
+The outcome event in the audit log is a failure with the reason `schema_migration_outcome_unknown`.
+
+## While a setting of the model or the agent is not known
+
+When Studio does not know the value of a stored `LLM_*` setting, it asks no model server.
+The three `/api/ai` routes and every `/api/agent` route except `/api/agent/config` and the stop of a run (`DELETE /api/agent/runs/[runId]`) then answer 503 `LLM_CONFIG`, and `error` is a sentence that names the reason.
+The agent routes give this answer to every signed-in person before they look anything up, so it does not say whether a run or a conversation exists.
+While the stored value of `LIBREDB_AGENT_ENABLED` is not known, the agent routes answer the same, and the `/api/ai` routes go on.
+`/api/agent/config` answers 200 with the reason `SETTINGS_UNKNOWN`, and an administrator also gets the sentence.
+
+## While the agent is off
+
+While the agent is switched off, held off or without a model, every `/api/agent` route except `/api/agent/config` answers 404 to every signed-in person, and `code` tells it from a run or a conversation that does not exist, which has none.
+`AGENT_OFF` says that the agent is switched off or held off on this server, and `LLM_UNCONFIGURED` that no model is set up.
+`DELETE /api/agent/runs/[runId]` still stops a run, unless a mode of the server holds the agent off ([AGENT.md](AGENT.md#turning-it-on)).
+
 ## What the model's server said
 
 When a run fails because the model's server refused, broke or could not be reached, its last event, `run-finished`, holds `modelError`: `{"status":401,"code":"invalid_api_key","message":"..."}`.
 `status` and `code` are there only when the server stated them, and `message` is cut at 512 characters and says so.
-A message that holds the model's key, a user name or a password of `LLM_API_URL` or a credential of the connection is replaced whole, and a key the server masked in part is written `***`.
+A message that holds the model's key, a user name, a password or the query of `LLM_API_URL` or a credential of the connection is replaced whole, and a word that shows a part of a key is written `***`.
+A `code` that holds or shows any of these is left out.
 A message that repeats 24 or more characters in a row of what the request held (the question, an attachment, a query or a result) is replaced whole too, and its status and code stay.
 The headers are never recorded.
 A connection that failed may name the server's address.
 
 Only an administrator's session is sent the field, and only for a run of its own, because no other session can read one.
 For anyone else the answer has no `modelError` and does not say that one was recorded.
+
+The three `/api/ai/` routes answer `LLM_STREAM` with the server's words, and the log holds the same text.
+The same rule holds there for the model's key and for the user name, the password and the query of `LLM_API_URL`, and the HTTP status, where it is known, stands before the sentence that replaces a text.
+It also holds for the 422 of `POST /api/agent/runs`, which quotes why the server refused the check before a run.
+An answer or a log line shows that address without its user name, password, query and fragment, so a text that only quotes the address keeps its other words.
+Where the path of the address holds 8 or more characters in a row of the key, only its scheme, host and port are shown.
+
+The key is found as it is, percent-encoded, in Base64 at the end of the encoded value, and with JSON escapes.
+A word shows a part of a key when it has three or more stars or bullets in a row, dots beside the start or the end of the configured key, or 8 or more characters in a row of that key.
+Not found are, among others, a key in upper case or in hex, a key split by blanks into pieces of fewer than 8 characters, one masked with other characters that leaves fewer than 8 in a row, and a value of the query that the server names without the rest of the query.
+When the server fails after the answer began, the answer ends there without an error text, and only the log says why.
+
+## Saving settings
+
+`GET /api/admin/settings` answers every setting (`settings`), the record of the stored settings (`record`), why nothing can be saved here (`readOnly`, or null), what to know about the store (`warnings`), the newest 20 versions (`history`), whether the AI model, the agent and MCP work and otherwise why not (`states`), and whether this session signed in within the last 10 minutes (`signedInRecently`).
+A line of `history` says when and by whom a version was saved, what for and which names it changed, and never a value; a version that is not as Studio signed it, or that a newer Studio saved, has only its number and its `state`.
+The types are in [`src/lib/settings/answer.ts`](../src/lib/settings/answer.ts), and a row with a `control` can be saved.
+`needsRecentSignIn` of a row says whether a change of it needs a sign-in from the last 10 minutes.
+While the store does not answer, GET still answers 200, with the values read last or `record.state` `unread`, and `history` is null.
+`history` is also null where the list does not agree with the newest version after three reads.
+
+`POST /api/admin/settings` saves all of its body or nothing, and answers as GET does:
+
+```json
+{ "baseVersion": 7, "set": { "OBJECT_UPLOAD_MAX_BYTES": "1048576" }, "unset": ["OBJECT_DOWNLOAD_MAX_BYTES"] }
+```
+
+- `baseVersion` is the `record.version` the change was made on, 0 for a store without one.
+- `set` maps names to texts, without the space around them, and `unset` lists the stored values to remove; both are optional.
+  Together they name at most as many settings as have a `control`.
+- `keyFor` says whom a key in `set` is for, such as `{ "provider": "openai", "address": "https://proxy.example.com/v1" }`: the provider and the address that hold with the change in it.
+  `address` is `""` where none is set, so that the provider's own applies, and null where the row of `LLM_API_URL` does not show the address.
+  A change with `LLM_API_KEY` in `set` needs it, also with `startOver`, and any other change is refused with it.
+- `startOver: true` decides about a record that is not in force (`record.state` `refused`): `set` is then the complete new record, and an empty one discards every value.
+  A stored key stays only where this Studio held it before and it was typed for the provider and the address of that record; `LLM_API_KEY` in `unset` removes it.
+
+Of a value that is stored behind variables of the environment, `stored.usedOnce` on its row says what has to be so before it is used, such as `LLM_API_KEY and LLM_PROVIDER are gone from the environment`; it is null where none keeps the value out of force.
+
+A key is taken and never answered: its row says only whether one is set and whether the stored one is in force.
+It is stored for the provider and the address it is saved with.
+Where those are not the ones in `keyFor`, nothing is saved: a restart with another environment can change them and leaves `baseVersion` as it is.
+Another spelling of the same address is the same.
+Over a stored provider this version does not know, a key needs `LLM_PROVIDER` in the same `set`.
+A save that changes either of them without a new key removes the stored one, and so does starting over with others; another spelling of the same address changes nothing.
+A model that still lacks a part, such as its key, is saved, and `states.ai` says what is missing.
+So is a context window smaller than the agent starts with, and `states.agent` says so.
+While the agent's switch is off, the `sentence` of `states.agent` is null, also where a model is missing or the run ledger cannot be written; where something holds the agent off whatever its switch says, the sentence names that.
+MCP turned on without an address or a label is saved too, and `states.mcp` says what is missing; its `sentence` is null also while MCP is off by its switch alone.
+
+Every MCP token is bound to `LIBREDB_MCP_URL` and `LIBREDB_MCP_TOKEN_LABEL`, so a change of either ends the tokens made before.
+A save that changes the address in force and names no label replaces the stored label with a new one, such as `studio-2026-12-24-k7qf`, and so does the first address that comes into force beside a stored label.
+A label in `set` is stored as it was typed, and typing one that was used before accepts the unexpired tokens of its time again.
+Starting over keeps a label only where it is the one this Studio holds, the refused record shows the same one and the address in force stays, and replaces any other; a record of a newer Studio shows none.
+A replaced label is part of the version, the audit event and the answer like any changed setting, and where no label is stored none is added.
+While a variable holds the label, Studio cannot replace it ([MCP.md](MCP.md#getting-a-token)).
+The address in force is that of the server that carries out the change: where the servers of one store have different variables, type a new label to end the tokens.
+
+A save answers for the texts it changes: what is wrong with a variable, or was wrong before, stays on its row and holds nothing up.
+A stored text is answered as a save would store it, and as null where a save would refuse it.
+One that is stored in another spelling is not in force until it is saved as it is answered.
+
+A saved value is in force at once on the replica that saved it, and [STORAGE.md](STORAGE.md#the-settings-tables) says when the others follow.
+A save that changes nothing writes no version and no audit event.
+
+A refusal carries `error` and `reason`, and nothing was saved unless its sentence says otherwise:
+
+| Status | `reason` | When | More |
+|---|---|---|---|
+| 400 | `settings-invalid` | The body, a name or a value cannot be used | `problems`, a sentence for each name |
+| 413 | `settings-invalid` | The body is over 256 KiB | |
+| 403 | `settings-sign-in-again` | `LLM_API_KEY`, `LLM_PROVIDER`, `LLM_API_URL`, `LIBREDB_MCP_URL` or `LIBREDB_MCP_TOKEN_LABEL` in `set` or `unset`, or `startOver`, without a sign-in from the last 10 minutes; an identity provider's access token never counts as one | |
+| 409 | `settings-governance`, `settings-local-storage`, `settings-switched-off` | This server stores no settings | |
+| 409 | `settings-locked` | A new value for a setting that a variable of the environment holds, `LLM_API_KEY` for the provider and the address too, `DB_HTTP_BLOCK_PRIVATE_HOSTS` for the address of the model, and what holds the agent or MCP off (`GOVERNANCE_SOURCE`, `KUBERNETES_ACCESS_REVIEW` or `NEXT_PUBLIC_AUTH_PROVIDER`) for its switch, and what holds the agent off for `LIBREDB_AI_ON_USER_CONNECTIONS` too; removing the stored one is allowed | `names` |
+| 409 | `settings-conflict` | The store is at another version, `startOver` over a record that is in force, or a key in `set` that would go to another provider or address than `keyFor` names | `version` |
+| 409 | `settings-record-refused` | The record is not in force and the save did not start over, or no version can follow the newest row | |
+| 503 | `settings-store-unavailable` | The store did not answer, or did not confirm the save; with `version`, that version is saved and not read back yet, and with `nothingSaved` nothing was saved | `version`, `nothingSaved` |
+
+Each save and each refusal in this table is one `settings` audit event, also as a line on stdout.
+Its action is `save`, `start-over` or `discard`, its target `version <n>`, or `version unknown` for a body that cannot be read.
+Its `settings` names the settings and never a value; names Studio does not know are only counted.
+Its reason on a refusal is `settings_invalid`, `settings_sign_in_again`, `settings_unavailable`, `settings_locked`, `settings_conflict` or `settings_record_refused`.
+Both methods answer with `Cache-Control: no-store`.
+
+### Copying settings from the environment
+
+`POST /api/admin/settings/copy` stores what the variables of the named settings hold, all of them or nothing, and answers as `GET /api/admin/settings` does:
+
+```json
+{ "baseVersion": 7, "names": ["LLM_API_KEY", "OBJECT_UPLOAD_MAX_BYTES"] }
+```
+
+A variable wins over a stored value, so nothing changes on a server that has these variables; a server beside it on the same store without them uses the copied values at once.
+Once the variables are deleted from the environment and Studio is restarted, the copied values are used.
+Each row of the answer has a `copy`, null where the variable is not set, the page does not edit the setting, or the stored record is not in force or not read:
+
+- `stored` says whether the store holds nothing (`none`), something else (`other`) or already what a copy would leave there (`same`).
+- `problem` says why the setting cannot be copied.
+  A value that would mean something else once it is stored has one, such as a model's name with a space before it, and is never changed instead.
+  Of a switch, `on` and `1` are stored as `true`, `off` and `0` as `false`, and another spelling has a problem.
+  A value the page does not show has one too, because it may hold a password or a key; its variable goes on working.
+- `removable` says that the variable can go from the server that answered: once every variable marked so is deleted there, everything in force on it stays as it is.
+
+The token label and the address of MCP are stored as Studio reads them, and a copied label stays as it is, so the MCP tokens work on over the copy and once the variables are gone.
+
+`LLM_API_KEY` takes `LLM_PROVIDER` and `LLM_API_URL` with it: those in the environment are copied too, and a stored one that is not in the environment is removed, because the key in the environment is used without it.
+While `LLM_API_KEY` is in the environment and not copied, neither of the two is `removable`: without its variable the key would go to the default provider.
+Delete `LLM_API_KEY` first or together with `LLM_PROVIDER` and `LLM_API_URL`: while it is there, these two count only from the environment.
+With `DB_HTTP_BLOCK_PRIVATE_HOSTS` on, the address stays in the environment, and so does a provider that needs one and has none there.
+
+The refusals are those of a save without `settings-locked`, and the audit event has the action `copy`.
+`settings-invalid` also answers for a name whose variable is not set, and `settings-sign-in-again` for the key, the provider and the address of the model, and for the address and the token label of MCP.
+Nothing is copied while the stored record is not in force.
+
+### Going back to an earlier version
+
+`GET /api/admin/settings/revert?version=5` answers what going back to version 5 would change, and changes nothing:
+
+- `changes` compares each value this Studio holds (`now`) with that of the version (`after`), and where it holds none after a start on a record that is not in force, the value that record shows.
+  Null stands for the default, `shown: false` for a value that is not shown, and `lockedBy` for the variable that keeps it out of force.
+  A stored secret other than the model's key that would be deleted is listed too, with `shown: false`.
+  `renewed: true` stands only on `LIBREDB_MCP_TOKEN_LABEL` and says that the write makes a new label; `after` is null there, because no text is known yet.
+  With `lockedBy` beside it the label in force does not change, and the tokens of the address the version has work on.
+  `nowKnown` is false where Studio holds no values and cannot read the stored ones.
+- `key` says what becomes of the saved key of the AI model: `none`, `stays` or `removed`.
+- `mcpLabel` says what becomes of the MCP token label: `none` when none is left, `same` when the version has the one stored now, `kept` when it has another one and the one stored now stays, and `new` when Studio makes one.
+  `changes` has no line for a label that is `same` or `kept`.
+- `problems` holds a sentence for each value that cannot be used, and `needsRecentSignIn` says whether going back needs a sign-in from the last 10 minutes.
+
+`POST /api/admin/settings/revert` writes the values of version 5 as version 8 and answers as `GET /api/admin/settings` does:
+
+```json
+{ "baseVersion": 7, "version": 5, "at": "2026-12-24T11:02:41.518Z", "key": "stays", "mcpLabel": "kept" }
+```
+
+`baseVersion` is the `base` of the preview, and `at`, `key` and `mcpLabel` are what it said.
+Where the version, or what becomes of the key or the label, is another one by then, nothing is saved and the answer is 409 `settings-conflict`, so what was approved is what happens.
+
+The new version has exactly the values of the older one, those behind a variable and those of names Studio does not know included, each as a save would store it, except for the MCP token label.
+Where the version has a label, the one this Studio holds stays, whatever the version's is, so the tokens of now work on.
+A new one is made where the address in force changes, where this Studio holds no label, and where a record that is not in force shows another one or none.
+A version without a label removes it.
+So no token of an earlier time is accepted again, unless a variable holds the label, or held the address in force while the stored one changed behind it ([Saving settings](#saving-settings)).
+A version names its key and does not hold it, so the key that is stored now stays only for the provider and the address it was typed for, and one that was removed does not come back.
+All of the version is taken or nothing: a value that cannot be used refuses it, unless the record in force has the same text.
+Going back is also a way out of a record that is not in force.
+It then deletes what the new version does not name, as starting over does.
+A Studio that started on the refused record holds no key to compare with, so the stored one stays only where it is the one the version was saved with, and where the provider and the address after going back are those it was typed for.
+
+Both methods refuse as a save does, with these differences:
+
+- A `version` that is no whole number from 1 to 2147483647 is 400 `settings-invalid`.
+- A version the store does not hold, that is not as Studio signed it, or that a newer Studio saved is 409 `settings-record-refused`.
+- 403 `settings-sign-in-again` is for a version with another provider or address of the model, or another address of MCP, or with a token label of MCP where none is stored now or the other way round, or with a value of a name Studio does not know that differs, for a key that would be removed, and for a record that is not in force; only `POST` answers it.
+- No variable refuses it, so there is no `settings-locked`.
+
+Each `POST` that changes something or is refused is one `settings` audit event with the action `revert`; its `details` names the version gone back to.
+
+## Testing the AI model
+
+`POST /api/admin/settings/model-test` asks the model one fixed question that offers one tool, with no question of a user, schema or row in it, and saves nothing:
+
+```json
+{ "baseVersion": 7, "set": { "LLM_MODEL": "gpt-4o" }, "unset": ["LLM_CONTEXT_WINDOW"] }
+```
+
+`set`, `unset` and `keyFor` are those of a save, for the settings of the AI model alone, and the test runs with what a save of them would give.
+With neither, or with both empty, it tests what is in force, also on a server that stores no settings.
+`baseVersion` is the `record.version` of the answer the test was made on, which is 0 on a server that stores no settings, and a test of what is in force names it too.
+Where this Studio is at another version, also once it has read the store again, nothing is tested.
+A key in the body goes only to the provider and the address in `keyFor`: where the settings with the change name others, nothing is tested.
+A key in the environment and a saved key never go to a provider or an address from the body: the first locks both, and the second is sent only to the place it was typed for.
+A key in the body is used for this test and kept nowhere.
+
+The answer is 200 with a `result`, a `sentence` that says what to do, and the HTTP `status` the model's server refused with, where it stated one.
+Nothing else the server sent is answered, logged or audited, except that Studio's log names the scheme, host and port a redirect leads to.
+
+| `result` | What was found |
+|---|---|
+| `ready` | The model called the tool, in an answer sent piece by piece |
+| `no-tools` | The model answered without calling the tool; the agent asks it for each step as text |
+| `unsuitable` | The answer was not sent piece by piece, or the call of the tool had values that do not fit |
+| `request-refused` | The server refused the request (400 or 422), which some servers also do for a wrong key or model |
+| `key-refused` | The server refused the key, or asks for one that is not set |
+| `redirected` | The server sent Studio on to another scheme, host or port, which does not get the key, and that one refused the request (401 or 403) or gave no model's answer; Studio's log names the address |
+| `not-found` | The server answered 404: it does not know the address or the model |
+| `rate-limited` | The server answered 429 |
+| `timeout` | No answer within the time of one model call (`AGENT_MODEL_TURN_TIMEOUT_MS`) |
+| `configuration` | The settings cannot be used, and nothing was sent |
+| `unreachable` | Any other error of the server, no usable answer, or one longer than 1 MiB |
+
+A refusal is one of [Saving settings](#saving-settings) with the same status and `reason`, and nothing was sent.
+`settings-conflict` over another version is checked before the names and the values, the one over `keyFor` after them, and `settings-invalid` also answers a setting of another part of Studio.
+The test ends when the caller ends its request.
+
+Each test and each refusal is one `settings` audit event with the action `model-test`.
+Its target is `version <n>`, or `environment` on a server that stores no settings, its `settings` names the settings of the body and is absent for a test of what is in force, and its `details` is the result, `cancelled` for a test the caller ended and `failed` for one that Studio itself could not finish.
+Every answer carries `Cache-Control: no-store`.

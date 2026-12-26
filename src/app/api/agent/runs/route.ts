@@ -3,7 +3,8 @@ import { sessionPrincipal } from "@/lib/session-principal";
 import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { attachmentsOf } from "@/lib/agent/attachment-request";
 import { admitAgentModel } from "@/lib/agent/capability-gate";
-import { isAgentRuntimeEnabled, isThreadContextEnabled } from "@/lib/agent/config";
+import { isThreadContextEnabled } from "@/lib/agent/config";
+import { columnValuesOf } from "@/lib/agent/column-values-body";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { AGENT_MAX_OBJECTIVE_LENGTH } from "@/lib/agent/execution-policy";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
@@ -22,6 +23,7 @@ import {
   type AgentThreadHeader,
 } from "@/lib/agent/types";
 import { historyPageRequest } from "@/lib/api/agent-history-page";
+import { agentOff } from "@/lib/api/agent-off";
 import { createErrorResponse } from "@/lib/api/errors";
 import { noSuchConversation, questionAtWork } from "@/lib/api/conversation-answers";
 import { openWithinBudget } from "@/lib/api/editor-query";
@@ -108,15 +110,14 @@ function badRequest(message: string, refused?: AgentStartRefusalCode): NextRespo
  * The list is scoped to the verified session — `guardRoute` above — and the
  * session id is the one a run's `actor.sessionId` records, so one user can only
  * ever list their own runs. An absent runtime answers the same `404` as every
- * other agent route, so an unauthenticated caller learns nothing.
+ * other agent route (`agentOff`), so an unauthenticated caller learns nothing.
  */
 export async function GET(req: Request) {
   const guard = await guardRoute({ route: "GET /api/agent/runs", bucket: "query", aiAssistance: true, request: req });
   if ("response" in guard) return guard.response;
 
-  if (!isAgentRuntimeEnabled()) {
-    return NextResponse.json({ error: "The agent runtime is not enabled on this server" }, { status: 404 });
-  }
+  const off = agentOff();
+  if (off !== null) return off;
 
   const wanted = historyPageRequest(req);
   if ("refusal" in wanted) return badRequest(wanted.refusal);
@@ -137,9 +138,8 @@ export async function POST(req: Request) {
   // Ahead of the body, behind the session: an operator who has not enabled the
   // runtime has no agent surface, and an unauthenticated caller cannot tell
   // whether one exists.
-  if (!isAgentRuntimeEnabled()) {
-    return NextResponse.json({ error: "The agent runtime is not enabled on this server" }, { status: 404 });
-  }
+  const off = agentOff();
+  if (off !== null) return off;
 
   // Set once the connection resolves: from then on a session may open (the database the run reads, on the
   // connection's own credential), so a failure answered below passes core's scrub of every provider of that
@@ -167,6 +167,8 @@ export async function POST(req: Request) {
     }
     const attached = attachmentsOf(body.attachments);
     if ("refusal" in attached) return badRequest(attached.refusal);
+    const values = columnValuesOf(body.columnValues, permission);
+    if ("refusal" in values) return badRequest(values.refusal);
     if (body.connection !== undefined) {
       return badRequest(
         "A question needs a connectionId the server can resolve; an inline connection cannot be read again",
@@ -320,8 +322,9 @@ export async function POST(req: Request) {
       key, an unreachable endpoint) reaches here as a refusal; those still start, and
       the drive reports them in its own vocabulary. 422 rather than 400: the request is
       well-formed, and it is the server's configuration that cannot honour it. A
-      configuration the model refused (a reasoning effort it does not take) is thrown
-      instead, and the catch below answers it as the configuration error it is.
+      configuration the model refused (a reasoning effort it does not take) and a setting
+      that became unknown are thrown instead, and the catch below answers them as the
+      configuration errors they are.
     */
     const gate = await admitAgentModel(mode);
     if (gate.kind === "refused") {
@@ -358,6 +361,7 @@ export async function POST(req: Request) {
       ...(catalog === undefined ? {} : { catalog }),
       objective,
       ...(attached.attachments.length === 0 ? {} : { attachments: attached.attachments }),
+      ...values,
     };
 
     /*

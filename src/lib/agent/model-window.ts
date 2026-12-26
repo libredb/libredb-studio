@@ -9,7 +9,7 @@
  */
 
 import type { LLMConfig } from "@/lib/llm/types";
-import { resolveConfig, validContextWindow } from "@/lib/llm/utils/config";
+import { pathHoldsKey, resolveConfig, shownAddress, validContextWindow } from "@/lib/llm/utils/config";
 import { decideWindow, type ModelWindow } from "./context/window/model-window";
 import type { WindowReading, WindowReadOptions } from "./context/window/readers";
 import type { ModelServerProduct } from "./context/window/source";
@@ -47,10 +47,10 @@ function windowOf(reading: WindowReading, setting: number | undefined): ModelWin
  * The window a question starts with. A model that is not in its server's memory is loaded first, for at most
  * `loadTimeoutMs`: the server decides the size only then, and the question's first turn would load it anyway.
  *
+ * @param config - the configuration the question's model was built from
  * @throws LLMConfigError when `LLM_CONTEXT_WINDOW` is no number of tokens
  */
-export async function windowForQuestion(loadTimeoutMs: number): Promise<ModelWindow> {
-  const config = resolveConfig();
+export async function windowForQuestion(config: LLMConfig, loadTimeoutMs: number): Promise<ModelWindow> {
   const setting = validContextWindow(config);
   const reading = await readConfiguredWindow(config, { loadTimeoutMs });
   // The panel's kept answer is older than this reading, and may say "not in memory" of the model it just loaded.
@@ -78,13 +78,16 @@ export type ModelWindowAnswer = {
 export async function modelWindowAnswer(): Promise<ModelWindowAnswer> {
   const config = resolveConfig();
   const setting = validContextWindow(config);
-  const key = JSON.stringify([config.provider, config.apiUrl, config.model, setting]);
+  const key = JSON.stringify([config.provider, config.apiUrl, config.apiKey, config.model, setting]);
   if (keptAnswer?.key === key && keptAnswer.expiresAt > Date.now()) return keptAnswer.answer;
 
   const answer = readConfiguredWindow(config, {}).then((reading): ModelWindowAnswer => {
     const about = {
       model: config.model,
-      asked: { address: reading.address, paths: reading.asked },
+      asked: {
+        address: shownAddress(reading.address, config.apiKey),
+        paths: reading.asked.map((path) => (pathHoldsKey(path, config.apiKey) ? "***" : path)),
+      },
       ...(reading.server === undefined ? {} : { server: reading.server }),
     };
     return reading.outcome === "not-loaded"

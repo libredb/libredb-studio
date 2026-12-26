@@ -19,8 +19,9 @@ import {
 } from "../isolated/fixtures/agent-scripted-model";
 import { chatTextCutStream, chatTextStream } from "../isolated/fixtures/agent-transport";
 import { LLMStreamError } from "@/lib/llm/types";
-import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { AGENT_MINIMUM_CALL_MS, AGENT_REPORT_RESERVE_MS, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import type { AgentAttachment } from "@/lib/agent/attachments";
+import { calendarNote } from "@/lib/agent/context/calendar";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { installServerCatalog } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -81,6 +82,21 @@ const ANSWERED = { outcome: "answered", verifier: "agent-investigation.2", unmet
 const UNANSWERED = { outcome: "unanswered", verifier: "agent-investigation.2", unmet: ["no-answer"] } as const;
 
 describe("the first text without a call is the answer", () => {
+  test("the model is told what day it is, in the message that asks the question", async () => {
+    const objective = "Which department has the most people?";
+    // The day can change while the run goes on.
+    const days = [calendarNote(Date.now())];
+    const run = await drive([reads(), answersProse("Engineering has the most, 41.")], { objective });
+    days.push(calendarNote(Date.now()));
+    const asked = days.map((day) => `${objective}\n\n(${day})`);
+    expect(run.sent).toHaveLength(2);
+    for (const { body } of run.sent) {
+      const messages = body.messages as readonly { content: unknown }[];
+      expect(messages.filter(({ content }) => asked.includes(String(content)))).toHaveLength(1);
+      expect(messages.filter(({ content }) => String(content).includes("Today is "))).toHaveLength(1);
+    }
+  });
+
   test("it ends the question with its evidence, and nothing else is written about it", async () => {
     const run = await drive([reads(), answersProse("Engineering has the most, 41 [r1].")]);
 
@@ -142,6 +158,27 @@ describe("the first text without a call is the answer", () => {
     expect(ten?.split("The person sees its rows in a table below your answer.")).toHaveLength(4);
     expect(ten).not.toContain(LONG);
     expect(eleven?.split(`The person sees all 11 of its rows in a table below your answer: ${LONG}`)).toHaveLength(4);
+  });
+
+  test("a result that holds nothing sends it to the values of the column, however its text comes back", async () => {
+    const LOOK = "select the distinct values";
+    const again = callsTool("read_result", { result: "r1" }, "call_2");
+    const drives = [[{ count: "0" }], [], [{ count: "4" }]].map(async (rows) => {
+      const answer = async () => ({ rows, fields: ["count"], rowCount: rows.length, executionTime: 1 });
+      const run = await drive([reads(), again, reads(undefined, "call_3"), answersProse("None.")], { answer });
+      return run.sent.at(-1)?.transcript.split(LOOK).length;
+    });
+    expect(await Promise.all(drives)).toEqual([4, 4, 1]);
+  });
+
+  test("nor is it sent there once it can run no further query", async () => {
+    const answer = async () => ({ rows: [], fields: ["name"], rowCount: 0, executionTime: 1 });
+    const twelve = Array.from({ length: 12 }, (_, at) => reads(`SELECT ${at} FROM employees`, `call_${at}`));
+    const run = await drive([...twelve, callsTool("read_result", { result: "r1" }, "call_12"), answersProse("None.")], {
+      answer,
+    });
+    expect(toolsOf(run.sent.at(-1))).toEqual(["read_result"]);
+    expect(run.sent.at(-1)?.transcript.split("select the distinct values")).toHaveLength(13);
   });
 
   test("nor by the tools a question that may read data has beside the workflow's, also where a call is repeated", async () => {
@@ -403,6 +440,36 @@ describe("a turn that is no answer yet", () => {
     expect(noticesOf(shown.events)).toEqual([]);
   });
 
+  test("a reply that is only a pair of brackets is asked about once, and is the answer when it comes again", async () => {
+    // Measured: Qwen3.6 wrote a value of the result where its name belongs, and that was all the person saw.
+    for (const reply of ["[2026-11-01]", "[Ankara, Bursa]", "[There is no such customer.]"]) {
+      const run = await drive([reads(), answersProse(reply), answersProse("Engineering, 41.")]);
+      expect(noticesOf(run.events), reply).toEqual(["json-reply"]);
+      expect(promptText(run.sent.at(-1) as Turn)).toContain("Your last turn holds only a text in brackets");
+      expect(endingOf(run.events).answerText).toBe("Engineering, 41.");
+      // Nobody but the model knows whether it was meant, so what it writes again is not taken from the person.
+      const again = await drive([reads(), answersProse(reply), answersProse(reply)]);
+      expect(again.verdict).toEqual(ANSWERED);
+      expect(endingOf(again.events).answerText).toBe(reply);
+      const last = await drive([reads(), answersProse(reply)], {}, { maxTurns: 2 });
+      expect(last.verdict).toEqual(ANSWERED);
+    }
+    // An empty turn does not use the ask up, and the ask uses none of an empty turn's.
+    const answer = answersProse("Engineering, 41.");
+    const later = await drive([reads(), answersProse(""), answersProse("[Ankara]"), answer]);
+    expect(noticesOf(later.events)).toEqual(["answer-due", "json-reply"]);
+    const silent = await drive([reads(), answersProse("[Ankara]"), answersProse(""), answersProse(""), answer]);
+    expect(noticesOf(silent.events)).toEqual(["json-reply", "answer-due", "answer-due"]);
+    expect(silent.verdict).toEqual(ANSWERED);
+    // Where the name of the result follows, the brackets do not stand in its place.
+    const named = await drive([reads(), answersProse("[Ankara]\n[r1]")]);
+    expect(noticesOf(named.events)).toEqual([]);
+    expect(endingOf(named.events)).toMatchObject({ answerText: "[Ankara]", answerResult: { resultId: "r1" } });
+    // One that names a tool announces a call.
+    const call = await drive([answersProse("[run_read_query]"), reads(), answersProse("Engineering, 41.")]);
+    expect(noticesOf(call.events)).toEqual(["announced-call"]);
+  });
+
   test("JSON that names a tool of the run is made as a call, and is never the answer", async () => {
     const call = { name: "run_read_query", arguments: { sql: "SELECT 2 FROM employees" } };
     for (const written of [call, [call]]) {
@@ -562,6 +629,45 @@ describe("a turn that is no answer yet", () => {
     }
   });
 
+  /** What Qwen3.6 wrote until the time for one reply was over. */
+  const CIRCLES = (
+    "But without a history table, I cannot determine this. Let me try to run a query to see if there is any table that tracks segment changes. " +
+    "I will search for tables with that word in the name before I answer the question. "
+  ).repeat(60);
+  /** An answer that looks the same and is none. */
+  const EQUAL_ROWS = `| status |\n| --- |\n${"| delivered |\n".repeat(400)}`.trim();
+
+  test("a reply that writes in circles is stopped, and asked for again", async () => {
+    const circles = answersProse(...(CIRCLES.match(/[^ ]* /g) ?? []));
+    const run = await drive([circles, answersProse("No table keeps the history of a segment.")]);
+
+    expect(run).toMatchObject({ status: "succeeded", stopReason: "answered-in-text", turns: 2 });
+    expect(noticesOf(run.events)).toEqual(["reply-repeats"]);
+    expect(endingOf(run.events).answerText).toBe("No table keeps the history of a segment.");
+    const asked = promptText(run.sent[1] as Turn);
+    expect(asked).toContain("wrote the same passage over and over");
+    // An honest list of lines that are alike keeps its content, and a run that ends in text files no report.
+    expect(asked).toContain("where many lines are alike, write one of them and say how many there are");
+    expect(asked).not.toContain("compose_report");
+    expect(asked).not.toContain("any table that tracks segment changes");
+    // The model server stops writing only when its request is ended.
+    expect(run.sent.map(({ signal }) => signal?.aborted)).toEqual([true, false]);
+  });
+
+  test("a reply that only looks like it is taken whole when it comes again, and where no turn or no time is left", async () => {
+    const rows = answersProse(...(EQUAL_ROWS.match(/[^\n]*\n?/g) ?? []));
+    const again = await drive([rows, rows]);
+    expect(noticesOf(again.events)).toEqual(["reply-repeats"]);
+    expect(again.verdict).toEqual(ANSWERED);
+    expect(endingOf(again.events).answerText).toBe(EQUAL_ROWS);
+    const { runDeadlineMs } = AGENT_WORKFLOW_BUDGETS.investigation;
+    for (const left of [{ maxTurns: 1 }, { spentMs: runDeadlineMs - AGENT_REPORT_RESERVE_MS + 1_000 }]) {
+      const last = await drive([rows], {}, left);
+      expect(noticesOf(last.events), JSON.stringify(left)).not.toContain("reply-repeats");
+      expect(endingOf(last.events).answerText).toBe(EQUAL_ROWS);
+    }
+  });
+
   test("a run that files a report keeps its own words in the last turns", async () => {
     const written = `\`\`\`\nrun_read_query(sql="${SQL}")\n\`\`\``;
     const run = await drive(
@@ -660,6 +766,18 @@ describe("a run whose time is almost used up", () => {
 });
 
 describe("a run resumed after its process died", () => {
+  test("is told the day its question was asked on", async () => {
+    const written = fs.readFileSync(`${FIXTURES}/pre-text-answer-unfinished-ledger.ndjson`, "utf8");
+    const askedAt = Date.parse("2026-11-05T12:00:00Z");
+    // Under a name of its own, because a run that ended takes no further entries in this process. The first line of a
+    // ledger says when its run was opened.
+    const ledger = written
+      .replaceAll(/arun_[0-9a-f]+/g, `arun_${"0".repeat(32)}`)
+      .replace(/"atMs":\d+/, `"atMs":${askedAt}`);
+    const run = await drive([answersProse("It is so."), answersProse("It is so.")], { ledger });
+    expect(promptText(run.sent[0] as Turn)).toContain(`(${calendarNote(askedAt)})`);
+  });
+
   test("ends in text, and its earlier read is the evidence", async () => {
     const run = await openEvalRun({ verifier: "agent-investigation.2" });
     runs.push(run);

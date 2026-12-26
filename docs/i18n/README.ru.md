@@ -50,6 +50,7 @@ LibreDB Studio указан в списках проекта PostgreSQL, а та
 - ER-диаграммы, сравнение схем с DDL для миграции и шкала времени снимков схемы там, где движок их поддерживает.
 - Агент базы данных, которого вы спрашиваете своими словами: он выполняет запросы только для чтения, отвечает, показывая под текстом прочитанные строки, и показывает запрос, который можно открыть в новой вкладке и запустить; работает с Gemini, OpenAI, Ollama или любой моделью, совместимой с OpenAI ([руководство по агенту](../AGENT_GUIDE.md)).
 - Сервер MCP, по умолчанию выключенный, через который ваш собственный ИИ-клиент читает схемы и выполняет запросы только на чтение к тем подключениям, которые вы для него явно откроете ([MCP](../MCP.md)).
+- Страница настроек для администраторов: при хранении на сервере модель ИИ, агент, MCP, лимиты запросов и лимиты файлов меняются в браузере без перезапуска, а значение, заданное в окружении, имеет приоритет ([администрирование](../FEATURES.md#administration)).
 - Локальные учётные записи с двухфакторными кодами и ключами доступа (passkeys) или единый вход через OpenID Connect или OpenShift, с ролями администратора и пользователя и журналом аудита.
 - Мониторинг и обслуживание для администраторов там, где движок это поддерживает, и начальные подключения, которые дают команде её базы данных при первом входе ([начальные подключения](../SEED_CONNECTIONS.md)).
 
@@ -58,7 +59,7 @@ LibreDB Studio указан в списках проекта PostgreSQL, а та
 ## Быстрый старт
 
 ```bash
-docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 Откройте http://localhost:3000 и войдите как `admin@libredb.org` с паролем, который при первом запуске выводится в терминал.
@@ -73,7 +74,7 @@ docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
 
 | Канал | Команда |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx (Node.js 24+) | `npx @libredb/studio` |
 | Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |

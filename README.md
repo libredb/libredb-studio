@@ -47,6 +47,7 @@ LibreDB Studio is listed by the PostgreSQL project and in the documentation or e
 - ER diagrams, schema diff with migration DDL, and a snapshot timeline, where the engine supports them.
 - A database agent that you ask in your own words: it runs read-only queries, answers with the rows it read below the text, and shows a query you can open in a new tab and run, with Gemini, OpenAI, Ollama or any OpenAI-compatible model ([agent guide](docs/AGENT_GUIDE.md)).
 - An MCP server, off by default, through which an AI client of your own reads schemas and runs read-only queries on the connections you opt in ([MCP](docs/MCP.md)).
+- A settings page for admins: with server storage, the AI model, the agent, MCP, the rate limits and the file limits are changed in the browser without a restart, and a value set in the environment wins ([administration](docs/FEATURES.md#administration)).
 - Local accounts with two-factor codes and passkeys, or single sign-on through OpenID Connect or OpenShift, with admin and user roles and an audit log.
 - Monitoring and maintenance for admins where the engine supports them, and seed connections that give a team its databases at first sign-in ([seed connections](docs/SEED_CONNECTIONS.md)).
 
@@ -55,10 +56,11 @@ Everything Studio does, area by area, is in [docs/FEATURES.md](docs/FEATURES.md)
 ## Quick start
 
 ```bash
-docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 Open http://localhost:3000 and sign in as `admin@libredb.org` with the password the first start prints in the terminal.
+The volume keeps connections, accounts and settings when the container is replaced.
 With Node.js 24 or later and no Docker, `npx @libredb/studio` does the same.
 
 > If the browser reaches Studio at anything other than localhost or HTTPS (`http://192.168.x.x:3000` on a LAN, for example), serve Studio over HTTPS, or set `AUTH_COOKIE_SECURE=false` on a trusted network.
@@ -70,7 +72,7 @@ To try it without installing anything, open [app.libredb.org](https://app.libred
 
 | Channel | Command |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx (Node.js 24+) | `npx @libredb/studio` |
 | Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |

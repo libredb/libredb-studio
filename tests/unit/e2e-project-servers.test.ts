@@ -290,7 +290,7 @@ describe("the agent specs run against a server of their own whose model is the s
 
   test("that server alone has a model, on the stand-in's loopback port", () => {
     const setting = servers
-      .filter((server) => server.env?.LLM_API_URL !== undefined)
+      .filter((server) => Boolean(server.env?.LLM_API_URL))
       .map((server) => [server.url, server.env?.LLM_API_URL]);
     expect(setting).toEqual([[AGENT_SERVER, MODEL_SERVER]]);
   });
@@ -299,5 +299,42 @@ describe("the agent specs run against a server of their own whose model is the s
     expect(agent?.command).toStartWith("rm -rf data-e2e-agent && ");
     expect(agent?.env?.WORKFLOW_LOCAL_DATA_DIR).toBe("./data-e2e-agent/agent");
     expect(agent?.env?.STORAGE_SQLITE_PATH).toStartWith("./data-e2e-agent/");
+  });
+});
+
+// e2e/admin-settings.spec.ts changes the settings of its server, which every person on that server would meet, and tells
+// the story of a server on which nothing is set up yet.
+describe("the Admin, Settings spec runs against a server of its own that starts with nothing set up", () => {
+  const SPEC = "admin-settings.spec.ts";
+  const SETTINGS_SERVER = `http://localhost:${Number(process.env.E2E_SETTINGS_PORT ?? 3018)}`;
+  const projects = config.projects ?? [];
+  const servers = Array.isArray(config.webServer) ? config.webServer : [];
+  const settings = servers.find((server) => server.url === SETTINGS_SERVER);
+
+  test("it is left out of the shared chromium project and runs only on its server, one test at a time", () => {
+    expect(matches(projects.find((project) => project.name === "chromium")?.testIgnore, SPEC)).toBe(true);
+    const owners = projects.filter((project) => matches(project.testMatch, SPEC));
+    expect(owners.map((project) => [project.name, project.use?.baseURL, project.workers])).toEqual([
+      ["chromium-settings", SETTINGS_SERVER, 1],
+    ]);
+  });
+
+  test("no other spec runs on that server", () => {
+    const others = projects.filter(
+      (project) => project.use?.baseURL === SETTINGS_SERVER && project.name !== "chromium-settings",
+    );
+    expect(others).toEqual([]);
+  });
+
+  test("it keeps its data in a store of its own, which is empty at every start", () => {
+    expect(settings?.command).toStartWith("rm -rf data-e2e-settings && ");
+    expect(settings?.env?.STORAGE_PROVIDER).toBe("sqlite");
+    expect(settings?.env?.STORAGE_SQLITE_PATH).toStartWith("./data-e2e-settings/");
+    expect(settings?.env?.WORKFLOW_LOCAL_DATA_DIR).toStartWith("./data-e2e-settings/");
+  });
+
+  test("it has no model, also where a .env file of the checkout names one", () => {
+    const model = Object.entries(settings?.env ?? {}).filter(([name]) => name.startsWith("LLM_"));
+    expect(Object.fromEntries(model)).toEqual({ LLM_PROVIDER: "", LLM_API_KEY: "", LLM_API_URL: "", LLM_MODEL: "" });
   });
 });

@@ -96,8 +96,6 @@ export default defineConfig({
     // Monaco editor
     "monaco-editor",
     "@monaco-editor/react",
-    // LLM SDKs
-    "@google/generative-ai",
     // UI libs that consumers provide
     "elkjs",
     "recharts",

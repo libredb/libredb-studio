@@ -12,6 +12,7 @@ import { cookieJar, installNextHeadersMock, resetCookieJar } from "../../helpers
 import { type AssertionOverrides, SoftAuthenticator } from "../../helpers/passkey-authenticator";
 import { openStoreFixture, PASSKEY_TEST_ORIGIN, type StoreFixture } from "../../helpers/passkey-store-fixture";
 import { totpCodeFor } from "../../helpers/rfc6238";
+import { settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 installNextHeadersMock();
 
@@ -330,6 +331,23 @@ describe("control 1.2: POST /api/auth/passkey/sign-in", () => {
     }
     expect(status).toBe(429);
     expect(await passwordSignIn(owner.email, ip)).toBe(200);
+  });
+
+  test("has the stored settings checked before its limit, so a limit they bring holds for this request", async () => {
+    const ip = freshAddress();
+    const before = process.env.RATE_LIMIT_PASSKEY_MAX;
+    expect((await send({}, ip)).status).toBe(400);
+    const remove = useStoredSettings({}, () => {
+      process.env.RATE_LIMIT_PASSKEY_MAX = "1";
+    });
+    try {
+      expect((await send({}, ip)).status).toBe(429);
+      expect(settingsChecks()).toBe(1);
+    } finally {
+      remove();
+      if (before === undefined) delete process.env.RATE_LIMIT_PASSKEY_MAX;
+      else process.env.RATE_LIMIT_PASSKEY_MAX = before;
+    }
   });
 
   test("a client over its passkey budget gets 429 before any verification", async () => {

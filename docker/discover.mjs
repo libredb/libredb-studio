@@ -13,7 +13,7 @@
  *     CapRover itself pins;
  *   - it copies only the environment keys the image's bundled provider packages declare for their
  *     container discovery (each engine's `discovery.envKeys`), and the one thing it derives from a
- *     command line is the NAME of the variable a declared command password flag reads, never a value;
+ *     command line is the NAME of the variable a declared command password flag reads or matches, never a value;
  *   - it interprets nothing else: engine detection, staleness and validation live in src/lib/seed/,
  *     where the coverage gate measures them, and credential mapping in each provider package's
  *     discovery function;
@@ -147,7 +147,10 @@ const COMMAND_FLAG = /^--[a-z][a-z0-9-]{0,62}$/;
  *     `Some_key` is forwarded only in its own case);
  *   - `commandPassword`, the pattern that reads, after any declared `discovery.commandPasswordFlag`, the NAME of the
  *     variable a command line passes its password in, or null while no package declares a flag, so no variable
- *     is read from any command.
+ *     is read from any command;
+ *   - `commandPasswordFlags`, an object mapping each declared `discovery.commandPasswordFlag` to the distinct,
+ *     sorted `discovery.envKeys` of the engines that declare that flag, used to match a literal command argument
+ *     against the service's projected environment without colliding with another engine's keys.
  * An engine that states no container discovery adds nothing. Each declaration is held first to Studio's floor
  * checks, this exporter's own whatever the SDK's validator admitted: `envKeys` a list of env keys, and the flag,
  * where stated, of its form, since it enters a regular expression. A failure throws one line naming the package,
@@ -155,7 +158,7 @@ const COMMAND_FLAG = /^--[a-z][a-z0-9-]{0,62}$/;
  */
 export function declaredForwarding(manifests) {
   const keys = [];
-  const flags = [];
+  const flagKeys = new Map();
   for (const pkg of manifests) {
     for (const engine of pkg.engines) {
       if (engine.envKeys === undefined && engine.commandPasswordFlag === undefined) continue;
@@ -171,17 +174,23 @@ export function declaredForwarding(manifests) {
       if (typeof engine.commandPasswordFlag !== "string" || !COMMAND_FLAG.test(engine.commandPasswordFlag)) {
         throw new Error(`${where} discovery.commandPasswordFlag is no command flag`);
       }
-      flags.push(engine.commandPasswordFlag);
+      const existing = flagKeys.get(engine.commandPasswordFlag) ?? [];
+      existing.push(...engine.envKeys);
+      flagKeys.set(engine.commandPasswordFlag, existing);
     }
   }
   const sorted = (list) => Object.freeze([...new Set(list)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
-  const declaredFlags = sorted(flags);
+  const declaredFlags = sorted([...flagKeys.keys()]);
+  const commandPasswordFlags = Object.freeze(
+    Object.fromEntries(declaredFlags.map((flag) => [flag, sorted(flagKeys.get(flag))])),
+  );
   return Object.freeze({
     envKeys: sorted(keys),
     commandPassword:
       declaredFlags.length === 0
         ? null
         : new RegExp(`(?:${declaredFlags.join("|")})\\s+["']?\\$\\{?([A-Z_][A-Z0-9_]*)\\}?`),
+    commandPasswordFlags,
   });
 }
 
@@ -355,18 +364,34 @@ export function projectEnv(envList, allowList) {
   return { env, dropped };
 }
 
+/** The env key form `requirepassEnv` carries in the export schema (src/lib/seed/discovery-export.ts). */
+const EXPORTABLE_ENV_KEY = /^[A-Z_][A-Z0-9_]*$/;
+
 /**
- * The NAME of the forwarded variable a declared command password flag reads in the command line, as in
- * `<flag> $NAME`, else null; always null while `forwarding.commandPassword` is (no package declares a flag).
- * A one-click template can start `sh -c '<server> <flag> $NAME'`, where the image reads the password only from
- * that flag. The raw command is never exported: commands of other apps can carry literal secrets.
+ * The NAME of the forwarded variable a declared command password flag reads or matches in the command line,
+ * else null; always null while `forwarding.commandPassword` is (no package declares a flag).
+ * A literal value after a declared flag item is compared first against `projectedEnv` (defaulting to
+ * `projectEnv` of `containerSpec.Env`), so a password shaped like `$NAME` matches its literal key and an
+ * empty or oversized value matches nothing. Only if no literal matches does it look for `<flag> $NAME`.
+ * The raw command is never exported: commands of other apps can carry literal secrets.
  */
-export function requirepassEnvOf(containerSpec, forwarding) {
+export function requirepassEnvOf(
+  containerSpec,
+  forwarding,
+  projectedEnv = projectEnv(containerSpec?.Env, forwarding.envKeys).env,
+) {
   if (forwarding.commandPassword === null) return null;
-  const words = [containerSpec?.Command, containerSpec?.Args]
-    .filter(Array.isArray)
-    .flat()
-    .filter((word) => typeof word === "string");
+  const items = [containerSpec?.Command, containerSpec?.Args].filter(Array.isArray).flat();
+  const flags = forwarding.commandPasswordFlags;
+  for (let index = 0; index < items.length - 1; index += 1) {
+    const flag = items[index];
+    const value = items[index + 1];
+    if (typeof flag !== "string" || !Object.hasOwn(flags, flag) || typeof value !== "string" || value === "") continue;
+    for (const key of flags[flag]) {
+      if (EXPORTABLE_ENV_KEY.test(key) && Object.hasOwn(projectedEnv, key) && projectedEnv[key] === value) return key;
+    }
+  }
+  const words = items.filter((word) => typeof word === "string");
   const match = forwarding.commandPassword.exec(words.join(" "));
   return match && forwarding.envKeys.includes(match[1]) ? match[1] : null;
 }
@@ -425,7 +450,7 @@ export function selectServices(services, network, exclude, forwarding) {
       host,
       image,
       env: projected.env,
-      requirepassEnv: requirepassEnvOf(containerSpec, forwarding),
+      requirepassEnv: requirepassEnvOf(containerSpec, forwarding, projected.env),
       tasks: {
         running: taskCount(service.ServiceStatus?.RunningTasks),
         desired: taskCount(service.ServiceStatus?.DesiredTasks),

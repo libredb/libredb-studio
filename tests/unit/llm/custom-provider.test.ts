@@ -8,6 +8,7 @@ import {
   type LLMStreamOptions,
 } from "@/lib/llm/types";
 import { NO_BACKOFF } from "../../helpers/llm-no-backoff";
+import { NOTHING_FOR_THE_MODEL, useStoredSettings } from "../../helpers/stored-settings";
 
 // ============================================================================
 // Import module under test (no mock.module needed — Custom uses globalThis.fetch)
@@ -105,6 +106,17 @@ describe("CustomProvider", () => {
       expect(() => new CustomProvider(makeConfig({ apiUrl: undefined }), NO_BACKOFF)).toThrow(LLMConfigError);
     });
 
+    test("a missing address is said as the configuration says it", () => {
+      const create = () => new CustomProvider(makeConfig({ apiUrl: " " }), NO_BACKOFF);
+      expect(create).toThrow("Custom provider requires LLM_API_URL environment variable.");
+      const uninstall = useStoredSettings(NOTHING_FOR_THE_MODEL);
+      try {
+        expect(create).toThrow("Custom provider requires an API address. An administrator sets it on Admin, Settings,");
+      } finally {
+        uninstall();
+      }
+    });
+
     test("throws LLMConfigError without model", () => {
       expect(() => new CustomProvider(makeConfig({ model: undefined as unknown as string }), NO_BACKOFF)).toThrow(
         LLMConfigError,
@@ -123,6 +135,21 @@ describe("CustomProvider", () => {
   // --------------------------------------------------------------------------
 
   describe("stream()", () => {
+    test("an address that ends in slashes is called without them", async () => {
+      const fetched = spyOn(globalThis, "fetch").mockImplementation((async () =>
+        createSSEResponse(["data: [DONE]\n\n"])) as unknown as typeof fetch);
+      try {
+        for (const apiUrl of ["http://llm.test/v1", "http://llm.test/v1/", "http://llm.test/v1//"]) {
+          await new CustomProvider(makeConfig({ apiUrl })).stream(makeStreamOptions());
+        }
+        expect(new Set(fetched.mock.calls.map(([url]) => url))).toEqual(
+          new Set(["http://llm.test/v1/chat/completions"]),
+        );
+      } finally {
+        fetched.mockRestore();
+      }
+    });
+
     test("sends Bearer token when apiKey provided", async () => {
       const sseData = [makeSSEChunk("Hi"), "data: [DONE]\n\n"];
       fetchSpy.mockResolvedValueOnce(createSSEResponse(sseData));

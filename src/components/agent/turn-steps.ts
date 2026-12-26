@@ -9,7 +9,13 @@ import type {
 } from "@/lib/agent/types";
 import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
 import type { AgentTimelineItem } from "./timeline";
-import type { AgentTurnFact, AgentTurnResult, AgentTurnResultKind, AgentTurnStep, AgentWorkingStep } from "./turn";
+import type {
+  AgentTurnFact,
+  AgentTurnResult,
+  AgentTurnResultKind,
+  AgentTurnStep,
+  AgentWorkingStep,
+} from "./turn-types";
 
 type EventOf<K extends AgentRunEvent["kind"]> = Extract<AgentRunEvent, { kind: K }>;
 type ReadStep = Extract<AgentTurnStep, { kind: "read" }>;
@@ -104,7 +110,7 @@ export class TurnSteps {
     ]);
   }
 
-  captured({ snapshot, tableCount }: EventOf<"context-captured">): void {
+  captured({ snapshot, tableCount, columnValues }: EventOf<"context-captured">): void {
     const unlisted = snapshot === undefined ? undefined : unlistedInventoryReason(snapshot);
     if (unlisted !== undefined) {
       this.list.push({ kind: "schema-part-unread", part: "the schema", reason: unlisted });
@@ -112,6 +118,7 @@ export class TurnSteps {
       return;
     }
     this.schema(tableCount, snapshot === undefined ? { named: [], notNamed: 0 } : inventoryGaps(snapshot));
+    if (columnValues !== undefined && "unread" in columnValues) this.list.push({ kind: "column-values-unread" });
   }
 
   /** The recorded detail holds the engine's own text and is not repeated. */

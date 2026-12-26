@@ -208,7 +208,7 @@ function OperationsAudit() {
           event.user,
           event.result,
           event.duration,
-          event.details,
+          [event.settings, event.details].filter(Boolean).join("; "),
           event.ip,
           event.reason,
           event.passkey,

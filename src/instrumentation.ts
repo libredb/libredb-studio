@@ -2,7 +2,8 @@
  * Next.js boot hook. register() runs once per server worker, ONLY when this app
  * boots its own Next.js server (never when @libredb/studio is imported as a
  * library). On standalone boot, first install the uncaught-exception
- * exit (docs/DISTRIBUTION.md#uncaught-errors-and-restarts), then the shutdown
+ * exit (docs/DISTRIBUTION.md#uncaught-errors-and-restarts) and the listener for
+ * requests whose client left (src/lib/cut-request.ts), then the shutdown
  * handler (docs/DISTRIBUTION.md#stopping-the-server), then take Studio's
  * storage location (src/lib/data-dir.ts) and its providers directory
  * (src/lib/provider-host/providers-dir.ts), then bootstrap missing auth env
@@ -16,7 +17,8 @@
  * then, under governance, check the environment against the admitted packages
  * (src/lib/governance/preflight.ts, verifyGovernanceCatalogAtBoot),
  * then run the credential re-seal and check when STORAGE_ENCRYPTION_RESEAL or
- * STORAGE_ENCRYPTION_REQUIRE_V2 asks for them, and
+ * STORAGE_ENCRYPTION_REQUIRE_V2 asks for them, then start
+ * the stored settings (src/lib/settings/stored.ts), whose first read boot never waits for, and
  * start copying the built-in samples (src/lib/seed/samples.ts), the samples
  * the bundled provider packages declare, read from the installed catalog
  * (src/lib/provider-host/declared-samples.ts), which boot never waits for: a
@@ -30,6 +32,10 @@ export async function register(): Promise<void> {
   // instead of leaving it running in an unknown state (docs/DISTRIBUTION.md#uncaught-errors-and-restarts).
   const { installUncaughtExceptionExit } = await import("@/lib/uncaught-exception");
   installUncaughtExceptionExit(process);
+
+  // Beside it, before any request: a client that left is no exception.
+  const { guardCutRequests } = await import("@/lib/cut-request");
+  guardCutRequests();
 
   // Second, so that a signal at any later point of the boot or of the life of the process runs the shutdown hooks
   // (docs/DISTRIBUTION.md#stopping-the-server). NEXT_MANUAL_SIG_HANDLE decides who ends the process on SIGTERM and
@@ -86,6 +92,11 @@ export async function register(): Promise<void> {
   // would refuse every such run by name, so it refuses the boot instead.
   const { verifyRunConfirmationAtBoot } = await import("@/lib/config/run-confirmation-preflight");
   if (!verifyRunConfirmationAtBoot()) return;
+
+  // Stored settings preflight: LIBREDB_STORED_SETTINGS decides whether the settings saved in the server store are used,
+  // and a value outside its spellings would leave that open, so it refuses the boot by name.
+  const { verifyStoredSettingsSwitchAtBoot } = await import("@/lib/settings/preflight");
+  if (!verifyStoredSettingsSwitchAtBoot()) return;
 
   // Governance preflight (docs/GOVERNANCE.md#boot-checks): with
   // GOVERNANCE_SOURCE set, refuse an environment that contradicts governance
@@ -174,6 +185,18 @@ export async function register(): Promise<void> {
   const { resealStoreAtBoot } = await import("@/lib/storage/reseal-at-boot");
   if (!(await resealStoreAtBoot())) return;
 
+  // Stored settings (docs/STORAGE.md, "The settings tables"): install the service that holds what an administrator saved
+  // and begin its first read, after the re-seal, which may rewrite the store. Not awaited, so a store on another server
+  // that hangs delays no boot. A locked store file does: its driver waits up to 5 seconds for the lock, and the process
+  // stands still meanwhile. The first request that needs a setting joins the read. Where settings are read-only,
+  // governance, local storage and the switch off, none is installed, and the environment is all there is.
+  const { settingsReadOnly } = await import("@/lib/settings/screen-guard");
+  let settingsRead: Promise<void> | null = null;
+  if (settingsReadOnly() === null) {
+    const { startStoredSettings } = await import("@/lib/settings/stored");
+    settingsRead = startStoredSettings();
+  }
+
   // Governance snapshot (docs/GOVERNANCE.md#operating-notes): load the
   // governance source in the background and keep it current. Not awaited, so
   // the server serves at once and data routes answer 503 until the first load
@@ -194,8 +217,11 @@ export async function register(): Promise<void> {
   // Agent resume sweep (#329 B9): pick up runs a dead process left `running`.
   // The sweep itself checks whether the agent runtime is enabled, so wiring it
   // here costs nothing when AI is off. Never throws, and never blocks boot.
+  // Its first pass runs at once, so over stored settings it starts when their first read has ended, or after the 2
+  // seconds that read is waited for: a connection that hangs for minutes must not hold up a run a dead process left.
   const { startAgentResumeSweep } = await import("@/lib/agent/resume-sweep");
-  startAgentResumeSweep();
+  if (settingsRead === null) startAgentResumeSweep();
+  else void settingsRead.then(() => startAgentResumeSweep());
 
   // Built-in samples: which samples are enabled and admitted is decided here,
   // once, for the life of the process, and every enabled sample is marked

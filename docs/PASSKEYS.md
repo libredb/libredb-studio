@@ -66,6 +66,8 @@ Both need an image from a release that includes passkey sign-in (#785): release 
 | `RATE_LIMIT_PASSKEY_MAX` | `10` | Failed passkey sign-ins allowed per client address per window |
 | `RATE_LIMIT_PASSKEY_WINDOW_SEC` | `300` | The window of that budget, in seconds |
 
+With server storage, an administrator can also change the last two on Admin, Settings; a variable in the environment wins.
+
 `PASSKEY_ORIGIN` is read on every request, and nothing derives it from a request's `Host`, `X-Forwarded-Host` or URL.
 The expected origin of every ceremony is exactly this value, and the relying party ID (RP ID) is its host name, so passkeys belong to that one host and never to a parent domain.
 The value is checked in this order, and the first rule it breaks is reported:
@@ -160,6 +162,7 @@ Admins cannot see or add another account's passkeys; they can remove all of them
 The row menu offers **Remove passkeys** when the account has any.
 It asks you to type the account's email, removes every passkey of the account, and ends every session and MCP token the account holds; its password and authenticator stay.
 On your own row, your other sessions and MCP tokens end and the session you act from continues, which the dialog says.
+That session keeps its time of sign-in and its end, also when you set your own role or password here or remove one passkey of your own.
 The API is `PATCH /api/admin/accounts/<email>` with `{"clearPasskeys": true}`, audited as `account` / `passkey_clear` with you as the actor.
 
 **Set password removes passkeys unless you keep them.**
@@ -246,7 +249,7 @@ Until that release is out, run the `main` tag instead, which every push to `main
 Open exactly `http://localhost:3000` on the machine that runs the container, not the `127.0.0.1` URL in `docker logs`.
 Behind a reverse proxy, set the public `https://` origin instead, such as `-e PASSKEY_ORIGIN=https://studio.example.com`.
 `docker-compose.example.yml` carries the same setting as a commented block.
-A first run without `STORAGE_PROVIDER` uses local storage, where the settings page says passkeys need `sqlite` or `postgres`.
+The image without `STORAGE_PROVIDER` uses local storage, where the settings page says passkeys need `sqlite` or `postgres`.
 
 ---
 

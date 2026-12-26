@@ -50,6 +50,7 @@ LibreDB Studio 已被 PostgreSQL 项目收录，也出现在 Oracle、MySQL、Re
 - 在引擎支持时提供 ER 图、附带迁移 DDL 的 schema 差异对比，以及快照时间线。
 - 用自己的话提问的数据库 Agent：它运行只读查询，回答时在文字下方显示读取到的行，并给出可在新标签页中打开并运行的查询，可搭配 Gemini、OpenAI、Ollama 或任何兼容 OpenAI 的模型（[Agent 指南](../AGENT_GUIDE.md)）。
 - MCP 服务器，默认关闭：你自己的 AI 客户端可以通过它读取 schema，并在你选择开放的连接上执行只读查询（[MCP](../MCP.md)）。
+- 面向管理员的设置页面：使用服务器端存储时，可在浏览器中修改 AI 模型、Agent、MCP、速率限制和文件限制，无需重启；在环境变量中设置的值优先（[管理](../FEATURES.md#administration)）。
 - 本地账户，支持双因素验证码和通行密钥，也可以通过 OpenID Connect 或 OpenShift 单点登录，并提供管理员和普通用户两种角色以及审计日志。
 - 在引擎支持时为管理员提供监控和维护功能，种子连接让团队在首次登录时就能拿到自己的数据库（[种子连接](../SEED_CONNECTIONS.md)）。
 
@@ -58,7 +59,7 @@ Studio 的全部功能，按领域分列，见 [docs/FEATURES.md](../FEATURES.md
 ## 快速开始
 
 ```bash
-docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 打开 http://localhost:3000，用 `admin@libredb.org` 和首次启动时终端里打印的密码登录。
@@ -73,7 +74,7 @@ docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
 
 | 渠道 | 命令 |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx（Node.js 24+） | `npx @libredb/studio` |
 | Homebrew（6.0.13+） | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |

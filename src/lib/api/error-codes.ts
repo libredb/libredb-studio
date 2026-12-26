@@ -112,6 +112,14 @@ export const ApiErrorCode = {
   LLM_ERROR: "LLM_ERROR",
 
   /**
+   * The agent is switched off on this server, by its switch or by a mode that holds it off (404,
+   * src/lib/api/agent-off.ts). Distinct from the plain 404 of a run or a conversation that is not the caller's or does
+   * not exist: the conversations are kept, and the panel shows them again once the agent is on. A server that has no
+   * model set up answers LLM_UNCONFIGURED in its place.
+   */
+  AGENT_OFF: "AGENT_OFF",
+
+  /**
    * The request carries no session, or one that no longer verifies (#1420). Distinct from
    * AUTH_ERROR, which is a database refusing its credentials while the Studio session is fine: the
    * browser sends the user to sign in again for this code and only for this code.
@@ -295,6 +303,13 @@ export const ApiErrorCode = {
    * the sentence says.
    */
   UPLOAD_TOKEN_INVALID: "UPLOAD_TOKEN_INVALID",
+
+  /**
+   * The request needs a stored setting whose value this server cannot tell (503, src/lib/settings/unknown.ts): its store
+   * has not answered yet, the stored settings are not in force, or the stored value cannot be used. The request was not
+   * carried out. The sentence names the setting and who can help.
+   */
+  SETTINGS_UNKNOWN: "SETTINGS_UNKNOWN",
 
   // Application rate limiting (distinct from LLM_RATE_LIMIT, which is the provider's limit)
   RATE_LIMITED: "RATE_LIMITED",

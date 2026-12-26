@@ -366,6 +366,10 @@ const CONNECTION_CENSUS = {
     member: "agentReadRoots",
     note: "only on a read-only session of an engine whose grant holds agent and MCP reads to them, as core checked their form",
   },
+  agentColumnValues: {
+    where: "host",
+    reason: "Whether the agent's model is sent column values is core's decision; no provider reads it.",
+  },
   mcp: {
     where: "host",
     reason: "Whether MCP clients may list the connection is core's listing decision; no provider reads it.",

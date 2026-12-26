@@ -45,8 +45,10 @@ import {
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LLMContextLengthError } from "@/lib/llm/types";
+import { resolveConfig } from "@/lib/llm/utils/config";
 import { logger } from "@/lib/logger";
 import type { QueryResult } from "@/lib/types";
+import { sentQuestion } from "../helpers/agent-question";
 import { workflowAvailability } from "../helpers/bundled-agent-registry";
 import { servingCommittedPackagesWithFunctions } from "../helpers/committed-package-catalog";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
@@ -900,7 +902,7 @@ describe("what a person attached", () => {
     for (const { messages } of server.turns) {
       const at = (part: string): number => messages.findIndex(({ text }) => text.includes(part));
       const first = at("Attached by the person: Query 1, lines 4 to 9.");
-      const question = messages.findIndex(({ text }) => text === QUESTION);
+      const question = messages.findIndex(({ text }) => sentQuestion(QUESTION).test(text));
       expect(at("With their columns")).toBeLessThan(first);
       expect(messages.slice(first, question)).toHaveLength(2);
       expect(messages[first + 1]?.text).toStartWith("Attached by the person: the error in Query 1.");
@@ -941,8 +943,12 @@ describe("a server that writes the refused input into its error", () => {
 
     expect((failure as Error).message).toContain(repeated);
     const scrub = secretsTextScrub([]);
-    expect(modelErrorOf(failure, scrub)).toEqual({ status: 400, code: "invalid_input", message: WITHHELD });
-    const logged = loggedModelFailure(failure, scrub) as Error;
+    expect(modelErrorOf(failure, scrub, resolveConfig())).toEqual({
+      status: 400,
+      code: "invalid_input",
+      message: WITHHELD,
+    });
+    const logged = loggedModelFailure(failure, scrub, resolveConfig()) as Error;
     expect(logged.message).toBe(WITHHELD);
     expect(logged.stack).not.toContain(repeated);
   });
@@ -951,7 +957,10 @@ describe("a server that writes the refused input into its error", () => {
     const { failure } = await ask({
       script: () => ({ status: 400, body: { error: { message: "Unknown field: top_k" } } }),
     });
-    expect(modelErrorOf(failure, secretsTextScrub([]))).toEqual({ status: 400, message: "Unknown field: top_k" });
+    expect(modelErrorOf(failure, secretsTextScrub([]), resolveConfig())).toEqual({
+      status: 400,
+      message: "Unknown field: top_k",
+    });
   });
 });
 

@@ -18,6 +18,7 @@ describe("admin-sections", () => {
       "storage-owners",
       "audit",
       "providers",
+      "settings",
     ]);
   });
 

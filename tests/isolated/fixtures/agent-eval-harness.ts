@@ -39,6 +39,7 @@
  */
 
 import type { AgentAttachment } from "@/lib/agent/attachments";
+import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { type AgentGoalVerdict, type AgentGoalVerifierId, verifyRunGoal } from "@/lib/agent/goal-verifier";
@@ -514,6 +515,8 @@ export interface EvalDrive {
 export interface EvalRunOptions {
   /** What the person attached to the question. */
   readonly attachments?: readonly AgentAttachment[];
+  /** What the question says about the columns whose values may not go to the model. */
+  readonly columnValues?: AgentColumnValuesRequest;
   readonly engine?: EvalEngine;
   readonly mode?: AgentRunMode;
   /** The permission the question was asked with, beside the mode and the workflow it opens. */
@@ -636,6 +639,7 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
       ...(options.verifier === undefined ? {} : { verifier: options.verifier }),
       ...(thread === undefined ? {} : { thread }),
       ...(options.attachments === undefined ? {} : { attachments: options.attachments }),
+      ...(options.columnValues === undefined ? {} : { columnValues: options.columnValues }),
       actor,
       connectionId: engine.connection.id,
       objective,

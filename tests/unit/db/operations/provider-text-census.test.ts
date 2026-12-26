@@ -684,6 +684,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${agent("investigation.ts")}: describeSettled: refusal.detail`]: "Studio's own not-sent and unavailable sentences",
   [`${agent("investigation.ts")}: takeTurn: error.message`]: "an LLM stream error",
   [`${agent("capability-gate.ts")}: admitAgentModel: error.name`]: "an LLM probe error's class",
+  [`${agent("column-values.ts")}: readValues: error.name`]:
+    "the name of a class core constructs, which Studio's log says in place of the error's text",
   [`${agent("runtime.ts")}: recordDriveFailure: logger.error(recordingError)`]: "the run ledger's own failure",
   [`${agent("tools.ts")}: readCatalogForGrounding: outcome.refusal.message`]:
     "a refusal the funnel already scrubbed, read only to decide a catalog retry",

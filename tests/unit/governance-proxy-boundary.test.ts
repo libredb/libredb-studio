@@ -94,6 +94,38 @@ const FORBIDDEN_MODULES = [
   "src/lib/governance/snapshot.ts",
 ];
 
+/** What holds or answers the settings of this server, and loads more than the environment to do it. */
+const SETTINGS_MODULES = [
+  "src/lib/settings/screen.ts",
+  "src/lib/settings/change.ts",
+  "src/lib/settings/locks.ts",
+  "src/lib/settings/save.ts",
+  "src/lib/settings/validate.ts",
+  "src/lib/settings/warnings.ts",
+];
+
+/** What asks the AI model for Admin, Settings, which loads the agent's model client. */
+const MODEL_TEST_MODULES = ["src/lib/settings/model-test.ts", "src/lib/settings/model-test-answer.ts"];
+
+/** What the service answers its readers from: the rule of each value and the model's key. */
+const SETTINGS_ANSWERS = [
+  "src/lib/settings/accepted.ts",
+  "src/lib/settings/model-key.ts",
+  "src/lib/settings/stored-source.ts",
+];
+
+/** The service that holds the stored settings, with what signs their records: the boot starts it. */
+const SETTINGS_SERVICE = ["src/lib/settings/stored.ts", "src/lib/storage/settings-record.ts", ...SETTINGS_ANSWERS];
+
+/** What reads a setting for its feature, or answers the settings: each asks the service, which asks none of them. */
+const SETTINGS_READERS = [
+  "src/lib/api/object-download.ts",
+  "src/lib/api/object-upload-limits.ts",
+  "src/lib/llm/utils/config.ts",
+  "src/lib/mcp/config.ts",
+  "src/lib/settings/screen.ts",
+];
+
 const isPg = (specifier: string): boolean => specifier === "pg" || specifier.startsWith("pg/");
 
 describe("the scanner reads what it claims to read", () => {
@@ -133,6 +165,56 @@ describe("src/proxy.ts", () => {
     expect(FORBIDDEN_MODULES.filter((module) => proxy.files.has(module))).toEqual([]);
     expect([...proxy.packages].filter(isPg)).toEqual([]);
   });
+});
+
+describe("the settings", () => {
+  test("src/proxy.ts never reaches the modules that hold or answer them", () => {
+    const route = walkFrom("src/app/api/admin/settings/route.ts");
+    const proxy = walkFrom("src/proxy.ts");
+
+    // The positive control, as above: the route that answers the settings reaches every one of them.
+    expect([...route.files]).toEqual(expect.arrayContaining(SETTINGS_MODULES));
+    expect(SETTINGS_MODULES.filter((module) => proxy.files.has(module))).toEqual([]);
+  });
+
+  test("src/proxy.ts never reaches the model test, and neither does the route that answers the settings", () => {
+    const route = walkFrom("src/app/api/admin/settings/model-test/route.ts");
+    const others = [walkFrom("src/proxy.ts"), walkFrom("src/app/api/admin/settings/route.ts")];
+
+    expect([...route.files]).toEqual(expect.arrayContaining(MODEL_TEST_MODULES));
+    expect(MODEL_TEST_MODULES.filter((module) => others.some(({ files }) => files.has(module)))).toEqual([]);
+  });
+
+  test("src/proxy.ts reaches the reader of the settings and never the service, which the boot does", () => {
+    const boot = walkFrom("src/instrumentation.ts");
+    const proxy = walkFrom("src/proxy.ts");
+
+    // The readers of the MCP settings, which the proxy calls, ask it (src/lib/mcp/config.ts).
+    expect([...proxy.files]).toContain("src/lib/settings/values.ts");
+    expect([...boot.files]).toEqual(expect.arrayContaining(SETTINGS_SERVICE));
+    expect(SETTINGS_SERVICE.filter((module) => proxy.files.has(module))).toEqual([]);
+  });
+
+  test("the stored settings service reaches the store and no reader of a setting", () => {
+    const service = walkFrom("src/lib/settings/stored.ts");
+
+    expect([...service.files]).toContain("src/lib/storage/factory.ts");
+    expect(service.unresolved).toEqual([]);
+    expect(SETTINGS_READERS.filter((module) => !fs.existsSync(path.join(ROOT, module)))).toEqual([]);
+    expect(SETTINGS_READERS.filter((module) => service.files.has(module))).toEqual([]);
+  });
+
+  test("src/proxy.ts reaches the order of precedence and the words for a value not known, and nothing else of theirs", () => {
+    const settings = [...walkFrom("src/proxy.ts").files].filter((file) => file.startsWith("src/lib/settings/"));
+    expect(settings.toSorted()).toEqual(["src/lib/settings/unknown.ts", "src/lib/settings/values.ts"]);
+  });
+
+  test.each(["src/lib/settings/values.ts", "src/lib/settings/unknown.ts", "src/lib/settings/document.ts"])(
+    "%s imports nothing at run time, so the proxy and the npm library may reach it",
+    (module) => {
+      expect(valueSpecifiersOf(fs.readFileSync(path.join(ROOT, module), "utf8"))).toEqual([]);
+    },
+  );
 });
 
 describe("the boot checks of the PostgreSQL URLs", () => {

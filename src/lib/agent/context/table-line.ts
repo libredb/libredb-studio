@@ -1,9 +1,11 @@
 /**
  * One table as one line for the model: `issues(id int8 pk, project_id int8 > projects.id, title text)` (#3885).
+ * A column whose values were read ends with them: `state text in ('closed', 'opened')`.
  *
  * Every line is on one line whatever a name holds, and carries no fence marker (`nameForPrompt`, `oneLineForPrompt`).
  * Weights are those of `tokenWeight`, so a caller fills a share without measuring a text twice.
  */
+import type { AgentColumnValues } from "@libredb/provider-sdk/agent";
 import type { ColumnSchema } from "@/lib/types";
 import { nameForPrompt, oneLineForPrompt } from "@/lib/ai/untrusted-content";
 import type { AgentInventory, AgentInventoryObject } from "../types";
@@ -22,6 +24,8 @@ export interface FilledLines {
   readonly described: readonly AgentInventoryObject[];
   /** What the lines weigh, the line end of each included. */
   readonly weight: number;
+  /** Whether a line shows the values of a column. */
+  readonly valued: boolean;
 }
 
 export const LINE_END_WEIGHT = tokenWeight("\n");
@@ -30,6 +34,13 @@ export const LINE_END_WEIGHT = tokenWeight("\n");
 const LARGEST_LINE_DIVISOR = 4;
 /** A type longer than this, such as an enumeration of many values or a nested record, is cut in a line without indexes. */
 const TYPE_MAX_CHARACTERS = 80;
+
+/** The values of a column that take more than this together are left out. */
+const VALUES_MAX_CHARACTERS = 240;
+
+/** Said before lines that show values, and only then. */
+export const VALUES_NOTE =
+  "The values after a column's in come from the engine's statistics, so a new or a rare one can be missing.";
 
 /** What a reading gives for the column where `REFERENCES parent` names none, which means the parent's primary key. */
 const IMPLICIT_PRIMARY_KEY = "(primary key)";
@@ -49,17 +60,23 @@ const SHORT_TYPES: readonly (readonly [string, string])[] = [
   ["boolean", "bool"],
 ];
 
-/** A type in its short form, without a length or a precision: `character varying(255)[]` is `varchar[]`. */
+/**
+ * A type in its short form, without a length or a precision: `character varying(255)[]` is `varchar[]`. A quoted text in
+ * it, such as a label of an enumeration, stays as it is.
+ */
 export function shortType(type: string): string {
-  const plain = type.replace(/ ?\(\d+(?:, ?\d+)?\)/g, "");
+  const plain = type.replace(/('[^']*'|"[^"]*")| ?\(\d+(?:, ?\d+)?\)/g, "$1");
   const lower = plain.toLowerCase();
   const known = SHORT_TYPES.find(([long]) => lower.startsWith(long) && !/^\w/.test(lower.slice(long.length)));
   return known === undefined ? plain : `${known[1]}${plain.slice(known[0].length)}`;
 }
 
 export interface TableLines {
-  /** The whole line of a table. */
-  whole(table: AgentInventoryObject, form: LineForm): string;
+  /**
+   * The whole line of a table. The values of its columns are added, from the first column on, while the line weighs at
+   * most `valuesWithin`; without it there are none.
+   */
+  whole(table: AgentInventoryObject, form: LineForm, valuesWithin?: number): string;
   /**
    * A line of at most `weight`: the keys, then the columns that match most words, then the leading ones, in the order the
    * table has them, and at its end how many columns are left out, with `elsewhere` behind that count.
@@ -73,7 +90,7 @@ export interface TableLines {
   ): string;
   /**
    * The lines of `tables`, in their order, that fit `weight` together. A line larger than a quarter of it is shortened,
-   * and one that does not fit is skipped, so a wide table never ends the list.
+   * and one that does not fit is skipped, so a wide table never ends the list. Values never shorten or skip their line.
    */
   fill(
     tables: readonly AgentInventoryObject[],
@@ -83,7 +100,7 @@ export interface TableLines {
   ): FilledLines;
 }
 
-export function tableLines(inventory: AgentInventory, names: TableNames): TableLines {
+export function tableLines(inventory: AgentInventory, names: TableNames, values?: AgentColumnValues): TableLines {
   // The kind is said where the inventory holds more than one, so a view is never read as a table (#789). An object
   // whose kind the reading did not state gets none.
   const kindLabels = new Map((inventory.kinds ?? []).map((kind) => [kind.id, kind]));
@@ -113,6 +130,12 @@ export function tableLines(inventory: AgentInventory, names: TableNames): TableL
     return [name, type === "" ? "" : ` ${oneLineForPrompt(type)}`, column.isPrimary ? " pk" : "", ...targets].join("");
   };
 
+  const valuesText = (table: AgentInventoryObject, column: ColumnSchema): string => {
+    const held = values?.get(table.name)?.get(column.name) ?? [];
+    const listed = oneLineForPrompt(held.map((value) => `'${value.replaceAll("'", "''")}'`).join(", "));
+    return listed === "" || [...listed].length > VALUES_MAX_CHARACTERS ? "" : ` in (${listed})`;
+  };
+
   const indexText = (table: AgentInventoryObject): string => {
     if (!Array.isArray(table.indexes)) return "; indexes: unavailable";
     const shown = table.indexes.map(
@@ -127,14 +150,24 @@ export function tableLines(inventory: AgentInventory, names: TableNames): TableL
 
   const readMark = (table: AgentInventoryObject): string => (table.partlyReadable === true ? " (partly readable)" : "");
 
-  const whole = (table: AgentInventoryObject, form: LineForm): string => {
+  const whole = (table: AgentInventoryObject, form: LineForm, valuesWithin?: number): string => {
     const indexes = form.indexes && isRelation(table) ? indexText(table) : "";
     if (table.columns.length === 0) {
       const nothing = isRelation(table) ? ": no columns derivable from the stored definition" : "";
       return `${head(table)}${readMark(table)}${nothing}${indexes}`;
     }
-    const columns = table.columns.map((column) => columnText(table, column, form)).join(", ");
-    return `${head(table)}(${columns})${readMark(table)}${indexes}`;
+    const columns = table.columns.map((column) => columnText(table, column, form));
+    const line = (): string => `${head(table)}(${columns.join(", ")})${readMark(table)}${indexes}`;
+    if (valuesWithin === undefined || values?.has(table.name) !== true) return line();
+    let left = valuesWithin - tokenWeight(line());
+    for (const [at, column] of table.columns.entries()) {
+      const text = valuesText(table, column);
+      const cost = tokenWeight(text);
+      if (cost > left) continue;
+      left -= cost;
+      columns[at] += text;
+    }
+    return line();
   };
 
   const shortened = (
@@ -189,16 +222,18 @@ export function tableLines(inventory: AgentInventory, names: TableNames): TableL
     const lines: string[] = [];
     const described: AgentInventoryObject[] = [];
     let used = 0;
+    let valued = false;
     for (const table of tables) {
-      const full = whole(table, form);
+      const full = whole(table, form, Math.min(largest, weight - used - LINE_END_WEIGHT));
       const line = tokenWeight(full) > largest ? shortened(table, form, words, largest) : full;
       const cost = tokenWeight(line) + LINE_END_WEIGHT;
       if (used + cost > weight) continue;
       used += cost;
       lines.push(line);
+      valued ||= values?.has(table.name) === true && line === full && full !== whole(table, form);
       described.push(table);
     }
-    return { lines, described, weight: used };
+    return { lines, described, weight: used, valued };
   };
 
   return { whole, shortened, fill };

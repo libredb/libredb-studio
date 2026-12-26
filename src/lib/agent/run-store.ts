@@ -63,6 +63,7 @@
 import { randomUUID } from "node:crypto";
 import { AGENT_ANSWER_TEXT_STREAM_PREFIX, type AgentTextStreamLine, isAnswerText } from "./answer-text";
 import type { AgentAttachment } from "./attachments";
+import type { AgentColumnValuesRequest } from "./column-values-request";
 import { getAgentRuntimeConfig } from "./config";
 import { AGENT_RUN_ID_PATTERN } from "./run-id";
 import {
@@ -235,6 +236,8 @@ export type AgentLedgerEntry =
       readonly objective: string;
       /** Absent where the person attached nothing; see `AgentRunRecord.attachments`. */
       readonly attachments?: readonly AgentAttachment[];
+      /** Absent where the question said nothing of them; see `AgentRunRecord.columnValues`. */
+      readonly columnValues?: AgentColumnValuesRequest;
     }
   | { readonly kind: "event"; readonly event: AgentRunEvent }
   | { readonly kind: "cancellation-requested"; readonly atMs: number; readonly bySessionId: string }
@@ -379,6 +382,8 @@ export interface AgentRunOpenInput {
   readonly objective: string;
   /** What the person attached to it; see `AgentRunRecord.attachments`. */
   readonly attachments?: readonly AgentAttachment[];
+  /** What it said of the values of columns; see `AgentRunRecord.columnValues`. */
+  readonly columnValues?: AgentColumnValuesRequest;
   /**
    * Supplied when the run's identity is minted elsewhere — the workflow run id, so
    * the durable run and its ledger are one thing rather than two to correlate.
@@ -493,6 +498,7 @@ const TEXT_STREAM_KINDS: ReadonlySet<unknown> = new Set(
     "schema-looked-up": true,
     "text-before-call": true,
     "request-shortened": true,
+    "column-values-unread": true,
   } satisfies Record<AgentTextStreamLine["kind"], true>),
 );
 
@@ -594,6 +600,7 @@ function foldLedger(runId: string, entries: readonly AgentLedgerEntry[]): AgentR
       ...(header.catalog === undefined ? {} : { catalog: header.catalog }),
       objective: header.objective,
       ...(header.attachments === undefined ? {} : { attachments: header.attachments }),
+      ...(header.columnValues === undefined ? {} : { columnValues: header.columnValues }),
       createdAtMs: header.atMs,
       updatedAtMs: entryAtMs(lastEntry),
       events,
@@ -691,6 +698,7 @@ export class AgentRunStore {
       ...(input.catalog === undefined ? {} : { catalog: input.catalog }),
       objective: input.objective,
       ...(input.attachments === undefined ? {} : { attachments: input.attachments }),
+      ...(input.columnValues === undefined ? {} : { columnValues: input.columnValues }),
     } satisfies AgentLedgerEntry;
     if ((await this.read(runId)) !== null) {
       throw new AgentRunStoreError("RUN_ALREADY_OPEN", `agent run "${runId}" already has a ledger`);
@@ -1057,14 +1065,16 @@ export class AgentRunStore {
  * `WORKFLOW_TARGET_WORLD`, reached through the SDK's own resolution so the
  * ledger, the queue and the workflow runtime all share one instance.
  *
- * Refuses while the runtime is unavailable — no model configured, or the operator
- * switched it off. Nothing may build a world for a server that has no agent, and
- * the import is dynamic (mirroring
+ * Refuses while the runtime is unavailable: no model configured, or the operator
+ * switched it off. It does not refuse while the switch or a setting of the model is
+ * unknown, since a run that began still has to be ended (`getAgentRuntimeConfig`), nor
+ * for a caller that opens it `toEndQuestions` while the switch is off or no model is set up.
+ * Nothing may build a world for a server that has no agent, and the import is dynamic (mirroring
  * `src/lib/llm/factory.ts` and `model-adapter.ts`) so the runtime stays out of
  * the static module graph of anything that merely imports this file.
  */
-export async function resolveAgentLedgerWorld(): Promise<AgentLedgerWorld> {
-  const config = getAgentRuntimeConfig();
+export async function resolveAgentLedgerWorld(toEndQuestions = false): Promise<AgentLedgerWorld> {
+  const config = getAgentRuntimeConfig(toEndQuestions);
   if (!config.enabled) {
     throw new AgentRunStoreError("RUNTIME_DISABLED", "the agent runtime is disabled, so no durable backend is built");
   }

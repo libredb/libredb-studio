@@ -3,8 +3,9 @@
  * budgets on the two actions that check the password, the re-issued cookie after a removal, and
  * Cache-Control: no-store on every answer.
  */
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { decodeJwt } from "jose";
 import { cookieJar, deletedCookies, installNextHeadersMock, resetCookieJar } from "../../helpers/next-cookie-jar";
 import { SoftAuthenticator } from "../../helpers/passkey-authenticator";
 import {
@@ -266,6 +267,29 @@ describe("the passkey management route", () => {
     const listed = await get();
     expect(listed.status).toBe(200);
     expect((await listed.json()).passkeys).toEqual([]);
+  });
+
+  test("registering keeps the session as it is, and removing keeps its time of sign-in and its end", async () => {
+    let signedIn: string;
+    setSystemTime(new Date(Date.now() - 2 * 60 * 60 * 1000));
+    try {
+      signedIn = await signIn(ALICE, ALICE_PASSWORD);
+    } finally {
+      setSystemTime();
+    }
+    const before = decodeJwt(signedIn);
+    expect(before.signedInAt).toBe(before.iat);
+
+    const passkey = await register();
+    expect(currentToken()).toBe(signedIn);
+
+    expect((await post({ action: "remove", id: passkey.id, password: ALICE_PASSWORD })).status).toBe(200);
+    expect(currentToken()).not.toBe(signedIn);
+    expect(decodeJwt(currentToken())).toEqual({
+      ...before,
+      sessionVersion: (before.sessionVersion as number) + 1,
+      iat: expect.any(Number),
+    });
   });
 
   test("an unknown action is 400; a body over 64 KiB is 413; invalid JSON is 400", async () => {

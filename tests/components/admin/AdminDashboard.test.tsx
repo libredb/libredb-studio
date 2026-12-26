@@ -22,7 +22,7 @@ mock.module("next/link", () => ({
 }));
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { render, fireEvent, waitFor, act, cleanup } from "@testing-library/react";
+import { render, fireEvent, waitFor, act, cleanup, within } from "@testing-library/react";
 
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../../helpers/mock-fetch";
 import { mockRouterPush, mockRouterRefresh, setMockPathname, resetMockPathname } from "../../helpers/mock-navigation";
@@ -77,7 +77,27 @@ describe("AdminDashboard", () => {
     expect(getByText("Accounts").closest("a")?.getAttribute("href")).toBe("/admin/accounts");
     expect(getByText("Audit").closest("a")?.getAttribute("href")).toBe("/admin/audit");
     expect(getByText("Provider packages").closest("a")?.getAttribute("href")).toBe("/admin/providers");
+    expect(getByText("Settings").closest("a")?.getAttribute("href")).toBe("/admin/settings");
     expect(getByRole("navigation", { name: "Admin sections" })).not.toBeNull();
+  });
+
+  test("names each section's link, also where a narrow window hides its label", async () => {
+    let view!: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<AdminDashboard>content</AdminDashboard>);
+    });
+    const links = within(view.getByRole("navigation", { name: "Admin sections" })).getAllByRole("link");
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) expect(link.getAttribute("aria-label")).toBe(link.textContent);
+  });
+
+  test("names the buttons of the header, also where a narrow window hides their words", async () => {
+    let view!: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<AdminDashboard>content</AdminDashboard>);
+    });
+    const buttons = within(view.getByRole("banner")).getAllByRole("button");
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Editor", "Logout"]);
   });
 
   test("links to Storage owners only where the server decides earlier keys", async () => {

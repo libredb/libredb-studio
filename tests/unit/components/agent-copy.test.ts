@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import * as copy from "@/components/agent/copy";
 import * as failures from "@/components/agent/failure-copy";
 import { PERMISSIONS as LABELS } from "@/components/agent/permission-labels";
-import type { AgentFailureCause, AgentTurnFact, AgentTurnStep } from "@/components/agent/turn";
+import type { AgentFailureCause, AgentTurnFact, AgentTurnStep } from "@/components/agent/turn-types";
 import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 import type { ModelWindow } from "@/lib/agent/context/window/model-window";
 import { type AgentRunHeaderVocabulary, RUN_HEADER_VOCABULARY, runHeaderRefusal } from "@/lib/agent/run-ledger-ids";
@@ -75,26 +75,34 @@ describe("the box, the suggestions and the notices", () => {
   });
 
   test("the first notice says what is sent, for each permission and window", () => {
-    expect(copy.dataNotice("qwen3.6:35b", "read-data", served(32_768))).toBe(
+    expect(copy.dataNotice("qwen3.6:35b", "read-data", served(32_768), false)).toBe(
       "Sent to qwen3.6:35b: your questions, table and column names, and the rows it reads. Its window is 32,768 tokens, read from the model server.",
     );
-    expect(copy.dataNotice("m", "suggest-only", served(32_768))).toBe(
+    expect(copy.dataNotice("m", "suggest-only", served(32_768), false)).toBe(
       "Sent to m: your questions, table and column names.",
     );
-    expect(copy.dataNotice("m", "server-activity", served(32_768))).toBe(
+    expect(copy.dataNotice("m", "server-activity", served(32_768), false)).toBe(
       "Sent to m: your questions, and what the server reports about itself.",
     );
-    expect(copy.dataNotice("m", "read-data", null)).toBe(
+    expect(copy.dataNotice("m", "read-data", null, false)).toBe(
       "Sent to m: your questions, table and column names, and the rows it reads.",
     );
   });
 
+  test("the first notice names the values of columns only for a question that may read data", () => {
+    expect(copy.dataNotice("m", "read-data", null, true)).toBe(
+      "Sent to m: your questions, table and column names, the values of columns that hold few different ones, and the rows it reads.",
+    );
+    for (const permission of ["suggest-only", "server-activity"] as const)
+      expect(copy.dataNotice("m", permission, null, true)).toBe(copy.dataNotice("m", permission, null, false));
+  });
+
   test("a window says who stated it", () => {
     const lowered = { total: 40_000, basis: "setting", stated: 65_536, statedBasis: "served" } as ModelWindow;
-    expect(copy.dataNotice("m", "read-data", lowered)).toEndWith(
+    expect(copy.dataNotice("m", "read-data", lowered, false)).toEndWith(
       "Context window: 40,000 tokens, set by LLM_CONTEXT_WINDOW. The server serves 65,536.",
     );
-    expect(copy.dataNotice("m", "read-data", { total: 32_768, basis: "assumed" } as ModelWindow)).toEndWith(
+    expect(copy.dataNotice("m", "read-data", { total: 32_768, basis: "assumed" } as ModelWindow, false)).toEndWith(
       "The model server does not state its window. Studio works with 32,768 tokens.",
     );
   });
@@ -308,6 +316,11 @@ describe("rows and queries", () => {
 /** Total: a new reason does not compile until it has a row here. */
 const FAILURES: Record<AgentFailureCause, readonly [string, failures.AgentFailureAction | null]> = {
   "model-not-set-up": ["No model is set up on this server.", "details"],
+  "agent-off": [
+    "The agent is switched off. Your conversations are kept. Ask an administrator, or check again later.",
+    "check-again",
+  ],
+  "settings-unknown": ["Studio cannot use its stored settings, so the agent asks no model.", "details"],
   "model-unreachable": ["The model server did not answer.", "ask-again"],
   "model-rate-limited": ["The model provider is limiting requests. Wait a minute.", "ask-again"],
   "model-unauthorized": ["The model provider refused Studio's key.", "details"],
@@ -325,6 +338,11 @@ const FAILURES: Record<AgentFailureCause, readonly [string, failures.AgentFailur
   "turn-limit": ["The model used all its steps before it had an answer.", "ask-again"],
   "model-output-limit": ["The answer was cut at the model's limit.", "ask-again"],
   "model-cannot-read": ["m cannot read the database by itself. It can write queries.", "suggest-only"],
+  "agent-switched-off": ["An administrator switched the agent off, so this answer stopped.", "ask-again"],
+  "own-connections-switched-off": [
+    "An administrator no longer lets the agent use connections that people added themselves, so this answer stopped.",
+    "ask-again",
+  ],
   "connection-changed": ["shop_db was changed, so this answer stopped.", "ask-again"],
   "session-ended": ["Your session ended. Sign in again.", "sign-in"],
   internal: ["Something failed in Studio. The server log has the cause.", "ask-again"],

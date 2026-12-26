@@ -31,6 +31,7 @@ const SERVER_DIALECT_MEMBERS: readonly (keyof AgentEngineServerDialect)[] = [
   "profileComposition",
   "statistics",
   "catalogCapture",
+  "columnValues",
 ];
 
 /** What `read` throws, or null where it answers. */

@@ -53,6 +53,7 @@ import type { ObjectRole } from "@/lib/db/types";
 import type { EditorLanguage } from "@/lib/db/editor-language";
 import type { AgentStatementLanguageId } from "./agent-manifest";
 import type { AgentAttachment } from "./attachments";
+import type { AgentColumnValuesRequest } from "./column-values-request";
 import type { ModelWindow } from "./context/window/model-window";
 import type { AgentContextCharge, AgentContextRowBudget, AgentContextUnavailableCode } from "./context-snapshot";
 import type { AgentPackReadingDenyCode } from "./languages/pack";
@@ -586,6 +587,10 @@ export type AgentRunStopReason =
   | "model-stopped"
   /** A cancellation was requested and observed between turns. */
   | "cancelled"
+  /** The agent's switch was off when the run came to its next request or statement, or when a drive took it up. */
+  | "agent-switched-off"
+  /** The same of the switch for AI on people's own connections, on a run that reads one. */
+  | "own-connections-switched-off"
   /** The wall-clock budget ran out. */
   | "deadline-exceeded"
   /** One model call did not return within its own ceiling. Retrying is reasonable. */
@@ -892,6 +897,12 @@ export interface AgentInventoryKind {
 }
 
 /**
+ * Why the values of columns could not be read: the statement did not complete, its rows are gone, or the provider
+ * package's own function failed or answered what Studio refuses.
+ */
+export type AgentColumnValuesUnread = "READ_REFUSED" | "RESULT_UNAVAILABLE" | "PACKAGE_ANSWER_REFUSED";
+
+/**
  * The inventory itself: what was read, what the kinds MEAN, and whether it is all of it.
  *
  * `truncated` is the field that stops an absence being read as an absence in the database.
@@ -1176,6 +1187,12 @@ export type AgentGuidanceNotice =
    */
   | "turn-cut-off"
   /**
+   * A reply this server stopped because it wrote in circles (`writesInCircles`). Delivered as a
+   * `user` message and the turn is taken again; once per drive, and only where there is a turn and
+   * the time for that, so a reply that only looked like it is taken when it comes again.
+   */
+  | "reply-repeats"
+  /**
    * A turn the ENDPOINT stopped at its output limit, on a run that still has turns and time.
    * Delivered as a `user` message and the turn is taken again, with the sentence naming the reason
    * it was cut: the answer was too long for one turn. Bounded by `AGENT_MODEL_OUTPUT_LIMIT_ASKS`, counted
@@ -1248,8 +1265,8 @@ export type AgentGuidanceNotice =
   | "answer-due"
   /**
    * The three replies of such a run that hold a text and are no answer yet: one that only announces a call, one that
-   * writes a read query out in a run that read nothing, and one that is only JSON. Each is asked about once per run,
-   * with a count of its own, so no other ask uses it up.
+   * writes a read query out in a run that read nothing, and one that is only JSON or a pair of brackets. Each is asked
+   * about once per run, with a count of its own, so no other ask uses it up.
    */
   | "announced-call"
   | "query-not-run"
@@ -1291,6 +1308,8 @@ export type AgentRunNote = AgentRunEventBase &
         readonly results: number;
         readonly steps: number;
       }
+    /** A drive that went on could not read the values of columns again, so the model worked without them from here. */
+    | { readonly kind: "column-values-unread"; readonly reason: AgentColumnValuesUnread }
   );
 
 /**
@@ -1407,6 +1426,11 @@ export type AgentRunEvent =
        * (#477). A reader folds an entry without one exactly as it always folded it.
        */
       readonly charged?: AgentContextCharge;
+      /**
+       * How many columns had values the model could be shown, or why they could not be read; never a value. Absent where
+       * none were asked for (`column-values.ts`).
+       */
+      readonly columnValues?: { readonly columns: number } | { readonly unread: AgentColumnValuesUnread };
     })
   | (AgentRunEventBase & {
       /**
@@ -2093,7 +2117,7 @@ export interface AgentThreadContext {
   /**
    * Why continuing did not happen, in codes a surface can say something specific about.
    *
-   * `"disabled"` is the operator's switch (`LIBREDB_AGENT_THREAD_CONTEXT`), `"error"` an
+   * `"disabled"` is the switch (`LIBREDB_AGENT_THREAD_CONTEXT`), off or not known, `"error"` an
    * unreadable ledger, and `"repointed"` a predecessor established against another
    * database than this connection now addresses.
    *
@@ -2285,6 +2309,8 @@ export interface AgentRunRecord {
   readonly objective: string;
   /** What the person attached to the question, as it was when it was sent (#3890); absent where nothing was. */
   readonly attachments?: readonly AgentAttachment[];
+  /** What the question said of the columns whose values may not go to the model; absent, no values are read for it. */
+  readonly columnValues?: AgentColumnValuesRequest;
   readonly createdAtMs: number;
   readonly updatedAtMs: number;
   /** The run's ledger, in order. The only history there is. */

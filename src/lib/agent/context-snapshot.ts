@@ -1516,7 +1516,8 @@ export function packOperationsInventory(
     relayedBy,
   };
 
-  const header = `Schema inventory for this run — fingerprint ${snapshot.fingerprint}, ${snapshot.objects.length} ${noun.singular}(s) read at epoch ${snapshot.capturedAtMs}ms and not re-read since. Names and the indexes on each; no columns and no relations are included.`;
+  // Without the time of the reading, for the reason `schemaBlock` gives.
+  const header = `Schema inventory for this run — fingerprint ${snapshot.fingerprint}, ${snapshot.objects.length} ${noun.singular}(s). Names and the indexes on each; no columns and no relations are included.`;
   if (snapshot.objects.length === 0) {
     // The same reason as the task packing: an empty inventory that TRUNCATED says so.
     return `${lead}${fenceUntrustedContent([header, ...inventoryNotes(snapshot, []), emptyInventorySentence(snapshot, noun)].join("\n"), source)}`;

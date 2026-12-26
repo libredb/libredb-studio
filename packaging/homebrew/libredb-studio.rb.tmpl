@@ -96,6 +96,18 @@ class LibredbStudio < Formula
       if [ -z "${STORAGE_SQLITE_PATH:-}" ]; then
         export STORAGE_SQLITE_PATH="#{var}/libredb-studio/libredb-storage.db"
       fi
+      # A direct run keeps its data in that file, as the service does, so an
+      # administrator can change the settings on Admin, Settings. An operator's
+      # value, STORAGE_PROVIDER=local included, is kept.
+      if [ -z "${STORAGE_PROVIDER:-}" ]; then
+        export STORAGE_PROVIDER=sqlite
+      fi
+      # The agent's run history lies beside the storage database: the server's
+      # own default, .workflow-data, would resolve inside the versioned keg and
+      # be gone after a `brew upgrade`.
+      if [ -z "${WORKFLOW_LOCAL_DATA_DIR:-}" ]; then
+        export WORKFLOW_LOCAL_DATA_DIR="$(dirname -- "$STORAGE_SQLITE_PATH")/workflow-data"
+      fi
       # Studio's bundled providers directory ships in the payload
       # (libexec/providers); a value from the environment was refused above.
       export LIBREDB_BUNDLED_PROVIDERS_DIR="#{libexec}/providers"
@@ -132,9 +144,8 @@ class LibredbStudio < Formula
 
   # brew services start libredb-studio: serve on the default port with the
   # server-side storage database under var (server.js chdirs into the payload,
-  # so a relative STORAGE_SQLITE_PATH would otherwise land inside the keg).
-  # STORAGE_PROVIDER must be set explicitly - the app defaults to
-  # browser-local storage otherwise - mirroring the systemd unit and the snap.
+  # so a relative STORAGE_SQLITE_PATH would otherwise land inside the keg),
+  # mirroring the systemd unit and the snap.
   service do
     run [opt_bin/"libredb-studio"]
     keep_alive false

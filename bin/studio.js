@@ -80,7 +80,7 @@ import {
   MANUAL_SIGNAL_HANDLING_VARIABLE,
   mallocTunablesEnv,
   manualSignalHandlingEnv,
-  mcpUrlFor,
+  mcpDefaultUrlEnv,
   parseLauncherArgs,
   parseSha256Sums,
   PROVENANCE_REPO,
@@ -93,6 +93,7 @@ import {
   sha256File,
   STORAGE_PATH_VARIABLE,
   storagePathEnv,
+  storageProviderEnv,
   youngGenerationEnv,
 } from "./lib/launcher-utils.mjs";
 
@@ -172,8 +173,13 @@ and the sample databases) in ~/.libredb-studio/data unless STORAGE_SQLITE_PATH
 names another storage file, outside every version's cache, so an upgrade
 starts on the same data.
 
-The AI agent appears once LLM_API_KEY (and the other LLM_* settings) are set;
-its run history is kept in ~/.libredb-studio/workflow-data unless
+Connections, saved queries, accounts and settings are kept in that storage
+database. STORAGE_PROVIDER=local keeps the connections and queries in the
+browser instead.
+
+The AI agent appears once a model is set, on Admin, Settings or with
+LLM_API_KEY and the other LLM_* variables, the only way with
+STORAGE_PROVIDER=local. Its run history is kept in ~/.libredb-studio/workflow-data unless
 WORKFLOW_LOCAL_DATA_DIR says otherwise. Set LIBREDB_AGENT_ENABLED=false to
 configure AI and have no agent.`;
 
@@ -422,6 +428,8 @@ function startServer(payloadDir, port, host) {
   // the rule every other launcher follows with its own channel's directory; presence is read from process.env, which
   // ignores letter case on Windows, and an operator's value is passed on as resolvePathVariables left it.
   Object.assign(env, storagePathEnv(os.homedir(), process.env[STORAGE_PATH_VARIABLE]));
+  // The server's store is that file unless the operator chose another storage (storageProviderEnv), read as above.
+  Object.assign(env, storageProviderEnv(process.env.STORAGE_PROVIDER));
   // The payload's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers directory"), always: main
   // refused a value the caller set before any payload step.
   Object.assign(env, bundledProvidersEnv(payloadDir));
@@ -439,10 +447,10 @@ function startServer(payloadDir, port, host) {
   // V8's young generation stays at 8 MB semi-spaces in the server (youngGenerationEnv); an operator's NODE_OPTIONS,
   // read from process.env as above, follows the flag, so their own options are kept and their own value wins.
   Object.assign(env, youngGenerationEnv(process.env.NODE_OPTIONS));
-  // The MCP endpoint's canonical address (#246), which every token is bound to: derived from the
-  // address and port this server is about to take, unless the operator set one, such as a public
-  // address behind a reverse proxy.
-  if (!env.LIBREDB_MCP_URL?.trim()) env.LIBREDB_MCP_URL = mcpUrlFor(env.HOSTNAME, env.PORT);
+  // The MCP address of this start (#246), derived from the address and port the server is about to take, always. The
+  // server uses it while LIBREDB_MCP_URL is not set, and an operator sets that one for another address, such as a public
+  // one behind a reverse proxy.
+  Object.assign(env, mcpDefaultUrlEnv(env.HOSTNAME, env.PORT));
   // Log-line contract: npx-engine-smoke.yml parses the resolved version from
   // "Starting LibreDB Studio <version> " - keep the prefix stable.
   console.log(`Starting LibreDB Studio ${pkg.version} on ${startupUrl(env.HOSTNAME, env.PORT)}`);

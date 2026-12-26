@@ -177,6 +177,12 @@ describe("SeedConnectionSchema", () => {
     expect(parsedEntry(validConn).data?.mcp).toBeUndefined();
   });
 
+  it("carries a connection's column values setting through validation, and refuses one that is not a boolean", () => {
+    expect(parsedEntry({ ...validConn, agentColumnValues: true }).data?.agentColumnValues).toBe(true);
+    expect(parsedEntry(validConn).data?.agentColumnValues).toBeUndefined();
+    expect(parsedEntry({ ...validConn, agentColumnValues: "yes" }).success).toBe(false);
+  });
+
   it("refuses an MCP opt-in that is not a boolean", () => {
     expect(parsedEntry({ ...validConn, mcp: "yes" }).success).toBe(false);
   });
@@ -454,6 +460,13 @@ describe("SeedConnectionSchema: an engine's API key pair", () => {
 
 describe("SeedDefaultsSchema and the MCP opt-in", () => {
   servingLibreDB();
+  it("refuses agentColumnValues in defaults, naming the per-connection rule", () => {
+    const result = SeedDefaultsSchema.safeParse({ managed: true, agentColumnValues: true });
+    expect(result.error?.issues.map((issue) => issue.message)).toEqual([
+      "agentColumnValues is set per connection and never in defaults: add agentColumnValues: true to each seed connection whose column values the agent's model may be sent",
+    ]);
+  });
+
   it("refuses mcp in defaults, naming the per-connection rule, because a default would opt in every later connection", () => {
     const result = SeedDefaultsSchema.safeParse({ managed: true, mcp: true });
     expect(result.success).toBe(false);

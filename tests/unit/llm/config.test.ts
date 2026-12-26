@@ -1,8 +1,10 @@
-import { describe, test, expect, beforeEach, afterEach } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import {
   resolveConfig,
   validateConfig,
   getSafeConfigForLogging,
+  providerInEffect,
   validContextWindow,
   validModelEffort,
   DEFAULT_MODELS,
@@ -16,6 +18,9 @@ import {
   type LLMModelEffort,
   type LLMProviderType,
 } from "@/lib/llm/types";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { type SettingReading, settingSource, type UnknownReason } from "@/lib/settings/values";
+import { type ModelSettingName, NOTHING_FOR_THE_MODEL, useStoredSettings } from "../../helpers/stored-settings";
 
 // ============================================================================
 // Environment Variable Helpers
@@ -139,6 +144,158 @@ describe("resolveConfig", () => {
 });
 
 // ============================================================================
+// The environment, then the stored settings
+// ============================================================================
+
+/** The six settings in the order they are read, with the part of the configuration each one gives. */
+const PARTS = {
+  LLM_PROVIDER: "provider",
+  LLM_API_URL: "apiUrl",
+  LLM_API_KEY: "apiKey",
+  LLM_MODEL: "model",
+  LLM_MODEL_EFFORT: "modelEffort",
+  LLM_CONTEXT_WINDOW: "contextWindow",
+} as const satisfies Record<ModelSettingName, keyof LLMConfig>;
+const NAMES = Object.keys(PARTS) as ModelSettingName[];
+
+const REASONS: readonly UnknownReason[] = ["unread", "refused", "invalid", "key-elsewhere", "key-gone", "address-held"];
+
+/** A source that holds nothing but the readings given, where the environment is silent. */
+const sourceOf = (readings: Partial<Record<ModelSettingName, SettingReading>>) =>
+  settingSource((name) => readings[name as ModelSettingName] ?? { from: "default" });
+
+function thrownBy(work: () => unknown): LLMConfigError {
+  try {
+    work();
+  } catch (error) {
+    if (error instanceof LLMConfigError) return error;
+    throw error;
+  }
+  throw new Error("nothing was thrown");
+}
+
+describe("the model settings from the environment and from the store", () => {
+  const stored = {
+    LLM_PROVIDER: "openai",
+    LLM_API_URL: "https://stored.test/v1",
+    LLM_API_KEY: randomUUID(),
+    LLM_MODEL: "stored-model",
+    LLM_MODEL_EFFORT: "low",
+    LLM_CONTEXT_WINDOW: "65536",
+  } satisfies Record<ModelSettingName, string>;
+  let remove = () => {};
+  afterEach(() => {
+    remove();
+    remove = () => {};
+  });
+
+  test("every setting comes from the store when the environment is silent", () => {
+    remove = useStoredSettings(stored);
+    expect(resolveConfig()).toEqual({
+      provider: "openai",
+      providerExplicit: true,
+      apiKey: stored.LLM_API_KEY,
+      model: "stored-model",
+      apiUrl: "https://stored.test/v1",
+      modelEffort: "low",
+      contextWindow: "65536",
+    });
+    expect(providerInEffect()).toBe("openai");
+  });
+
+  test.each([
+    ["LLM_PROVIDER", "custom"],
+    ["LLM_API_URL", "https://environment.test/v1"],
+    ["LLM_API_KEY", randomUUID()],
+    ["LLM_MODEL", "environment-model"],
+    ["LLM_MODEL_EFFORT", "high"],
+    ["LLM_CONTEXT_WINDOW", "32768"],
+  ] as const)("the environment wins over the store: %s", (name, text) => {
+    remove = useStoredSettings(stored);
+    process.env[name] = text;
+    expect(resolveConfig()[PARTS[name]]).toBe(text);
+  });
+
+  test("a key in the environment is never sent to a stored address", () => {
+    remove = useStoredSettings(stored);
+    process.env.LLM_API_KEY = randomUUID();
+    expect(resolveConfig()).toMatchObject({
+      provider: "gemini",
+      providerExplicit: false,
+      apiKey: process.env.LLM_API_KEY,
+      apiUrl: undefined,
+    });
+  });
+
+  test.each(NAMES)("an unknown setting stops the configuration: %s", (name) => {
+    for (const reason of REASONS) {
+      const error = thrownBy(() => resolveConfig(undefined, sourceOf({ [name]: { from: "unknown", reason } })));
+      expect(error.reason).toBe("settings_unknown");
+      expect(error.message).toBe(unknownSettingSentence(name, reason));
+    }
+  });
+
+  test("of several unknown settings the first in the order of reading is named", () => {
+    const readings: Partial<Record<ModelSettingName, SettingReading>> = {};
+    for (const name of [...NAMES].reverse()) {
+      readings[name] = { from: "unknown", reason: "invalid" };
+      const error = thrownBy(() => resolveConfig(undefined, sourceOf(readings)));
+      expect(error.message).toBe(unknownSettingSentence(name, "invalid"));
+    }
+  });
+
+  test("an override is not read", () => {
+    const unknown: SettingReading = { from: "unknown", reason: "refused" };
+    for (const name of NAMES) {
+      const config = resolveConfig(
+        { [PARTS[name]]: name === "LLM_PROVIDER" ? "ollama" : "typed" },
+        sourceOf({ [name]: unknown }),
+      );
+      expect(config[PARTS[name]]).toBe(name === "LLM_PROVIDER" ? "ollama" : "typed");
+    }
+  });
+
+  test("the provider that is shown while it is unknown is the default", () => {
+    expect(providerInEffect(sourceOf({ LLM_PROVIDER: { from: "unknown", reason: "invalid" } }))).toBe("gemini");
+  });
+
+  test("a value of only spaces is not set", () => {
+    for (const name of NAMES) process.env[name] = "   ";
+    const errors = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(resolveConfig()).toEqual({
+        provider: "gemini",
+        providerExplicit: false,
+        apiKey: undefined,
+        model: DEFAULT_MODELS.gemini,
+        apiUrl: undefined,
+      });
+      process.env.LLM_PROVIDER = "ollama";
+      expect(resolveConfig()).toMatchObject({ model: DEFAULT_MODELS.ollama, apiUrl: DEFAULT_API_URLS.ollama });
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  test("a provider Studio does not know is gemini, and one error line says so without the text", () => {
+    const errors = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      for (const text of [" openai ", "opnai"]) {
+        errors.mockClear();
+        process.env.LLM_PROVIDER = text;
+        expect(resolveConfig()).toMatchObject({ provider: "gemini", providerExplicit: true });
+        expect(errors.mock.calls).toEqual([
+          ['[LLM] LLM_PROVIDER names no provider Studio knows, falling back to "gemini"'],
+        ]);
+      }
+    } finally {
+      errors.mockRestore();
+    }
+  });
+});
+
+// ============================================================================
 // validateConfig
 // ============================================================================
 
@@ -185,6 +342,41 @@ describe("validateConfig", () => {
         model: "gpt-4o",
       }),
     ).toThrow(LLMConfigError);
+  });
+
+  describe("the sentence about a missing part", () => {
+    const missing = (provider: LLMProviderType) => () => validateConfig({ provider, model: "m" });
+
+    test("names the variable where this server stores no settings", () => {
+      expect(missing("gemini")).toThrow("Gemini API key is required. Set LLM_API_KEY environment variable.");
+      expect(missing("openai")).toThrow("OpenAI API key is required. Set LLM_API_KEY environment variable.");
+      expect(missing("custom")).toThrow("Custom provider requires LLM_API_URL environment variable.");
+    });
+
+    test("names the page first where it does", () => {
+      const uninstall = useStoredSettings(NOTHING_FOR_THE_MODEL);
+      const how = (name: string) =>
+        `An administrator sets it on Admin, Settings, or as ${name} in the environment of the server.`;
+      try {
+        expect(missing("gemini")).toThrow(`Gemini API key is required. ${how("LLM_API_KEY")}`);
+        expect(missing("openai")).toThrow(`OpenAI API key is required. ${how("LLM_API_KEY")}`);
+        expect(missing("custom")).toThrow(`Custom provider requires an API address. ${how("LLM_API_URL")}`);
+      } finally {
+        uninstall();
+      }
+    });
+
+    test("names the environment alone where a variable keeps the page from setting it", () => {
+      process.env.LLM_API_KEY = randomUUID();
+      const uninstall = useStoredSettings(NOTHING_FOR_THE_MODEL);
+      try {
+        expect(missing("custom")).toThrow(
+          /^Custom provider requires an API address\. Set LLM_API_URL in the environment of the server\.$/,
+        );
+      } finally {
+        uninstall();
+      }
+    });
   });
 
   test("custom without apiUrl throws LLMConfigError", () => {
@@ -269,6 +461,42 @@ describe("getSafeConfigForLogging", () => {
     });
 
     expect(safe.apiKey).toBeUndefined();
+  });
+
+  test("the address is shown without its user, its query and its fragment", () => {
+    const apiKey = `team+${crypto.randomUUID()}`;
+    const withKey = (apiUrl: string) =>
+      getSafeConfigForLogging({ provider: "custom", model: "m", apiUrl, apiKey }).apiUrl;
+    for (const part of [apiKey, encodeURIComponent(apiKey), apiKey.slice(0, 8), apiKey.slice(-8)]) {
+      expect(withKey(`https://gateway.test:81/a/${part}/v1`)).toBe("https://gateway.test:81");
+      expect(withKey(`gateway.test/a/${part}/v1`)).toBe("(an address Studio cannot read)");
+    }
+    // Escaped so often that no 8 characters in a row stay as they are.
+    const escaped = { provider: "custom", model: "m", apiKey: "a+b+c+d+e+f" } as const;
+    expect(
+      getSafeConfigForLogging({ ...escaped, apiUrl: "https://gateway.test/a%2bb%2Bc%2bd%2be%2bf/v1" }).apiUrl,
+    ).toBe("https://gateway.test");
+    expect(withKey(`https://gateway.test/${apiKey.slice(0, 7)}/v1`)).toEndWith("/v1");
+    // A host is no secret of the call: a server is often named by the word its key is.
+    for (const address of [`https://${apiKey.slice(-12)}.test/v1`, `${apiKey.slice(-12)}.test/v1`]) {
+      expect(withKey(address)).toBe(address);
+    }
+
+    const shown = (apiUrl: string) => getSafeConfigForLogging({ provider: "custom", model: "m", apiUrl }).apiUrl;
+    const secret = randomUUID();
+
+    expect(shown("http://localhost:11434")).toBe("http://localhost:11434");
+    expect(shown(`https://studio:${secret}@gateway.test:8443/v1`)).toBe("https://gateway.test:8443/v1");
+    expect(shown(`https://${secret}@gateway.test/v1?token=${secret}#${secret}`)).toBe("https://gateway.test/v1");
+    // A host that cannot be read is still shown, so a typing error can be found.
+    expect(shown("gateway.test/v1")).toBe("gateway.test/v1");
+    for (const address of [
+      `https://studio:${secret}@gate way.test/v1`,
+      `studio:${secret}@gateway.test/v1`,
+      `gateway.test/v1?token=${secret}`,
+    ]) {
+      expect(shown(address)).toBe("(an address Studio cannot read)");
+    }
   });
 });
 

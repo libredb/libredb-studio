@@ -49,6 +49,7 @@ import { logger } from "@/lib/logger";
 import { AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 import type { AgentStatementLanguageId } from "./agent-manifest";
 import type { AgentAttachment } from "./attachments";
+import type { AgentColumnValuesRequest } from "./column-values-request";
 import { type AgentGoalVerifierId, verifyRunGoal, withheldGoalRule } from "./goal-verifier";
 import type { AgentHistoryCursor, AgentHistoryPage } from "./history";
 import { servedClientPacks } from "./languages/server";
@@ -251,6 +252,8 @@ export interface AgentRunStartInput {
   readonly objective: string;
   /** What the person attached to it; see `AgentRunRecord.attachments`. */
   readonly attachments?: readonly AgentAttachment[];
+  /** What it said of the values of columns; see `AgentRunRecord.columnValues`. */
+  readonly columnValues?: AgentColumnValuesRequest;
   readonly runId?: string;
 }
 
@@ -375,6 +378,9 @@ const UNREADABLE_LEDGER: ReadonlySet<AgentRunStoreReason> = new Set(["MALFORMED_
  */
 const activeDrives = new Map<string, { readonly driveId: string; readonly stop: AbortController }>();
 
+/** The drive id of each run whose release this process could not write. Nobody drives it, so the next claim writes it. */
+const unwrittenReleases = new Map<string, string>();
+
 export class AgentRunService {
   private readonly store: AgentRunStore;
   private readonly resources: AgentRunResources;
@@ -415,6 +421,11 @@ export class AgentRunService {
       );
     }
     const view = await this.readOrThrow(runId);
+    const ownDrive = unwrittenReleases.get(runId);
+    if (ownDrive !== undefined && view.driveClaim?.driveId === ownDrive && !view.terminal) {
+      await this.store.releaseDrive(runId, ownDrive);
+    }
+    unwrittenReleases.delete(runId);
     const budget = AGENT_WORKFLOW_BUDGETS[view.record.workflowType].runDeadlineMs;
     const expiresAtMs = this.clock() + budget + DRIVE_CLAIM_GRACE_MS;
     const driveId = randomUUID();
@@ -431,6 +442,8 @@ export class AgentRunService {
    * Releases the drive claim taken by `claimDrive`. Idempotent: a run this process
    * never claimed is left untouched. The durable release is skipped once the run is
    * terminal — a finished run's claim is moot, and its ledger is closed.
+   *
+   * A release that cannot be written is written by the next claim in this process.
    */
   async releaseDrive(runId: string): Promise<void> {
     const drive = activeDrives.get(runId);
@@ -443,9 +456,12 @@ export class AgentRunService {
         await this.store.releaseDrive(runId, drive.driveId);
       }
     } catch (error) {
-      logger.error(`agent run ${runId}: failed to record the drive release; the claim lapses at its expiry`, error, {
-        runId,
-      });
+      unwrittenReleases.set(runId, drive.driveId);
+      logger.error(
+        `agent run ${runId}: failed to record the drive release; the next claim here records it, or it lapses`,
+        error,
+        { runId },
+      );
     }
   }
 

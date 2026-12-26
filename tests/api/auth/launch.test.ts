@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { SignJWT } from "jose";
 import { cookieJar, installNextHeadersMock, resetCookieJar } from "../../helpers/next-cookie-jar";
 import { openStoreFixture, type StoreFixture } from "../../helpers/passkey-store-fixture";
+import { settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 installNextHeadersMock();
 
@@ -31,6 +32,7 @@ const VARS = [
   "STORAGE_PROVIDER",
   "NEXT_PUBLIC_AUTH_PROVIDER",
   "GOVERNANCE_SOURCE",
+  "RATE_LIMIT_LOGIN_MAX",
 ] as const;
 const saved: Record<string, string | undefined> = {};
 const NOT_LINKED =
@@ -128,6 +130,20 @@ describe("control 1.9: POST /api/auth/launch configuration", () => {
       message: "Launch sign-in is not enabled on this server.",
     });
     expect(routeEvents()).toEqual([]);
+  });
+
+  test("has the stored settings checked before its limit, so a limit they bring holds for this request", async () => {
+    const ip = freshAddress();
+    expect((await send({}, ip)).status).toBe(400);
+    const remove = useStoredSettings({}, () => {
+      process.env.RATE_LIMIT_LOGIN_MAX = "1";
+    });
+    try {
+      expect((await send({}, ip)).status).toBe(429);
+      expect(settingsChecks()).toBe(1);
+    } finally {
+      remove();
+    }
   });
 
   test("answers 503 with the problem while the configuration is broken", async () => {

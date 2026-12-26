@@ -217,7 +217,7 @@ one above it.
 
 BLIND SPOTS - the complete list, because a partial one tells the reader the rest
 were checked. This helper reads .Values and nothing else, so a model configured
-in any of these three places passes it unseen:
+in any of these four places passes it unseen:
 
   - secrets.existingSecret - a Secret the chart does not create and cannot read
   - extraEnvFrom           - envFrom sources, whose keys are not visible here
@@ -225,8 +225,10 @@ in any of these three places passes it unseen:
                              LLM_API_URL or LLM_PROVIDER (the one entry it does
                              look for is WORKFLOW_TARGET_WORLD, in
                              agentPostgresWorld, which is a different question)
+  - Admin, Settings        - a model an administrator saved in Studio's store,
+                             with server storage
 
-None of the three is counted, and that is a deliberate trade rather than an
+None of the four is counted, and that is a deliberate trade rather than an
 oversight: counting what cannot be read would refuse to render every existing HA
 install that keeps a JWT secret in an existingSecret and configures no AI at all.
 The cost is that a multi-replica release configuring its model any of those ways

@@ -10,25 +10,26 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - LLM_PROVIDER=${LLM_PROVIDER:-gemini}
-      - LLM_API_KEY=${LLM_API_KEY}
-      - LLM_MODEL=${LLM_MODEL:-gemini-2.5-flash}
-      - LLM_API_URL=${LLM_API_URL}
-      - LLM_MODEL_EFFORT=${LLM_MODEL_EFFORT}
-      - LLM_CONTEXT_WINDOW=${LLM_CONTEXT_WINDOW}
-      - STORAGE_PROVIDER=${STORAGE_PROVIDER:-local}
+      - LLM_PROVIDER=${LLM_PROVIDER:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_MODEL=${LLM_MODEL:-}
+      - LLM_API_URL=${LLM_API_URL:-}
+      - LLM_MODEL_EFFORT=${LLM_MODEL_EFFORT:-}
+      - LLM_CONTEXT_WINDOW=${LLM_CONTEXT_WINDOW:-}
+      - STORAGE_PROVIDER=${STORAGE_PROVIDER:-sqlite}
       - STORAGE_SQLITE_PATH=${STORAGE_SQLITE_PATH:-/app/data/libredb-storage.db}
       - STORAGE_POSTGRES_URL=${STORAGE_POSTGRES_URL}
       # The agent's run history, and half of what decides whether the agent exists
-      # at all: it appears once LLM_API_KEY above is set AND this path is writable
-      # (docs/AGENT.md). The image already defaults this to the same path, so this
-      # line is an explicit restatement plus the override hook - without either,
-      # the workflow SDK would resolve ".workflow-data" against the working
-      # directory, i.e. /app/.workflow-data, which is writable but is NOT the
-      # mounted volume below: nothing would fail loudly, and runs would disappear
-      # on the next `docker compose up` that recreates the container. Keep it
-      # inside /app/data. A plain `docker run` inherits the image default and
-      # needs only a volume on /app/data, or the run history dies with the
+      # at all: it appears once a model is configured, with LLM_API_KEY above or,
+      # with STORAGE_PROVIDER sqlite or postgres, on Admin, Settings, AND this path
+      # is writable (docs/AGENT.md). The image already defaults this to the same
+      # path, so this line is an explicit restatement plus the override hook -
+      # without either, the workflow SDK would resolve ".workflow-data" against
+      # the working directory, i.e. /app/.workflow-data, which is writable but is
+      # NOT the mounted volume below: nothing would fail loudly, and runs would
+      # disappear on the next `docker compose up` that recreates the container.
+      # Keep it inside /app/data. A plain `docker run` inherits the image default
+      # and needs only a volume on /app/data, or the run history dies with the
       # container.
       - WORKFLOW_LOCAL_DATA_DIR=${WORKFLOW_LOCAL_DATA_DIR:-/app/data/workflow}
       # Uncomment to keep the AI configuration above and have no agent. Unset means
@@ -42,16 +43,23 @@ services:
     volumes:
       - storage-data:/app/data
 
+  # Studio's own store, started only when .env holds these four lines:
+  #   COMPOSE_PROFILES=storage
+  #   STORAGE_PROVIDER=postgres
+  #   STORAGE_POSTGRES_PASSWORD=<openssl rand -hex 24>
+  #   STORAGE_POSTGRES_URL=postgresql://postgres:${STORAGE_POSTGRES_PASSWORD}@libredb-postgres:5432/libredb_storage?sslmode=disable
   libredb-postgres:
     image: postgres:18
     container_name: libredb-postgres
+    profiles: ["storage"]
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      # Read once, when the image creates the database: without it that start fails and says so.
+      # A database that exists already keeps the password it has.
+      POSTGRES_PASSWORD: ${STORAGE_POSTGRES_PASSWORD:-}
       POSTGRES_DB: libredb_storage
     ports:
-      # Loopback only: this database ships with postgres/postgres committed in this file,
-      # so it must not answer on the host's LAN address.
+      # Loopback only: this database holds Studio's accounts, so it does not answer on the host's LAN address.
       - "127.0.0.1:5432:5432"
     volumes:
       # PostgreSQL 18+ images expect the mount at /var/lib/postgresql, not /var/lib/postgresql/data.

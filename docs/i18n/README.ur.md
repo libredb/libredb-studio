@@ -52,6 +52,7 @@ Single sign-on، roles، audit log اور AI خصوصیات، سب MIT license �
 - ER diagrams، migration DDL کے ساتھ schema diff، اور snapshot timeline، جہاں engine انہیں سپورٹ کرے۔
 - ایک database agent جس سے آپ اپنے الفاظ میں پوچھتے ہیں: وہ read-only queries چلاتا ہے، جواب کے text کے نیچے پڑھی ہوئی rows دکھاتا ہے، اور ایک query دکھاتا ہے جسے آپ نئے tab میں کھول کر چلا سکتے ہیں، Gemini، OpenAI، Ollama یا کسی بھی OpenAI-compatible model کے ساتھ ([agent گائیڈ](../AGENT_GUIDE.md))۔
 - ایک MCP server، جو default طور پر بند ہے، جس کے ذریعے آپ کا اپنا AI client schemas پڑھتا ہے اور ان connections پر read-only queries چلاتا ہے جنہیں آپ خود اس کے لیے شامل کریں ([MCP](../MCP.md))۔
+- Admins کے لیے ایک settings page: server storage کے ساتھ AI model، agent، MCP، rate limits اور file limits بغیر restart کے browser میں بدلے جاتے ہیں، اور environment میں set کی گئی value کو ترجیح ملتی ہے ([administration](../FEATURES.md#administration))۔
 - Two-factor codes اور passkeys کے ساتھ local accounts، یا OpenID Connect یا OpenShift کے ذریعے single sign-on، admin اور user roles اور audit log کے ساتھ۔
 - جہاں engine سپورٹ کرے وہاں admins کے لیے monitoring اور maintenance، اور seed connections جو پہلے sign-in پر ہی team کو اس کے databases دے دیتے ہیں ([seed connections](../SEED_CONNECTIONS.md))۔
 
@@ -66,7 +67,7 @@ Single sign-on، roles، audit log اور AI خصوصیات، سب MIT license �
 </div>
 
 ```bash
-docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 <div dir="rtl" align="right">
@@ -83,7 +84,7 @@ Docker کے بغیر، Node.js 24 یا اس سے نئے version کے ساتھ، 
 
 | چینل | کمانڈ |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx (Node.js 24+) | `npx @libredb/studio` |
 | Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |

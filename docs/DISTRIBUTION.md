@@ -26,21 +26,24 @@ Each release attaches the payload's archives and packages to its [GitHub release
 `ghcr.io/libredb/libredb-studio` is the canonical image; `libredb/libredb-studio` on Docker Hub is a mirror.
 
 ```bash
-docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data ghcr.io/libredb/libredb-studio:latest
+docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
+  ghcr.io/libredb/libredb-studio:latest
 docker logs libredb-studio   # the first run prints the generated admin password
 ```
 
 The `/app/data` volume keeps the generated credentials and the server-side SQLite storage; without it a new container generates new credentials ([Zero-config first run](#zero-config-first-run)).
+Without `STORAGE_PROVIDER` the image keeps connections in the browser, and **Admin, Settings** can only be read ([STORAGE.md](STORAGE.md)).
 For production, set the secrets yourself and turn generation off:
 
 ```bash
-docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data \
+docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
   -e AUTH_BOOTSTRAP=off -e JWT_SECRET="<a secret of at least 32 characters you keep>" \
   -e ADMIN_EMAIL=admin@libredb.org -e ADMIN_PASSWORD="<password>" \
   ghcr.io/libredb/libredb-studio:<version>
 ```
 
-Generate a secret with `openssl rand -base64 32` once and store it: a new `JWT_SECRET` on every start signs everyone out.
+Generate a secret with `openssl rand -base64 32` once and store it: a new `JWT_SECRET` signs everyone out, and without a `STORAGE_ENCRYPTION_KEY` of its own the store's saved passwords can no longer be read ([STORAGE.md](STORAGE.md#rotating-a-key-invalidates-stored-credentials)).
+`ADMIN_PASSWORD` seeds the account on the first start only ([STORAGE.md](STORAGE.md#accounts)).
 Every variable is in [`.env.example`](../.env.example).
 The container listens on both address families by default ([Network exposure](#network-exposure-bind-address)).
 The images serve Studio at `/`; to serve it under a path, build an image as [REVERSE_PROXY.md](REVERSE_PROXY.md#serving-under-a-path) describes.
@@ -91,7 +94,8 @@ cp .env.example .env   # set JWT_SECRET (at least 32 characters) and ADMIN_PASSW
 docker compose up -d   # http://localhost:3000
 ```
 
-It refuses to start without `JWT_SECRET` and `ADMIN_PASSWORD`, and keeps storage in the browser until you set `STORAGE_PROVIDER=sqlite` or `postgres`; its comments name the lines to uncomment for each.
+It refuses to start without `JWT_SECRET` and `ADMIN_PASSWORD`, and keeps its data in SQLite on the `libredb-data` volume.
+`STORAGE_PROVIDER=local` in `.env` keeps connections in the browser instead, and the file's comments name the lines to uncomment for `postgres`.
 The same file works on platforms that deploy a Compose file, such as Dokploy, Coolify and Portainer.
 The repository's own `docker-compose.yml` builds from source for development.
 
@@ -132,9 +136,12 @@ A later run starts from the cache, and `--verify-cache` checks and extracts it a
 
 - Data lives in `~/.libredb-studio/data` (`%USERPROFILE%\.libredb-studio\data` on Windows), outside every version's cache, so a newer version starts on the same data.
   The launcher sets `STORAGE_SQLITE_PATH` there when you set none, and `WORKFLOW_LOCAL_DATA_DIR` to `~/.libredb-studio/workflow-data`.
+  It also sets `STORAGE_PROVIDER=sqlite` when you set none, so connections, accounts and the settings of **Admin, Settings** are kept there; `STORAGE_PROVIDER=local` keeps connections in the browser.
+  `ADMIN_PASSWORD` and `USER_PASSWORD` seed the accounts on the first start only ([STORAGE.md](STORAGE.md#accounts)).
   Data written by an npx run of 1.3.0 or earlier stays inside that version's cache, under `~/.libredb-studio/<version>/`, and is not moved.
 - Every environment variable reaches the server.
 - It sets `LIBREDB_LAUNCH_DIRECTORY` to the directory you ran it from, so a relative path a provider package declares means what it meant where you typed it.
+- It sets `LIBREDB_MCP_DEFAULT_URL` to the MCP address of this start, made from `--host` and `--port`, which the server uses while `LIBREDB_MCP_URL` is not set ([MCP.md](MCP.md#enabling-it)).
 - `--archive <path>` (or `LIBREDB_STUDIO_ARCHIVE`) starts from a local archive and skips the checksum unless you pass `--archive-sha256 <hex>`; use it only for archives you built or trust.
 
 The npm package is published with npm provenance: `npm i @libredb/studio && npm audit signatures` verifies it.
@@ -161,13 +168,15 @@ libredb-studio                            # foreground; the first run prints the
 brew services start libredb-studio        # or as a service on port 3000
 ```
 
-The formula installs the payload on Homebrew's `node@24` and keeps data in `$(brew --prefix)/var/libredb-studio/`, which `brew upgrade` leaves alone; both run modes share it.
+The formula installs the payload on Homebrew's `node@24` and keeps data in `$(brew --prefix)/var/libredb-studio/`, which `brew upgrade` leaves alone; both run modes share it and use SQLite storage unless you set `STORAGE_PROVIDER` for the foreground command.
+`ADMIN_PASSWORD` and `USER_PASSWORD` seed the accounts on the first start only ([STORAGE.md](STORAGE.md#accounts)).
 The service keeps no output, so read the generated password from `auth-bootstrap.json` there.
 On Linux, `brew services` registers a per-user systemd unit that starts at login and stops with your last session unless lingering is on (`loginctl enable-linger $USER`).
 
-Configuration is environment only.
 In the foreground, export variables or prefix the command, and bind beyond loopback with `LIBREDB_BIND=0.0.0.0 libredb-studio`.
-The service sets only SQLite storage and `HOSTNAME=127.0.0.1`, and Homebrew offers no way to add variables to it, so run the foreground command for AI, OIDC, PostgreSQL storage, strict mode or another bind address, or put a reverse proxy in front.
+The service sets only SQLite storage and `HOSTNAME=127.0.0.1`, and Homebrew offers no way to add variables to it.
+With that storage an administrator sets the AI model, MCP and the limits on **Admin, Settings**.
+For OIDC, PostgreSQL storage, strict mode or another bind address run the foreground command, or put a reverse proxy in front.
 Upgrade with `brew upgrade libredb-studio`.
 
 ## Linux packages (.deb / .rpm)
@@ -192,6 +201,8 @@ journalctl -u libredb-studio     # the first run prints the generated admin pass
   Restart the unit after editing it.
 - State is `/var/lib/libredb-studio`, owned by the unit's `DynamicUser`.
 - `/usr/bin/libredb-studio` also runs without systemd, configured from your shell, with state in `${XDG_STATE_HOME:-~/.local/state}/libredb-studio/` unless `STORAGE_SQLITE_PATH` is set.
+  It uses SQLite storage, as the unit does, unless you set `STORAGE_PROVIDER`.
+  `ADMIN_PASSWORD` and `USER_PASSWORD` seed the accounts on the first start only ([STORAGE.md](STORAGE.md#accounts)).
 - To upgrade, install the new package with `dpkg -i` or `rpm -U`; a running service restarts.
   Removing the package stops and disables it.
 
@@ -257,6 +268,8 @@ From 2027-01-01 Chocolatey's terms restrict managing organizational fleets from 
 
 - The server binds `127.0.0.1` whatever `HOSTNAME` says; `LIBREDB_BIND=0.0.0.0` exposes it.
 - State is in `%LOCALAPPDATA%\LibreDB\Studio\` unless `STORAGE_SQLITE_PATH` is set, so an upgrade or reinstall keeps it.
+  The launcher uses SQLite storage unless you set `STORAGE_PROVIDER`.
+  `ADMIN_PASSWORD` and `USER_PASSWORD` seed the accounts on the first start only ([STORAGE.md](STORAGE.md#accounts)).
 - Configuration is environment variables, the same set as on Linux.
 - Upgrade with `winget upgrade LibreDB.Studio`, `choco upgrade libredb-studio`, or `scoop update` followed by `scoop update libredb-studio`.
 
@@ -447,6 +460,9 @@ An exception that no code catches stops the server.
 Such an exception comes from work outside a request's own handling, such as a timer, a socket or a driver callback; one thrown while a request is handled is still answered with a 500.
 Studio logs one line and exits with code 70, so whatever started the server can start a fresh process instead of one that goes on in an unknown state.
 Next.js prints the error as thrown, with its stack, before that line, and requests in flight on that process end without an answer.
+
+A client that closes its connection before its request is answered is no such exception: that request ends, and nothing else does ([`src/lib/cut-request.ts`](../src/lib/cut-request.ts)).
+Studio reads the same experimental channel for it as for the shutdown ([Stopping the server](#stopping-the-server)), and [`tests/unit/lib/cut-request-runtimes.test.ts`](../tests/unit/lib/cut-request-runtimes.test.ts) holds it on Node 24 and the images' Node in CI, and on the Bun that runs the tests.
 
 The line names the exit code, the error's class with its `code` when that is a string, its message with those of an `AggregateError`'s inner errors, with credentials redacted, and last the provider packages its stack runs through, or that none is in it:
 

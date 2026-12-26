@@ -7,6 +7,9 @@ How the agent is turned on and bounded is in [AGENT.md](./AGENT.md), and the sec
 ## Where a request goes
 
 Every model request goes to the one provider configured through `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_API_URL` and, for `openai` only, `LLM_MODEL_EFFORT`.
+Each of them is a variable in the environment of the server or, with server storage, a value an administrator saved on **Admin, Settings**; the variable wins.
+So an administrator chooses the server that receives the questions, the schema and the rows of every user, unless `LLM_API_URL` or `LLM_API_KEY` is in the environment.
+With `DB_HTTP_BLOCK_PRIVATE_HOSTS` on, the page chooses only between the providers that have an address of their own on the internet.
 `LLM_CONTEXT_WINDOW` is read by Studio and sent nowhere.
 The agent and the other AI features read that configuration through the same code (`src/lib/llm`, and `src/lib/agent/model-adapter.ts` for the agent).
 
@@ -22,11 +25,17 @@ Three properties hold by construction (`src/lib/agent/provider-registry.ts`):
 - A keyless Ollama gets a fixed placeholder token, and a keyless custom endpoint gets no `Authorization` header.
 - A model is never named by a bare id, so the AI SDK's hosted gateway is never reached.
 
-`LLM_API_KEY` is the one credential that leaves: it authenticates the request to the provider and is in no prompt.
+The key, `LLM_API_KEY`, is the one credential that leaves: it authenticates the request to the provider and is in no prompt.
+
+A model server may answer with a redirect, and Studio follows up to twenty of them (`src/lib/llm/utils/model-fetch.ts`).
+Inside one origin, which is scheme, host and port, the next address gets the same headers.
+Another origin gets only `Accept`, `Content-Type` and `User-Agent`, so the key stays with the origin it was set for, and the server's log names both origins.
+A redirect with status 307 or 308 sends the question on, wherever it leads.
+A server that moved to another origin, `https` in place of `http` included, therefore has to be named in `LLM_API_URL` itself.
 
 ## When nothing leaves
 
-- With no model configured no AI feature reaches a model, and every agent route that reaches a run answers 404.
+- With no model configured no AI feature reaches a model, and every agent route that reaches a run answers 404, except the one that stops it.
   A model is configured when the configuration validates, not when a key is set: `ollama`, and `custom` with an `LLM_API_URL`, need no key.
 - `GET /api/agent/config` makes no model call.
 - Opening the panel calls no model; the first model call happens when the user sends a question.
@@ -37,6 +46,7 @@ Three properties hold by construction (`src/lib/agent/provider-registry.ts`):
 
 When the panel opens, when **Check again** is pressed, when an answer begins or ends, and before a run's first turn, the server asks where the model is served for the model's context window (`src/lib/agent/context/window/readers.ts`).
 These are `GET` requests to the configured host with the credential of a model call, and they carry nothing of the user's and nothing from a database.
+Ollama Cloud is asked with a `POST` instead, which carries the model's name.
 A redirect is not followed.
 A window that a provider's catalogue states is asked for once and kept until Studio restarts.
 
@@ -44,7 +54,7 @@ A window that a provider's catalogue states is asked for once and kept until Stu
 | --- | --- |
 | `gemini` | The configured model's own entry, which has its name in the path. |
 | `openai` | Nothing on `api.openai.com` and OpenAI's regional hosts below it, whose windows Studio ships as a table. Any other host is asked what `custom` is asked. |
-| `ollama` | `/api/ps`, the models in memory. |
+| `ollama` | `/api/ps`, the models in memory. On Ollama Cloud, `https://ollama.com`, only the model's own entry, `/api/show`, whichever provider is set. |
 | `custom` | The model list, then `/api/ps`, then `/api/v1/models`, until one states the window. |
 
 Before a run's first turn only, a server that answers `/api/ps` as Ollama does is also sent `POST /api/generate`, which carries the model's name and no prompt, so that the model is loaded with the size the run gets.
@@ -56,13 +66,17 @@ The prompt is a fixed server string and carries nothing of the user's.
 A positive answer is kept for the life of the process.
 It is not asked before a question with **Only suggests queries**.
 
+**Test connection** on **Admin, Settings** sends the same probe, to the address on the card, which may not be saved yet.
+An operator who sets `LLM_API_URL` in the environment or sets `LIBREDB_STORED_SETTINGS=false` leaves the page no other address to ask.
+With `DB_HTTP_BLOCK_PRIVATE_HOSTS` on, the page can still ask the own address of Gemini or OpenAI, and no typed one.
+
 ## What a run sends
 
 A question opens a run, and the [permission](./AGENT.md#the-permission-of-a-question) it was asked with decides what the run may read.
 Each request of a run holds these parts, with any permission and on any engine; [How a request is built](./AGENT.md#how-a-request-is-built) has their order and when they are shortened:
 
 1. The system instructions, which are server text only.
-2. The objective, verbatim, at most 4,000 characters.
+2. The objective, verbatim, at most 4,000 characters, and behind it the day it was asked on, in the time zone of the Studio server.
    What the person attached to it goes with it, fenced: at most four texts, errors, table names or statements, of at most 16,000 characters each and 16,000 more for the tab around a selection ([What a person attaches to a question](./AGENT.md#what-a-person-attaches-to-a-question)).
    The rows of a result are never attached.
 3. When the run continues a conversation, its earlier questions, at most 10% of the window and 16,000 tokens ([A conversation and its questions](./AGENT.md#a-conversation-and-its-questions)).
@@ -71,10 +85,17 @@ Each request of a run holds these parts, with any permission and on any engine; 
    A digest holds the row count and the column names.
    While the rows are held it also holds all of them where they fit 200 tokens with no cell cut, or else the smallest and largest value of each column of numbers or dates, and the first five rows with as many of the first columns as fit 200 tokens, or none where the first one alone does not fit.
    An answer can quote rows too.
-   `LIBREDB_AGENT_THREAD_CONTEXT=false` turns this off.
+   `LIBREDB_AGENT_THREAD_CONTEXT=false` turns this off, and so does a stored value of it that Studio does not know.
 4. The schema inventory: the names of the objects and, for as many as fit, their column names, column types, keys and what the keys refer to, fenced, at most 20% of the model's context window and 24,000 tokens ([What the model sees of a schema](./AGENT.md#what-the-model-sees-of-a-schema)).
    A question about server activity is sent object and index names only, at most 6,000 characters (`OPERATIONS_INVENTORY_MAX_CHARS`).
    The server reads it before the first turn through the connection's provider; no row of a user table is read for it.
+   A column type goes as the provider package writes it, so where that lists the labels of an enumeration, they are in it.
+   No other value of a column is in it, unless the connection's setting for the values of columns is on and the question was asked with **Can read data**.
+   Then a text column of at most 20 different values shows them behind its type, at most 240 characters for one column (`src/lib/agent/column-values.ts`).
+   They come from the statistics the engine keeps, and only where the engine's provider package has a reading for them.
+   A value that stands on more than one row can be among them whatever it is, a person's name or address included.
+   A column named by a built-in masking rule never shows its values, nor does one named by the masking rules of the person who asks, which the browser sends as names with the question, also while masking is switched off.
+   A question that says nothing about masking gets no values.
    A provider may work out a document collection's fields from a sample of stored documents: no value from them is sent, but such a field name is derived from data, and it is sent unless the provider marked it as `sampled`.
    When the reading cannot be taken, a server sentence saying why goes in its place.
    When only the foreign keys or the indexes could not be read, a sentence in the inventory names the part and the reason, which can be the engine's error text.
@@ -83,7 +104,7 @@ Each request of a run holds these parts, with any permission and on any engine; 
 
 A question with one of the other two permissions also sends, for what the model asked for:
 
-6. With **Can read data**, more of the same inventory, fenced: what `search_schema` and `describe_tables` find in it, index names included, at most 5% of the window and 8,000 tokens per answer.
+6. With **Can read data**, more of the same inventory, fenced: what `search_schema` and `describe_tables` find in it, index names included, and with `describe_tables` the values of columns where the inventory may show them, at most 5% of the window and 8,000 tokens per answer.
 7. The part of the returned rows that fits 5% of the window, at most 8,000 tokens, with facts over all of them, fenced, or the engine's error text, or the server's refusal ([What the model sees of a result](./AGENT.md#what-the-model-sees-of-a-result)).
    Where not all rows fit, the part is the first rows and, where there is room beside them, the last one.
    The facts hold the smallest and largest value of each column of numbers or dates.
@@ -146,6 +167,10 @@ Studio keeps each question, what was attached to it, the model's text, the state
 The ledger is under `WORKFLOW_LOCAL_DATA_DIR`, or in the database `WORKFLOW_POSTGRES_URL` names.
 The app has no delete: **New**, the limit of 50 in **History** and signing out remove nothing on the server.
 An operator deletes it by removing that data.
+
+The values of columns that were shown with the schema are not kept: the ledger holds how many columns had them, or that they could not be read, and a run that goes on after a stop reads them again.
+The names of the columns that were left out are kept with the question.
+The model's text and statements can repeat a value, as they can repeat a cell of a result.
 
 ## The other AI surfaces
 

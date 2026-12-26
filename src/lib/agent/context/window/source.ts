@@ -75,7 +75,7 @@ export class WindowSource {
     return this.ask(path, { method: "GET" }, REQUEST_TIMEOUT_MS);
   }
 
-  post(path: string, body: Readonly<Record<string, string>>, timeoutMs: number): Promise<unknown> {
+  post(path: string, body: Readonly<Record<string, string>>, timeoutMs = REQUEST_TIMEOUT_MS): Promise<unknown> {
     const init = { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } };
     return this.ask(path, init, timeoutMs);
   }

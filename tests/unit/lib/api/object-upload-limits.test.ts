@@ -22,6 +22,8 @@ import {
   uploadMaxBytes,
 } from "@/lib/api/object-upload-limits";
 import { ObjectRouteError } from "@/lib/api/object-route";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { useStoredSettings } from "../../../helpers/stored-settings";
 
 const LIMIT = "OBJECT_UPLOAD_MAX_BYTES";
 afterEach(() => {
@@ -53,6 +55,34 @@ describe("the size of an uploaded file", () => {
     for (const raw of ["1GB", "-1", "1.5", "9007199254740993"]) {
       process.env[LIMIT] = raw;
       expect(() => uploadMaxBytes()).toThrow(`OBJECT_UPLOAD_MAX_BYTES must be a whole number of bytes`);
+    }
+  });
+
+  test("is bounded by the stored limit where the environment sets none, 0 included", () => {
+    const remove = useStoredSettings({ OBJECT_UPLOAD_MAX_BYTES: "7" });
+    try {
+      expect(uploadMaxBytes()).toBe(7);
+      process.env[LIMIT] = "5";
+      expect(uploadMaxBytes()).toBe(5);
+    } finally {
+      remove();
+    }
+    expect(uploadMaxBytes(() => ({ from: "store", text: "0" }))).toBe(0);
+  });
+
+  test("has no bound to be held to while the stored limit is not known, 503, unless the environment sets it", async () => {
+    for (const reason of ["unread", "refused", "invalid"] as const) {
+      expect(await refusal(() => uploadMaxBytes(() => ({ from: "unknown", reason })))).toMatchObject({
+        status: 503,
+        message: unknownSettingSentence(LIMIT, reason),
+      });
+    }
+    const remove = useStoredSettings("unread");
+    try {
+      process.env[LIMIT] = "5";
+      expect(uploadMaxBytes()).toBe(5);
+    } finally {
+      remove();
     }
   });
 

@@ -185,7 +185,7 @@ describe("a built model names the kind the operator configured", () => {
 
   for (const { config, tag } of KINDS) {
     test(`the ${config.provider} adapter's model reports "${tag}"`, async () => {
-      const model = await resolveAgentProviderAdapter(config.provider).createModel(config);
+      const model = await resolveAgentProviderAdapter(config.provider).createModel(config, recordingFetch().fetch);
 
       // Three kinds share one adapter, so without this the provider tag on an
       // error or a log line would name "openai" for an Ollama endpoint.

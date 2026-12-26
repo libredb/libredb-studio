@@ -9,7 +9,10 @@ import {
   GOVERNANCE_HOLD_SENTENCE,
   SIGN_IN_MODE_HOLD_SENTENCE,
 } from "@/lib/own-connections/sentences";
+import { LLMConfigError } from "@/lib/llm/types";
 import { resolveConfig, validateConfig, validContextWindow } from "@/lib/llm/utils/config";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
+import { readSetting, type SettingReading, type SettingSource } from "@/lib/settings/values";
 import { AGENT_MODEL_TURN_TIMEOUT_MS, AGENT_WORKFLOW_BUDGETS } from "./execution-policy";
 
 /**
@@ -56,8 +59,10 @@ import { AGENT_MODEL_TURN_TIMEOUT_MS, AGENT_WORKFLOW_BUDGETS } from "./execution
  * arbitrary code into the server, and it is also what keeps the running backend
  * equal to one of the two ratified ones.
  *
- * The variables are read from `process.env` on every call, not captured at
- * module load, so this module sees exactly what the runtime sees.
+ * The variables are read on every call, not captured at module load, so this module
+ * sees exactly what the runtime sees. The switch, the conversation context and the turn
+ * timeout may also be stored settings (`@/lib/settings/values`), which apply after the
+ * environment and can change while the server runs.
  */
 
 /**
@@ -117,7 +122,8 @@ export function agentModelTuningPath(): string | undefined {
 }
 
 /**
- * The configured per-turn ceiling, or `undefined` when nothing usable was set.
+ * The configured per-turn ceiling, or the default when nothing usable was set or the
+ * stored value is not known.
  *
  * Measured across 25 local Ollama models on six agent surfaces: NINE runs ended
  * `stopReason=model-timeout` with the model still working, six of them recorded as the
@@ -140,10 +146,10 @@ export function agentModelTuningPath(): string | undefined {
  * invariant that file's own test asserts — so a ceiling past half the smallest deadline would
  * configure a run that cannot finish. Capped rather than obeyed into incoherence.
  */
-export function agentModelTurnTimeoutMs(): number {
-  const raw = process.env[AGENT_TURN_TIMEOUT_ENV];
-  if (raw === undefined) return AGENT_MODEL_TURN_TIMEOUT_MS;
-  const asked = Number(raw.trim());
+export function agentModelTurnTimeoutMs(source: SettingSource = readSetting): number {
+  const reading = source(AGENT_TURN_TIMEOUT_ENV);
+  if (!("text" in reading)) return AGENT_MODEL_TURN_TIMEOUT_MS;
+  const asked = Number(reading.text.trim());
   if (!Number.isSafeInteger(asked) || asked <= 0) return AGENT_MODEL_TURN_TIMEOUT_MS;
   const smallestDeadline = Math.min(...Object.values(AGENT_WORKFLOW_BUDGETS).map((budget) => budget.runDeadlineMs));
   return Math.min(asked, Math.floor(smallestDeadline / 2) - 1);
@@ -235,12 +241,18 @@ export type AgentRuntimeConfig =
  * operator sent to that variable would find nothing there to change.
  * `ACCESS_REVIEW_HOLD` is the cluster access review's hold, kept apart from
  * governance's because the variable that lifts it is another one.
+ *
+ * `SETTINGS_UNKNOWN` is separate from `NO_MODEL_CONFIGURED` and `OPERATOR_DISABLED`: a
+ * model may well be set up and the switch on, and Studio cannot tell, because it cannot
+ * use a stored setting. An operator told that no model is set up would type one that is
+ * already there.
  */
 export type AgentUnavailableReason =
   | "GOVERNANCE_HOLD"
   | "ACCESS_REVIEW_HOLD"
   | "OPERATOR_DISABLED"
   | "NO_MODEL_CONFIGURED"
+  | "SETTINGS_UNKNOWN"
   | "LEDGER_UNAVAILABLE"
   | "LEDGER_INCOMPATIBLE"
   | AgentConfigDenyCode;
@@ -304,7 +316,10 @@ const ledgerVersionUnreadableMessage = (file: string, cause: string): string =>
   `the agent's durable ledger keeps its version at "${file}" and it cannot be read (${cause}); point ${AGENT_LOCAL_DATA_DIR_ENV} at a readable directory or repair that file`;
 
 const ledgerIncompatibleMessage = (file: string, found: string): string =>
-  `the agent's durable ledger at "${file}" records a version this release cannot read (${found}); it was written by an incompatible @workflow/world-local, so move the ledger directory aside or delete that file to start a fresh one`;
+  `the agent's durable ledger at "${file}" records a version this release cannot read (${found}); it was written by an incompatible @workflow/world-local, so point ${AGENT_LOCAL_DATA_DIR_ENV} at another directory, move this one aside or delete that file to start a fresh one`;
+
+const ledgerSilentMessage = (directory: string, waitMs: number): string =>
+  `the agent's durable ledger at "${directory}" did not answer within ${waitMs / 1000} seconds; check that the directory ${AGENT_LOCAL_DATA_DIR_ENV} names, and the volume it lies on, can be reached`;
 
 const unsanctionedTargetMessage = (raw: string): string =>
   `LibreDB Studio: unsupported ${AGENT_WORLD_TARGET_ENV} value "${raw}"; the agent runtime accepts only: ${ACCEPTED_TARGETS}`;
@@ -328,6 +343,34 @@ export function isAgentHeldByGovernance(): boolean {
   return governanceEnabled();
 }
 
+/** Whether the cluster access review holds the agent off, or a sign-in mode that always runs it. */
+function isAgentHeldByAccessReview(): boolean {
+  return accessReviewEnabled() || heldBySignInMode();
+}
+
+/** What keeps the agent off whatever its switch says. */
+export interface AgentHold {
+  readonly variable: "GOVERNANCE_SOURCE" | "KUBERNETES_ACCESS_REVIEW" | "NEXT_PUBLIC_AUTH_PROVIDER";
+  readonly problem: string;
+}
+
+/** Everything that keeps the agent off whatever its switch says, each of which does so alone. */
+export function agentHolds(): readonly AgentHold[] {
+  const holds: AgentHold[] = [];
+  if (isAgentHeldByGovernance()) holds.push({ variable: "GOVERNANCE_SOURCE", problem: GOVERNANCE_HOLD_SENTENCE });
+  // The holds name what is set: openshift mode runs the review whatever KUBERNETES_ACCESS_REVIEW says.
+  if (accessReviewSwitch() !== "off") {
+    holds.push({ variable: "KUBERNETES_ACCESS_REVIEW", problem: ACCESS_REVIEW_HOLD_SENTENCE });
+  }
+  if (heldBySignInMode()) holds.push({ variable: "NEXT_PUBLIC_AUTH_PROVIDER", problem: SIGN_IN_MODE_HOLD_SENTENCE });
+  return holds;
+}
+
+/** The first of them, which the availability names, or null when nothing holds the agent. */
+export function agentHold(): AgentHold | null {
+  return agentHolds()[0] ?? null;
+}
+
 /**
  * The off-switch's two states, and the governance hold that wins over it. `auto`
  * covers absent, empty, affirmative and unrecognised alike: the pre-T5 rule was
@@ -340,24 +383,40 @@ export function isAgentHeldByGovernance(): boolean {
  * apart for the same reason: the answer names the setting, not the variable.
  * `review-held` is the cluster access review's hold: a run keeps no groups record
  * to review the connections it opens with, so the agent stays off while the review is
- * on, decided before the variable is read, as governance's hold is.
+ * on, decided before the variable is read, as governance's hold is. A stored value that
+ * is not known is answered as it was read, since the agent then stays off with the
+ * reason of the setting.
  */
-function readAgentEnableFlag(): "held" | "review-held" | "runtime-off" | "off" | "auto" {
+function readAgentEnableFlag(
+  source: SettingSource,
+): "held" | "review-held" | "runtime-off" | "off" | "auto" | Extract<SettingReading, { from: "unknown" }> {
   if (isAgentHeldByGovernance()) return "held";
-  if (accessReviewEnabled() || heldBySignInMode()) return "review-held";
+  if (isAgentHeldByAccessReview()) return "review-held";
   // A valid runtime value from the control plane wins over the variable (docs/GOVERNANCE.md#runtime-settings), and true
   // still needs a model. Only governance sets one, and governance holds the agent above, so in this version the value
   // has no effect.
   const runtime = runtimeSetting("agent.enabled");
   if (runtime !== undefined) return runtime ? "auto" : "runtime-off";
-  const raw = process.env[AGENT_ENABLED_ENV];
-  if (!raw) return "auto";
+  const reading = source(AGENT_ENABLED_ENV);
+  if (reading.from === "unknown") return reading;
+  if (reading.from === "default") return "auto";
 
+  const raw = reading.text;
   const normalized = raw.trim().toLowerCase();
-  if (normalized === "") return "auto";
   if (NEGATIVE_VALUES.has(normalized)) return "off";
   if (!AFFIRMATIVE_VALUES.has(normalized)) console.warn(unrecognizedFlagMessage(raw));
   return "auto";
+}
+
+/**
+ * Whether the agent's switch is known to be off, which also ends a question that is being answered (./switches.ts).
+ * It prints no line for a value nobody can use, since it is asked before every request of a run.
+ */
+export function isAgentSwitchedOff(source: SettingSource = readSetting): boolean {
+  const runtime = runtimeSetting("agent.enabled");
+  if (runtime !== undefined) return !runtime;
+  const reading = source(AGENT_ENABLED_ENV);
+  return "text" in reading && NEGATIVE_VALUES.has(reading.text.trim().toLowerCase());
 }
 
 /**
@@ -381,13 +440,17 @@ const unrecognizedThreadFlagMessage = (raw: string): string =>
  * setting decides what a run may be told, never whether a question may be asked; and
  * an operator who switches something off must not then hear silence, which is why
  * `GET /api/agent/config` reports it.
+ *
+ * A stored value that is not known is off: what an administrator may have switched off
+ * is not sent to a model on a guess.
  */
-export function isThreadContextEnabled(): boolean {
-  const raw = process.env[AGENT_THREAD_CONTEXT_ENV];
-  if (!raw) return true;
+export function isThreadContextEnabled(source: SettingSource = readSetting): boolean {
+  const reading = source(AGENT_THREAD_CONTEXT_ENV);
+  if (reading.from === "unknown") return false;
+  if (reading.from === "default") return true;
 
+  const raw = reading.text;
   const normalized = raw.trim().toLowerCase();
-  if (normalized === "") return true;
   if (NEGATIVE_VALUES.has(normalized)) return false;
   if (!AFFIRMATIVE_VALUES.has(normalized)) console.warn(unrecognizedThreadFlagMessage(raw));
   return true;
@@ -436,8 +499,16 @@ export function agentStaleRunAfterMs(): number {
   return asked;
 }
 
-function availabilityWithoutIO(): AgentAvailability {
-  const flag = readAgentEnableFlag();
+/**
+ * The part of the agent's availability that needs no I/O, with its reason. A caller with more than one question asks
+ * once: every call resolves the model's configuration, which prints a line for a provider Studio does not know.
+ */
+export function availabilityWithoutIO(source: SettingSource = readSetting): AgentAvailability {
+  const flag = readAgentEnableFlag(source);
+  if (typeof flag === "object") {
+    const detail = unknownSettingSentence(AGENT_ENABLED_ENV, flag.reason);
+    return { available: false, reason: "SETTINGS_UNKNOWN", detail };
+  }
   if (flag === "held") {
     return { available: false, reason: "GOVERNANCE_HOLD", detail: governanceHoldMessage() };
   }
@@ -452,11 +523,16 @@ function availabilityWithoutIO(): AgentAvailability {
   }
 
   try {
-    const config = resolveConfig();
+    const config = resolveConfig(undefined, source);
     validateConfig(config);
     validContextWindow(config);
   } catch (error) {
-    return { available: false, reason: "NO_MODEL_CONFIGURED", detail: describeCause(error) };
+    const isUnknown = error instanceof LLMConfigError && error.reason === "settings_unknown";
+    return {
+      available: false,
+      reason: isUnknown ? "SETTINGS_UNKNOWN" : "NO_MODEL_CONFIGURED",
+      detail: describeCause(error),
+    };
   }
 
   // `ledgerVerified: false` is the literal truth of this half: it asked nothing of
@@ -468,10 +544,9 @@ function availabilityWithoutIO(): AgentAvailability {
  * Whether the agent runtime is available on this server.
  *
  * **Deliberately synchronous**, and it therefore answers only the part that needs
- * no I/O. Five call sites read it inside request handling — three route handlers,
- * the run-access helper and `getAgentRuntimeConfig` — and a writable-path probe is
- * inherently async, so making this async would have turned a visibility question
- * into a signature change across all of them. The ledger half is answered by
+ * no I/O. Every agent route asks for that part inside request handling (`agentOff`), and a
+ * writable-path probe is inherently async, so making this async would have turned a
+ * visibility question into a signature change across all of them. The ledger half is answered by
  * `resolveAgentAvailability`, which the config probe route awaits.
  *
  * The consequence, stated rather than hidden: a deployment with a model but an
@@ -480,8 +555,23 @@ function availabilityWithoutIO(): AgentAvailability {
  * reported as itself. The panel still stays absent, because the browser asks the
  * probe route.
  */
-export function isAgentRuntimeEnabled(): boolean {
-  return availabilityWithoutIO().available;
+export function isAgentRuntimeEnabled(source: SettingSource = readSetting): boolean {
+  return availabilityWithoutIO(source).available;
+}
+
+/**
+ * The reasons a setting can bring about in a running server, so a question can be under way while the agent is off for
+ * one of them. Whatever ends a question works then too. A hold is decided by the environment at the start.
+ */
+const COMES_WHILE_RUNNING: ReadonlySet<AgentUnavailableReason> = new Set([
+  "SETTINGS_UNKNOWN",
+  "OPERATOR_DISABLED",
+  "NO_MODEL_CONFIGURED",
+]);
+
+/** Whether a question that began may still have to be ended: always while the agent runs. */
+export function mayHoldQuestions(availability: AgentAvailability): boolean {
+  return availability.available || COMES_WHILE_RUNNING.has(availability.reason);
 }
 
 /**
@@ -729,6 +819,17 @@ export async function resolveAgentAvailability(): Promise<AgentAvailability> {
 }
 
 /**
+ * What is known without the ledger, for a caller that gave `resolveAgentAvailability` up after `waitMs`. Only the
+ * `local` backend asks a directory, so it is that directory which did not answer.
+ */
+export function availabilityWhileLedgerIsSilent(waitMs: number): AgentAvailability {
+  const withoutIO = availabilityWithoutIO();
+  if (!withoutIO.available) return withoutIO;
+  const detail = ledgerSilentMessage(resolveAgentLedgerDirectory(), waitMs);
+  return { available: false, reason: "LEDGER_UNAVAILABLE", detail };
+}
+
+/**
  * The durable-execution backend to run on. Absent selects the zero-config local
  * backend; anything outside the allowlist is refused rather than defaulted.
  */
@@ -755,8 +856,17 @@ export function resolveAgentDurableBackend(): AgentDurableBackend {
  * The composed configuration. The backend is resolved only when the runtime is
  * enabled: while the agent is unavailable nothing builds a world, so refusing
  * over a variable no code path reads would take the server down for no gain.
+ *
+ * An unknown switch or setting of the model keeps the backend: nothing new starts then
+ * (`agentOff`), but a drive has to reach the ledger to record how its run ended.
+ * `toEndQuestions` keeps it also while the switch is known to be off or no model is
+ * set up, for a caller that opens the ledger to end a run and starts nothing.
  */
-export function getAgentRuntimeConfig(): AgentRuntimeConfig {
-  if (!isAgentRuntimeEnabled()) return { enabled: false };
+export function getAgentRuntimeConfig(toEndQuestions = false): AgentRuntimeConfig {
+  const availability = availabilityWithoutIO();
+  const isOpen = toEndQuestions
+    ? mayHoldQuestions(availability)
+    : availability.available || availability.reason === "SETTINGS_UNKNOWN";
+  if (!isOpen) return { enabled: false };
   return { enabled: true, backend: resolveAgentDurableBackend() };
 }

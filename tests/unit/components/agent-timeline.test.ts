@@ -874,6 +874,27 @@ describe("foldLedgerEntries", () => {
     expect(view.items[1]?.prose).toBeUndefined();
   });
 
+  test.each([
+    ["agent-switched-off", "Stopped because an administrator switched the agent off."],
+    [
+      "own-connections-switched-off",
+      "Stopped because an administrator no longer lets the agent use connections that people added themselves.",
+    ],
+  ] as const)("a run that a switch ended says which one: %s", (stopReason, sentence) => {
+    const unanswered = { outcome: "unanswered", verifier: "agent-investigation.1", unmet: ["no-report"] } as const;
+    // A run that had begun has a verdict too, and what it is missing is not why it ended.
+    for (const goalVerdict of [undefined, unanswered]) {
+      const view = foldLedgerEntries([
+        OPENED,
+        event({
+          kind: "event",
+          event: { kind: "run-finished", atMs: 9, status: "failed", stopReason, goalVerdict },
+        }),
+      ]);
+      expect(view.items.at(-1)?.detail).toBe(sentence);
+    }
+  });
+
   test("a run that ran out of steps says so, and keeps what it gathered", () => {
     const view = foldLedgerEntries([
       OPENED,
@@ -2681,6 +2702,7 @@ describe("an answer reads as the app's decision, with the model's caption quoted
       "report-reminder",
       "plan-statement",
       "turn-cut-off",
+      "reply-repeats",
       "model-output-limit",
       "report-reserve",
       "usage-bar",

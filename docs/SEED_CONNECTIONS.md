@@ -118,7 +118,7 @@ connections:
 | Field | Required | Description |
 |-------|----------|-------------|
 | `version` | Yes | `"1"` |
-| `defaults` | No | `managed` (default `true`), `environment` and `ssl`, used where a connection omits them. No other field is merged, and `mcp`, `readOnly`, `agentUser`, `agentPassword` and `agentReadRoots` are refused here |
+| `defaults` | No | `managed` (default `true`), `environment` and `ssl`, used where a connection omits them. No other field is merged, and `mcp`, `agentColumnValues`, `readOnly`, `agentUser`, `agentPassword` and `agentReadRoots` are refused here |
 | `connections` | Yes | At least one connection |
 | `id` | Yes | `[a-z0-9-]`, 1 to 64 characters, unique in the file; the browser names the connection `seed:<id>` |
 | `name` | Yes | Display name, at most 128 characters |
@@ -132,6 +132,7 @@ connections:
 | `ssl` | No | `mode` (`disable`, `require`, `verify-system`, `verify-ca` or `verify-full`), `rejectUnauthorized`, and `caCert`, `clientCert` and `clientKey` as PEM or as a reference. The provider gets them only in a mode its engine lists, the "TLS modes" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md). Never inline a private key in a ConfigMap |
 | `skipObjectScan` | No | `true` reads no catalog when the connection opens; the object tree offers a load action instead |
 | `mcp` | No | `true` makes the connection visible to MCP clients ([MCP opt-in](#mcp-opt-in)) |
+| `agentColumnValues` | No | `true` sends the values of columns with few different values to the agent's model ([Column values for the agent](#column-values-for-the-agent)) |
 | `agentUser`, `agentPassword` | No | The login the agent and MCP use on this connection ([An agent credential](#an-agent-credential)) |
 | `agentReadRoots` | No | Where the agent and MCP may read, on an engine that needs it ([Read roots](#read-roots)) |
 | Any other field | No | A connection field the engine's provider package declares, such as `host`, `port`, `database`, `user`, `password` or `connectionString`: the "Connection fields" row of its engine in [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md) |
@@ -161,7 +162,7 @@ connections:
     roles: ["admin"]
 ```
 
-Only `id`, `name`, `roles`, `environment`, `group`, `color` and `mcp` are checked on such an entry; every other field is neither checked, resolved nor listed, so no unvalidated credential reaches a browser.
+Only `id`, `name`, `roles`, `environment`, `group`, `color`, `mcp` and `agentColumnValues` are checked on such an entry; every other field is neither checked, resolved nor listed, so no unvalidated credential reaches a browser.
 Once a provider for the type is installed, the entry is checked whole at the next read.
 It is listed for the roles it names, after the file's other connections, managed whatever the file says, and shown Unavailable with the reason, as [STORAGE.md](./STORAGE.md#connections-whose-type-this-studio-has-no-provider-for) describes for a stored connection.
 Every request that names it is answered, after the role check, `400 PROVIDER_UNKNOWN` with a sentence such as `No provider for the connection type "acmefoo" is installed in this LibreDB Studio.`, and with `mcp: true` every MCP tool refuses it with that sentence.
@@ -175,6 +176,17 @@ No built-in sample carries it.
 Whether MCP may use an engine at all is the "Exposed to MCP clients" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md); on an engine Studio does not offer, the file loads and `list_connections` shows the connection as unavailable with a sentence that tells the operator to remove `mcp`.
 On an engine whose grant lets MCP read only under an agent credential or beneath read roots, an MCP tool refuses a connection that lacks them.
 A user's own connections reach MCP as [MCP.md](./MCP.md#a-users-own-connections) describes.
+
+### Column values for the agent
+
+With `agentColumnValues: true`, a question asked with **Can read data** also sends the agent's model the values of columns with few different values, such as an order's statuses.
+A value that repeats can be sent whatever it is, a person's name among them.
+Without it no values are sent with the schema.
+It has an effect only on an engine whose provider package declares how to read those values; there the agent's panel says before the first question that such values are sent, where a question would send them.
+AI access in the connection dialog says whether the setting is on, where the connection can be edited: a managed one cannot.
+Columns a masking rule names are left out, also while masking is switched off.
+For a person with a masking rule of their own that is a pattern, not a plain column name, no values are sent.
+`defaults.agentColumnValues` is refused, and a value that is not a boolean fails the whole file.
 
 ### An agent credential
 
@@ -368,7 +380,7 @@ A request for a seed the caller's roles exclude is answered 403 with no credenti
 |----------|---------------------------|------------------|
 | In the sidebar | Locked, with a lock icon | An editable copy of the user's own |
 | Credentials in the browser | Never | Copied once with the connection |
-| A change to the file | Reaches every user | Applies when the copy opens; the fields it shows stay as copied |
+| A change to the file | Reaches every user | Applies when the copy opens; the fields it shows stay as copied, except `agentColumnValues`, which follows the file |
 | Removed from the file | Disappears for everyone | The copy stays listed and no longer opens (404) |
 | User deletes it | Not possible | Dismissed for good |
 
@@ -840,7 +852,7 @@ A built-in sample shows Unavailable for the reasons [above](#a-sample-that-could
 ### Credentials not updating after config change
 
 A managed connection picks up a change after `SEED_CACHE_TTL_MS`, or after `VAULT_CACHE_TTL_MS` for a Vault value.
-An unmanaged copy opens with the file's values after the same wait, but the fields it shows stay as copied, and the agent does not answer questions about a copy whose fields no longer reach the seed's database.
+An unmanaged copy opens with the file's values after the same wait, but the fields it shows stay as copied, except `agentColumnValues`, and the agent does not answer questions about a copy whose fields no longer reach the seed's database.
 To bring a copy up to date with browser storage, remove it from the browser's `libredb_connections` storage key and its id from `libredb_dismissed_seeds`, then reload, because deleting it in the sidebar only dismisses it.
 With server storage the next load restores both from the server, so edit the copy's fields to match the file instead, or, with `ALLOW_CUSTOM_CONNECTIONS` off and Edit hidden, delete the copy and undo its dismissal as below.
 A deleted unmanaged seed that does not come back is in `libredb_dismissed_seeds`: with browser storage, remove its id there and reload.

@@ -3,7 +3,7 @@
  * SSE parsing and stream transformation helpers
  */
 
-import { LLMStreamError, type LLMProviderType } from "../types";
+import { LLMOwnStreamError, type LLMProviderType } from "../types";
 import { logger } from "@/lib/logger";
 
 // ============================================================================
@@ -147,6 +147,30 @@ export function streamFromAsyncIterable<T>(
   });
 }
 
+/** The same bytes, with a failure of the stream replaced by what `failure` makes of it. */
+export function withStreamFailure(
+  stream: ReadableStream<Uint8Array>,
+  failure: (error: unknown) => unknown,
+): ReadableStream<Uint8Array> {
+  const reader = stream.getReader();
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) controller.close();
+          else controller.enqueue(value);
+        } catch (error) {
+          controller.error(failure(error));
+        }
+      },
+      cancel: (reason) => reader.cancel(reason),
+    },
+    // Reads nothing ahead of its own reader.
+    { highWaterMark: 0 },
+  );
+}
+
 /**
  * Create a ReadableStream from a fetch Response with SSE parsing
  */
@@ -154,7 +178,7 @@ export function createStreamFromSSEResponse(response: Response, provider: LLMPro
   const body = response.body;
 
   if (!body) {
-    throw new LLMStreamError("Response body is empty", provider);
+    throw new LLMOwnStreamError("Response body is empty", provider);
   }
 
   return body.pipeThrough(createSSEParser());

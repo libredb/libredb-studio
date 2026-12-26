@@ -52,6 +52,7 @@ import { KEY_PATTERN_LABELS, SEARCH_INDEX_LABELS, TABLE_LABELS } from "../fixtur
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LLMAuthError, LLMConfigError, LLMContextLengthError, LLMStreamError } from "@/lib/llm/types";
+import { resolveConfig } from "@/lib/llm/utils/config";
 import { OVERFLOW_ANSWERS } from "../fixtures/llm/context-overflow";
 import type { ColumnSchema, DatabaseConnection, ForeignKeySchema, IndexSchema, QueryResult } from "@/lib/types";
 import {
@@ -66,6 +67,7 @@ import {
   servingCommittedPackagesWithFunctions,
 } from "../helpers/committed-package-catalog";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
+import { sentQuestion } from "../helpers/agent-question";
 import { packageEngineSessions } from "../helpers/planted-sql-overlay";
 import { type StandInModelServer, startStandInModelServer } from "../helpers/stand-in-model-server";
 import { asExecuteAnswer } from "./fixtures/agent-eval-package";
@@ -764,11 +766,11 @@ describe("a fresh run drives the investigation arc", () => {
     const messages = script.turns[0]?.body.messages as { role: string; content: string }[];
     expect(messages[0]?.role).toBe("system");
     expect(messages[0]?.content).toContain(UNTRUSTED_CONTENT_BEGIN);
-    // The objective is the user's own words and is stated as itself; the packed
+    // The objective is the user's own words and is stated as itself, with the day behind it; the packed
     // schema context follows it, fenced, so the last message is no longer the
     // objective and asserting on position would pin the wrong thing.
-    expect(messages.filter((message) => message.role === "user").map((message) => message.content)).toContain(
-      OBJECTIVE,
+    expect(messages.filter((message) => message.role === "user").map((message) => message.content)).toContainEqual(
+      expect.stringMatching(sentQuestion(OBJECTIVE)),
     );
     // A SQL inventory is declared, not sampled, so it carries no sampling note.
     expect(JSON.stringify(messages)).not.toContain("inferred from sampled documents");
@@ -2089,7 +2091,7 @@ describe("planning mode runs no statement of the user's", () => {
 
         expect(rules).toContain(DERIVED_GROUPINGS_RULE);
         expect(rules).toContain("You must name no key pattern and no index that this conversation has not shown you");
-        expect(transcript).toContain("2 key pattern(s) read at epoch");
+        expect(transcript).toContain("2 key pattern(s). Names and the indexes on each");
       });
 
       /*
@@ -3622,7 +3624,7 @@ describe("the window decides whether a run starts", () => {
         service: b.service,
         model: await createAgentModel(),
         resources: b.resources,
-        readWindow: windowForQuestion,
+        readWindow: (loadTimeoutMs) => windowForQuestion(resolveConfig(), loadTimeoutMs),
       });
 
       await expect(drove).rejects.toMatchObject({ name: "ModelWindowTooSmallError", windowTokens: 4_096 });
@@ -3658,7 +3660,7 @@ describe("the window decides whether a run starts", () => {
         service: b.service,
         model: await createAgentModel(),
         resources: b.resources,
-        readWindow: windowForQuestion,
+        readWindow: (loadTimeoutMs) => windowForQuestion(resolveConfig(), loadTimeoutMs),
       });
 
       await expect(drove).rejects.toThrow(LLMContextLengthError);

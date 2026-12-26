@@ -4,14 +4,15 @@
  */
 import { AGENT_MAX_ATTACHED_CHARACTERS, type AgentAttachment } from "@/lib/agent/attachments";
 import { AGENT_MAX_OBJECTIVE_LENGTH } from "@/lib/agent/execution-policy";
+import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import type { AgentConversationItem, AgentConversationTurn, AgentConversationView } from "@/lib/agent/conversations";
 import type { AgentPermission } from "@/lib/agent/types";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { appFetch } from "@/lib/config/base-path";
 import { isRecord } from "@/lib/is-record";
-import { refusedWithStatus } from "./failure-copy";
+import { describeFailure, refusedWithStatus } from "./failure-copy";
 import { parseLedgerLine } from "./timeline";
-import type { AgentFailureCause, AgentTurnFailure } from "./turn";
+import type { AgentFailureCause, AgentTurnFailure } from "./turn-types";
 import { isNoteLine, type TurnEntry } from "./turn-notes";
 
 /** The database a conversation is about: a connection the server opens, and the one of its databases where it has many. */
@@ -57,11 +58,25 @@ export const isTooLong = (question: string, attachments: readonly AgentAttachmen
 
 const MODEL_REFUSED = 422;
 
+/**
+ * The refusals that say the same of every request, whatever it asked for. Each keeps its own words: the conversation is
+ * not gone, and pressing Stop again does not help.
+ */
+const OF_EVERY_REQUEST: ReadonlySet<AgentFailureCause> = new Set(["session-ended", "agent-off", "model-not-set-up"]);
+
+const isOfEveryRequest = ({ cause }: AgentTurnFailure): boolean => OF_EVERY_REQUEST.has(cause);
+
+/** What a refusal says where no answer stands, or null where the server gave no reason. */
+export const sentenceOf = (refusal: AgentTurnFailure): string | null =>
+  isOfEveryRequest(refusal) ? describeFailure(refusal, { connection: "", model: "" }).sentence : refusal.sentence;
+
 /** What a refusal says. A code this build does not know is not interpreted: the server's own sentence is shown. */
 function refusalOf(status: number, body: unknown): AgentTurnFailure {
   const { code, error, refused, disproved, workingRunId } = isRecord(body) ? body : {};
   const sentence = typeof error === "string" && error.trim() !== "" ? error : null;
   if (status === 401 && code === ApiErrorCode.AUTH_REQUIRED) return failureOfCause("session-ended");
+  if (status === 404 && code === ApiErrorCode.AGENT_OFF) return failureOfCause("agent-off");
+  if (status === 404 && code === ApiErrorCode.LLM_UNCONFIGURED) return failureOfCause("model-not-set-up");
   if (status === 413) return failureOfCause("question-too-long");
   if (status === 409 && typeof workingRunId === "string") return failureOfCause("another-question");
   if (status === 429 && code === ApiErrorCode.RATE_LIMITED) return failureOfCause("asked-too-often", sentence);
@@ -113,8 +128,8 @@ const isServedConversation = (value: unknown): value is AgentConversationView =>
 export async function readConversation(id: string, signal?: AbortSignal): Promise<Answer<AgentConversationView>> {
   const answer = await answered(`/api/agent/conversations/${encodeURIComponent(id)}`, { signal });
   if ("refusal" in answer) {
+    if (isOfEveryRequest(answer.refusal)) return answer;
     if (answer.status === 404) return { refusal: failureOfCause("conversation-gone") };
-    if (answer.refusal.cause === "session-ended") return answer;
     const cause = answer.status === 409 ? "conversation-of-another-version" : "conversation-not-read";
     return { refusal: failureOfCause(cause, answer.refusal.sentence) };
   }
@@ -160,11 +175,15 @@ export interface AskedQuestion {
   readonly attachments: readonly AgentAttachment[];
 }
 
-/** Sends a question and answers with the id of its run. Without `conversationId` it starts a conversation. */
+/**
+ * Sends a question and answers with the id of its run. Without `conversationId` it starts a conversation. Only a
+ * question that may read data asks for `columnValues`.
+ */
 export async function askQuestion(
   { question, permission, attachments }: AskedQuestion,
   place: ConversationPlace,
   conversationId: string | null,
+  columnValues: AgentColumnValuesRequest | null,
 ): Promise<Answer<string>> {
   const answer = await answered("/api/agent/runs", {
     method: "POST",
@@ -176,6 +195,7 @@ export async function askQuestion(
       connectionId: place.connectionId,
       ...(place.catalog === undefined ? {} : { catalog: place.catalog }),
       ...(conversationId === null ? {} : { conversationId }),
+      ...(permission === "read-data" && columnValues !== null ? { columnValues } : {}),
     }),
   });
   if ("refusal" in answer) {
@@ -191,7 +211,7 @@ export async function askQuestion(
 export async function askToStop(runId: string): Promise<AgentTurnFailure | null> {
   const answer = await answered(`/api/agent/runs/${encodeURIComponent(runId)}`, { method: "DELETE" });
   if ("value" in answer) return null;
-  return answer.refusal.cause === "session-ended" ? answer.refusal : failureOfCause("stop-refused");
+  return isOfEveryRequest(answer.refusal) ? answer.refusal : failureOfCause("stop-refused");
 }
 
 function parseLine(line: string): TurnEntry | null {

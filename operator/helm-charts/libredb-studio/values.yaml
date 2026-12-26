@@ -269,11 +269,12 @@ config:
   # a user's own reaches whatever the pod can, past the review of every discovered database.
   # See docs/SEED_CONNECTIONS.md (Custom Connections).
   allowCustomConnections: null
-  # -- LIBREDB_AI_ON_USER_CONNECTIONS: false (the default) writes nothing and the app keeps it
-  # off; true writes true, so Agent, Plan and MCP may use a connection a signed-in user keeps in
-  # Studio's server storage, each user reaching only their own. It also needs storageProvider
-  # sqlite or postgres and custom connections on, and adds reach only: the agent still needs a
-  # model and MCP still needs mcp.enabled. See docs/MCP.md (A user's own connections).
+  # -- LIBREDB_AI_ON_USER_CONNECTIONS: false (the default) writes nothing, so an administrator can
+  # turn it on in Studio, under Admin, Settings; the variable at false in extraEnv keeps it off
+  # there too. true writes true, so Agent, Plan and MCP may use a connection a signed-in user keeps
+  # in Studio's server storage, each user reaching only their own. It also needs server storage and
+  # custom connections on, and adds reach only: the agent still needs a model and MCP still has to
+  # be on. See docs/MCP.md (A user's own connections).
   aiOnUserConnections: false
   # -- SEED_LITERAL_VALUES: false (the default) writes nothing; true writes
   # SEED_LITERAL_VALUES=true, so no ${ENV} or ${vault:...} reference in the seed file is
@@ -329,7 +330,7 @@ governance:
 # =============================================================================
 # The read-only investigation agent is NOT a separate on-switch: the app derives
 # whether it can run from what is true at runtime - a model configured through
-# the AI settings above (there is no second place to enter a key) plus a writable
+# the AI settings above or, with server storage, on Admin, Settings, plus a writable
 # ledger directory - and GET /api/agent/config reports which of the two failed.
 # The chart sets WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow itself, inside the
 # volume mounted on /app/data in every render, so the ledger is writable under
@@ -401,14 +402,15 @@ agent:
 # =============================================================================
 # An AI client of the user's own (Claude Code, Codex, Cursor, VS Code, Gemini CLI)
 # reads schemas and runs bounded read-only SQL at /api/mcp, with a token each user
-# mints on the settings screen. The endpoint stays disabled, and nothing below is
-# written, until enabled is true. An image built before the MCP server shipped
-# ignores all four variables. Guide, client configuration and limits: docs/MCP.md.
+# mints on the MCP page of their own settings. Nothing below is written until enabled
+# is true. An image built before the MCP server shipped ignores all four variables.
+# Guide, client configuration and limits: docs/MCP.md.
 mcp:
   # -- Serve /api/mcp. false (the default) writes no LIBREDB_MCP_* variable, and the
-  # endpoint answers an authenticated request with 404. true writes all four
-  # variables below as strings and requires url and tokenLabel: the render fails
-  # without them.
+  # endpoint answers an authenticated request with 404 unless an administrator turned
+  # MCP on in Studio, under Admin, Settings, which needs server storage; LIBREDB_MCP_ENABLED=false
+  # in extraEnv keeps it off there too. true writes all four variables below as strings
+  # and requires url and tokenLabel: the render fails without them.
   enabled: false
   # -- The address MCP clients use, which every token is bound to: an absolute
   # http(s) URL ending in /api/mcp, with config.basePath when one is set, and no

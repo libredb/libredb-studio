@@ -533,7 +533,7 @@ export function checkPosture({ posture, engineLayout }) {
  * sdk/tests/ at a release tag of the SDK (`PLUGINS_SDK_TEST`), which the SDK check holds, and `--list` prints them
  * under their row. That the version is the one Studio pins is held by tests/unit/plugins-repository-links.test.ts.
  */
-const SDK_RELEASE = "https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.9.0/sdk/tests";
+const SDK_RELEASE = "https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.10.0/sdk/tests";
 export const SDK_EVIDENCE = {
   0.6: [
     `${SDK_RELEASE}/net/request.test.ts`,

@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { LLMStreamError, LLMConfigError, type LLMConfig, type LLMStreamOptions } from "@/lib/llm/types";
 import { NO_BACKOFF } from "../../helpers/llm-no-backoff";
 
@@ -11,6 +12,8 @@ const { OllamaProvider } = await import("@/lib/llm/providers/ollama");
 // ============================================================================
 // Helpers
 // ============================================================================
+
+const KEY = randomUUID();
 
 function makeSSEChunk(content: string): string {
   return `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
@@ -138,17 +141,35 @@ describe("OllamaProvider", () => {
   // --------------------------------------------------------------------------
 
   describe("stream()", () => {
-    test("sends Bearer ollama auth header", async () => {
-      const sseData = [makeSSEChunk("Hi"), "data: [DONE]\n\n"];
-      fetchSpy.mockResolvedValueOnce(createSSEResponse(sseData));
+    test("an address that ends in slashes is called without them", async () => {
+      const fetched = spyOn(globalThis, "fetch").mockImplementation((async () =>
+        createSSEResponse(["data: [DONE]\n\n"])) as unknown as typeof fetch);
+      try {
+        for (const apiUrl of ["http://llm.test/v1", "http://llm.test/v1/", "http://llm.test/v1//"]) {
+          await new OllamaProvider(makeConfig({ apiUrl })).stream(makeStreamOptions());
+        }
+        expect(new Set(fetched.mock.calls.map(([url]) => url))).toEqual(
+          new Set(["http://llm.test/v1/chat/completions"]),
+        );
+      } finally {
+        fetched.mockRestore();
+      }
+    });
 
-      const provider = new OllamaProvider(makeConfig(), NO_BACKOFF);
+    test.each([
+      ["no key", undefined, "ollama"],
+      ["an empty key", "", "ollama"],
+      ["the key of a proxy", KEY, KEY],
+    ])("with %s, sends a bearer token", async (_, apiKey, sent) => {
+      fetchSpy.mockResolvedValueOnce(createSSEResponse([makeSSEChunk("Hi"), "data: [DONE]\n\n"]));
+
+      const provider = new OllamaProvider(makeConfig({ apiKey }), NO_BACKOFF);
       await provider.stream(makeStreamOptions());
 
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       const [, opts] = fetchSpy.mock.calls[0] as [string, RequestInit];
       const headers = opts.headers as Record<string, string>;
-      expect(headers.Authorization).toBe("Bearer ollama");
+      expect(headers.Authorization).toBe(`Bearer ${sent}`);
     });
 
     test("returns parsed stream content", async () => {

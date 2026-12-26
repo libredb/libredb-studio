@@ -3,7 +3,8 @@ import "../../setup-dom";
 import { afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
-import { onSessionEnded } from "@/lib/config/base-path";
+import { useEffect } from "react";
+import { appFetch, holdWorkspaceOwner, onSessionEnded, reportWorkspaceOwnerMismatch } from "@/lib/config/base-path";
 
 import { WorkspaceOwnerGate } from "@/components/auth/WorkspaceOwnerGate";
 import { useWorkspaceClaim, WorkspaceClaimOutsideGateError } from "@/hooks/use-workspace-claim";
@@ -46,7 +47,10 @@ describe("WorkspaceOwnerGate", () => {
   });
 
   test("server mode: a page never reads a copy that belongs to a different account", async () => {
-    mockGlobalFetch({ ...SERVER_MODE, "/api/auth/me": { json: { user: { username: "user@libredb.org" } } } });
+    mockGlobalFetch({
+      ...SERVER_MODE,
+      "/api/auth/me": { json: { user: { username: "user@libredb.org" } } },
+    });
     const seen: (string | null)[] = [];
 
     const view = render(
@@ -62,7 +66,10 @@ describe("WorkspaceOwnerGate", () => {
   });
 
   test("server mode: the same account's page reads its copy", async () => {
-    mockGlobalFetch({ ...SERVER_MODE, "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } } });
+    mockGlobalFetch({
+      ...SERVER_MODE,
+      "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } },
+    });
     const seen: (string | null)[] = [];
 
     const view = render(
@@ -76,7 +83,10 @@ describe("WorkspaceOwnerGate", () => {
   });
 
   test("server mode: an unreadable signed-in account shows why and renders no page", async () => {
-    mockGlobalFetch({ ...SERVER_MODE, "/api/auth/me": { ok: false, status: 503, json: { error: "down" } } });
+    mockGlobalFetch({
+      ...SERVER_MODE,
+      "/api/auth/me": { ok: false, status: 503, json: { error: "down" } },
+    });
     const seen: (string | null)[] = [];
 
     const view = render(
@@ -92,7 +102,10 @@ describe("WorkspaceOwnerGate", () => {
   });
 
   test("server mode: a session that has ended sends the tab to sign in, with neither the page nor an alert", async () => {
-    mockGlobalFetch({ ...SERVER_MODE, "/api/auth/me": { status: 401, json: { authenticated: false } } });
+    mockGlobalFetch({
+      ...SERVER_MODE,
+      "/api/auth/me": { status: 401, json: { authenticated: false } },
+    });
     const signIn = mock(() => {});
     const unregister = onSessionEnded(signIn);
     const seen: (string | null)[] = [];
@@ -143,6 +156,28 @@ describe("WorkspaceOwnerGate", () => {
     mockGlobalFetch({ "/api/storage/config": { json: { provider: "local", serverMode: false } } });
     expect(await view.findByText("workspace page", {}, { timeout: 4000 })).not.toBeNull();
     expect(seen.at(-2)).toBe(JSON.stringify([{ id: "c1", name: "Warehouse" }]));
+  });
+
+  test("once the page is gone, another account is told to the page that is open then", async () => {
+    mockGlobalFetch({
+      ...SERVER_MODE,
+      "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } },
+    });
+    const originalReload = window.location.reload;
+    const reload = mock(() => {});
+    Object.defineProperty(window.location, "reload", { value: reload, configurable: true });
+    const view = render(<WorkspaceOwnerGate>page</WorkspaceOwnerGate>);
+    await view.findByText("page");
+    view.unmount();
+    try {
+      reportWorkspaceOwnerMismatch();
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window.location, "reload", {
+        value: originalReload,
+        configurable: true,
+      });
+    }
   });
 
   test("local mode: the page reads the browser copy as before", async () => {
@@ -291,7 +326,9 @@ describe("WorkspaceOwnerGate", () => {
 
     test("it waits twice as long after each failure, up to 30 seconds", async () => {
       jest.useFakeTimers();
-      const fetchMock = mockGlobalFetch({ "/api/storage/config": { status: 502, json: { error: "down" } } });
+      const fetchMock = mockGlobalFetch({
+        "/api/storage/config": { status: 502, json: { error: "down" } },
+      });
 
       render(
         <WorkspaceOwnerGate>
@@ -383,7 +420,9 @@ describe("WorkspaceOwnerGate", () => {
     }
 
     test("it stops asking with the page", async () => {
-      const fetchMock = mockGlobalFetch({ "/api/storage/config": { status: 502, json: { error: "down" } } });
+      const fetchMock = mockGlobalFetch({
+        "/api/storage/config": { status: 502, json: { error: "down" } },
+      });
 
       const view = render(
         <WorkspaceOwnerGate>
@@ -441,7 +480,10 @@ describe("WorkspaceOwnerGate", () => {
     }
 
     test("server mode: a different account signing in elsewhere drops the page and reloads", async () => {
-      mockGlobalFetch({ ...SERVER_MODE, "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } } });
+      mockGlobalFetch({
+        ...SERVER_MODE,
+        "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } },
+      });
       const view = render(
         <WorkspaceOwnerGate>
           <p>workspace page</p>
@@ -460,7 +502,10 @@ describe("WorkspaceOwnerGate", () => {
       ["a browser copy cleared elsewhere", null],
     ] as const) {
       test(`server mode: ${what} drops the page and reloads`, async () => {
-        mockGlobalFetch({ ...SERVER_MODE, "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } } });
+        mockGlobalFetch({
+          ...SERVER_MODE,
+          "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } },
+        });
         const view = render(
           <WorkspaceOwnerGate>
             <p>workspace page</p>
@@ -476,7 +521,10 @@ describe("WorkspaceOwnerGate", () => {
     }
 
     test("server mode: other keys, and the same owner written again, keep the page", async () => {
-      mockGlobalFetch({ ...SERVER_MODE, "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } } });
+      mockGlobalFetch({
+        ...SERVER_MODE,
+        "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } },
+      });
       const view = render(
         <WorkspaceOwnerGate>
           <p>workspace page</p>
@@ -496,7 +544,10 @@ describe("WorkspaceOwnerGate", () => {
     test("server mode: the owner key removed elsewhere drops the page, even when the same name is written right after", async () => {
       // Another tab claiming for the same account clears the copy and records the name again; this
       // page's pulled data is gone from the copy all the same.
-      mockGlobalFetch({ ...SERVER_MODE, "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } } });
+      mockGlobalFetch({
+        ...SERVER_MODE,
+        "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } },
+      });
       const view = render(
         <WorkspaceOwnerGate>
           <p>workspace page</p>
@@ -519,7 +570,9 @@ describe("WorkspaceOwnerGate", () => {
     });
 
     test("local mode: an owner key written elsewhere changes nothing", async () => {
-      mockGlobalFetch({ "/api/storage/config": { json: { provider: "local", serverMode: false } } });
+      mockGlobalFetch({
+        "/api/storage/config": { json: { provider: "local", serverMode: false } },
+      });
       const view = render(
         <WorkspaceOwnerGate>
           <p>workspace page</p>
@@ -534,7 +587,10 @@ describe("WorkspaceOwnerGate", () => {
     });
 
     test("the page stops listening once it is gone", async () => {
-      mockGlobalFetch({ ...SERVER_MODE, "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } } });
+      mockGlobalFetch({
+        ...SERVER_MODE,
+        "/api/auth/me": { json: { user: { username: "admin@libredb.org" } } },
+      });
       const view = render(
         <WorkspaceOwnerGate>
           <p>workspace page</p>
@@ -635,6 +691,74 @@ describe("WorkspaceOwnerGate", () => {
       expect(reload).not.toHaveBeenCalled();
     });
 
+    test("server mode: a page that says it stays is kept when the session has ended", async () => {
+      const unregister = onSessionEnded(() => true);
+      const { view, asked } = await renderPage({
+        ...SERVER_ROUTES,
+        "/api/auth/me": () =>
+          signedIn === null
+            ? { status: 401, json: { authenticated: false } }
+            : { json: { user: { username: signedIn } } },
+      });
+      const before = asked();
+      signedIn = null;
+      shown();
+      await waitFor(() => expect(asked()).toBe(before + 1));
+      await wait(10);
+      unregister();
+      expect(view.queryByText("workspace page")).not.toBeNull();
+
+      // It still listens: another account in the meantime takes the page away.
+      signedIn = "user@libredb.org";
+      shown();
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+      expect(view.queryByText("workspace page")).toBeNull();
+    });
+
+    test("server mode: the page is gone before the reload, so nothing on it asks to stay", async () => {
+      /** A page that asks before it is closed, as one with typed text does. */
+      function Asking() {
+        useEffect(() => {
+          const ask = (event: Event) => event.preventDefault();
+          window.addEventListener("beforeunload", ask);
+          return () => window.removeEventListener("beforeunload", ask);
+        }, []);
+        return <p>asking page</p>;
+      }
+      const asks = () => !window.dispatchEvent(new window.Event("beforeunload", { cancelable: true }));
+      const atReload: boolean[] = [];
+      reload.mockImplementation(() => void atReload.push(asks()));
+      mockGlobalFetch({
+        ...SERVER_ROUTES,
+        "/api/storage/x": { status: 409, json: { error: "x", code: "WORKSPACE_OWNER_MISMATCH" } },
+      });
+      const open = async () => {
+        const view = render(
+          <WorkspaceOwnerGate>
+            <Asking />
+          </WorkspaceOwnerGate>,
+        );
+        await view.findByText("asking page");
+        // What has just been drawn listens only once its effects have run.
+        await act(async () => {});
+        expect(asks()).toBe(true);
+        return view;
+      };
+      const first = await open();
+      signedIn = "user@libredb.org";
+      // Outside act, which would hold the unmount back until its end.
+      document.dispatchEvent(new window.Event("visibilitychange"));
+      await waitFor(() => expect(atReload).toEqual([false]));
+      first.unmount();
+
+      // The same where a request of the page is the first to hear of the other account.
+      const second = await open();
+      await appFetch("/api/storage/x");
+      expect(atReload).toEqual([false, false]);
+      expect(second.queryByText("asking page")).toBeNull();
+      holdWorkspaceOwner(null);
+    });
+
     test("server mode: an account that cannot be read now keeps the page as it is", async () => {
       const { view, asked } = await renderPage(SERVER_ROUTES);
       const before = asked();
@@ -660,7 +784,9 @@ describe("WorkspaceOwnerGate", () => {
     });
 
     test("local mode: a tab shown again asks nothing", async () => {
-      const { asked } = await renderPage({ "/api/storage/config": { json: { provider: "local", serverMode: false } } });
+      const { asked } = await renderPage({
+        "/api/storage/config": { json: { provider: "local", serverMode: false } },
+      });
       const before = asked();
 
       shown();
@@ -687,7 +813,10 @@ describe("WorkspaceOwnerGate", () => {
         localStorage.setItem("libredb_workspace_owner", "user@libredb.org");
         act(() => {
           window.dispatchEvent(
-            new window.StorageEvent("storage", { key: "libredb_workspace_owner", newValue: "user@libredb.org" }),
+            new window.StorageEvent("storage", {
+              key: "libredb_workspace_owner",
+              newValue: "user@libredb.org",
+            }),
           );
         });
       }

@@ -29,8 +29,9 @@
  *     by construction instead of needing an invalidation hook.
  */
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { LLMConfigError, LLMRateLimitError } from "@/lib/llm/types";
+import { logger } from "@/lib/logger";
 import type { AgentModel } from "@/lib/agent/model-adapter";
 import type { AgentCapabilityProbeResult } from "@/lib/agent/capability-probe";
 
@@ -251,6 +252,45 @@ describe("the model gate on the start path", () => {
     expect(probeAgentModel).toHaveBeenCalledTimes(2);
   });
 
+  test("the same model name at another address is a different question", async () => {
+    // Two servers can serve different models under one name.
+    const at = (apiUrl: string): AgentModel =>
+      ({ provider: "custom", modelId: "qwen3", model: {}, apiUrl }) as unknown as AgentModel;
+    for (const address of ["http://first.internal/v1", "http://second.internal/v1", "http://first.internal/v1"]) {
+      createAgentModel.mockImplementationOnce(async () => at(address));
+      // oxlint-disable-next-line no-await-in-loop -- the third start is answered by what the first established.
+      await admitAgentModel("agent");
+    }
+
+    expect(probeAgentModel.mock.calls.map(([asked]) => asked.apiUrl)).toEqual([
+      "http://first.internal/v1",
+      "http://second.internal/v1",
+    ]);
+  });
+
+  test.each([
+    ["an inconclusive probe", () => Promise.reject(new LLMRateLimitError("Too many requests", "custom"))],
+    ["a model that is asked in prose", async () => REFUSAL],
+    [
+      "a refused model",
+      async () => ({ ...REFUSAL, refusal: { ...REFUSAL.refusal, disproved: ["streaming" as const] } }),
+    ],
+  ])("the address of the model is on no log line and in no verdict: %s", async (_, answer) => {
+    const address = "http://model.internal/v1";
+    const asked = { provider: "custom", modelId: "qwen3", model: {}, apiUrl: address } as unknown as AgentModel;
+    createAgentModel.mockImplementationOnce(async () => asked);
+    probeAgentModel.mockImplementationOnce(answer);
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const verdict = await admitAgentModel("agent");
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify([verdict, warn.mock.calls])).not.toContain("model.internal");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test("a model that cannot even be built admits the run", async () => {
     // An unconfigured provider says nothing about a model's capabilities, and the start
     // path must not gain a way to fail that it did not have.
@@ -263,6 +303,19 @@ describe("the model gate on the start path", () => {
     expect(verdict.kind).toBe("allowed");
     expect(probeAgentModel).not.toHaveBeenCalled();
   });
+
+  test.each(["planning", "agent"] as const)(
+    "an unknown setting stops a %s run before a server is asked",
+    async (mode) => {
+      const unknown = new LLMConfigError("The stored settings are not in force.", undefined, "settings_unknown");
+      createAgentModel.mockImplementation(async () => {
+        throw unknown;
+      });
+
+      await expect(admitAgentModel(mode)).rejects.toBe(unknown);
+      expect(probeAgentModel).not.toHaveBeenCalled();
+    },
+  );
 
   test("a planning run whose model cannot be built is admitted the same way", async () => {
     createAgentModel.mockImplementationOnce(async () => {

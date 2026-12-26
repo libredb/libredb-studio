@@ -17,7 +17,7 @@ Studio runs in three shapes, and each draws its own chrome around the same edito
 
 ## Boot
 
-On the standalone server, `register()` in [`src/instrumentation.ts`](../src/instrumentation.ts) runs once per process before any request is served, in this order: the uncaught-exception exit and the shutdown handler, Studio's storage location and providers directories, the auth bootstrap and the boot preflights, the provider host core, the admission of the provider packages and the install of the engine catalog, the governance check against the admitted packages, the credential re-seal when asked, the governance snapshot when governance is on, the startup banner, the agent resume sweep, and the copy of the built-in samples, which boot never waits for.
+On the standalone server, `register()` in [`src/instrumentation.ts`](../src/instrumentation.ts) runs once per process before any request is served, in this order: the uncaught-exception exit and the shutdown handler, Studio's storage location and providers directories, the auth bootstrap and the boot preflights, the provider host core, the admission of the provider packages and the install of the engine catalog, the governance check against the admitted packages, the credential re-seal when asked, the first read of the stored settings, which boot never waits for, the governance snapshot when governance is on, the startup banner, the agent resume sweep, and the copy of the built-in samples, which boot never waits for.
 A preflight that refuses the configuration stops the boot with exit 1 and a banner that names the setting.
 The VS Code backend's entry, [`vscode-extension/src/backend/main.ts`](../vscode-extension/src/backend/main.ts), installs the same host core and admits the extension's bundled packages before it answers a request.
 
@@ -34,7 +34,7 @@ The VS Code backend's entry, [`vscode-extension/src/backend/main.ts`](../vscode-
 ## Engines: the provider packages
 
 Studio holds no engine's code and branches on no engine id.
-Every engine is served by a provider package published from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), written against `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/@libredb/provider-sdk@0.9.0/sdk)).
+Every engine is served by a provider package published from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), written against `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/@libredb/provider-sdk@0.10.0/sdk)).
 A package's manifest, `libredb-provider.json`, states the engine as data: its connection form, its query language, its editor language, its object model, its SQL grammar and its claims.
 Studio's side, from the providers directories through the lock and admission to the session a call runs on, is [PROVIDER_HOST.md](PROVIDER_HOST.md).
 
@@ -73,6 +73,11 @@ Credentials stored on the server are always encrypted, with `STORAGE_ENCRYPTION_
 `NEXT_PUBLIC_AUTH_PROVIDER` is `local` (email and password, with optional TOTP and passkeys), `oidc` (an identity provider, PKCE) or `openshift` (the cluster's OAuth server); it is read only through [`src/lib/config/auth-provider.ts`](../src/lib/config/auth-provider.ts), and any other value stops the boot.
 Each mode ends in the same signed session cookie, carrying the user and a role, `admin` or `user`.
 An administrator also reaches `/admin` and the routes that change the server ([`src/app/admin/`](../src/app/admin/)).
+Admin, Settings shows every setting of the server from one list ([`src/lib/settings/`](../src/lib/settings/)), which decides for each whether its value may leave the server.
+[`save.ts`](../src/lib/settings/save.ts) carries out a save, which has the setting's own reader check the new values before anything is written.
+A reader asks [`values.ts`](../src/lib/settings/values.ts) for the environment first and then for what the server store holds.
+[`stored.ts`](../src/lib/settings/stored.ts) is the one service that reads, checks and writes the store's record, installed by the boot; the npm package and the VS Code extension have none ([STORAGE.md](STORAGE.md#the-settings-tables)).
+It answers through [`stored-source.ts`](../src/lib/settings/stored-source.ts), which checks each stored value, and [`model-key.ts`](../src/lib/settings/model-key.ts), which alone seals and opens the key of the AI model.
 Under governance a control plane decides who may use which connection ([GOVERNANCE.md](GOVERNANCE.md), [`src/lib/governance/`](../src/lib/governance/)).
 
 ## Operator connections

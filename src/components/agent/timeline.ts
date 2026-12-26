@@ -82,6 +82,7 @@ const GUIDANCE_HEADLINE: Record<Extract<AgentRunEvent, { kind: "guidance-issued"
   // Named for what the reader can see happened rather than for the limit that did it: the turn
   // produced nothing and the run kept going.
   "turn-cut-off": "A turn ran long and was cut; asked again",
+  "reply-repeats": "A reply repeated itself and was stopped; asked again",
   // The same shape and the same wording, for the other limit: this turn produced nothing because
   // the answer itself was too long, and the run kept going.
   "model-output-limit": "An answer was cut at its length limit; asked again",
@@ -96,7 +97,7 @@ const GUIDANCE_HEADLINE: Record<Extract<AgentRunEvent, { kind: "guidance-issued"
   "answer-due": "Asked for its answer",
   "announced-call": "Announced a tool call; asked to make it",
   "query-not-run": "Wrote a query without running it; asked to run it",
-  "json-reply": "Replied with JSON only; asked for its answer",
+  "json-reply": "Replied with JSON or brackets only; asked for its answer",
   /*
     The three notices delivered INSTEAD of running a call. They reach a reader through the
     `call-held` entry that records the hold, which is where the panel shows them: one entry
@@ -635,6 +636,9 @@ const AGENT_STOP_SENTENCES = {
   "answered-in-text": null,
   "model-stopped": "The model stopped without composing a cited report.",
   cancelled: "Stopped because it was cancelled.",
+  "agent-switched-off": "Stopped because an administrator switched the agent off.",
+  "own-connections-switched-off":
+    "Stopped because an administrator no longer lets the agent use connections that people added themselves.",
   "deadline-exceeded": "The run reached its time limit before it finished.",
   "model-timeout": "The model did not answer in time. Starting the run again is reasonable.",
   "turn-limit": "The run reached its step limit before it finished. What it had gathered is above.",
@@ -656,8 +660,9 @@ const STOP_SENTENCES: Readonly<Record<AgentRunMode, Record<AgentRunStopReason, s
  * The one sentence an ending of the loop gets: what the verdict found missing, else how the loop stopped.
  *
  * The verdict's shortfall wins over the stop reason in BOTH modes, so a planning run that produced no plan is told that
- * rather than told it stopped. Neither present is the normal case for a ledger written before these fields existed, and
- * it yields no detail rather than an invented one.
+ * rather than told it stopped. Only a run that a switch of an administrator ended is told of the switch. Neither present
+ * is the normal case for a ledger written before these fields existed, and it yields no detail rather than an invented
+ * one.
  */
 function endingSentence(
   stopReason: AgentRunStopReason | undefined,
@@ -672,6 +677,10 @@ function endingSentence(
     return {
       detail: `This run is judged by the goal rule "${withdrawn}", which its provider package no longer states, so it has no goal verdict.`,
     };
+  }
+  // A switch ended the run, and the verdict on what is missing would say nothing about that.
+  if (stopReason === "agent-switched-off" || stopReason === "own-connections-switched-off") {
+    return { detail: AGENT_STOP_SENTENCES[stopReason] };
   }
   // What the run was missing, when a verifier said. More specific than the stop
   // reason: "the model stopped" says how the loop ended, and this says what the run

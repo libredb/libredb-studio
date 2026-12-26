@@ -21,7 +21,12 @@ import {
   type ModelMessage,
   type TypeValidationError,
 } from "ai";
-import { type EndpointRefusal, readContextOverflow, readEndpointStatement } from "@/lib/llm/context-overflow";
+import {
+  type EndpointRefusal,
+  readContextOverflow,
+  readEndpointStatement,
+  readKeyRefusal,
+} from "@/lib/llm/context-overflow";
 import {
   type LLMConfig,
   type LLMModelEffort,
@@ -35,6 +40,7 @@ import {
   LLMStreamError,
 } from "@/lib/llm/types";
 import { resolveConfig, validateConfig, validModelEffort } from "@/lib/llm/utils/config";
+import { modelFetch } from "@/lib/llm/utils/model-fetch";
 import {
   type AgentFetch,
   type AgentLanguageModel,
@@ -55,15 +61,27 @@ export interface AgentModel {
    * Carried here so every call can send it without reading the environment outside `src/lib/llm`.
    */
   readonly effort?: LLMModelEffort;
+  /**
+   * The address the model is asked at; absent where the configuration resolves to none, as for Gemini's own. It tells
+   * two servers with one model name apart, and it may name an internal host, so it is never logged, recorded or
+   * answered. One log line is the exception: where the server redirects to another origin, `modelFetch` names both.
+   */
+  readonly apiUrl?: string;
 }
 
 export interface AgentModelOptions {
   /** Overrides handed to `resolveConfig`, the same shape `createLLMProvider` takes. */
   readonly config?: Partial<LLMConfig>;
   /**
+   * A configuration that is resolved already, taken as it is in place of `config`: no setting is read again. An override
+   * cannot say that a setting is absent, so a drive hands its configuration on here.
+   */
+  readonly resolved?: LLMConfig;
+  /**
    * The SDK providers document `fetch` as the interception point for tests and
    * proxies; injecting it keeps the suite off a global stub, which would leak
    * into every other test in the same process and has to be restored by hand.
+   * It is called once for each request, so a redirect calls it again.
    */
   readonly fetch?: AgentFetch;
 }
@@ -77,7 +95,7 @@ export interface AgentModelOptions {
  *         configured reasoning effort (`effort_refused`).
  */
 export async function createAgentModel(options: AgentModelOptions = {}): Promise<AgentModel> {
-  const config = resolveConfig(options.config);
+  const config = options.resolved ?? resolveConfig(options.config);
   validateConfig(config);
   const adapter = resolveAgentProviderAdapter(config.provider);
   const effort = validModelEffort(config);
@@ -87,8 +105,9 @@ export async function createAgentModel(options: AgentModelOptions = {}): Promise
     return {
       provider: config.provider,
       modelId: config.model,
-      model: await adapter.createModel(config, options.fetch),
+      model: await adapter.createModel(config, modelFetch(config, options.fetch)),
       ...(effort === undefined ? {} : { effort }),
+      ...(config.apiUrl === undefined ? {} : { apiUrl: config.apiUrl }),
     };
   } catch (error) {
     if (error instanceof LLMError) throw error;
@@ -406,6 +425,9 @@ function classOfFailure(error: unknown, provider: LLMProviderType): LLMError {
     if (error.statusCode === 401 || error.statusCode === 403) return new LLMAuthError(error.message, provider);
     if (error.statusCode === 429) return new LLMRateLimitError(error.message, provider);
   }
+
+  // Google answers a wrong key with 400. Asked for every kind, because a proxy in front of Google is a `custom` one.
+  if (error instanceof Error && readKeyRefusal(refusalOf(error))) return new LLMAuthError(error.message, provider);
 
   const overflow = overflowOf(error, provider);
   if (overflow !== null) return overflow;

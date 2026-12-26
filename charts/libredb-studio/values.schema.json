@@ -271,7 +271,7 @@
         "aiOnUserConnections": {
           "type": "boolean",
           "default": false,
-          "description": "LIBREDB_AI_ON_USER_CONNECTIONS: false (default) writes nothing and the app keeps it off, true lets Agent, Plan and MCP use a connection a user keeps in server storage, each user reaching only their own"
+          "description": "LIBREDB_AI_ON_USER_CONNECTIONS: false (default) writes nothing and it stays off unless an administrator turns it on under Admin, Settings, true lets Agent, Plan and MCP use a connection a user keeps in server storage, each user reaching only their own"
         },
         "seedLiteralValues": {
           "type": "boolean",
@@ -334,7 +334,7 @@
       "properties": {
         "enabled": {
           "type": "boolean",
-          "description": "Serve /api/mcp: false (default) writes no LIBREDB_MCP_* variable; true writes all four as strings and requires url and tokenLabel"
+          "description": "Serve /api/mcp: false (default) writes no LIBREDB_MCP_* variable and MCP stays off unless an administrator turns it on under Admin, Settings; true writes all four as strings and requires url and tokenLabel"
         },
         "url": {
           "type": "string",

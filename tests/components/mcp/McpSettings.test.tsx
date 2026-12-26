@@ -12,10 +12,11 @@ import {
   MCP_OWN_CONNECTIONS_AVAILABLE_SENTENCE,
   ownConnectionsUnavailableSentence,
 } from "@/lib/own-connections/sentences";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { type MockFetchResponse, mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 
 /**
- * The MCP settings screen (#246), in its simplest form: the channel's three states, the zero-state
+ * The MCP settings screen (#246), in its simplest form: the channel's states, the zero-state
  * explanation, a token shown once with a copy button and written nowhere, and the client snippets
  * exactly as client-config.ts builds them for the deployment's URL.
  */
@@ -55,8 +56,8 @@ afterEach(() => {
   if (originalClipboard) Object.defineProperty(globalThis.navigator, "clipboard", originalClipboard);
 });
 
-describe("the three states", () => {
-  test("off says what an operator sets, and offers no token", async () => {
+describe("the states", () => {
+  test("off says who turns it on, and offers no token", async () => {
     serve({
       state: "off",
       problems: ["LIBREDB_MCP_ENABLED is off: set it to true, on or 1 to enable MCP"],
@@ -65,7 +66,9 @@ describe("the three states", () => {
       visibleConnections: 1,
     });
     const { findByText, queryByRole } = render(<McpSettings />);
-    expect(await findByText(/MCP is off on this server/)).toBeTruthy();
+    const sentence =
+      "MCP is off on this server. An administrator turns it on under Admin, Settings where that page can change it, or an operator sets LIBREDB_MCP_ENABLED to true, with LIBREDB_MCP_URL and LIBREDB_MCP_TOKEN_LABEL.";
+    expect(await findByText(sentence)).toBeTruthy();
     expect(await findByText("LIBREDB_MCP_ENABLED is off: set it to true, on or 1 to enable MCP")).toBeTruthy();
     expect(queryByRole("button", { name: "Create token" })).toBeNull();
   });
@@ -77,8 +80,34 @@ describe("the three states", () => {
     ];
     serve({ state: "misconfigured", problems, url: null, tokenTtlDays: 30, visibleConnections: 0 });
     const { findByText, getByText, queryByRole } = render(<McpSettings />);
-    expect(await findByText(/MCP is not ready on this server/)).toBeTruthy();
+    const sentence = "MCP is not ready on this server. An administrator or operator has to fix every problem below.";
+    expect(await findByText(sentence)).toBeTruthy();
     for (const problem of problems) expect(getByText(problem)).toBeTruthy();
+    expect(queryByRole("button", { name: "Create token" })).toBeNull();
+  });
+
+  test("settings that could not be read are nobody's to fix, and no token is offered", async () => {
+    const problem = unknownSettingSentence("LIBREDB_MCP_TOKEN_LABEL", "unread");
+    const status = { url: null, tokenTtlDays: 30, visibleConnections: 0 };
+    serve({ ...status, state: "misconfigured", isUnread: true, problems: [problem] });
+    const { findByText, getByText, queryByText, queryByRole } = render(<McpSettings />);
+    expect(
+      await findByText("MCP is not ready on this server yet, because Studio could not read its settings."),
+    ).toBeTruthy();
+    expect(getByText(problem)).toBeTruthy();
+    expect(queryByText(/has to fix/)).toBeNull();
+    expect(queryByRole("button", { name: "Create token" })).toBeNull();
+  });
+
+  test("a switch that is not known says so, tells nobody to set a variable, and offers no token", async () => {
+    const problem = unknownSettingSentence("LIBREDB_MCP_ENABLED", "unread");
+    serve({ state: "unknown", problems: [problem], url: null, tokenTtlDays: null, visibleConnections: 1 });
+    const { findByText, getByText, queryByText, queryByRole } = render(<McpSettings />);
+    expect(
+      await findByText("Studio does not know whether MCP is on, so MCP is not served until it does."),
+    ).toBeTruthy();
+    expect(getByText(problem)).toBeTruthy();
+    expect(queryByText(/An operator/)).toBeNull();
     expect(queryByRole("button", { name: "Create token" })).toBeNull();
   });
 
@@ -205,7 +234,11 @@ describe("minting", () => {
       const { findByRole, findByTestId, findByText } = render(<McpSettings />);
       fireEvent.click(await findByRole("button", { name: "Create token" }));
       expect((await findByTestId("mcp-token-value")).textContent).toBe(TOKEN);
-      expect(await findByText(/It expires on 2026-10-26\./)).toBeTruthy();
+      expect(
+        await findByText(
+          "It expires on 2026-10-26. Changing the MCP token label (LIBREDB_MCP_TOKEN_LABEL) ends every MCP token at once.",
+        ),
+      ).toBeTruthy();
       expect(await findByText(/it is not shown again/)).toBeTruthy();
       fireEvent.click(await findByTestId("mcp-token-copy"));
       await waitFor(() => expect(globalThis.navigator.clipboard.writeText).toHaveBeenCalledWith(TOKEN));

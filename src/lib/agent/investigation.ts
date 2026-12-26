@@ -43,6 +43,7 @@
  * persisted mode.
  */
 
+import type { AgentColumnValues } from "@libredb/provider-sdk/agent";
 import { createHash } from "node:crypto";
 import {
   type AgentLanguageCopy,
@@ -92,6 +93,7 @@ import {
 } from "./context/assemble";
 import { attachedNames, attachmentBlock } from "./context/attachment-blocks";
 import { contextBudget } from "./context/budget";
+import { calendarNote } from "./context/calendar";
 import { cutAtCharacter } from "./context/estimate";
 import { closedTurn, earlierResultsRule, filingRule, type ReadForm } from "./context/history";
 import type { RankedQuestion } from "./context/rank";
@@ -136,11 +138,14 @@ import {
 import { PLAN_NO_STATEMENT_MARKER } from "./plan-draft";
 import { planDraftRequestReader } from "./plan-draft-request-check";
 import { validatePlanStatement } from "./plan-statement";
+import { circlesReader } from "./repetition";
 import { readServedPlanStatement } from "./served-plan-draft";
+import { readColumnValues } from "./column-values";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
 import { type AgentSchemaToolName, SCHEMA_TOOLS_RULE, SCHEMA_TOOLS_USE } from "./schema-tools";
 import { statementAround } from "./replacement";
 import { suggestedQueryEffect } from "./suggested-query";
+import { AgentSwitchedOffError, refuseSwitchedOff } from "./switches";
 import { answerLanguage } from "./answer-language";
 import { readAnswerText } from "./answer-markers";
 import { isFromEditor } from "./attachments";
@@ -148,6 +153,7 @@ import { composeTextAnswer, type ShownRows } from "./text-answer";
 import {
   announcesACall,
   JSON_AGAIN,
+  isOnlyBrackets,
   isOnlyJson,
   resultNameText,
   POINT_AT_RESULT,
@@ -1890,9 +1896,10 @@ function schemaInput(
     readonly preface: string;
     readonly grounding: AgentLanguageGrounding;
     readonly capabilities: AgentEngineCapabilities;
+    readonly values?: AgentColumnValues;
   },
 ): NonNullable<RequestInput["schema"]> {
-  const { relayedBy, noun, mode, preface, grounding, capabilities } = options;
+  const { relayedBy, noun, mode, preface, grounding, capabilities, values } = options;
   const agent = mode === "agent";
   return {
     snapshot,
@@ -1915,6 +1922,7 @@ function schemaInput(
           : [`Indexes are not shown here. Do not say that a ${noun.singular} has none.`]),
       ],
       ...(grounding.omissionAdvice === undefined ? {} : { advice: grounding.omissionAdvice }),
+      ...(values === undefined ? {} : { values }),
     },
   };
 }
@@ -1924,9 +1932,8 @@ function schemaInput(
  *
  * A plan run is given no citation form, because it has no `compose_report` to cite
  * into; what it is given instead is the one sentence that keeps its plan honest —
- * who read this. The fenced header already carries when it was read and that it has
- * not been re-read since, so the preface says the part the header cannot: whose
- * reading it was.
+ * who read this. The fenced header says which inventory it is, so the preface says the
+ * part the header does not: whose reading it was.
  *
  * Two prefaces because there are now two truths, and the wrong one is a false
  * self-description of exactly the kind this repository keeps finding. Since the
@@ -2515,13 +2522,16 @@ const unknownToolText = (name: string): string =>
 // ============================================================================
 
 /** What one model turn produced. */
-/** A turn with its text as it may be shown and recorded; `text` is only read for the calls written in it. */
-type SaidTurn = ModelTurn & { readonly said: string };
+/**
+ * A turn with its text as it may be shown and recorded; `text` is only read for the calls written in it. `repeats`: the
+ * call was cut because the reply wrote in circles, and the model can be asked again.
+ */
+type SaidTurn = ModelTurn & { readonly said: string; readonly repeats?: true };
 
 interface ModelTurn {
   readonly text: string;
   readonly toolCalls: readonly { readonly toolCallId: string; readonly toolName: string; readonly input: unknown }[];
-  /** The run's own deadline cut the call short. */
+  /** This server cut the call short: a time limit, Stop, or a reply that wrote in circles. */
   readonly aborted: boolean;
   /*
     Why the model stopped talking, as the SDK mapped it off the provider's own field.
@@ -2983,6 +2993,7 @@ export function guidanceDelivered(events: readonly AgentRunEvent[]): Readonly<Re
     "report-reminder": 0,
     "plan-statement": 0,
     "turn-cut-off": 0,
+    "reply-repeats": 0,
     "model-output-limit": 0,
     "report-reserve": 0,
     "plan-bar": 0,
@@ -3177,6 +3188,13 @@ export async function runInvestigation(
     */
     let schema: RequestInput["schema"] = null;
     const preface: ContextNote[] = [];
+    /*
+      The day the question was asked on, also where the run is resumed on a later one. It stands in the message of the
+      question itself. Measured on qwen3.6:35b with 13 questions about dates, four samples each: as a message of its own
+      before the question it left 14 of 52 first statements wrong without an error, "this month" dropped among them, and
+      in the question's message 6. Without a day it was 22.
+    */
+    const today = calendarNote(record.createdAtMs);
     let openSteps = priorSteps(record, resources.connection);
     let notices: readonly StepNotice[] = [];
     const say = (content: string, standing?: true): void => {
@@ -3202,6 +3220,8 @@ export async function runInvestigation(
      * there is none. The two schema tools answer from it, so what they say is what the schema block says.
      */
     let inventory: AgentContextSnapshot | null = null;
+    /** The values of columns this drive read. Beside the inventory and never in it, because the inventory is kept. */
+    let columnValues: AgentColumnValues | undefined;
     /** Fixes the offer for the rest of the drive. */
     const declareOffer = (): void => {
       offer = offeredTools(record, inventory);
@@ -3645,11 +3665,28 @@ export async function runInvestigation(
           preface: inText ? INVENTORY_PREFACE : snapshotHandoverText(snapshot.fingerprint),
           grounding: languageGrounding,
           capabilities: context.capabilities,
+          ...(columnValues === undefined ? {} : { values: columnValues }),
         });
+      };
+
+      /** Reads the values of columns for this drive, and answers what the ledger may say of the reading. */
+      const readValues = async () => {
+        const read = await readColumnValues(context, record);
+        if (read?.kind === "read") columnValues = read.values;
+        return read;
       };
 
       const recorded = reusableSnapshot(record.events, record.connectionId);
       if (recorded !== null) {
+        // Nothing keeps the values, so they are read again, and only where the capture says that the model had them:
+        // the steps under the answer come from it.
+        const capture = record.events.findLast((event) => event.kind === "context-captured");
+        if (capture?.columnValues !== undefined && "columns" in capture.columnValues) {
+          const again = await readValues();
+          if (again?.kind === "unread") {
+            await service.recordNote(runId, { kind: "column-values-unread", reason: again.reason });
+          }
+        }
         // Held on the reuse path too, not only on the capture: a resumed drive in a
         // fresh process is exactly where the hold is empty, and this is the reading
         // that refills it from what the ledger already proved.
@@ -3683,6 +3720,14 @@ export async function runInvestigation(
         return;
       }
       const { snapshot } = capture;
+      const values = await readValues();
+      const charged =
+        values === null || capture.charged === undefined
+          ? capture.charged
+          : {
+              statements: capture.charged.statements + values.charged.statements,
+              elapsedMs: capture.charged.elapsedMs + values.charged.elapsedMs,
+            };
       await service.recordEvent(runId, {
         kind: "context-captured",
         fingerprint: snapshot.fingerprint,
@@ -3692,7 +3737,10 @@ export async function runInvestigation(
         // read, so it is written down with the reading rather than guessed at later.
         noun: engine.noun,
         // As on the planning path, and for the same reason (B13).
-        ...(capture.charged === undefined ? {} : { charged: capture.charged }),
+        ...(charged === undefined ? {} : { charged }),
+        ...(values === null
+          ? {}
+          : { columnValues: values.kind === "read" ? { columns: values.columns } : { unread: values.reason } }),
       });
       // After the ledger, never before it: what a plan run may later be handed is an
       // inventory that is durably part of some run's own history, not one this process
@@ -4072,9 +4120,17 @@ export async function runInvestigation(
         : { runId, status, stopReason, turns, text };
     };
 
+    /** Whether a reply that was cut can be asked for again: in agent mode, while a turn and the time for it are left. */
+    const canAskAgain = (): boolean =>
+      record.mode === "agent" && turns < maxTurns && resources.deadline.remainingMs() > AGENT_REPORT_RESERVE_MS;
+    /** Whether this drive stopped a reply that wrote in circles. What the model writes next is taken as it comes. */
+    let circlesStopped = false;
+
     /** Sends one request, and says in the log how large it was and what it left out. Never what it holds. */
     const send = async (input: RequestInput, request: AssembledRequest, budgetMs: number): Promise<SaidTurn> => {
       const { account } = request;
+      // Asked here and not once for a turn: reading the schema takes its time, and a request that was too large goes again.
+      await refuseSwitchedOff(record.connectionId);
       logger.info(`agent run ${runId} sends about ${account.tokens} of ${account.window} tokens`, {
         runId,
         ...account,
@@ -4086,10 +4142,19 @@ export async function runInvestigation(
         short = { results, steps };
         if (grew) await service.recordNote(runId, { kind: "request-shortened", ...short });
       }
-      const cut = AbortSignal.any([AbortSignal.timeout(Math.max(1, Math.floor(budgetMs))), stop]);
+      // Cuts this one request, so that the model server stops writing too.
+      const circles = new AbortController();
+      const cut = AbortSignal.any([AbortSignal.timeout(Math.max(1, Math.floor(budgetMs))), stop, circles.signal]);
+      const inCircles = circlesReader();
       const turn = await answerText.during((onText) =>
-        takeTurn(model, input, request, cut, undefined, record.workflowType, record.mode, onText),
+        takeTurn(model, input, request, cut, undefined, record.workflowType, record.mode, (piece) => {
+          onText(piece);
+          if (!circlesStopped && inCircles(piece) && canAskAgain()) circles.abort();
+        }),
       );
+      // A reply that had come to its end by then is taken as it is.
+      const repeats = turn.aborted && circles.signal.aborted;
+      circlesStopped ||= repeats;
       /*
         What the server counted is what the next request is measured from. A server that counted nothing, and one that
         reports zero says the same, leaves the estimate standing.
@@ -4108,7 +4173,7 @@ export async function runInvestigation(
         measured: reported > 0,
         ...(account.leftOut.questions === 0 ? {} : { earlierShortened: account.leftOut.questions }),
       };
-      return turn;
+      return repeats ? { ...turn, repeats } : turn;
     };
 
     /**
@@ -4164,26 +4229,32 @@ export async function runInvestigation(
 
     /** The bare arguments the last call of a run that ends in text was made of, as the model wrote them; else null. */
     let lastMade: string | null = null;
-    type ReplyForm = "arguments" | "json" | "announced" | "text";
+    type ReplyForm = "arguments" | "json" | "announced" | "brackets" | "text";
     /**
      * What a reply without a call is, read from what the model wrote without its result markers. The arguments the last
-     * call was made of are JSON like any other when they come again: a person may have asked for just that.
+     * call was made of are JSON like any other when they come again: a person may have asked for just that. A pair of
+     * brackets stands where the name of a result belongs only if the reply names none.
      */
-    const formOf = (reply: string, requestTools: readonly AgentToolDefinition[]): ReplyForm => {
+    const formOf = (
+      reply: string,
+      named: readonly string[],
+      requestTools: readonly AgentToolDefinition[],
+    ): ReplyForm => {
       if (isOnlyArguments(reply, requestTools)) {
         return onlyObjectIn(reply) === lastMade ? "json" : "arguments";
       }
       if (isOnlyJson(reply)) return "json";
-      return announcesACall(reply, holdsTool) || endsInArguments(reply, requestTools) ? "announced" : "text";
+      if (announcesACall(reply, holdsTool) || endsInArguments(reply, requestTools)) return "announced";
+      return named.length === 0 && isOnlyBrackets(reply) ? "brackets" : "text";
     };
 
     /**
      * What a last text lacks to be the answer, or null where it is one or was asked about already.
      *
      * A text that announces a call, one that writes out a read query in a run that read nothing and one that is only
-     * JSON may be meant as they stand. So each is asked about once. Where text of the editor was attached, a written
-     * query is the answer: it can take the place of that text (#3892). A run in its last turns or that was narrowed is to
-     * call nothing more, so it is told to answer.
+     * JSON or a pair of brackets may be meant as they stand. So each is asked about once. Where text of the editor was
+     * attached, a written query is the answer: it can take the place of that text (#3892). A run in its last turns or
+     * that was narrowed is to call nothing more, so it is told to answer.
      *
      * @param form What the model wrote, as `formOf` reads it.
      */
@@ -4204,6 +4275,7 @@ export async function runInvestigation(
       if (form === "json") {
         return once("json-reply", now === null ? TEXT_ANSWER_NOTICES.jsonReply : `${now} ${JSON_AGAIN}`);
       }
+      if (form === "brackets") return once("json-reply", now ?? TEXT_ANSWER_NOTICES.onlyBrackets);
       if (form === "announced") return once("announced-call", now ?? TEXT_ANSWER_NOTICES.announcedCall);
       const wroteARead = suggestedQueries.length > 0 && suggestedQueries.every(({ effect }) => effect === "read");
       const answersTheEditor = record.attachments?.some(isFromEditor) ?? false;
@@ -4225,8 +4297,8 @@ export async function runInvestigation(
       requestTools: readonly AgentToolDefinition[],
     ): Promise<AgentInvestigationResult | null> => {
       const { record: sofar } = await service.resume(runId);
-      const reply = readAnswerText(written).text;
-      const form = formOf(reply, requestTools);
+      const { text: reply, named } = readAnswerText(written);
+      const form = formOf(reply, named, requestTools);
       const engineRecord = runEngine(context);
       const { catalog } = servedClientCatalog();
       const fenceTags = clientFenceTags(catalog);
@@ -4327,7 +4399,7 @@ export async function runInvestigation(
         conversation,
         attachments: (record.attachments ?? []).map((attachment, at) => attachmentBlock(attachment, at + 1)),
         citation: !inText ? CITE_RESULT : resultsStored > 1 ? POINT_AT_RESULT : null,
-        question: record.objective,
+        question: `${record.objective}\n\n(${today})`,
         openSteps,
         notices,
       };
@@ -4398,19 +4470,18 @@ export async function runInvestigation(
       // The call was cut by Stop, or its answer came with it: nothing it asked for is done.
       if (stop.aborted) return conclude("cancelled", "cancelled", { plan: !turn.aborted });
       if (turn.aborted) {
+        if (turn.repeats) {
+          say(notice(inText ? (answerNow() ?? TEXT_ANSWER_NOTICES.replyRepeats) : BASELINE_NOTICES.replyRepeats));
+          await issueGuidance("reply-repeats");
+          return null;
+        }
         /*
           See the note above `turnCutOffRetried`. `turnBudgetMs < remainingMs` is not only the word
           this ending gets — it is a FACT about the run: the run's own clock is untouched, so what
           ended is one call, which is exactly what this ceiling says it bounds.
         */
         const cutByTurnCeiling = turnBudgetMs < remainingMs;
-        if (
-          cutByTurnCeiling &&
-          !turnCutOffRetried &&
-          record.mode === "agent" &&
-          turns < maxTurns &&
-          resources.deadline.remainingMs() > AGENT_REPORT_RESERVE_MS
-        ) {
+        if (cutByTurnCeiling && !turnCutOffRetried && canAskAgain()) {
           turnCutOffRetried = true;
           // No assistant message is pushed: `takeTurn` returns none on abort, and a cut-off
           // partial must not enter the transcript as a completed turn.
@@ -4990,6 +5061,7 @@ export async function runInvestigation(
           known,
           offered: offeredNames,
           inventory,
+          columnValues,
           earlierResults,
           answerShare: contextBudget(room ?? served.total, served.input).result,
         });
@@ -5083,7 +5155,12 @@ export async function runInvestigation(
       } else if (remainingMs <= 0) result = await conclude("failed", "deadline-exceeded");
       else if (turns >= maxTurns) result = await conclude("failed", "turn-limit");
       else {
-        result = await driveTurn(remainingMs);
+        try {
+          result = await driveTurn(remainingMs);
+        } catch (error) {
+          if (!(error instanceof AgentSwitchedOffError)) throw error;
+          result = await conclude("failed", error.stopReason);
+        }
         // The loop goes on, so what the turn said was not the answer.
         if (result === null) await answerText.notTheAnswer();
       }
@@ -5135,6 +5212,8 @@ async function handleCall(input: {
   readonly offered: ReadonlySet<AgentToolName>;
   /** The inventory the schema tools answer from. */
   readonly inventory: AgentContextSnapshot | null;
+  /** The values of columns `describe_tables` shows. */
+  readonly columnValues: AgentColumnValues | undefined;
   /** The most tokens one result, or one answer of a schema tool, may take. */
   readonly answerShare: number;
   /** The highest number a result of the earlier questions has (`earlierQuestions`). */
@@ -5160,7 +5239,7 @@ async function handleCall(input: {
   if (call.toolName === "recommend_change") return recommendChange(service, context, call.input);
   if (call.toolName === "present_answer") return presentAnswer(service, context, call.input);
   if (call.toolName === "search_schema" || call.toolName === "describe_tables") {
-    const outcome = schemaToolAnswer(context, inventory, call.toolName, call.input, answerShare);
+    const outcome = schemaToolAnswer(context, inventory, call.toolName, call.input, answerShare, input.columnValues);
     if (outcome.kind === "unavailable") return await declined(service, context, call.toolName, outcome);
     const { tables, found } = outcome;
     await service.recordNote(context.runId, { kind: "schema-looked-up", tool: call.toolName, tables, found });

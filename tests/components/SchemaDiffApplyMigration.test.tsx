@@ -52,12 +52,13 @@ mock.module("@/lib/auth", () => ({
   readSession: mock(async (): Promise<SessionReading> => ({ kind: "authenticated", session: SESSION_ADMIN })),
 }));
 
-/** The database behind the fake provider: what it ran, in which transaction, and which statement it refuses. */
+/** The database behind the fake provider: what it ran, in which transaction, which statement it refuses or ends it at. */
 const database = {
   opened: [] as (string | undefined)[],
   ran: [] as string[],
   state: "not-in-transaction" as "in-transaction" | "not-in-transaction",
   refuses: undefined as string | undefined,
+  endsAt: undefined as string | undefined,
 };
 
 const IMPL: ProviderImpl<object> = {
@@ -73,6 +74,9 @@ const IMPL: ProviderImpl<object> = {
         throw providerError("query", { message: `${database.refuses} was refused` });
       }
       database.ran.push(req.statement);
+      if (database.endsAt !== undefined && req.statement.includes(database.endsAt)) {
+        database.state = "not-in-transaction";
+      }
       const sessionState = req.transaction ? { sessionState: database.state } : {};
       return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false, ...sessionState };
     },
@@ -152,7 +156,13 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
   });
 
   beforeEach(() => {
-    Object.assign(database, { opened: [], ran: [], state: "not-in-transaction", refuses: undefined });
+    Object.assign(database, {
+      opened: [],
+      ran: [],
+      state: "not-in-transaction",
+      refuses: undefined,
+      endsAt: undefined,
+    });
     requests = [];
     onSchemaChanged.mockClear();
     clearRateLimitState();
@@ -320,6 +330,19 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
     expect(panel.view.queryByTestId("schema-diff-migration-result")).toBeNull();
     fireEvent.click(panel.view.getByRole("button", { name: "Change tab" }));
     expect(panel.view.getByTestId("schema-diff-migration-result").textContent).toContain("applied successfully");
+  });
+
+  test("PostgreSQL: a transaction that ended early is not shown as applied, and the schema is read again", async () => {
+    database.endsAt = "widgets";
+    const shape = { root: ["public"], snapshotRoot: ["public"], snapshot: ["widgets"] };
+    const panel = await open({ engine: "postgres", connection: { database: "appdb" }, ...shape });
+    const { banner } = await applyMigration(panel);
+    expect(banner).toContain(
+      "The transaction ended at statement 1, before Studio sent COMMIT, so Studio does not know whether the migration was applied. Check the refreshed schema before retrying.",
+    );
+    expect(panel.view.getByTestId("schema-diff-migration-result").className).toContain("text-danger");
+    expect(panel.view.queryByTestId("schema-diff-migration-applied")).toBeNull();
+    expect(onSchemaChanged).toHaveBeenCalledTimes(1);
   });
 
   test("PostgreSQL on the server: it runs in the database that was read", async () => {

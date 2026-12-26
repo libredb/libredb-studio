@@ -11,9 +11,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Button } from "@/components/ui/button";
+import type { MissingAgent } from "@/hooks/use-agent-capability";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { operationsWorkflowOpens } from "@/lib/agent/agent-manifest";
 import type { AgentAttachment } from "@/lib/agent/attachments";
+import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import { type AgentEntry, entryDecision } from "@/lib/agent/entry-points";
 import type { AgentTarget } from "./agent-target";
 import { Composer } from "./Composer";
@@ -96,6 +98,7 @@ export const AgentPanel = memo(function AgentPanel({
   host,
   nameOf,
   asks,
+  columnValues,
   sheet,
   isPersonUnread,
   onSwitchTo,
@@ -115,6 +118,8 @@ export const AgentPanel = memo(function AgentPanel({
   readonly nameOf: (connectionId: string) => string | null;
   /** How often something outside the panel asked for the box, which then gets the focus. */
   readonly asks: number;
+  /** What a question on the open connection asks for of the values of columns, null for none. */
+  readonly columnValues: () => AgentColumnValuesRequest | null;
   readonly sheet?: AgentSheet;
   /** It could not be read who is signed in, so nothing can be sent on this page. */
   readonly isPersonUnread: boolean;
@@ -310,6 +315,7 @@ export const AgentPanel = memo(function AgentPanel({
             hasActivity={engine !== null && operationsWorkflowOpens(engine)}
             model={model}
             window={window}
+            sendsColumnValues={engine?.declaredColumnValues === true && columnValues() !== null}
             onAsk={
               canSend
                 ? (question) => {
@@ -329,7 +335,11 @@ export const AgentPanel = memo(function AgentPanel({
             model={model}
             keeps={false}
             details={details}
-            actions={{ ...actions, "ask-again": undefined, "check-again": conversation.readAgain }}
+            actions={{
+              ...actions,
+              "ask-again": undefined,
+              "check-again": shown.id === null ? undefined : conversation.readAgain,
+            }}
           />
         </div>
       )}
@@ -422,13 +432,13 @@ function LineButton({ label, onPress }: { readonly label: string; readonly onPre
   );
 }
 
-/** What an administrator sees while no model is set up. Nobody else is shown a panel then. */
-export function AgentNotSetUp({ details, sheet }: { readonly details: string; readonly sheet?: AgentSheet }) {
+/** What an administrator sees while no model is set up, or its settings are not known. Nobody else is shown a panel then. */
+export function AgentNotSetUp({ cause, details, sheet }: MissingAgent & { readonly sheet?: AgentSheet }) {
   return (
     <PanelFrame about={null} sheet={sheet}>
       <div className="p-3">
         <Notice
-          failure={failureOfCause("model-not-set-up")}
+          failure={failureOfCause(cause)}
           connection={ITS_CONNECTION}
           model={SOME_MODEL}
           keeps={false}

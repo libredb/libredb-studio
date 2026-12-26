@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import { describeFailure } from "@/components/agent/failure-copy";
 import { foldTurn, type TurnReading } from "@/components/agent/fold-turn";
 import { parseLedgerLine } from "@/components/agent/timeline";
-import { servedEntries, type TurnEntry } from "@/components/agent/turn-notes";
+import { isNoteLine, servedEntries, type TurnEntry } from "@/components/agent/turn-notes";
 import type { AgentConversationTurn } from "@/lib/agent/conversations";
 import { PLAN_NO_STATEMENT_MARKER } from "@/lib/agent/plan-draft";
 import { INTERRUPTED_ANSWER } from "@/lib/agent/run-state";
@@ -404,6 +404,26 @@ describe("what the server knows and the text does not say", () => {
     ]);
   });
 
+  test("values of columns that could not be read are a step, and how many were read is none", () => {
+    const captured = (columnValues: unknown) =>
+      fold([driver, event({ kind: "context-captured", fingerprint: "ctx", tableCount: 8, columnValues })]).steps;
+    expect(captured({ unread: "READ_REFUSED" })).toEqual([
+      { kind: "schema", objectCount: 8 },
+      { kind: "column-values-unread" },
+    ]);
+    expect(captured({ columns: 45 })).toEqual([{ kind: "schema", objectCount: 8 }]);
+  });
+
+  test("values a drive that goes on could not read again are a step where it went on", () => {
+    const unread = note({ kind: "column-values-unread", reason: "READ_REFUSED" });
+    expect(isNoteLine({ kind: "column-values-unread", atMs: 1, reason: "READ_REFUSED" })).toBe(true);
+    expect(fold([driver, captured, ...query("a", "select 1", 1), unread]).steps.map(({ kind }) => kind)).toEqual([
+      "schema",
+      "read",
+      "column-values-unread",
+    ]);
+  });
+
   test("a schema that lists nothing until the connection is set up says why, not that it is empty", () => {
     const reason = "Name a cluster in the connection.";
     const kinds = [{ id: "table", labelPlural: "Tables", unavailable: reason }];
@@ -730,6 +750,21 @@ describe("a question that was not answered", () => {
     expect(ended("model-stopped")).toBe("no-answer");
     expect(ended(undefined)).toBe("no-answer");
     expect(ended("model-stopped", event({ kind: "closing-statement", text: "I cannot tell." }))).toBeUndefined();
+  });
+
+  test.each([
+    "agent-switched-off",
+    "own-connections-switched-off",
+    "deadline-exceeded",
+    "model-timeout",
+    "turn-limit",
+    "model-output-limit",
+  ])("a run that failed is explained by how its loop ended: %s", (stopReason) => {
+    const ended = finished({ status: "failed", stopReason, goalVerdict: { outcome: "unanswered", verifier: "v" } });
+    expect(fold([driver, captured, says(1, "Emma"), ended])).toMatchObject({
+      state: "failed",
+      failure: { cause: stopReason },
+    });
   });
 
   test("the last words of a model that stopped are the text", () => {

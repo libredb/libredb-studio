@@ -181,6 +181,15 @@ function enginesGrantedFalse(member: string): readonly (readonly [string, string
   );
 }
 
+/** `<package> <engine>` of each engine of the committed review that has none of the write paths `names`. */
+function enginesWithoutPaths(...names: readonly string[]): readonly (readonly [string, string])[] {
+  return Object.entries(HELD).flatMap(([name, engines]) =>
+    Object.entries(engines)
+      .filter(([, { writes }]) => names.every((path) => writes.paths?.[path] === "absent"))
+      .map(([id]) => [name, id] as const),
+  );
+}
+
 const roots: string[] = [];
 
 afterAll(() => {
@@ -242,25 +251,29 @@ describe("the bundled review", () => {
   });
 
   test("a bump that opens a write path or lets a kind take files fails by path and kind, though no digest moves", () => {
+    const [[name, id]] = nonEmptySubjects(
+      "the bundled engines with neither maintenance nor an upload",
+      enginesWithoutPaths("maintenance", "objectUpload"),
+    );
     const set = installedSet();
-    const s3 = engineOf(set, "@libredb/provider-s3", "s3");
-    const { writePaths = {} } = s3.safeguards ?? {};
+    const engine = engineOf(set, name, id);
+    const { writePaths = {} } = engine.safeguards ?? {};
     writePaths.objectUpload = { reach: "gated", gate: { module: "src/upload.ts", symbol: "refuseWrite" } };
     writePaths.maintenance = { reach: "open" };
-    const [kind] = s3.objects?.objectKinds ?? [];
-    if (kind === undefined) throw new Error("the installed s3 states no object kind");
+    const [kind] = engine.objects?.objectKinds ?? [];
+    if (kind === undefined) throw new Error(`the installed ${id} states no object kind`);
     kind.takesUpload = { maxBytes: 1024 };
     expect(reviewDifferences(HELD, bundledReview(set))).toEqual([
-      `@libredb/provider-s3 s3: writes.paths.maintenance is "open", the review holds "absent"`,
-      `@libredb/provider-s3 s3: writes.paths.objectUpload is "gated", the review holds "absent"`,
-      `@libredb/provider-s3 s3: writes.uploadKinds.${kind.id} is 1024, the review holds absent`,
+      `${name} ${id}: writes.paths.maintenance is "open", the review holds "absent"`,
+      `${name} ${id}: writes.paths.objectUpload is "gated", the review holds "absent"`,
+      `${name} ${id}: writes.uploadKinds.${kind.id} is 1024, the review holds absent`,
     ]);
 
     // A record that states no paths is one Studio reads as open on every path.
     const silent = installedSet();
-    delete engineOf(silent, "@libredb/provider-s3", "s3").safeguards?.writePaths;
+    delete engineOf(silent, name, id).safeguards?.writePaths;
     expect(reviewDifferences(HELD, bundledReview(silent))).toEqual([
-      expect.stringContaining("@libredb/provider-s3 s3: writes.paths is null, the review holds {"),
+      expect.stringContaining(`${name} ${id}: writes.paths is null, the review holds {`),
     ]);
   });
 

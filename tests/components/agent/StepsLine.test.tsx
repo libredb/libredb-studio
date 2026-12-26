@@ -4,7 +4,7 @@ import React from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { StepsLine } from "@/components/agent/StepsLine";
-import type { AgentTurn, AgentTurnResult, AgentTurnStep } from "@/components/agent/turn";
+import type { AgentTurn, AgentTurnResult, AgentTurnStep } from "@/components/agent/turn-types";
 import { agentTurn, turnResult } from "../../helpers/agent-turn";
 
 afterEach(cleanup);
@@ -99,10 +99,13 @@ describe("the line under an answer", () => {
   });
 
   test("the schema is one line, whether it was read or not", () => {
-    const { container } = opened({ steps: [{ kind: "schema", objectCount: 120 }, { kind: "schema-unread" }] });
+    const { container } = opened({
+      steps: [{ kind: "schema", objectCount: 120 }, { kind: "schema-unread" }, { kind: "column-values-unread" }],
+    });
     expect([...container.querySelectorAll("li")].map((line) => line.textContent)).toEqual([
       "Read the names of 120 tables",
       "The schema could not be read",
+      "The values of columns could not be read, so the model worked without them",
     ]);
   });
 

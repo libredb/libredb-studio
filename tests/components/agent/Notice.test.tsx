@@ -4,7 +4,7 @@ import React from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { FactLines, Notice } from "@/components/agent/Notice";
-import type { AgentTurnFailure } from "@/components/agent/turn";
+import type { AgentTurnFailure } from "@/components/agent/turn-types";
 
 afterEach(cleanup);
 

@@ -79,6 +79,7 @@ variables**) to extend the deployment:
   `LLM_MODEL_EFFORT` (`none` through `max`; unset keeps the model's default).
   `LLM_CONTEXT_WINDOW` sets how many tokens the agent may count on; unset uses
   what the model server states.
+  From image 2.7.0 on, an administrator can set the model on **Admin, Settings** instead, without a restart; a variable set here wins and locks its field.
 
 ## Version bumps
 

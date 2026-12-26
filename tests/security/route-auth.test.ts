@@ -11,6 +11,7 @@ import {
   ROUTES_WITHOUT_A_PROVIDER,
   SRC_ROOT_DIR,
 } from "./helpers/provider-routes";
+import { settingsChecks, useStoredSettings } from "../helpers/stored-settings";
 
 const mockGetSession = mock(async (): Promise<UserPayload | null> => ({ role: "admin", username: "admin" }));
 
@@ -170,6 +171,31 @@ describe("control 0.3: guardRoute", () => {
     const response = (guard as { response: Response }).response;
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "Authentication required", code: "AUTH_REQUIRED" });
+  });
+
+  test("has the stored settings checked after the session and before the limiter", async () => {
+    const request = () => new Request("http://localhost:3000/api/db/query", { method: "POST" });
+    const guard = () => guardRoute({ route: "POST /api/db/query", bucket: "query", request: request() });
+    const before = process.env.RATE_LIMIT_QUERY_MAX;
+    // The first request spends the budget of one that the check of the second brings into force.
+    expect("session" in (await guard())).toBe(true);
+    const remove = useStoredSettings({}, () => {
+      process.env.RATE_LIMIT_QUERY_MAX = "1";
+    });
+    try {
+      const limited = await guard();
+      expect("response" in limited && limited.response.status).toBe(429);
+      expect(settingsChecks()).toBe(1);
+
+      mockGetSession.mockImplementation(async () => null);
+      const anonymous = await guard();
+      expect("response" in anonymous && anonymous.response.status).toBe(401);
+      expect(settingsChecks()).toBe(1);
+    } finally {
+      remove();
+      if (before === undefined) delete process.env.RATE_LIMIT_QUERY_MAX;
+      else process.env.RATE_LIMIT_QUERY_MAX = before;
+    }
   });
 
   test("still returns 401 when the permission_denied audit emit throws", async () => {
@@ -403,6 +429,8 @@ describe("control 0.3: routes that reach a provider require a session", () => {
     "@/lib/api/agent-result-rows":
       "writes a result's rows for a grid, with the columns the served catalog exempts from masking; opens nothing",
     "@/lib/agent/one-at-a-time": "queues steps in memory; imports nothing",
+    "@/lib/api/agent-off":
+      "answers for an agent that is off, from the settings in memory; builds a response and opens nothing",
     "@/lib/api/agent-run-access": "resolves a run id to its ledger behind guardRoute; reads no provider",
     "@/lib/api/bounded-json": "reads a request body up to a byte limit; opens nothing",
     "@/lib/api/client-address": "parses the forwarded-for chain for the audit record",
@@ -467,6 +495,16 @@ describe("control 0.3: routes that reach a provider require a session", () => {
       "the provider install screen's answers: the desired provider set and its plans in the app's storage backend, the catalog and the trial through the installer run as a child process; imports no package code and opens no database or LLM provider",
     "@/lib/provider-install/screen-dependencies":
       "the install screen's production dependencies: the app's storage backend, the process environment and the installer child process; imports no package code and opens no database or LLM provider",
+    "@/lib/settings/change":
+      "the steps every change of the stored settings shares and the limit of its body; writes only the app's own storage backend through the settings service, emits an audit event and opens no user connection",
+    "@/lib/settings/copy":
+      "copies settings of this server from the process environment into the app's own storage backend through the settings service, and emits an audit event; reaches the same modules as settings/save and opens no user connection",
+    "@/lib/settings/going-back":
+      "works out what going back to an earlier version of the stored settings changes, and has settings/change write it; reads and writes only the app's own storage backend through the settings service and opens no user connection",
+    "@/lib/settings/save":
+      "saves settings of this server through the settings service, which writes only the app's own storage backend, and emits an audit event; reaches the same modules as settings/screen and opens no user connection",
+    "@/lib/settings/screen":
+      "the settings of this server from the process environment, the readers' constants, the installed catalog and the boot's record of generated secrets; names a provider module, because it reads the served engines' declarations and the model client's default constants, and calls neither; reads the app's own storage backend through the settings service, and the operator's seed sources for a warning, without opening a connection of either",
     "@/lib/provider-host/package-states":
       "the provider package states boot recorded, held in a process global; imports nothing at run time and runs no package code",
     "@/lib/passkey/sign-in": "passkey sign-in against the app's own account store; no user database or LLM provider",
@@ -505,6 +543,8 @@ describe("control 0.3: routes that reach a provider require a session", () => {
       "reads the Kubernetes discovery export file the kubelet projects from the exporter's Secret and builds its status; opens nothing, never a database or LLM provider",
     "@/lib/seed/operator-loader": `reads the operator seed sources (seed files on disk and the process environment), resolves \${ENV} references and keeps the result and its status in process memory, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/type-id) for quoteTypeId and unknownTypeSentence alone, string helpers that open nothing; never a database or LLM provider`,
     "@/lib/session-principal": "names the person a session belongs to; pure, opens nothing",
+    "@/lib/settings/values":
+      "answers a setting from the environment or the installed settings service and has that service check its own store; imports nothing at run time and opens nothing itself",
     "@/lib/storage/factory": "the app's own storage backend (STORAGE_PROVIDER), not a user database",
     "@/lib/storage/legacy-owner":
       "offers for and moves the rows earlier releases filed under an ID token's claims, in the app's own storage backend",

@@ -5,13 +5,14 @@ import { BUTTONS, EARLIER_ROWS, modelLine, showName, stepLine, summaryLine } fro
 import { Fold } from "./Fold";
 import { Quoted } from "./Notice";
 import { QueryText } from "./QueryCard";
-import type { AgentTurn, AgentTurnResult, AgentTurnStep } from "./turn";
+import type { AgentTurn, AgentTurnResult, AgentTurnStep } from "./turn-types";
 
 /** What stands under a step's line: a query that has no card of its own, and the words of whoever refused it. */
 function StepBody({ step }: { readonly step: AgentTurnStep }) {
   switch (step.kind) {
     case "schema":
     case "schema-unread":
+    case "column-values-unread":
     case "looked-up":
       return null;
     case "schema-part-unread":

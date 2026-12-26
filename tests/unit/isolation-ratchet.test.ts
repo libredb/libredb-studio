@@ -1090,7 +1090,8 @@ describe("exceptions", () => {
     {
       kind: "a STORAGE_PROVIDER value",
       ids: ["postgres", "sqlite"],
-      files: /^(src\/lib\/storage\/|src\/lib\/config\/auth-preflight\.ts$|src\/lib\/passkey\/config\.ts$)/,
+      files:
+        /^(bin\/lib\/launcher-utils\.mjs$|src\/lib\/storage\/|src\/lib\/config\/auth-preflight\.ts$|src\/lib\/passkey\/config\.ts$)/,
       reason: "a STORAGE_PROVIDER value naming the storage backend, not the engine",
     },
     { kind: "the product name", ids: ["libredb"], files: /./ },

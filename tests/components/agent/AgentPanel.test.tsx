@@ -59,6 +59,7 @@ async function panel(first: Props = {}, place: ConversationPlace | null = SHOP, 
     person: who,
     place: at,
     saveOwnConnections: async () => ({ ok: true }),
+    columnValues: () => null,
     readingOf: () => ({}),
   });
   const store = new ConversationStore(settings(place), 1);
@@ -76,6 +77,7 @@ async function panel(first: Props = {}, place: ConversationPlace | null = SHOP, 
       host={{ masking: null }}
       nameOf={nameOf}
       asks={0}
+      columnValues={() => null}
       isPersonUnread={false}
       onSwitchTo={onSwitchTo}
       onSignIn={onSignIn}
@@ -157,6 +159,24 @@ describe("asking in the panel", () => {
     await press(view, "Show the newest rows in orders");
     expect(server.questions).toMatchObject([{ objective: "Show the newest rows in orders" }]);
     expect(document.activeElement).toBe(view.box());
+  });
+
+  test("the values of columns are named before the first question only where one would send them", async () => {
+    const reading = (declaredColumnValues: boolean) => ({
+      target: { name: "shop_db", engine: engine && { ...engine, declaredColumnValues }, refusals: [] },
+    });
+    const asks = () => ({ except: [] });
+    const values = "the values of columns that hold few different ones";
+    const view = await panel({ ...reading(true), columnValues: asks });
+    const said = () => view.getByTestId("agent-first-open").textContent;
+    expect(said()).toContain(values);
+    await view.again({ ...reading(false), columnValues: asks });
+    expect(said()).not.toContain(values);
+    await view.again({ ...reading(true), columnValues: () => null });
+    expect(said()).not.toContain(values);
+    await view.again({ ...reading(true), columnValues: asks });
+    act(() => view.store.choose("suggest-only"));
+    expect(said()).not.toContain(values);
   });
 
   test("the chosen permission goes with the question and stays with the turn", async () => {
@@ -559,6 +579,27 @@ describe("History", () => {
     expect(view.queryByRole("alert")).toBeNull();
   });
 
+  test("Check again stands beside an agent that is off only where a conversation is open", async () => {
+    const off = () => json({ error: "off", code: ApiErrorCode.AGENT_OFF, statusCode: 404 }, 404);
+    const said = "The agent is switched off. Your conversations are kept. Ask an administrator, or check again later.";
+    const view = await panel();
+    server.instead.set("POST /api/agent/runs", off);
+    await ask(view, "Who?");
+    await view.findByText(said);
+    expect(view.queryByRole("button", { name: "Check again" })).toBeNull();
+
+    server.instead.clear();
+    await ask(view, "Who?");
+    await act(async () => server.record("arun_1", DRIVER, closing("Acme."), ended()));
+    server.instead.set("POST /api/agent/runs", off);
+    await ask(view, "And now?");
+    await view.findByText(said);
+    server.instead.clear();
+    await press(view, "Check again");
+    await waitFor(() => expect(view.queryByText(said)).toBeNull());
+    expect(view.getByText("Acme.")).toBeTruthy();
+  });
+
   test("one that cannot be opened keeps the list", async () => {
     server.keep("Who?", [DRIVER, closing("Acme."), ended()]);
     const view = await panel();
@@ -856,10 +897,18 @@ describe("for an administrator", () => {
   });
 
   test("without a model the panel says so, with the server's reason in Details", async () => {
-    const view = render(<AgentNotSetUp details="LLM_PROVIDER is not set." />);
+    const view = render(<AgentNotSetUp cause="model-not-set-up" details="LLM_PROVIDER is not set." />);
     expect(view.getByText("No model is set up on this server.")).toBeTruthy();
     expect(view.queryByRole("alert")).toBeNull();
     await press(view, "Details");
     expect(view.getByText("LLM_PROVIDER is not set.")).toBeTruthy();
+  });
+
+  test("while the stored settings are unknown the panel says so, and not that no model is set up", async () => {
+    const view = render(<AgentNotSetUp cause="settings-unknown" details="The stored settings are not in force." />);
+    expect(view.getByText("Studio cannot use its stored settings, so the agent asks no model.")).toBeTruthy();
+    expect(view.queryByText("No model is set up on this server.")).toBeNull();
+    await press(view, "Details");
+    expect(view.getByText("The stored settings are not in force.")).toBeTruthy();
   });
 });

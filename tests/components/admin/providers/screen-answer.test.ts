@@ -6,6 +6,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import { readScreenAnswer, unreachable } from "@/components/admin/providers/screen-answer";
+import { createErrorResponse } from "@/lib/api/errors";
+import { RateLimitError } from "@/lib/api/rate-limit";
 
 function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -61,11 +63,21 @@ describe("readScreenAnswer", () => {
     });
   });
 
-  test("a 429 adds when to try again from Retry-After", async () => {
-    const read = await readScreenAnswer(json(429, { error: "Too many requests." }, { "retry-after": "12" }));
-    expect(read.ok ? null : read.failure.sentence).toBe("Too many requests. Try again in 12 seconds.");
-    const bare = await readScreenAnswer(json(429, { error: "Too many requests." }));
-    expect(bare.ok ? null : bare.failure.sentence).toBe("Too many requests.");
+  test("a refused save of the settings names what is wrong with each", async () => {
+    const problems = { OBJECT_UPLOAD_MAX_BYTES: "Type a whole number of bytes, or 0: uploads are off." };
+    const error = "Nothing was saved: some values cannot be used.";
+    const read = await readScreenAnswer(json(400, { error, reason: "settings-invalid", problems }));
+    expect(read.ok ? null : read.failure).toMatchObject({ reason: "settings-invalid", sentence: error, problems });
+  });
+
+  test("a 429 answers Studio's sentence, which names the wait once", async () => {
+    const response = createErrorResponse(new RateLimitError(12), { route: "GET /api/admin/providers/catalog" });
+    expect(response.headers.get("retry-after")).toBe("12");
+    const read = await readScreenAnswer(response);
+    expect(read.ok ? null : read.failure).toMatchObject({
+      status: 429,
+      sentence: "Too many requests. Try again in 12 seconds.",
+    });
   });
 
   test("an answer Studio did not write is said to come from in front of Studio, success status or not", async () => {

@@ -7,6 +7,7 @@ import {
   appFetch,
   currentAppPath,
   onSessionEnded,
+  onWorkspaceOwnerMismatch,
   reportSessionEnded,
   heldWorkspaceOwner,
   holdWorkspaceOwner,
@@ -205,8 +206,29 @@ describe("appFetch session-ended notice", () => {
     expect(response.bodyUsed).toBe(false);
   });
 
+  test("the handler registered last is called, and the one before it again once that is removed", async () => {
+    const layout = mock(() => {});
+    const page = mock(() => {});
+    unregister = onSessionEnded(layout);
+    const removePage = onSessionEnded(page);
+    await respondWith(json(401, sessionRequiredBody("Session expired. Sign in again.")));
+    expect([layout.mock.calls.length, page.mock.calls.length]).toEqual([0, 1]);
+
+    removePage();
+    await respondWith(json(401, sessionRequiredBody("Session expired. Sign in again.")));
+    expect([layout.mock.calls.length, page.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  test("reportSessionEnded says whether the page stays, which its handler answers", () => {
+    unregister = onSessionEnded(() => true);
+    expect(reportSessionEnded()).toBe(true);
+    unregister();
+    unregister = onSessionEnded(() => {});
+    expect(reportSessionEnded()).toBe(false);
+  });
+
   test("reportSessionEnded calls the registered handler, and does nothing without one", () => {
-    reportSessionEnded();
+    expect(reportSessionEnded()).toBe(false);
     const handler = mock(() => {});
     unregister = onSessionEnded(handler);
     reportSessionEnded();
@@ -300,6 +322,19 @@ describe("appFetch and the account this tab claimed the browser copy for", () =>
     expect(reload).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(409);
     expect(response.bodyUsed).toBe(false);
+  });
+
+  test("a page that leaves in its own way does so in place of the reload, until it is gone", async () => {
+    watchReload();
+    holdWorkspaceOwner("ana@libredb.org");
+    answering(() => json(409, { error: "x", code: "WORKSPACE_OWNER_MISMATCH" }));
+    const leave = mock(() => {});
+    const remove = onWorkspaceOwnerMismatch(leave);
+    await appFetch("/api/storage/connections");
+    expect([leave.mock.calls.length, reload.mock.calls.length]).toEqual([1, 0]);
+    remove();
+    await appFetch("/api/storage/connections");
+    expect([leave.mock.calls.length, reload.mock.calls.length]).toEqual([1, 1]);
   });
 
   test("any other 409, a body that is not JSON, or no claim held does not reload", async () => {

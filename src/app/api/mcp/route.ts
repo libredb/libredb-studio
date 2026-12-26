@@ -9,21 +9,23 @@ import { auditMcpDenial, authenticateMcpRequest, mcpRevokedTokenResponse } from 
 import {
   isMcpHeldByGovernance,
   MCP_ENABLED_INVALID_MESSAGE,
-  MCP_PATH,
   type McpSwitchReading,
   readMcpSwitch,
 } from "@/lib/mcp/config";
+import { MCP_PATH } from "@/lib/mcp/setting-rules";
 import { mcpOriginHostRefusal } from "@/lib/mcp/origin-policy";
 import { preprocessMcpPost, recordInvalidArguments } from "@/lib/mcp/preprocess";
 import { mcpHandler, mcpHandlerFor } from "@/lib/mcp/server";
+import { settingsUpToDate } from "@/lib/settings/values";
 
 export const dynamic = "force-dynamic";
 
 /**
  * /api/mcp (#246): an MCP client of the user's own, authenticated by a scoped bearer token.
  *
- * Every method first runs the checks src/proxy.ts already ran, because the proxy is an
- * optimisation and not the authorization boundary: Origin and Host, then the bearer. No cookie is
+ * Every method first runs Origin and Host, then the bearer, whatever src/proxy.ts checked before:
+ * the proxy is an optimisation and not the authorization boundary, and it leaves the Host and the
+ * bearer to this route unless the environment holds the address and the token label. No cookie is
  * read on this path, so a Studio session opens nothing here. The kill switch is read after
  * identity, so an unauthenticated caller learns nothing about it, and the version check follows
  * it. A POST is then metered and pre-processed before the handler `mcpHandlerFor` picks for its body sees it.
@@ -37,10 +39,10 @@ const reportedSwitchValues = new Set<string>();
 
 /**
  * The switch as this request reads it. A valid runtime `mcp.enabled` from the control plane wins over
- * LIBREDB_MCP_ENABLED (docs/GOVERNANCE.md#runtime-settings), and the other MCP variables stay prerequisites. It is
+ * LIBREDB_MCP_ENABLED (docs/GOVERNANCE.md#runtime-settings), and the other MCP settings stay prerequisites. It is
  * applied here rather than in readMcpSwitch() because the proxy imports src/lib/mcp/config.ts and must never load the
- * settings store. Only governance sets a runtime value, and the governance hold answers first, so in this version the
- * value has no effect.
+ * settings of the control plane. Only governance sets a runtime value, and the governance hold answers first, so in this
+ * version the value has no effect.
  */
 function readMcpSwitchForRequest(): McpSwitchReading {
   const runtime = isMcpHeldByGovernance() ? undefined : runtimeSetting("mcp.enabled");
@@ -51,6 +53,7 @@ function readMcpSwitchForRequest(): McpSwitchReading {
 type Admission = { readonly authInfo: AuthInfo } | { readonly response: Response };
 
 async function admit(request: Request): Promise<Admission> {
+  await settingsUpToDate();
   const refusal = mcpOriginHostRefusal(request);
   if (refusal !== null) {
     auditMcpDenial(request, refusal.reason);
@@ -68,7 +71,10 @@ async function admit(request: Request): Promise<Admission> {
     return { response: mcpRevokedTokenResponse() };
   }
   const reading = readMcpSwitchForRequest();
-  if (reading.state === "off") return { response: NextResponse.json(MCP_DISABLED_BODY, { status: 404 }) };
+  // A client is not told that the stored switch is not known: GET /api/mcp/token names it to a signed-in user.
+  if (reading.state === "off" || reading.state === "unknown") {
+    return { response: NextResponse.json(MCP_DISABLED_BODY, { status: 404 }) };
+  }
   if (reading.state === "invalid") {
     if (!reportedSwitchValues.has(reading.raw)) {
       reportedSwitchValues.add(reading.raw);
