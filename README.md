@@ -149,10 +149,6 @@ Questions and ideas are welcome in [Discussions](https://github.com/libredb/libr
 
 LibreDB Studio is free, and [sponsoring it](https://github.com/sponsors/libredb) pays for maintenance, fixes and new providers.
 
-<!-- sponsors-start -->
-_Be the first to sponsor libredb-studio!_
-<!-- sponsors-end -->
-
 Docker, BrowserStack and Tailscale cover running costs of the project through their open source programs, listed with their full entries at [libredb.org/supporters](https://libredb.org/supporters/).
 A place here cannot be bought, and none of them endorses LibreDB Studio.
 
