@@ -259,8 +259,9 @@ export function ConnectionModal({
   };
 
   /**
-   * Escape undoes what the engine picker holds before it closes the dialog. Asked here, on the shell's own prop: Radix
-   * listens on the document in the capture phase, so a key handler inside the picker would run after the dialog closed.
+   * Escape undoes a search typed in the engine picker, then closes a list Change opened, wherever the focus is, and only
+   * then closes the dialog. Asked here, on the shell's own prop: Radix listens on the document in the capture phase, so
+   * a key handler inside the picker would run after the dialog closed.
    */
   const undoInPickerFirst = (event: KeyboardEvent) => {
     if (pickerRef.current?.escape(event.target)) event.preventDefault();

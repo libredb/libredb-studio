@@ -335,7 +335,28 @@ describe("the connection dialog's chosen engine", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  test("Escape outside the picker closes the dialog, whatever the picker holds", () => {
+  test("Escape in another box closes the reopened list with its search, keeps the focus there, then closes the dialog", () => {
+    const onClose = mock(() => {});
+    open(undefined, undefined, onClose);
+    choose("PostgreSQL");
+    fireEvent.click(changeButton());
+    fireEvent.change(search(), { target: { value: "mari" } });
+    const name = document.getElementById("name")!;
+    name.focus();
+
+    fireEvent.keyDown(name, { key: "Escape" });
+    expect(groups()).toEqual([]);
+    expect(chosen()).toBe("PostgreSQL");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(name);
+    fireEvent.keyDown(name, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // The search went with the list.
+    fireEvent.click(changeButton());
+    expect(search().value).toBe("");
+  });
+
+  test("Escape outside a new connection's first list closes the dialog, whatever the search holds", () => {
     const onClose = mock(() => {});
     open(undefined, undefined, onClose);
     fireEvent.change(search(), { target: { value: "mari" } });
@@ -354,8 +375,13 @@ describe("the connection dialog's chosen engine", () => {
       fireEvent.change(search(), { target: { value: "mari" } });
       fireEvent.keyDown(search(), { key: "Escape" });
       expect(search().value).toBe("");
-      expect(onClose).not.toHaveBeenCalled();
+      choose("PostgreSQL");
+      fireEvent.click(changeButton());
       fireEvent.keyDown(search(), { key: "Escape" });
+      expect(groups()).toEqual([]);
+      expect(document.activeElement).toBe(changeButton());
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.keyDown(changeButton(), { key: "Escape" });
       expect(onClose).toHaveBeenCalledTimes(1);
     } finally {
       cleanup();
