@@ -15,7 +15,7 @@ import type { DatabaseConnection } from "@/lib/types";
 import { changeEngine } from "../helpers/connection-dialog";
 import { defaultClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
-import { withDeclaredRelative } from "../helpers/package-catalog";
+import { type EditableManifest, withDeclaredRelative } from "../helpers/package-catalog";
 import { plantedClientCatalog, publishedPlantedClientCatalog } from "../helpers/planted-client-catalog";
 
 /**
@@ -413,6 +413,30 @@ describe("the connection dialog's chosen engine", () => {
     expect(groups()).toEqual([]);
     expect(picker().querySelector("output")).toBe(noMatch);
     expect(noMatch?.textContent).toBe('No engine or compatible product matches "zzz".');
+  });
+
+  test("another engine's compatibility notes start closed, whatever the last engine's were", () => {
+    const relative = (id: string, product: string) => (manifest: EditableManifest) =>
+      withDeclaredRelative(manifest, id, { product, tested: ["1.0"] });
+    const named = (displayName: string) => (engine: object) => {
+      (engine as Record<string, unknown>).displayName = displayName;
+    };
+    const planted = plantedClientCatalog(
+      ["acmeview", "acmestore"],
+      [],
+      { acmeview: named("Acme View"), acmestore: named("Acme Store") },
+      { acmeview: relative("acmeview", "AcmeCloud"), acmestore: relative("acmestore", "AcmeDepot") },
+    );
+    const line = () => within(screen.getByTestId("wire-compat-hint")).getByRole("button");
+    open(planted.client);
+
+    choose("Acme View");
+    fireEvent.click(line());
+    expect(screen.getByText("AcmeCloud")).toBeTruthy();
+
+    changeEngine("Acme Store");
+    expect(line().getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText("AcmeDepot")).toBeNull();
   });
 
   test("a paste that names another engine closes the reopened list and moves no focus", async () => {

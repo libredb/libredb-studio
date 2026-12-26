@@ -28,3 +28,14 @@ export async function changeEngine(page: Page, name: string): Promise<void> {
   await picker.getByRole("button", { name: "Change engine", exact: true }).click();
   await picker.getByRole("button", { name, exact: true }).click();
 }
+
+/**
+ * Opens the chosen engine's compatibility notes, which wait behind the line that counts the products its driver also
+ * serves, and answers the box that holds both.
+ */
+export async function openCompatibilityNotes(page: Page): Promise<Locator> {
+  const hint = page.getByTestId("wire-compat-hint");
+  // Closed at first: a line already open is not found, rather than closed by the press.
+  await hint.getByRole("button", { name: /^This driver also serves \d+ other product/, expanded: false }).click();
+  return hint;
+}

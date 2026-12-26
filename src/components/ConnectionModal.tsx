@@ -820,8 +820,11 @@ function ChosenEngineForm({
 
   return (
     <>
-      {/* Wire-compatible engines served by the selected driver (#424) */}
-      <WireCompatibilityHint type={type} />
+      {/*
+            Wire-compatible engines served by the selected driver (#424). Keyed by the type, so another engine's notes
+            start closed, and with a prefix, since the import panel beside it is keyed by the type alone.
+          */}
+      <WireCompatibilityHint key={`wire-compat-${type}`} type={type} />
 
       {/*
             The import the selected engine declares, read from its entry rather than an isX branch, and only for a

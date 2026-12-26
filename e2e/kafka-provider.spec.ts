@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import { READ_ONLY_FIXED_HINT } from "../src/lib/db-ui-config";
-import { chosenEngineRow, openConnectionDialog } from "./helpers/connection-dialog";
+import { chosenEngineRow, openCompatibilityNotes, openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * Gate 2 and gate 5 for the Apache Kafka provider (#1088).
@@ -71,8 +71,7 @@ test.describe("Apache Kafka in the connection dialog", () => {
     await dialog.getByRole("button", { name: "Apache Kafka", exact: true }).click();
 
     // The relative is the one Kafka's manifest declares, served from its record through the page's catalog.
-    const hint = dialog.getByTestId("wire-compat-hint");
-    await expect(hint).toBeVisible();
+    const hint = await openCompatibilityNotes(page);
     await expect(hint).toContainText("Redpanda");
     await expect(hint).toContainText("(tested on 26.2.2)");
     await expect(hint.getByTestId("wire-compat-notes-Redpanda").getByRole("listitem")).toHaveCount(4);
