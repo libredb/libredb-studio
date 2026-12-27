@@ -156,9 +156,9 @@ export async function admitChosenContainers(
   const missing = containers.filter((path) => !known.has(pathKey(path)));
   if (missing.length > 0) return { refusal: notListed(engine, connection, missing) };
 
-  // One above a chosen container is no other one: it holds what the question is about.
+  // Neither a chosen container nor one above it is another one, and nothing below a chosen one was listed.
   const others = dedupePaths([...listed.top, ...listed.below].map(({ path }) => path)).filter(
-    (path) => !containers.some((chosen) => isWithin(path, chosen) || isWithin(chosen, path)),
+    (path) => !containers.some((chosen) => isWithin(chosen, path)),
   );
   const notNamed = others.length - AGENT_LISTED_CONTAINERS_MAX;
   const session = sessionContainer(listed);

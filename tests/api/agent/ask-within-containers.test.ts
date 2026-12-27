@@ -480,6 +480,19 @@ describe("a listing that cannot be read", () => {
     expect(admitModel).not.toHaveBeenCalled();
   });
 
+  test("a package's failure is logged once", async () => {
+    serve(ONE, SHOP, () => Promise.reject(providerError("database", { message: "the listing broke" })));
+    const lines = ["warn", "error"].map((level) =>
+      spyOn(logger, level as "warn" | "error").mockImplementation(() => undefined),
+    );
+    try {
+      expect((await ask({ containers: [["erp"]] })).status).toBe(500);
+      expect(lines.flatMap((spy) => spy.mock.calls)).toHaveLength(1);
+    } finally {
+      for (const spy of lines) spy.mockRestore();
+    }
+  });
+
   test.each(failures)("%s: a question that only suggests is asked as it was sent", async (_, fail) => {
     fail();
     const warned = spyOn(logger, "warn").mockImplementation(() => undefined);
