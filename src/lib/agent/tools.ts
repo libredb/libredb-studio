@@ -136,7 +136,7 @@ import {
 } from "@/lib/db/operations/statement-guard";
 import type { ReadOnlyStatementBudget, ReadOnlyStatementMode } from "@/lib/db/types";
 import type { RunReadAllowance } from "@/lib/db/read-allowance";
-import { enumerableKinds } from "@/lib/db/object-kinds";
+import { containerDepth, enumerableKinds } from "@/lib/db/object-kinds";
 import {
   type AgentStatementArgument,
   AgentManifestError,
@@ -174,10 +174,17 @@ import {
   SCHEMA_TOOL_DEFINITIONS,
   searchSchemaInput,
 } from "./schema-tools";
-import { type ProfileTargetResolution, type ResolvedProfileTarget, resolveProfileTarget } from "./inventory-address";
+import {
+  addressSegments,
+  type ProfileTargetResolution,
+  type ResolvedProfileTarget,
+  resolveProfileTarget,
+} from "./inventory-address";
 import { addressableObjects, holdsEveryName } from "./inventory-objects";
+import { coveredTable, outsideChosen, outsideSentence, uncoveredSentence } from "./statement-containers";
+import { readStatementNames } from "./statement-tables";
 import { AgentSchemaReadTimeout, type PartFailure, unlistedReason, walkObjectInventory } from "./inventory-walk";
-import type { AgentInventory } from "./types";
+import type { AgentChosenContainers, AgentInventory } from "./types";
 import { composeCatalogRead, composeEstimatingExplain, composeStatisticsAvailabilityProbe } from "./composed-sql";
 import {
   type AgentCatalogKind,
@@ -187,13 +194,19 @@ import {
   type AgentEstimatingExplain,
 } from "./composed-sql-primitives";
 import type { AgentDeadlineDenyCode, AgentRunDeadline } from "./deadline";
-import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS, catalogReadPolicy } from "./execution-policy";
+import {
+  AGENT_MINIMUM_CALL_MS,
+  AGENT_WORKFLOW_BUDGETS,
+  type AgentResultLimits,
+  catalogReadPolicy,
+} from "./execution-policy";
 import type { AgentRepairDenyCode, AgentRepairLedger } from "./repair-ledger";
 import { statementFamilyOf } from "./languages/client";
 import { engineServerDialect } from "./package-dialect";
 import type {
   AgentDeclaredReadOperation,
   AgentFamilyOperationIds,
+  AgentLanguageServerAdapter,
   AgentOfferedTool,
   AgentPlanReading,
   AgentRecommendationCard,
@@ -425,6 +438,8 @@ export interface AgentToolContext {
   readonly actor: AgentRunActor;
   /** The run's connection, of any engine the server serves; the engine's record is read by its type (`runEngine`). */
   readonly connection: EngineConnection;
+  /** What the person limited the question to, from the run record. Absent, it is about everything. */
+  readonly chosen?: AgentChosenContainers;
   /** The engine's facts the run reads, its package's declaration of it (`agentEngineDeclarations`). */
   readonly capabilities: AgentEngineCapabilities;
   /**
@@ -629,6 +644,11 @@ export type AgentToolUnavailableCode =
    */
   | "STATEMENT_NOT_ADMITTED"
   /**
+   * The statement names a table the question does not cover (`outsideChosen` in statement-containers.ts), and the
+   * detail says which. Its own code, because the statement is a read and another read of the same kind is what to write.
+   */
+  | "STATEMENT_OUTSIDE_CHOSEN"
+  /**
    * A provider package's inventory check found, from the inventory the run read, that the admitted request would answer
    * nothing (an unknown collection, a case-variant spelling), and its sentence is the detail, fenced as the provider's
    * text. Split from `STATEMENT_NOT_ADMITTED` because that one is Studio's or the language's own sentence, told
@@ -701,9 +721,6 @@ export type AgentRecommendationOutcome =
 /** Everything an `answer-composed` event carries except when it happened. */
 export type AgentComposedAnswer = Omit<Extract<AgentRunEvent, { kind: "answer-composed" }>, "kind" | "atMs">;
 
-/** The limits a call names for its answer, where they are not the workflow's own. */
-export type AgentResultLimits = "catalog";
-
 /** How an answer is to be shown, as the event records it and the description shows it. */
 type AgentAnswerPresentation = AgentComposedAnswer["presentation"];
 
@@ -760,9 +777,9 @@ export interface AgentOperationRequest {
    */
   readonly grounding?: boolean;
   /**
-   * Which limits the answer is held to. Absent, the workflow's own, sized for an answer the model reads. `"catalog"`
-   * is a catalog read whose rows go to the server and to no prompt (`catalogReadPolicy` in execution-policy.ts): a
-   * larger row and byte limit, no rows in the outcome's `modelText`, and a failure that costs the model no repair.
+   * Which limits the answer is held to. Absent, the workflow's own, sized for an answer the model reads. Stated,
+   * it is a read whose rows go to the server and to no prompt (`catalogReadPolicy` in execution-policy.ts): these rows
+   * and bytes, no rows in the outcome's `modelText`, and a failure that costs the model no repair.
    */
   readonly resultLimits?: AgentResultLimits;
   /**
@@ -2345,9 +2362,10 @@ export async function runAuditedAgentCall(
   // The ceilings this run is bounded by, chosen by its OWN persisted workflow. Read
   // once here so that the deadline admission, the clamp and the denial text a model
   // reads can never come from three different rows.
-  const forServer = call.resultLimits === "catalog";
+  const forServer = call.resultLimits !== undefined;
   const { policy: modelPolicy } = AGENT_WORKFLOW_BUDGETS[context.workflowType];
-  const workflowPolicy = forServer ? catalogReadPolicy(modelPolicy) : modelPolicy;
+  const workflowPolicy =
+    call.resultLimits === undefined ? modelPolicy : catalogReadPolicy(modelPolicy, call.resultLimits);
 
   const admission = context.deadline.admit({
     statementTimeoutMs: workflowPolicy.budgets.statementTimeoutMs,
@@ -3218,6 +3236,7 @@ export async function readObjectInventoryForGrounding(context: AgentToolContext)
             declared,
             { scrub, ownWords: engine.grants.ownWords, route: OBJECT_INVENTORY_ROUTE },
             unreadPartRule(answers, raised, scrub),
+            context.chosen?.containers,
           );
           inventory = walked.inventory;
           defaultContainer = walked.defaultContainer;
@@ -3329,7 +3348,7 @@ const OBJECT_INVENTORY_ROUTE = "agent/object-inventory";
  *
  * The narrow companion to `readCatalogForGrounding`, for the two composed statements
  * that are not a catalog KIND: the reading of column values (`column-values.ts`), whose rows go to the
- * server and which asks for `"catalog"` limits, and an embedded engine's statistics table availability probe, which has
+ * server and which states its limits, and an embedded engine's statistics table availability probe, which has
  * to be its own statement because that engine resolves table names at prepare time (see
  * `composeStatisticsAvailabilityProbe`). The caller composes it — this layer neither
  * accepts nor builds SQL from anything a model wrote — and the statement guard,
@@ -3523,7 +3542,7 @@ function catalogReadAdmission(type: string, sql: string): { readonly composed?: 
  * and the drive says so in its opening note.
  *
  * `resultLimits` is named by the caller, because `grounding` alone does not decide it: the inventory's reads answer the
- * server and ask for `"catalog"`, and the statistics read's answer goes into a plan run's prompt and names none.
+ * server and state their limits, and the statistics read's answer goes into a plan run's prompt and names none.
  */
 export async function readCatalogForGrounding(
   context: AgentToolContext,
@@ -3605,6 +3624,48 @@ export async function readCatalogForGrounding(
   return outcome;
 }
 
+/** The refusal of a statement that names, among `names`, a table the question does not cover, or null. */
+function outsideRefusal(
+  { chosen, capabilities }: AgentToolContext,
+  names: () => readonly (readonly string[])[],
+  snapshot: AgentContextSnapshot | null,
+): AgentToolUnavailable | null {
+  if (chosen === undefined) return null;
+  const addresses = snapshot === null ? [] : addressableObjects(snapshot).map(addressSegments);
+  const tables = addresses.flatMap((address) => address.slice(-1));
+  const outside = outsideChosen(names(), chosen, containerDepth(capabilities), tables);
+  if (outside === null) return null;
+  const sentence = outsideSentence(outside, chosen, capabilities.containerLevels ?? [], (name) =>
+    coveredTable(name, addresses)?.join("."),
+  );
+  return unavailable("STATEMENT_OUTSIDE_CHOSEN", sentence);
+}
+
+/**
+ * The tables a statement names. SQL, whose adapter admits nothing itself (`admit`), is read by its own reader. Of a
+ * declared language they are the names its inventory does not list, each one text that is read at its dots; a
+ * question in one that states no inventory check has no choice (`questionLimitOf`).
+ */
+function namesOf(
+  { admit, planDraftIdentifiers }: AgentLanguageServerAdapter,
+  statement: string,
+  snapshot: AgentContextSnapshot | null,
+): readonly (readonly string[])[] {
+  if (admit === null) return readStatementNames(statement);
+  const identifiers = planDraftIdentifiers?.(statement, snapshot);
+  return identifiers?.kind === "checked" ? identifiers.unknownTables.map((name) => [name]) : [];
+}
+
+/** `snapshot` as the inventory of an unlimited question where the choice covers every container that is listed. */
+function asWhole(
+  snapshot: AgentContextSnapshot | null,
+  chosen: AgentToolContext["chosen"],
+): AgentContextSnapshot | null {
+  if (snapshot === null || chosen?.others?.length !== 0 || chosen.othersNotNamed !== undefined) return snapshot;
+  const { onlyIn: _everything, ...whole } = snapshot;
+  return whole;
+}
+
 /**
  * One bounded read the model drafted, in the run's language. The statement guard is what bounds it.
  *
@@ -3631,10 +3692,13 @@ export async function runReadQueryTool(
   // shape advice (no `admit`), which the golden snapshot holds.
   const refusal = server.admit?.(statement) ?? null;
   if (refusal !== null) return unavailable("STATEMENT_NOT_ADMITTED", refusal.message);
+  const checked = asWhole(snapshot, context.chosen);
+  const uncovered = outsideRefusal(context, () => namesOf(server, statement, checked), snapshot);
+  if (uncovered !== null) return uncovered;
   // After the reader, so a malformed command meets the reader's sentence first; before the pipeline, because what it
   // catches the engine would answer with an empty result rather than an error. Studio's own sentence (the check failed)
   // is told as Studio's; the package's is its provider's text, scrubbed of the connection's secrets and fenced.
-  const problem = server.inventoryProblem?.(statement, snapshot) ?? null;
+  const problem = server.inventoryProblem?.(statement, checked) ?? null;
   if (problem?.author === "studio") return unavailable("STATEMENT_NOT_ADMITTED", problem.sentence);
   if (problem?.author === "package") {
     const sentence = scrubProviderText(runTextScrub(context), problem.sentence);
@@ -4137,10 +4201,13 @@ export async function inspectPlanTool(
 ): Promise<AgentToolOutcome> {
   const parsed = parseToolInput(REFERENCE_STATEMENT_DEFINITIONS.inspect_plan.inputSchema, input);
   if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
+  const { sql } = parsed.value;
+  const uncovered = outsideRefusal(context, () => readStatementNames(sql), snapshot);
+  if (uncovered !== null) return uncovered;
   const type = context.connection.type;
   let plan: AgentEstimatingExplain;
   try {
-    plan = composeEstimatingExplain(type, parsed.value.sql);
+    plan = composeEstimatingExplain(type, sql);
   } catch (error) {
     return composedSqlOutcome(error);
   }
@@ -4268,6 +4335,10 @@ export interface AgentProfilePlan {
 export type AgentProfilePlanOutcome =
   { readonly kind: "planned"; readonly plan: AgentProfilePlan } | AgentToolUnavailable;
 
+/** What is said of a name that stands in a schema or database the question does not cover, where it does. */
+const uncoveredName = ({ chosen, capabilities }: AgentToolContext, name: readonly string[]): string | undefined =>
+  chosen === undefined ? undefined : uncoveredSentence(name, chosen, containerDepth(capabilities));
+
 /** Resolves against `snapshot`, the inventory of the run, and composes, and reaches nothing. */
 export function planTableProfile(
   context: AgentToolContext,
@@ -4326,6 +4397,9 @@ export function planTableProfile(
       This only asks the second question once the first has failed — would this table have
       resolved unqualified? — and, when it would, says so and gives the name to use.
     */
+    const { schema, table } = parsed.value;
+    const uncovered = uncoveredName(context, schema === undefined ? [table] : [schema, table]);
+    if (snapshot !== null && uncovered !== undefined) return unavailable("TABLE_NOT_INVENTORIED", uncovered);
     const unqualified =
       profilableNames === null ? null : inventoriedTable(profilableNames, undefined, parsed.value.table);
     if (snapshot !== null && unqualified !== null) {
@@ -4453,7 +4527,12 @@ export function schemaToolAnswer(
 ): ({ readonly kind: "answered" } & SchemaToolAnswer) | AgentToolUnavailable {
   if (context.mode !== "agent") return unavailable("MODE_HAS_NO_TOOLS");
   if (inventory === null) throw new Error(`agent tool layer: ${name} was called in a run that captured no inventory`);
-  const options = { share, relayedBy: runAuthor(context), noun: inventoryNoun(context.labels) };
+  const options = {
+    share,
+    relayedBy: runAuthor(context),
+    noun: inventoryNoun(context.labels),
+    uncovered: (asked: string) => uncoveredName(context, [asked]),
+  };
   if (name === "search_schema") {
     const parsed = parseToolInput(searchSchemaInput, input);
     if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);

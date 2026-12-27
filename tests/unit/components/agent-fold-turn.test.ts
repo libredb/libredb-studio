@@ -653,6 +653,52 @@ describe("queries nobody ran", () => {
     ]);
   });
 
+  test("an unknown name is called one of the part that was read where the question covered a part", () => {
+    const inventory = { connectionId: "c", fingerprint: "ctx", capturedAtMs: 1, objects: [], objectCount: 2 };
+    const onlyIn = [["erp"]];
+    const drafted = plan({ identifiers: { kind: "checked", unknownTables: ["paymnts"] } });
+    for (const reading of [
+      event({ kind: "context-captured", fingerprint: "ctx", tableCount: 2, snapshot: { ...inventory, onlyIn } }),
+      event({ kind: "context-reused", fingerprint: "ctx", tableCount: 2, ageMs: 5, onlyIn }),
+    ]) {
+      const { queries, steps } = suggested([reading, drafted]);
+      expect(queries[0].facts).toEqual([
+        { kind: "names-compared" },
+        { kind: "unknown-names", names: ["paymnts"], inPart: true },
+      ]);
+      expect(steps.at(-1)).toEqual({ kind: "schema", objectCount: 2 });
+    }
+  });
+
+  test("a name the question did not cover is a fact of its own beside an unknown one", () => {
+    const facts = (identifiers: Record<string, unknown>) => suggested([plan({ identifiers })]).queries[0].facts;
+    expect(facts({ kind: "checked", unknownTables: ["paymnts"], outside: ["crm.customer"] })).toEqual([
+      { kind: "names-compared" },
+      { kind: "outside-names", names: ["crm.customer"] },
+      { kind: "unknown-names", names: ["paymnts"] },
+    ]);
+    expect(facts({ kind: "checked", unknownTables: [], outside: ["crm.customer"] })).toHaveLength(2);
+  });
+
+  test("what did not fit is said of the part that the question covered", () => {
+    const table = { label: "Table", labelPlural: "Tables", held: 0 };
+    const leftOut = {
+      level: { label: "Schema", labelPlural: "Schemas" },
+      containers: [{ container: "crm", kinds: [table] }],
+    };
+    const reused = event({
+      kind: "context-reused",
+      fingerprint: "ctx",
+      tableCount: 2,
+      ageMs: 5,
+      leftOut,
+      onlyIn: [["crm"], ["erp"]],
+    });
+    expect(fold([driver, reused, finished({ answerText: "Yes.", answerFacts: [] })]).facts).toEqual([
+      { kind: "schema-left-out", leftOut, noun: { singular: "table", plural: "tables" }, inPart: true },
+    ]);
+  });
+
   test("a query that changes data, one that may, and one nobody read are told apart", () => {
     const effect = (over: Record<string, unknown>) => suggested([plan(over)]).queries[0].effect;
     expect(effect({})).toBe("read");

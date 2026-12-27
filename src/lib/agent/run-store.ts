@@ -89,6 +89,7 @@ import { type AgentRunHeaderRefusal, RUN_HEADER_REASON_VERB, runHeaderRefusal } 
 import { assertPersistableState } from "./state-guard";
 import { streamedLedgerEntry } from "./streamed-entry";
 import {
+  type AgentChosenContainers,
   type AgentThreadHeader,
   type AgentRunActor,
   type AgentRunEvent,
@@ -236,6 +237,8 @@ export type AgentLedgerEntry =
       readonly connectionIdentity?: string;
       /** The database a server-level connection's run reads (#1530); see `AgentRunRecord.catalog`. */
       readonly catalog?: string;
+      /** Absent where the question was not limited; see `AgentRunRecord.chosen`. */
+      readonly chosen?: AgentChosenContainers;
       readonly objective: string;
       /** Absent where the person attached nothing; see `AgentRunRecord.attachments`. */
       readonly attachments?: readonly AgentAttachment[];
@@ -382,6 +385,8 @@ export interface AgentRunOpenInput {
   readonly connectionIdentity?: string;
   /** The database a server-level connection's run reads; see `AgentRunRecord.catalog`. */
   readonly catalog?: string;
+  /** What the person limited the question to; see `AgentRunRecord.chosen`. */
+  readonly chosen?: AgentChosenContainers;
   readonly objective: string;
   /** What the person attached to it; see `AgentRunRecord.attachments`. */
   readonly attachments?: readonly AgentAttachment[];
@@ -601,6 +606,7 @@ function foldLedger(runId: string, entries: readonly AgentLedgerEntry[]): AgentR
       // placeholder would be a claim about it.
       ...(header.connectionIdentity === undefined ? {} : { connectionIdentity: header.connectionIdentity }),
       ...(header.catalog === undefined ? {} : { catalog: header.catalog }),
+      ...(header.chosen === undefined ? {} : { chosen: header.chosen }),
       objective: header.objective,
       ...(header.attachments === undefined ? {} : { attachments: header.attachments }),
       ...(header.columnValues === undefined ? {} : { columnValues: header.columnValues }),
@@ -699,6 +705,7 @@ export class AgentRunStore {
       ...(input.connectionIdentity === undefined ? {} : { connectionIdentity: input.connectionIdentity }),
       // Only on a server-level connection (#1530), so every other run writes the same bytes as before.
       ...(input.catalog === undefined ? {} : { catalog: input.catalog }),
+      ...(input.chosen === undefined ? {} : { chosen: input.chosen }),
       objective: input.objective,
       ...(input.attachments === undefined ? {} : { attachments: input.attachments }),
       ...(input.columnValues === undefined ? {} : { columnValues: input.columnValues }),

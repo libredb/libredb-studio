@@ -210,6 +210,19 @@ describe("search_schema", () => {
     }
   });
 
+  test("where the question covers a part, that part is counted and the rest was not searched", () => {
+    const limited = { ...smallSchema("customers; id int"), onlyIn: [["erp"]] };
+    const start = "No table name and no column name matches these words.";
+    expect(search(["在庫"], undefined, undefined, limited)[0]).toBe(
+      `${start} The part of the database that this question covers holds 1 table. The other parts were not searched.`,
+    );
+    for (const schema of INCOMPLETE) {
+      expect(search(["在庫"], undefined, undefined, { ...schema, onlyIn: [["erp"]] })[0]).toBe(
+        `${start} This inventory holds 1 table of the part of the database that this question covers. It is not complete, so a table that is not in it may still exist. The other parts were not searched.`,
+      );
+    }
+  });
+
   test("a search without a match says of how many tables no column could match", () => {
     const [customers, orders] = smallSchema("customers; id int", "orders").objects;
     const held = snapshotOf([customers, { ...orders, columnsUnread: true }]);
@@ -233,6 +246,25 @@ describe("search_schema", () => {
 });
 
 describe("describe_tables", () => {
+  test("a name in a part the question does not cover is told so, and any other missing one may still exist", () => {
+    const limited = { ...smallSchema("customers; id int"), onlyIn: [["erp"]] };
+    const uncovered = (name: string) => (name === "crm.customer" ? "crm.customer is in crm." : undefined);
+    const { text } = describeTables(
+      limited,
+      { tables: ["crm.customer", "customers", "invoices"] },
+      { ...options(), uncovered },
+    );
+    const lines = inside(text);
+    expect(lines[0]).toBe("crm.customer is in crm.");
+    expect(lines[1]).toStartWith("public.customers(");
+    expect(lines[2]).toStartWith(
+      'No table called "invoices" is among those that this question covers. The other parts were not read, so it may still exist.',
+    );
+    expect(describeAll(["invoices"], undefined, { ...INCOMPLETE[0], onlyIn: [["erp"]] })[0]).toStartWith(
+      'No table called "invoices" is in this inventory, which is not complete, so it may still exist.',
+    );
+  });
+
   const shop: AgentContextSnapshot = snapshotOf([
     {
       ...smallSchema("orders; id bigint pk; customer_id bigint > customers.id").objects[0],

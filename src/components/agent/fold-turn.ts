@@ -143,7 +143,7 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
         steps.captured(event);
         break;
       case "context-reused":
-        steps.schema(event.tableCount, event.unread ?? { named: [], notNamed: 0 }, event.leftOut);
+        steps.schema(event.tableCount, event.unread ?? { named: [], notNamed: 0 }, event);
         break;
       case "context-unavailable":
         steps.schemaUnread();

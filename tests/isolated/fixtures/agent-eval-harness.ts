@@ -51,6 +51,7 @@ import { AgentRunStore, ledgerStreamName } from "@/lib/agent/run-store";
 import { deriveThreadContext } from "@/lib/agent/thread-context";
 import type {
   AgentPermission,
+  AgentChosenContainers,
   AgentRunActor,
   AgentRunEvent,
   AgentRunMode,
@@ -513,6 +514,8 @@ export interface EvalDrive {
 }
 
 export interface EvalRunOptions {
+  /** What the person limited the question to. The preset's engine then has the one level these are of, a schema. */
+  readonly chosen?: AgentChosenContainers;
   /** What the person attached to the question. */
   readonly attachments?: readonly AgentAttachment[];
   /** What the question says about the columns whose values may not go to the model. */
@@ -611,7 +614,17 @@ async function replayLedger(dataDir: string, ledger: string): Promise<{ readonly
 }
 
 export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun> {
-  const engine = evalEnginePreset(options.engine ?? "postgres");
+  const preset = evalEnginePreset(options.engine ?? "postgres");
+  const engine: EvalEnginePreset =
+    options.chosen === undefined
+      ? preset
+      : {
+          ...preset,
+          capabilities: {
+            ...preset.capabilities,
+            containerLevels: [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
+          },
+        };
   const mode = options.mode ?? "agent";
   const actor = options.actor ?? DEFAULT_ACTOR;
   const objective = options.objective ?? "Which department has the most employees?";
@@ -639,6 +652,7 @@ export async function openEvalRun(options: EvalRunOptions = {}): Promise<EvalRun
       ...(options.verifier === undefined ? {} : { verifier: options.verifier }),
       ...(thread === undefined ? {} : { thread }),
       ...(options.attachments === undefined ? {} : { attachments: options.attachments }),
+      ...(options.chosen === undefined ? {} : { chosen: options.chosen }),
       ...(options.columnValues === undefined ? {} : { columnValues: options.columnValues }),
       actor,
       connectionId: engine.connection.id,

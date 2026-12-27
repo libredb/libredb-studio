@@ -1817,6 +1817,156 @@ describe("the open database is read first", () => {
   });
 });
 
+describe("a walk limited to chosen containers", () => {
+  const ONE_TABLE: SchemaOf = { table: { count: 1 } };
+  const limitedTo =
+    (...containers: readonly (readonly string[])[]) =>
+    ({ context }: ReturnType<typeof stub>): AgentToolContext => ({ ...context, chosen: { containers } });
+  const PLANT = {
+    Accounting: { dbo: ONE_TABLE, audit: ONE_TABLE },
+    Sales: { dbo: ONE_TABLE, crm: ONE_TABLE, erp: ONE_TABLE },
+    Old: { dbo: ONE_TABLE },
+  };
+  const readsOf = (path: string) => [`count ${path}`, `list ${path} table`, `describeMany ${path} table 1`];
+
+  test("only what lies in a chosen one or above it is asked for, in the order of the walk", async () => {
+    const { snapshot, reads } = await walkedSnapshot(
+      server(PLANT, ["Sales", "dbo"]),
+      limitedTo(["Accounting"], ["Sales", "erp"]),
+    );
+
+    expect(reads).toEqual([
+      "containers",
+      "containers Sales",
+      ...readsOf("Sales.erp"),
+      "containers Accounting",
+      "count Accounting.dbo",
+      "list Accounting.dbo table",
+      "count Accounting.audit",
+      "list Accounting.audit table",
+      "describeMany Accounting.dbo table 1",
+      "describeMany Accounting.audit table 1",
+    ]);
+    expect(snapshot.onlyIn).toEqual([["Accounting"], ["Sales", "erp"]]);
+    // The session is where it is, also where its own schema is not read.
+    expect(snapshot.defaultContainer).toEqual(["Sales", "dbo"]);
+    expect(snapshot.leftOut).toBeUndefined();
+    expect(snapshot.unreadParts).toBeUndefined();
+  });
+
+  test("the session's own chosen one comes first", async () => {
+    const { reads } = await walkedSnapshot(
+      server(PLANT, ["Sales", "erp"]),
+      limitedTo(["Sales", "crm"], ["Sales", "erp"]),
+    );
+    expect(reads.filter((read) => read.startsWith("count"))).toEqual(["count Sales.erp", "count Sales.crm"]);
+  });
+
+  test("a schema that another database marks is no place of the session", async () => {
+    const stubbed = server(PLANT, ["Sales", "dbo"]);
+    const { snapshot } = await walkedSnapshot(
+      {
+        ...stubbed,
+        containersUnder: (parent) =>
+          stubbed.containersUnder!(parent).map((container) =>
+            container.name === "dbo" ? { ...container, isSessionDefault: true } : container,
+          ),
+      },
+      limitedTo(["Accounting", "audit"]),
+    );
+    expect(snapshot.defaultContainer).toBeUndefined();
+  });
+
+  test("a choice takes the place of the engine's scope, also outside it", async () => {
+    const stubbed = server(PLANT, ["Sales", "dbo"]);
+    const scoped = {
+      ...stubbed,
+      extra: { ...stubbed.extra, agentWalkScope: { mode: "session-default", alsoWalk: [] } },
+    };
+    const { snapshot, reads } = await walkedSnapshot(scoped as Stub, limitedTo(["Accounting", "audit"]));
+
+    expect(reads).toEqual(["containers", "containers Accounting", ...readsOf("Accounting.audit")]);
+    expect(snapshot.unreadContainers).toBeUndefined();
+  });
+
+  test("one that is not listed any more is an unread part, at either level, and the others are read", async () => {
+    const { snapshot } = await walkedSnapshot(
+      server(PLANT, ["Sales", "dbo"]),
+      limitedTo(["Gone"], ["Lost", "erp"], ["Sales", "erp"], ["Sales", "nope"]),
+    );
+
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 1 });
+    const reason = "it is not listed any more";
+    expect(snapshot.unreadParts).toEqual([
+      { read: "containers", container: "Gone", containerLabel: "Database", reason },
+      { read: "containers", container: "Lost.erp", containerLabel: "Schema", reason },
+      { read: "containers", container: "Sales.nope", containerLabel: "Schema", reason },
+    ]);
+    for (const packed of packings(snapshot)) {
+      expect(packed).toContain('The Schema "Sales.nope" was not read: it is not listed any more.');
+    }
+  });
+
+  test("where none is listed any more the inventory is empty and says so, and it is no failure", async () => {
+    const { snapshot, reads } = await walkedSnapshot(
+      server(PLANT, ["Sales", "dbo"]),
+      limitedTo(["A"], ["B"], ["C"], ["D"]),
+    );
+    expect(reads).toEqual(["containers"]);
+    expect(snapshot.objects).toEqual([]);
+    expect(snapshot.unreadParts).toHaveLength(3);
+    expect(snapshot.unreadPartsNotNamed).toBe(1);
+  });
+
+  test("a parent whose listing fails is the unread part it is without a choice, and says nothing of what is below", async () => {
+    const stubbed = server(PLANT, ["Sales", "dbo"]);
+    const { snapshot } = await walkedSnapshot(
+      {
+        ...stubbed,
+        containersUnder: (parent) => {
+          if (parent?.[0] === "Accounting") throw providerError("query", { message: "the database is offline" });
+          return stubbed.containersUnder!(parent);
+        },
+      },
+      limitedTo(["Accounting", "audit"], ["Sales", "erp"]),
+    );
+    expect(snapshot.unreadParts).toEqual([
+      { read: "containers", container: "Accounting", containerLabel: "Database", reason: "the database is offline" },
+    ]);
+  });
+
+  test("what the choice leaves is not counted as left out where the time ends", async () => {
+    const { snapshot } = await walkedSnapshot(server(PLANT, ["Sales", "erp"]), (harness) => {
+      const counting = harness.countObjects.getMockImplementation()!;
+      harness.countObjects.mockImplementation((container) =>
+        container[1] === "crm" ? new Promise(() => {}) : counting(container),
+      );
+      return { ...limitedTo(["Sales", "erp"], ["Sales", "crm"])(harness), deadline: shortGrant(harness).deadline };
+    });
+    expect(snapshot.leftOut).toEqual({
+      level: SCHEMAS,
+      endedAfterMs: 250,
+      containers: [],
+      notReached: [{ count: 1, ...SCHEMAS }],
+    });
+  });
+
+  test("an inventory that needs configuration says that it was limited too", async () => {
+    const { snapshot } = await walkedSnapshot(
+      { ...server(PLANT, ["Sales", "dbo"]), needs: { reason: "name a project" } },
+      limitedTo(["Sales"]),
+    );
+    expect(snapshot.onlyIn).toEqual([["Sales"]]);
+  });
+
+  test("the choice is not part of the fingerprint", async () => {
+    const { snapshot } = await walkedSnapshot(server(PLANT, ["Sales", "dbo"]), limitedTo(["Sales"]));
+    const { onlyIn, ...whole } = snapshot;
+    expect(onlyIn).toEqual([["Sales"]]);
+    expect(fingerprintInventory(whole)).toBe(snapshot.fingerprint);
+  });
+});
+
 /** The run's whole time as one read's grant: 250 ms, the smallest call a run's deadline admits. */
 const shortGrant = (harness: ReturnType<typeof stub>): AgentToolContext => ({
   ...harness.context,

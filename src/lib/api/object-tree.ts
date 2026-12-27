@@ -245,6 +245,20 @@ export function objectTree(
   return treeOf(catalogs.model, catalogReads(read(target), catalogs, read));
 }
 
+/** One container listing, the top level where no parent is named, with what the package says beside the containers. */
+type ContainerListing = (parent?: readonly string[]) => Promise<TreeContainersAnswer>;
+
+/**
+ * The container listing of `target`'s session, read as `objectTree` reads it, whose caller also needs to know that the
+ * inventory needs configuration (`needsConfiguration`): an empty answer then says nothing of what the server holds.
+ *
+ * @throws {FacetNotOfferedError} Not-sent, before any read, when the session does not offer `objects.tree`.
+ */
+export function containerListing(target: TreeTarget, caller: AbortSignal, route: string): ContainerListing {
+  offeredModel(target, (record) => refusalError(record, { caller, deadlineSentence: BUILT_UNREAD }));
+  return treeReads(targetReads(target, caller, route, Date.now)).containers;
+}
+
 /**
  * The tree reads of `target`'s session for `objectTree`: each a host core tree call under its own deadline, taken from
  * `clock` at its start and the target's timeout, the target's environment and `caller`, its failures after the caller

@@ -323,6 +323,34 @@ A plan an earlier Studio opened keeps `agent-planning.1`, which asks for a state
 The permission is written on the run, and a run of an earlier Studio has none.
 A request without a permission is refused, and so is one the engine cannot give.
 
+### A question about chosen schemas
+
+A request can limit its question to some schemas or databases with `containers`, whatever the engine calls them.
+Without it a question is about everything the connection reaches, as before.
+The choice is not a permission: what the agent may read is still decided by the rights of its database user.
+It says what the question is about, so that the schema fits and an answer about one schema does not come from another one.
+
+- **The names** must be ones the agent's own user sees, and an unknown one is refused before the run exists.
+  Where that list cannot be read, a question that reads data is refused with the failure, and one that only suggests queries is asked as it was sent.
+- **The schema** is read for the chosen ones only.
+  Where it is read with catalog statements, up to five schemas are read one by one, each kind of statement within the limits of one, and a schema that does not fit is left out by name while the others are read.
+  More than five are taken out of the rows of the whole database.
+- **The model** reads in the first note of the schema what the question is limited to and what else there is, and Studio's own sentence before it says to write every table name in full.
+  Where no schema could be read, that sentence names the chosen ones itself, at most ten of them.
+  An earlier question of the conversation keeps a line that says what it was limited to.
+- **A query** that names a table of a schema that was listed and not chosen is not sent, and neither is `EXPLAIN` of it.
+  A name without its schema is refused too where it can mean a table of a schema the question does not cover, and the refusal shows how to write it in full.
+  The statement of a question that only suggests queries is not refused: the panel lists a name of a schema that was not chosen as one the question did not cover.
+  Where no schema could be read, nothing is marked.
+  The queries that the answer to a question that reads data suggests are compared with nothing.
+
+Studio judges a query by the names it reads in it (`src/lib/agent/statement-containers.ts`).
+It does so for SQL, and for another language where the engine's package reads the names of a request.
+On any other engine a question cannot be limited, because Studio could not hold its requests to the choice.
+A name with a schema Studio does not know, such as that of a system catalog, is sent, and a view or a function of a chosen schema can read tables of another one.
+`profile_table` and `describe_tables` answer for the tables of the chosen schemas only.
+A question about server activity cannot be limited, because the server's readings are about all of it.
+
 ### What a person attaches to a question
 
 A question can carry up to four `attachments` (`src/lib/agent/attachments.ts`), each a copy taken when it was attached:
@@ -344,6 +372,7 @@ The browser decides from the stored attachment whether the answer's one query ca
 
 Each attachment is its own message in the request: one line that says where it comes from, such as "Attached by the person: Query 1, lines 4 to 9.", and the text in the untrusted fence.
 A table that an attached statement names, or that is attached itself, counts as named in the question when the tables are chosen.
+Where the question is limited to [chosen schemas](#a-question-about-chosen-schemas) and an attached table is in none of them, its line says so, and the table is still attached.
 The attachments are stored on the run and shown with the question; an older Studio reads such a run without them.
 
 ### An answer in text
@@ -428,10 +457,11 @@ The names of all schemas of a database are read before their columns, except tho
 A schema of more than 500 tables is taken to be as wide as its first 500, so the columns also end where that estimate reaches the bound.
 The tables after that point are in the inventory by name, and each is marked as one whose columns were not read.
 When the time of the walk ends, the run keeps what was read before, but such a reading is not kept for later questions.
-The inventory's first note then names what is missing: at most 30 containers with how many objects of each kind they hold, the number of the others, how many tables stand by name only, and that the reading ended where it did.
+A note at the top of the inventory then names what is missing: at most 30 containers with how many objects of each kind they hold, the number of the others, how many tables stand by name only, and that the reading ended where it did.
 A smaller context window gets fewer of the names, and at the smallest none, but always the number of containers and of tables without columns.
 The panel says the same under the answer, and a name of a suggested query that is not in such an inventory is listed as not in the part that was read, not as unknown.
 Where the inventory is read by catalog statements, a refused read of the tables leaves the run without an inventory, and the run's record says why.
+Of chosen schemas that are read one by one, a refused read costs that schema only, unless none of them could be read.
 A refused read of the foreign keys or of the indexes costs that part only: the tables stand, a note in the inventory names the part and the reason, the panel names the part under the answer, and the opening of a question that only suggests queries says that every table was read and that part was not.
 Such a refusal spends none of the run's repairs.
 An inventory read by a catalog statement reports only the object kinds that statement saw: a kind the engine declares but the statement cannot see is absent, which does not mean the database holds none of it.
@@ -452,7 +482,7 @@ A question on another connection or database is refused, and another person's co
 
 When a question starts, also after one that was stopped or whose process died, the server reads the earlier ones from the ledgers of their runs and sends them to the model as what happened, oldest first (`src/lib/agent/context/history.ts`):
 
-1. The question, after what the person attached to it.
+1. The question, after what the person attached to it and, where it was limited to [chosen schemas](#a-question-about-chosen-schemas), a line with at most ten of their names.
 2. Each query the answer rests on, as a real `run_read_query` call: the ones the answer names, or the last two.
    For an answer in text these are the result it opens with and the last two.
 3. A digest as the answer to that call, fenced: `r3: 200 rows, columns name, department, title, amount. amount: 83290 to 136004.`

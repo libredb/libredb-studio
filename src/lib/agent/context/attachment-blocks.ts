@@ -15,10 +15,14 @@ import { AGENT_MAX_ATTACHED_CHARACTERS, type AgentAttachment, attachmentPlace, l
 const tabName = (name: string): string =>
   /^[\p{L}\p{M}\p{N}_$.-]+(?: [\p{L}\p{M}\p{N}_$.-]+)*$/u.test(name) ? name : quoteIdentifierForPrompt(name);
 
-/** The one line that names an attachment. An earlier question that is sent short keeps only this of it. */
-export const attachmentLine = (attachment: AgentAttachment): string =>
+/**
+ * The one line that names an attachment. An earlier question that is sent short keeps only this of it.
+ *
+ * `outside` says that the question does not cover the attached object (`isOutsideLimit` in ../attachments.ts).
+ */
+export const attachmentLine = (attachment: AgentAttachment, outside = false): string =>
   neutraliseUntrustedMarkers(
-    `Attached by the person: ${attachmentPlace(attachment, attachment.kind === "object" ? nameForPrompt : tabName)}.`,
+    `Attached by the person: ${attachmentPlace(attachment, attachment.kind === "object" ? nameForPrompt : tabName)}.${outside ? " This question does not cover it." : ""}`,
   );
 
 /** Nobody relayed it to this server but the person's own browser. */
@@ -91,8 +95,8 @@ function bodyOf(attachment: AgentAttachment, number: number): readonly string[] 
   }
 }
 
-export const attachmentBlock = (attachment: AgentAttachment, number: number): string =>
-  [attachmentLine(attachment), ...bodyOf(attachment, number)].join("\n");
+export const attachmentBlock = (attachment: AgentAttachment, number: number, outside = false): string =>
+  [attachmentLine(attachment, outside), ...bodyOf(attachment, number)].join("\n");
 
 /** What the ranking of the tables reads of the attachments: names in a statement, and the address of an object. */
 export function attachedNames(attachments: readonly AgentAttachment[]): {

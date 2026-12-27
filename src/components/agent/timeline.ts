@@ -12,7 +12,7 @@ import type { ClientAgentEventWords, ClientAgentReadingWords } from "@/lib/catal
 import { isPlanRefusal } from "@/lib/agent/plan-draft";
 import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
-import type { AgentInventoryGaps, AgentInventoryLeftOut } from "@/lib/agent/types";
+import type { AgentInventory, AgentInventoryGaps } from "@/lib/agent/types";
 import {
   type AgentReadingDenyCode,
   type AgentRunEvent,
@@ -505,6 +505,10 @@ function identifierSentence(identifiers: PlanStatementEvent["identifiers"], noun
     return "No schema inventory was read for this run, so the names it used were not checked at all.";
   }
   const unknown = identifiers.unknownTables.length;
+  if (identifiers.outside !== undefined) {
+    const others = unknown === 0 ? "" : ` ${unknown} more are not in the inventory this run read.`;
+    return `${identifiers.outside.length} name(s) it uses are in a part of the database that the question did not cover.${others}`;
+  }
   return unknown === 0
     ? `Every ${noun.singular} it names is in the inventory this run read, which records what exists, not what your role is permitted to read.`
     : `${unknown} name(s) it uses are not in the inventory this run read, so it may not run as written.`;
@@ -890,6 +894,10 @@ function capturedCount(event: Extract<AgentRunEvent, { kind: "context-captured" 
   return `${event.tableCount} ${event.tableCount === 1 ? noun.singular : noun.plural}`;
 }
 
+/** What the count of an inventory is of, where the question covers a part of the database. */
+const coveredPart = ({ onlyIn }: Pick<AgentInventory, "onlyIn">): string =>
+  onlyIn === undefined ? "" : " of the part of the database that the question covers";
+
 /**
  * A capture's or a reuse's entry where its inventory was read in part (#3377): its headline says so, its detail says
  * which parts the run was not given, the named ones then how many more, and each distinct reason is quoted on a line of
@@ -898,14 +906,14 @@ function capturedCount(event: Extract<AgentRunEvent, { kind: "context-captured" 
  */
 function partialInventory(
   gaps: AgentInventoryGaps | undefined,
-  leftOut: AgentInventoryLeftOut | undefined,
+  { leftOut, onlyIn }: Pick<AgentInventory, "leftOut" | "onlyIn">,
   headline: string,
   detail: string,
 ): Omit<AgentTimelineItem, "id" | "atMs"> | undefined {
   const said =
     leftOut === undefined
       ? detail
-      : `${detail}. It does not hold ${leavesNamesOut(leftOut) ? "the whole database" : "every column"}`;
+      : `${detail}. It does not hold ${!leavesNamesOut(leftOut) ? "every column" : onlyIn === undefined ? "the whole database" : "all of that part"}`;
   if (gaps === undefined || (gaps.named.length === 0 && gaps.notNamed === 0)) {
     return leftOut === undefined ? undefined : { headline: `${headline} in part`, detail: `${said}.` };
   }
@@ -977,18 +985,18 @@ function describeEvent(
       // key-value keyspace while the sidebar beside it said Key Patterns and the model
       // had been told key patterns: the same defect the prompt half of #414 fixed,
       // in the half a user actually reads.
-      const detail = `${capturedCount(event, noun)}, fingerprint ${event.fingerprint.slice(0, 8)}`;
+      const detail = `${capturedCount(event, noun)}${coveredPart(event.snapshot ?? {})}, fingerprint ${event.fingerprint.slice(0, 8)}`;
       const gaps = event.snapshot === undefined ? undefined : inventoryGaps(event.snapshot);
       return (
-        partialInventory(gaps, event.snapshot?.leftOut, "Schema captured", detail) ?? {
+        partialInventory(gaps, event.snapshot ?? {}, "Schema captured", detail) ?? {
           headline: "Schema captured",
           detail,
         }
       );
     }
     case "context-reused": {
-      const detail = `${event.tableCount} ${event.tableCount === 1 ? noun.singular : noun.plural}, fingerprint ${event.fingerprint.slice(0, 8)}, read by an earlier run and ${ageText(event.ageMs)}`;
-      const partial = partialInventory(event.unread, event.leftOut, "Schema reused", detail);
+      const detail = `${event.tableCount} ${event.tableCount === 1 ? noun.singular : noun.plural}${coveredPart(event)}, fingerprint ${event.fingerprint.slice(0, 8)}, read by an earlier run and ${ageText(event.ageMs)}`;
+      const partial = partialInventory(event.unread, event, "Schema reused", detail);
       if (partial !== undefined) return partial;
       return {
         /*

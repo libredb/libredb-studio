@@ -359,7 +359,13 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/api/object-route.ts":
       "handleObjectRequest opens the tree routes' metadata session only after resolving the request's connection through resolveServedConnection",
   },
+  admitChosenContainers: {
+    "src/app/api/agent/runs/route.ts":
+      "lists the containers of a limited question on the connection it resolved through resolveServedConnection under the signed-in session, so a reviewed id passes the review first, refuses an inline connection with 400 (tests/api/agent/runs.test.ts), and agent mode is held while the review is on (src/lib/agent/config.ts)",
+  },
   readOnlyMetadataSession: {
+    "src/lib/api/agent-chosen-containers.ts":
+      "admitChosenContainers opens for the connection its caller hands it, and its one caller, POST /api/agent/runs, listed under it here, resolved it through resolveServedConnection first",
     "src/lib/agent/run-sessions.ts": AGENT_SESSIONS,
     "src/lib/mcp/context.ts":
       "metadataTarget opens only a connection of MCP's own listing: a seed that opted in, from getManagedConnections, which never holds a reviewed connection, or the caller's own stored connection ticked for MCP, which ownConnectionsAvailability keeps off while the review is on; MCP is held while the review is on",

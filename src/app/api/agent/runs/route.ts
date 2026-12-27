@@ -18,16 +18,19 @@ import { driveAgentRun, getAgentRunService } from "@/lib/agent/runtime";
 import { threadContextFor } from "@/lib/agent/thread-context";
 import {
   AGENT_WORKFLOW_SENDS_STATEMENTS,
+  type AgentChosenContainers,
   type AgentRunFailureReason,
   type AgentRunRecord,
   type AgentThreadHeader,
 } from "@/lib/agent/types";
+import { admitChosenContainers, containersRefusal, requestedContainers } from "@/lib/api/agent-chosen-containers";
 import { historyPageRequest } from "@/lib/api/agent-history-page";
 import { agentOff } from "@/lib/api/agent-off";
 import { createErrorResponse } from "@/lib/api/errors";
 import { noSuchConversation, questionAtWork } from "@/lib/api/conversation-answers";
 import { openWithinBudget } from "@/lib/api/editor-query";
 import { editorExecutionContext } from "@/lib/api/execution-context";
+import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { catalogServerLevel, catalogSessionConnection } from "@/lib/db/catalog-scope";
 import { READ_ROOTS_REQUIRED_SENTENCE } from "@/lib/db/compatibility";
 import { admitCatalog } from "@/lib/db/factory";
@@ -146,6 +149,8 @@ export async function POST(req: Request) {
   // connection ("any") to `createErrorResponse`, which keeps the failure's own status, code, kind and outcome when its
   // text is withheld.
   let scrub: ProviderTextScrub | undefined;
+  // The failures of the engine's package that were answered, and logged, while the chosen containers were checked.
+  let answers: PackageAnswers | undefined;
   try {
     let body: Record<string, unknown>;
     try {
@@ -183,6 +188,9 @@ export async function POST(req: Request) {
     if (catalog !== undefined && (typeof catalog !== "string" || catalog.trim().length === 0)) {
       return badRequest("catalog must be a non-empty string when provided");
     }
+
+    const limited = requestedContainers(body, permission);
+    if ("refusal" in limited) return badRequest(limited.refusal);
 
     const { connection, engine } = await resolveServedConnection({ connectionId }, guard.session);
     scrub = connectionTextScrub(connection, undefined, "any");
@@ -270,6 +278,10 @@ export async function POST(req: Request) {
     ) {
       return badRequest(READ_ROOTS_REQUIRED_SENTENCE, "read-roots-required");
     }
+    if (limited.containers !== undefined) {
+      const refusal = containersRefusal(engine, limited.containers);
+      if (refusal !== null) return badRequest(refusal);
+    }
     /*
       ON A SERVER-LEVEL CONNECTION A RUN READS ONE DATABASE (#1530), named in `catalog` and
       decided here, once: the connection itself names none, and a run that walked every
@@ -302,6 +314,27 @@ export async function POST(req: Request) {
         admitCatalog(connection, engine, execution, catalog, wait),
       );
       runConnection = catalogSessionConnection(serverLevel, connection, catalog);
+    }
+
+    /*
+      WHAT THE QUESTION IS LIMITED TO, held to what the agent's own user is listed before the run exists, as the
+      database above is, and on the connection that names it.
+    */
+    let chosen: AgentChosenContainers | undefined;
+    if (limited.containers !== undefined) {
+      answers = packageAnswers(engine, scrub, "api/agent/runs");
+      const admitted = await admitChosenContainers({
+        session: guard.session,
+        connection: runConnection,
+        engine,
+        permission,
+        containers: limited.containers,
+        caller: req.signal,
+        scrub,
+        answers,
+      });
+      if ("refusal" in admitted) return badRequest(admitted.refusal);
+      chosen = admitted.chosen;
     }
 
     /*
@@ -359,6 +392,7 @@ export async function POST(req: Request) {
       // predecessor's instead would keep declining (#512).
       connectionIdentity: connectionIdentityOfRun,
       ...(catalog === undefined ? {} : { catalog }),
+      ...(chosen === undefined ? {} : { chosen }),
       objective,
       ...(attached.attachments.length === 0 ? {} : { attachments: attached.attachments }),
       ...values,
@@ -410,10 +444,12 @@ export async function POST(req: Request) {
         // its own conversation reports the thread of one the fold gave it.
         thread: record.thread,
         ...(record.catalog === undefined ? {} : { catalog: record.catalog }),
+        // The chosen ones alone; the names of the others stay on the server (`readerRecord`).
+        ...(record.chosen === undefined ? {} : { containers: record.chosen.containers }),
       },
       { status: 202 },
     );
   } catch (error) {
-    return createErrorResponse(error, { route: "api/agent/runs", scrub });
+    return createErrorResponse(error, { route: "api/agent/runs", scrub, logged: answers?.logged(error) });
   }
 }

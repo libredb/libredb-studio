@@ -61,6 +61,13 @@ export const AGENT_INVENTORY_SAMPLE = 500;
 /** How many of the containers it left out or read in part the walk names. Where it has so many, it looks for no more. */
 export const AGENT_LEFT_OUT_NAMED_MAX = 30;
 
+/** The most containers one question may be limited to, and the longest name of one. */
+export const AGENT_CHOSEN_CONTAINERS_MAX = 100;
+export const AGENT_CHOSEN_CONTAINER_NAME_MAX_CHARACTERS = 1_000;
+
+/** How many of the containers beside the chosen ones a run records by name. Further ones are counted. */
+export const AGENT_LISTED_CONTAINERS_MAX = 10_000;
+
 /**
  * The most rows ONE catalog read of a run's grounding answers: its tables with their columns, its foreign keys or its
  * indexes, each read by one statement (`captureContextSnapshot` in `src/lib/agent/context-snapshot.ts`).

@@ -339,3 +339,26 @@ test("the rule about earlier results uses the language's own word for a statemen
   );
   expect(earlierResultsRule({ defect: "your command" })).toContain("built on your command for that result.");
 });
+
+describe("an earlier question that covered only a part of the database", () => {
+  const chosen = (count: number) => ({
+    containers: Array.from({ length: count }, (_, at) => [at === 0 ? "erp" : `s ${at}`]),
+    others: [["crm"]],
+  });
+  const events = [...read(1), closing("Bo does.")];
+
+  test("says so on one line before it, in full and short, for either way to write a read", () => {
+    const line = { role: "user" as const, content: 'The person limited the next question to erp and "s 1".' };
+    for (const form of [calls(), BLOCKS]) {
+      const limited = closedTurn(run(events, { chosen: chosen(2) }), form);
+      const plain = closedTurn(run(events), form);
+      expect(limited.messages).toEqual([line, ...plain.messages]);
+      expect(limited.short).toEqual([line, ...plain.short]);
+    }
+  });
+
+  test("names ten at most", () => {
+    const [line] = closedTurn(run(events, { chosen: chosen(12) }), BLOCKS).messages;
+    expect(line?.content).toEndWith('"s 9" and 2 more.');
+  });
+});

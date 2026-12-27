@@ -291,5 +291,6 @@ describe("holdsEveryName", () => {
     expect(holdsEveryName({ ...whole, unreadParts: [{ read: "count", reason: "refused" }] })).toBe(false);
     expect(holdsEveryName({ ...whole, unreadPartsNotNamed: 1 })).toBe(false);
     expect(holdsEveryName({ ...whole, unreadContainers: { count: 1, ...level, read: ["public"] } })).toBe(false);
+    expect(holdsEveryName({ ...whole, onlyIn: [["public"]] })).toBe(false);
   });
 });

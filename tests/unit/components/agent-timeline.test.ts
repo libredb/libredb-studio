@@ -732,6 +732,17 @@ describe("foldLedgerEntries", () => {
       expect(item?.detail).not.toContain("ghost");
     });
 
+    test("names the question did not cover are counted apart from the unknown ones", () => {
+      const detailOf = (unknownTables: readonly string[]) =>
+        requestChecked(
+          { rules: "agent", verdict: "accepted" },
+          { kind: "checked", unknownTables, outside: ["crm.customer"] },
+        )?.detail;
+      const outside = "1 name(s) it uses are in a part of the database that the question did not cover.";
+      expect(detailOf([])).toEndWith(outside);
+      expect(detailOf(["ghost"])).toEndWith(`${outside} 1 more are not in the inventory this run read.`);
+    });
+
     test("a request-checked entry holds no em or en dash", () => {
       const entries = [
         requestChecked({ rules: "editor", verdict: "refused", sentence: "refused" }),
@@ -1135,6 +1146,27 @@ describe("foldLedgerEntries", () => {
         "1 table, fingerprint abcdef12, read by an earlier run and under a minute old. It does not hold the whole database. Not given to this run, because the server could not read it: the Function Libraries.",
       );
       expect(view.items[2].quoted).toBe(FUNCTION_REASON);
+    });
+
+    test("an inventory of what a question covers says so, whole or not", () => {
+      const onlyIn = [["erp"]];
+      const view = foldLedgerEntries([
+        captured({ onlyIn }),
+        reused({ onlyIn }),
+        captured({ onlyIn, leftOut: LEFT_OUT }),
+        reused({ onlyIn, leftOut: { containers: [], columnsOf: 1 } }),
+      ]);
+
+      const part = "of the part of the database that the question covers";
+      expect(view.items.map(({ headline, detail }) => [headline, detail])).toEqual([
+        ["Schema captured", `1 table ${part}, fingerprint abcdef12`],
+        ["Schema reused", `1 table ${part}, fingerprint abcdef12, read by an earlier run and under a minute old`],
+        ["Schema captured in part", `1 table ${part}, fingerprint abcdef12. It does not hold all of that part.`],
+        [
+          "Schema reused in part",
+          `1 table ${part}, fingerprint abcdef12, read by an earlier run and under a minute old. It does not hold every column.`,
+        ],
+      ]);
     });
 
     test("a capture that left a part unread folds to its own headline, names the part and quotes the reason, outside Run setup", () => {

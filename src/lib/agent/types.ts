@@ -989,6 +989,11 @@ export interface AgentInventory {
   /** What the walk left out. Absent where it read everything it was to read. */
   readonly leftOut?: AgentInventoryLeftOut;
   /**
+   * The chosen containers the reading was limited to (`AgentChosenContainers.containers`). Then a name it does not hold
+   * may exist in another one. Absent where the reading was of everything.
+   */
+  readonly onlyIn?: readonly (readonly string[])[];
+  /**
    * The containers a scoped walk did not read (`ProviderCapabilities.agentWalkScope`), counted and named by the
    * deepest container level's own words, beside the dotted paths of the ones it did read: a read that lists no
    * object names no container through its entries. Absent means the scope left no container out.
@@ -1553,6 +1558,8 @@ export type AgentRunEvent =
       readonly unread?: AgentInventoryGaps;
       /** What that reading left out (`AgentInventory.leftOut`), for the same reason. */
       readonly leftOut?: AgentInventoryLeftOut;
+      /** What that reading was limited to (`AgentInventory.onlyIn`), for the same reason. */
+      readonly onlyIn?: AgentInventory["onlyIn"];
       /**
        * What this engine calls the rows of that inventory, from the same source the
        * capture entry takes it from (#414) and optional for the same reason.
@@ -2246,6 +2253,23 @@ export interface AgentThreadContext {
 export type AgentThreadHeader = Omit<AgentThreadContext, "threadId"> & { readonly threadId?: string };
 
 /**
+ * What a question was limited to, as the listing before the run answered it.
+ *
+ * A browser is told `containers` alone (`readerRecord`): the panel has no use for the others, and a large server has
+ * thousands of them.
+ */
+export interface AgentChosenContainers {
+  /** The chosen containers, each path 1 to the engine's depth long. */
+  readonly containers: readonly (readonly string[])[];
+  /** The containers listed beside them and not chosen. Absent where no listing was read. */
+  readonly others?: readonly (readonly string[])[];
+  /** How many more there are than `others` names. */
+  readonly othersNotNamed?: number;
+  /** The container the session is in, as deep as a listing marked one. */
+  readonly session?: readonly string[];
+}
+
+/**
  * One run, whole. Everything a restarted process needs to continue, and nothing
  * a restarted process could not read: no client, no credential, no result set.
  */
@@ -2385,6 +2409,8 @@ export interface AgentRunRecord {
   readonly connectionIdentity?: string;
   /** The database a run on a server-level connection reads, fixed when it opens (#1530). */
   readonly catalog?: string;
+  /** What the person limited the question to; absent, it is about everything the connection reads. */
+  readonly chosen?: AgentChosenContainers;
   /** The user's own question, in their words. */
   readonly objective: string;
   /** What the person attached to the question, as it was when it was sent (#3890); absent where nothing was. */
