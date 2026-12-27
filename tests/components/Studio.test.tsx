@@ -3898,8 +3898,9 @@ describe("Studio", () => {
 
   test("the schemas chosen on one connection stay with it while another one is open", async () => {
     mockAgentConfig(true);
-    const other = { ...managedConn, id: "m2", seedId: "other", name: "Other" };
-    const opened = (activeConnection: typeof managedConn) => {
+    // Its engine has two levels, so a choice there is a schema in a database.
+    const other = { ...managedConn, id: "m2", seedId: "other", name: "Other", type: "mssql" as const };
+    const opened = (activeConnection: typeof managedConn | typeof other) => {
       connMgrOverride = { activeConnection, connections: [managedConn, other] };
     };
     const conversation = () => capturedAgentPanelProps.conversation as ConversationStore;
@@ -3912,6 +3913,8 @@ describe("Studio", () => {
     view.rerender(<Studio />);
     await waitFor(() => expect(capturedAgentPanelProps.place).toEqual({ connectionId: "seed:other" }));
     expect(conversation().containers()).toBeNull();
+    act(() => conversation().chooseContainers([["Sales", "erp"]]));
+    expect(conversation().containers()).toEqual([["Sales", "erp"]]);
     opened(managedConn);
     view.rerender(<Studio />);
     await waitFor(() => expect(capturedAgentPanelProps.place).toEqual({ connectionId: "seed:sales" }));

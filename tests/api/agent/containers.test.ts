@@ -368,9 +368,32 @@ describe("the lists", () => {
       () => serve(ONE, SHOP, () => Promise.resolve({ containers: [], needsConfiguration: "Name a project first." })),
       { status: 400, body: { error: "Name a project first." } },
     ],
-  ])("%s: the request fails as a question does", async (_, fail, answered) => {
+  ])("%s: the request fails as a question does, and is logged once", async (_, fail, answered) => {
     fail();
-    expect(await call("list")).toMatchObject(answered);
+    const lines = (["info", "warn", "error"] as const).map((level) =>
+      spyOn(logger, level).mockImplementation(() => undefined),
+    );
+    try {
+      expect(await call("list")).toMatchObject(answered);
+      expect(lines.flatMap((spy) => spy.mock.calls)).toHaveLength(1);
+    } finally {
+      for (const spy of lines) spy.mockRestore();
+    }
+  });
+
+  test("what the server says where its databases cannot be listed is answered without the connection's password", async () => {
+    const password = randomUUID();
+    resolved = connectionOf(SERVER, { database: undefined, password });
+    serve(SERVER, SHOP, () => Promise.reject(new Error(`no login for owner with ${password}`)));
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const { status, body } = await call("list", { catalog: "shop" });
+      expect(status).toBe(500);
+      expect(body.error).toBeString();
+      expect(JSON.stringify([body, logged.mock.calls])).not.toContain(password);
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   test("a client that left is answered nothing, and no further list is read for it", async () => {

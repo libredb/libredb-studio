@@ -1234,6 +1234,13 @@ describe("what a question is limited to", () => {
     expect(turns(store).map(({ containers }) => containers)).toEqual([[["erp"], ["ods"]], null]);
   });
 
+  test("on two levels a question goes with whole databases and with schemas of others", async () => {
+    const { store } = page({ containerLevels: 2 });
+    store.chooseContainers([["Sales", "erp"], ["Accounting"]]);
+    await ask(store, "One");
+    expect(sent()).toEqual([[["Sales", "erp"], ["Accounting"]]]);
+  });
+
   test("a reading of the server's activity does not, and keeps the choice", async () => {
     const { store } = page();
     store.chooseContainers([["erp"]]);
