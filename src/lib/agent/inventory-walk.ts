@@ -24,6 +24,7 @@ import {
   type ObjectKindView,
   applicableKinds,
   containerDepth,
+  countedObjects,
   isCountSampled,
   isCountUnavailable,
   isIndexesUnavailable,
@@ -183,34 +184,28 @@ class InventoryReading {
     // A container that names its kinds is walked for those alone: asking it for another would meet the
     // provider's refusal of a request the model does not state.
     for (const spec of applicableKinds(this.declared, kinds)) {
-      const count = Object.hasOwn(counts, spec.id) ? counts[spec.id] : undefined;
-      if (count !== undefined && !isCountUnavailable(count) && count.count === 0) {
+      const answer = Object.hasOwn(counts, spec.id) ? counts[spec.id] : undefined;
+      const { count, atLeast = false } = countedObjects(answer);
+      if (count === 0) {
         this.answered = true;
         continue;
       }
       // A kind whose names are withheld is counted and never listed, so no name of it reaches a model.
-      if (kindNamesWithheld(spec)) {
-        if (count === undefined) this.withheldUncounted.add(spec.id);
-        else if (isCountUnavailable(count)) {
-          this.refusedCounts.set(spec.id, providerSentence(this.words, count.unavailable));
-        } else {
-          this.answered = true;
-          this.withheld.set(spec.id, (this.withheld.get(spec.id) ?? 0) + count.count);
-          if (isCountSampled(count)) this.floors.set(spec.id, providerSentence(this.words, count.sampledFrom));
-        }
-        continue;
-      }
-      if (count === undefined || isCountUnavailable(count)) {
-        if (count !== undefined && kindCountIsListing(this.capabilities, spec.id)) {
-          this.refusedCounts.set(spec.id, providerSentence(this.words, count.unavailable));
+      const isWithheld = kindNamesWithheld(spec);
+      if (answer !== undefined && isCountUnavailable(answer)) {
+        if (isWithheld || kindCountIsListing(this.capabilities, spec.id)) {
+          this.refusedCounts.set(spec.id, providerSentence(this.words, answer.unavailable));
           continue;
         }
-        folders.push({ spec, atLeast: false, held: 0, from: 0, columnsLeft: 0 });
-        continue;
+      } else if (answer !== undefined && isCountSampled(answer)) {
+        this.floors.set(spec.id, providerSentence(this.words, answer.sampledFrom));
       }
-      const atLeast = isCountSampled(count);
-      if (atLeast) this.floors.set(spec.id, providerSentence(this.words, count.sampledFrom));
-      folders.push({ spec, count: count.count, atLeast, held: 0, from: 0, columnsLeft: 0 });
+      if (!isWithheld) folders.push({ spec, count, atLeast, held: 0, from: 0, columnsLeft: 0 });
+      else if (count === undefined) this.withheldUncounted.add(spec.id);
+      else {
+        this.answered = true;
+        this.withheld.set(spec.id, (this.withheld.get(spec.id) ?? 0) + count);
+      }
     }
     const container = {
       path,

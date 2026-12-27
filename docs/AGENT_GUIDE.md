@@ -90,8 +90,9 @@ Where a database holds schemas, tick the database for all of it, or open it and 
 You can choose at most 100.
 **All schemas** takes the choice away again.
 
-- From the next question on, the agent reads only what you chose.
-  A query about another schema is not sent, and the agent is told why.
+- From the next question on, the agent is given the tables of what you chose and no others.
+  A query that names a table of another schema is not sent, as far as Studio can tell ([how it does](./AGENT.md#a-question-about-chosen-schemas)).
+  A suggested query can still name one, and a line under it says so.
 - Under each question that was limited stands what it covered, for example **Only erp, ods**.
 - Your browser remembers the choice for each database.
   It also counts when you go on with an older conversation about that database.
@@ -100,7 +101,7 @@ You can choose at most 100.
 
 The choice is not a permission.
 What the agent may read at all is decided by the rights of its user in the database.
-**Reads server activity** reads no schema, so the button is not there with it.
+**Reads server activity** is about the whole server, so the button is not there with it.
 
 ## What an answer holds
 
