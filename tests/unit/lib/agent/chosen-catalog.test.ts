@@ -223,6 +223,17 @@ describe("as many as cost a third of the run's statements", () => {
 
     expect(namesOf(await snapshotOf(context))).toEqual(["my.app.t", "s1.a.b"]);
   });
+
+  test("a schema whose name starts with a chosen one's and a dot keeps its tables", async () => {
+    const columns = [table("sales", "a"), table("sales.eu", "b"), table("sales.eu.old", "c"), table("sales", "us.d")];
+    const chosen = limitedTo("sales", "s2", "s3", "s4", "s5", "sales.eu.old");
+    const { context } = runOn(
+      { rows: { columns, relations: [], indexes: [] } },
+      { ...chosen, others: [["sales.eu"], ["other"]] },
+    );
+
+    expect([...namesOf(await snapshotOf(context))].toSorted()).toEqual(["sales.a", "sales.eu.old.c", "sales.us.d"]);
+  });
 });
 
 describe("the schemas share the limits of one reading", () => {

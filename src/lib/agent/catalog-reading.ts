@@ -142,15 +142,25 @@ function inReadingOrder({ containers, session }: AgentChosenContainers): readonl
 }
 
 /**
- * Whether an object stands in one of `containers`. A package that states no address answers one dotted name, and that
- * is compared from the front as it is written: a schema's name and a table's name can both hold a dot.
+ * Whether an object stands in a chosen container. A package that states no address answers one dotted name, and a
+ * schema's name and a table's name can both hold a dot: such a name belongs to the longest container that starts it,
+ * chosen or listed beside the chosen ones.
  */
-const standsIn =
-  (containers: readonly ContainerPath[]) =>
-  ({ path, name }: AgentInventoryObject): boolean =>
-    containers.some((container) =>
-      path === undefined ? name.startsWith(`${container.join(".")}.`) : isWithin(path, container),
-    );
+function standsIn({ containers, others = [] }: AgentChosenContainers): (object: AgentInventoryObject) => boolean {
+  const isChosen = new Map([
+    ...others.map((container) => [container.join("."), false] as const),
+    ...containers.map((container) => [container.join("."), true] as const),
+  ]);
+  const holdsDotted = (name: string): boolean => {
+    for (let dot = name.lastIndexOf("."); dot > 0; dot = name.lastIndexOf(".", dot - 1)) {
+      const chosen = isChosen.get(name.slice(0, dot));
+      if (chosen !== undefined) return chosen;
+    }
+    return false;
+  };
+  return ({ path, name }) =>
+    path === undefined ? holdsDotted(name) : containers.some((container) => isWithin(path, container));
+}
 
 /**
  * Reads `kinds`, narrowed to what the question is limited to. A statement of a package takes one schema, so few chosen
@@ -218,7 +228,7 @@ export async function readCatalogRows(
   return {
     kind: "read",
     rows,
-    holds: chosen === undefined || isOneByOne ? () => true : standsIn(chosen.containers),
+    holds: chosen === undefined || isOneByOne ? () => true : standsIn(chosen),
     gaps: {
       ...(chosen === undefined ? {} : { onlyIn: chosen.containers }),
       ...(tooLarge.length === 0 ? {} : { leftOut: leftOutOf(tooLarge, context) }),
