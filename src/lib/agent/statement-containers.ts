@@ -1,0 +1,158 @@
+/**
+ * Which tables a statement names outside the schemas or databases its question was limited to, and the sentence that
+ * says so.
+ *
+ * It is not a permission: the names are what a reader of the statement found, and a name Studio does not know, such as
+ * a system catalog or a column of an alias, is sent, since the engine answers it. What it stops is a question about one
+ * schema that is answered from another one.
+ */
+import { nameForPrompt } from "@/lib/ai/untrusted-content";
+import { pathKey } from "@/lib/db/object-path";
+import type { AgentChosenContainers } from "./types";
+
+type Path = readonly string[];
+
+/** A name the question does not cover, its parts as the statement wrote them. */
+export type OutsideName =
+  /** In a container that was listed and not chosen, `path`. */
+  | { readonly kind: "outside"; readonly name: Path; readonly path: Path }
+  /**
+   * To be written in full. `lookedIn` is the session's own container, not covered, where the engine would look for it.
+   * Where that is not known, `missing` is the level of the first part that nothing states.
+   */
+  | { readonly kind: "in-full"; readonly name: Path; readonly lookedIn: Path }
+  | { readonly kind: "in-full"; readonly name: Path; readonly lookedIn?: undefined; readonly missing: number };
+
+export interface StatementOutside {
+  /** In the order of the statement, each name once. At least one. */
+  readonly names: readonly [OutsideName, ...OutsideName[]];
+}
+
+/** How many names a refusal writes, and how many of the covered containers. */
+const NAMED_MAX = 3;
+const COVERED_NAMED_MAX = 10;
+
+const folded = (path: Path): Path => path.map((part) => part.toLowerCase());
+
+/** Whether `container` is `above` or lies in it. An unknown part, undefined, equals no name. */
+const isWithin = (container: readonly (string | undefined)[], above: Path): boolean =>
+  above.every((part, at) => part === container[at]);
+
+/** What the names are held to, compared without case. */
+interface Known {
+  readonly depth: number;
+  readonly chosen: readonly Path[];
+  /** Each container beside the chosen ones, as listed and as compared. */
+  readonly others: readonly { readonly path: Path; readonly key: Path }[];
+  readonly session: Path | undefined;
+  /** The own name of every chosen and listed container, so one with a dot in it is not read as an address. */
+  readonly names: ReadonlySet<string | undefined>;
+}
+
+/** The container `name` states: its parts before the table, a part that holds a whole address read at its dots. */
+function containerOf(name: Path, { depth, names }: Known): Path {
+  const parts = folded(name);
+  const addressed = (part: string): Path => (names.has(part) ? [part] : part.split("."));
+  // Alone, the part is the table with its address. After a container it is a table, whose name may have a dot.
+  const written = parts.length === 1 ? parts.flatMap(addressed).slice(0, -1) : parts.slice(0, -1).flatMap(addressed);
+  return written.slice(-depth);
+}
+
+/** What `name` is refused for, or null where it is sent. */
+function judged(name: Path, chosen: AgentChosenContainers, known: Known): OutsideName | null {
+  const { depth, session } = known;
+  const written = containerOf(name, known);
+  const missing = depth - written.length;
+  const front = Array.from({ length: missing }, (_, at) => session?.[at]);
+  const container = [...front, ...written].map((part) => (part === "" ? undefined : part));
+  if (known.chosen.some((path) => isWithin(container, path))) return null;
+
+  if (written.length > 0 && front.includes(undefined) && !written.includes("")) {
+    // Nothing says what comes before the written parts, so they are held to the ends of the paths that are known whole.
+    const endsSo = (path: Path) => isWithin(path.slice(missing), written);
+    if (known.chosen.some(endsSo)) return null;
+    const other = known.others.find(({ key }) => endsSo(key));
+    return other === undefined ? null : { kind: "outside", name, path: other.path };
+  }
+
+  const unknown = container.indexOf(undefined);
+  if (unknown !== -1 && known.chosen.some((path) => isWithin(container, path.slice(0, unknown)))) {
+    return { kind: "in-full", name, missing: unknown };
+  }
+  if (written.length === 0 && chosen.session !== undefined) {
+    return { kind: "in-full", name, lookedIn: chosen.session };
+  }
+  const other = known.others.find(({ key }) => isWithin(container, key));
+  return other === undefined ? null : { kind: "outside", name, path: other.path };
+}
+
+/**
+ * The names among `names` that a question limited to `chosen` does not cover, on an engine with `depth` levels of
+ * containers, or null where the statement can be sent. The last part of a name is its table and those before it its
+ * container; the start of one that is not written is the session's own.
+ */
+export function outsideChosen(
+  names: readonly Path[],
+  chosen: AgentChosenContainers,
+  depth: number,
+): StatementOutside | null {
+  if (depth === 0) return null;
+  const others = (chosen.others ?? []).map((path) => ({ path, key: folded(path) }));
+  const paths = chosen.containers.map(folded);
+  const session = chosen.session === undefined ? undefined : folded(chosen.session);
+  const known: Known = {
+    depth,
+    chosen: paths,
+    others,
+    session,
+    names: new Set([...paths, ...others.map(({ key }) => key)].flat()),
+  };
+  const seen = new Set<string>();
+  const [first, ...rest] = names.flatMap((name) => {
+    const key = pathKey(folded(name));
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return judged(name, chosen, known) ?? [];
+  });
+  return first === undefined ? null : { names: [first, ...rest] };
+}
+
+const written = (path: Path): string => nameForPrompt(path.join("."));
+
+/** `parts` as a list in a sentence. */
+const listed = (parts: readonly string[]): string =>
+  parts.length === 1 ? (parts[0] as string) : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+
+/**
+ * The refusal of a statement, for the model and for the person alike. `levels` are the engine's own, outermost first,
+ * and `fullNameOf` answers the full name of a covered table by its last part, where the run has read one.
+ */
+export function outsideSentence(
+  { names }: StatementOutside,
+  { containers }: AgentChosenContainers,
+  levels: readonly { readonly label: string }[],
+  fullNameOf: (table: string) => string | undefined = () => undefined,
+): string {
+  const words = levels.map(({ label }) => label.toLowerCase());
+  const said = names.slice(0, NAMED_MAX).map((outside) => {
+    const name = written(outside.name);
+    if (outside.kind === "outside") {
+      return `${name} is in the ${words[outside.path.length - 1]} ${written(outside.path)}.`;
+    }
+    const why =
+      outside.lookedIn === undefined
+        ? `${name} does not say which ${words[outside.missing]} it is in.`
+        : `${name} has no ${words.at(-1)} before it, and the database would look for it in ${written(outside.lookedIn)}, which this question does not cover.`;
+    const full = fullNameOf(outside.name.at(-1) as string);
+    return `${why} Write the name in full, ${full === undefined ? `with its ${listed(words)}` : `for example ${nameForPrompt(full)}`}.`;
+  });
+  const more = names.length - said.length;
+  if (more > 0) said.push(`The query has ${more} more such ${more === 1 ? "name" : "names"}.`);
+  if (names.some(({ kind }) => kind === "outside")) {
+    const covered = containers.slice(0, COVERED_NAMED_MAX).map(written);
+    const uncounted = containers.length - covered.length;
+    const only = listed(uncounted === 0 ? covered : [...covered, `${uncounted} more`]);
+    said.push(`This question covers only ${only}, so the query was not sent.`);
+  }
+  return said.join(" ");
+}
