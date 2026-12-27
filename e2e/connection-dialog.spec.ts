@@ -21,6 +21,14 @@ const SAVED = {
   createdAt: "2026-12-27T10:00:00.000Z",
 };
 
+/** The address and the login, whole and on screen. */
+async function expectAddressAndLoginOnScreen(page: Page): Promise<void> {
+  for (const id of ["host", "password"]) {
+    // oxlint-disable-next-line no-await-in-loop -- one box at a time, so a failure names its box.
+    await expect(page.locator(`#${id}`)).toBeInViewport({ ratio: 1 });
+  }
+}
+
 async function signIn(page: Page): Promise<void> {
   await page.goto("/login");
   await page.locator('input[type="email"]').fill("user@libredb.org");
@@ -32,20 +40,24 @@ async function signIn(page: Page): Promise<void> {
 
 test.describe("The connection dialog's address fields", () => {
   for (const viewport of [
-    { width: 1440, height: 900 },
-    { width: 390, height: 844 },
+    { width: 1440, height: 900, shell: "dialog-content" },
+    { width: 390, height: 844, shell: "drawer-content" },
   ]) {
-    test(`the Host box is on screen once an engine is searched for and chosen, at ${viewport.width} px`, async ({
+    test(`the Host and Password boxes are on screen once an engine is searched for and chosen, at ${viewport.width} px`, async ({
       page,
     }) => {
       await signIn(page);
       await openConnectionDialog(page);
-      await page.setViewportSize(viewport);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      // A narrow window draws the form again in a drawer, which starts with an empty search: type only once it is there.
+      await expect(page.locator(`[data-slot="${viewport.shell}"]`)).toBeVisible();
 
       await page.getByRole("searchbox", { name: "Search engines" }).fill("postgre sql");
+      // The list is what the search found, and not the whole list, which holds PostgreSQL's card as well.
+      await expect(page.getByRole("button", { name: "MySQL", exact: true })).toHaveCount(0);
       await page.getByRole("button", { name: "PostgreSQL" }).click();
 
-      await expect(page.locator("#host")).toBeInViewport({ ratio: 1 });
+      await expectAddressAndLoginOnScreen(page);
       await expect(page.getByRole("button", { name: "Change engine" })).toBeFocused();
     });
   }
@@ -67,9 +79,6 @@ test.describe("The connection dialog's address fields", () => {
     await row.getByRole("button", { name: "Edit connection" }).click();
 
     await expect(page.locator("#host")).toHaveValue(SAVED.host);
-    for (const id of ["host", "password"]) {
-      // oxlint-disable-next-line no-await-in-loop -- one box at a time, so a failure names its box.
-      await expect(page.locator(`#${id}`)).toBeInViewport({ ratio: 1 });
-    }
+    await expectAddressAndLoginOnScreen(page);
   });
 });
