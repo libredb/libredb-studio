@@ -3776,7 +3776,7 @@ describe("the inventories a process holds", () => {
     expect(await heldSnapshotForConnection("identity-other")).toBeNull();
   });
 
-  test("an inventory that does not fingerprint as itself is not held", async () => {
+  test("an inventory that does not fingerprint as itself is not handed to a run", async () => {
     const snapshot = await captured("postgres");
     const tampered: AgentContextSnapshot = {
       ...snapshot,

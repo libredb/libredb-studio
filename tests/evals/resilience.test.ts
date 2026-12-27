@@ -180,6 +180,23 @@ describe("a failed statement is told what the table actually holds", () => {
     expect(told).toContain("name");
   });
 
+  test("a plan of a statement with a missing column is told the same", async () => {
+    const run = await open({
+      answer: async () => {
+        throw new QueryError("no such column: engineering.dept_no");
+      },
+    });
+    const scripted = scriptedModel(
+      callsTool("inspect_plan", { sql: "SELECT dept_no FROM engineering" }),
+      answersProse("I could not read that."),
+      answersProse("done"),
+    );
+
+    await run.driveModel(await modelOver(scripted.fetch, "https://api.openai.com/v1", "granite4.1:8b"));
+
+    expect(scripted.turns.at(-1)?.transcript ?? "").toContain("has no dept_no");
+  });
+
   test("and a column named with no table at all is answered by naming where it lives", async () => {
     /*
       The same remedy, and the shape it could not reach. `columnsThatExist` requires the engine to
