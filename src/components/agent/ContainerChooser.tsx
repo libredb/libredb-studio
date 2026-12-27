@@ -71,7 +71,7 @@ export function ContainerChooser({
         <span className="truncate">{label}</span>
         <ChevronDown aria-hidden strokeWidth={1.5} className="size-3.5" />
       </Button>
-      <Dialog open={open && !locked} onOpenChange={onOpenChange}>
+      <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
           className="gap-3 p-4 sm:max-w-md"
           onOpenAutoFocus={(event) => {
