@@ -1,7 +1,7 @@
 /** The button and the dialog a person chooses schemas with, driven by presses and keys, over lists each case decides. */
 import "../../setup-dom";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -77,6 +77,10 @@ function chooser({
   function Held({ working }: { readonly working: boolean }) {
     const [choice, setChoice] = useState<ContainerChoice>(first);
     const [open, setOpen] = useState(false);
+    // As the panel does, so that the dialog does not come back with the end of the answer.
+    useEffect(() => {
+      if (working) setOpen(false);
+    }, [working]);
     return (
       <ContainerChooser
         about="seed:shop"
@@ -202,6 +206,17 @@ describe("one level", () => {
     expect(view.rows()[1]).toBe("- oldnot found");
     await view.press("old");
     expect(view.chosen).toEqual([[["erp"]]]);
+  });
+
+  test("a character that is not seen is written out in the row and in the line above the box", async () => {
+    const view = chooser({ lists: () => [listing([], "e\u200brp")] });
+    await view.open();
+    const name = view.rows()[1].slice(2).replace("1 table", "");
+    expect(name).toContain("200b");
+    await view.press(name);
+    expect(view.button().textContent).toBe(`Schema: ${name}`);
+    // The foot says it too, where the box is behind the dialog.
+    expect(view.dialog().getByTitle(`Schema: ${name}`).textContent).toBe(`Schema: ${name}`);
   });
 
   test("a list that was cut calls none of its names gone, and says that a search does not find the rest", async () => {
@@ -350,6 +365,15 @@ describe("search", () => {
     expect(view.rows()).toHaveLength(5);
   });
 
+  test("a match in a database that the person closed is shown", async () => {
+    const view = chooser({ containers: TWO, lists: PLANT });
+    await view.open();
+    await view.user.click(view.dialog().getByRole("button", { name: "Schemas in Sales" }));
+    expect(view.rows().join()).not.toContain("erp");
+    await view.search("erp");
+    expect(view.rows().map((row) => row.slice(2, 5))).toEqual(["All", "Sal", "erp"]);
+  });
+
   test("looks into databases that were not read by a press, twenty at a time, and says so", async () => {
     const names = Array.from({ length: 25 }, (_, at) => `db${at}`);
     const second = Promise.withResolvers<void>();
@@ -371,6 +395,27 @@ describe("search", () => {
     expect(view.reads.listContainers.mock.calls.map(([parents]) => parents?.length)).toEqual([undefined, 20, 5]);
   });
 
+  test("one look runs at a time: the button is gone, and Enter starts no other beside it", async () => {
+    const names = Array.from({ length: 25 }, (_, at) => `db${at}`);
+    const first = Promise.withResolvers<void>();
+    const lists = async (parents: readonly Path[] | null) => {
+      if (parents === null) return [listing([], ...names)];
+      await first.promise;
+      return parents.map((parent) => listing(parent, "dbo"));
+    };
+    const view = chooser({ containers: TWO, lists });
+    await view.open();
+    await view.search("led");
+    await view.user.click(view.getByRole("button", { name: "Look in 25 more databases" }));
+    // Five are not asked for yet.
+    expect(view.queryByRole("button", { name: /^Look in/ })).toBeNull();
+    await view.user.keyboard("{Enter}");
+    expect(view.reads.listContainers).toHaveBeenCalledTimes(2);
+    await act(async () => first.resolve());
+    expect(view.reads.listContainers.mock.calls.map(([parents]) => parents?.length)).toEqual([undefined, 20, 5]);
+    expect(view.says()).toBe("");
+  });
+
   test("Enter looks too, and those that could not be read are counted", async () => {
     const lists: Lists = (parents) =>
       parents === null ? PLANT(null) : parents.map((parent) => ({ parent, failure: "no right" }));
@@ -384,6 +429,8 @@ describe("search", () => {
     await view.user.keyboard("{Enter}");
     expect(view.reads.listContainers.mock.calls.at(-1)?.[0]).toEqual([["Accounting"], ["Wide"]]);
     expect(view.says()).toBe("2 databases could not be read.");
+    await view.search("");
+    expect(view.says()).toBe("");
   });
 
   test("a refused request ends the looking", async () => {
@@ -586,8 +633,6 @@ describe("the dialog", () => {
     expect(view.button().getAttribute("aria-label")).toBe(
       "What the agent is asked about: Schema: erp. You can change it when this answer is done.",
     );
-    await view.user.click(view.button());
-    expect(view.queryByRole("dialog")).toBeNull();
     view.works(false);
     await act(async () => {});
     expect(view.queryByRole("dialog")).toBeNull();
