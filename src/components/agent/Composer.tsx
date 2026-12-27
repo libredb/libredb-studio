@@ -10,10 +10,8 @@ import type { EditorDesk } from "./editor-desk";
 import { ContainerChooser } from "./ContainerChooser";
 import { PermissionMenu } from "./PermissionMenu";
 import type { PermissionChoice } from "./permissions";
+import { isComposing } from "./composing-key";
 import { onTouchKeyboard } from "./touch-keyboard";
-
-/** Safari ends a composition before the Enter that ended it, and still marks that Enter with this code. */
-const COMPOSING_KEY_CODE = 229;
 
 /**
  * Attaches the text of the open tab, or the part of it that is selected, and names it as it is now. It is not there while
@@ -101,7 +99,7 @@ export function Composer({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === COMPOSING_KEY_CODE) return;
+    if (event.key !== "Enter" || isComposing(event)) return;
     const commands = event.ctrlKey || event.metaKey;
     if (!commands && (event.shiftKey || event.altKey || onTouchKeyboard())) return;
     event.preventDefault();

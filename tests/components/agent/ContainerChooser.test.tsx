@@ -204,12 +204,14 @@ describe("one level", () => {
     expect(view.chosen).toEqual([[["erp"]]]);
   });
 
-  test("a list that was cut calls none of its names gone, and counts the rest", async () => {
+  test("a list that was cut calls none of its names gone, and says that a search does not find the rest", async () => {
     const cut: Lists = () => [{ ...listing([], "crm"), notNamed: 311 } as AgentContainerListing];
     const view = chooser({ lists: cut, choice: [["old"]] });
     await view.open();
     expect(view.rows()).toEqual(["- All schemas", "- crm1 table"]);
-    expect(view.says()).toContain("1 of 312 are shown. Search to find the others.");
+    expect(view.says()).toBe("311 more were not listed, so a search does not find them.");
+    await view.search("nothing");
+    expect(view.says()).toBe("311 more were not listed, so a search does not find them.");
   });
 });
 
@@ -239,11 +241,30 @@ describe("two levels", () => {
     expect(view.dialog().getByText("The agent sees no schemas here.")).toBeTruthy();
   });
 
+  test("a lower one is named with its database, and drawn without it", async () => {
+    const lists: Lists = (parents) =>
+      parents === null
+        ? [listing([], "Sales", "Accounting")]
+        : parents.map((parent) => ({ ...listing(parent, "dbo"), ...(parent[0] === "Sales" ? { notNamed: 1 } : {}) }));
+    const view = chooser({
+      containers: TWO,
+      lists,
+      choice: [
+        ["Sales", "dbo"],
+        ["Accounting", "dbo"],
+      ],
+    });
+    await view.open();
+    expect(view.row("dbo in Sales").closest("li")?.textContent).toBe("dbo1 table");
+    expect(view.row("dbo in Accounting").closest("li")?.textContent).toBe("dbo1 table");
+    expect(view.says()).toBe("1 more was not listed, so a search does not find it.");
+  });
+
   test("a whole one takes the place of those in it, which then cannot be changed one by one", async () => {
     const view = chooser({ containers: TWO, lists: PLANT });
     await view.open();
-    await view.press("erp");
-    await view.press("crm");
+    await view.press("erp in Sales");
+    await view.press("crm in Sales");
     expect(view.button().textContent).toBe("Schemas: erp, crm in Sales");
     await view.press("Sales");
     expect(view.chosen.at(-1)).toEqual([["Sales"]]);
@@ -254,8 +275,8 @@ describe("two levels", () => {
       "x crm1 table",
       "x erp1 table",
     ]);
-    expect(isLocked(view, "erp")).toBe(true);
-    await view.press("erp");
+    expect(isLocked(view, "erp in Sales")).toBe(true);
+    await view.press("erp in Sales");
     expect(view.chosen).toHaveLength(3);
   });
 
@@ -277,7 +298,7 @@ describe("two levels", () => {
       "x ledger1 table",
       "- audit1 table",
     ]);
-    await view.press("audit");
+    await view.press("audit in Accounting");
     await view.user.click(view.dialog().getByRole("button", { name: "Schemas in Accounting" }));
     expect(view.rows()[2]).toBe("- Accounting2 schemas, 3 chosen");
   });
@@ -304,6 +325,7 @@ describe("two levels", () => {
     failing = false;
     await view.user.click(view.dialog().getByRole("button", { name: "Check again" }));
     expect(view.rows()).toContain("x ledger1 table");
+    expect(document.activeElement).toBe(view.dialog().getByRole("textbox"));
   });
 });
 
@@ -343,6 +365,7 @@ describe("search", () => {
     await view.user.click(view.getByRole("button", { name: "Look in 25 more databases" }));
     expect(view.rows().map((row) => row.slice(2))).toEqual(["All schemas", "db72 schemas", "ledger1 table"]);
     expect(view.says()).toBe("Looking in 5 more databases.");
+    expect(document.activeElement).toBe(view.dialog().getByRole("textbox"));
     await act(async () => second.resolve());
     expect(view.says()).toBe("");
     expect(view.reads.listContainers.mock.calls.map(([parents]) => parents?.length)).toEqual([undefined, 20, 5]);
@@ -354,6 +377,10 @@ describe("search", () => {
     const view = chooser({ containers: TWO, lists });
     await view.open();
     await view.search("led");
+    // An Enter that ends a composition, also as Safari sends it, writes a word and asks for nothing.
+    fireEvent.keyDown(view.dialog().getByRole("textbox"), { key: "Enter", isComposing: true });
+    fireEvent.keyDown(view.dialog().getByRole("textbox"), { key: "Enter", keyCode: 229 });
+    expect(view.reads.listContainers).toHaveBeenCalledTimes(1);
     await view.user.keyboard("{Enter}");
     expect(view.reads.listContainers.mock.calls.at(-1)?.[0]).toEqual([["Accounting"], ["Wide"]]);
     expect(view.says()).toBe("2 databases could not be read.");
@@ -435,7 +462,8 @@ describe("the counts", () => {
     expect([view.rows()[1], view.rows()[2], view.rows()[12]]).toEqual(["- s03 tables", "- s1", "- s11"]);
     await act(async () => second.resolve([tables(["s10"], 1), tables(["s11"], 0)]));
     expect(view.rows()[12]).toBe("- s110 tables");
-    expect(view.says()).toBe("Some were not counted: no right to count");
+    expect(view.says()).toBe("Some were not counted.no right to count");
+    expect(view.getByText("no right to count").tagName).toBe("BLOCKQUOTE");
   });
 
   test("a number that is a floor says so, and a kind without one is left out", async () => {
@@ -452,12 +480,31 @@ describe("the counts", () => {
     expect(view.says()).toBe("Some were not counted.");
   });
 
+  test("a row with a kind that was not counted is one of those, and one with nothing to count is not", async () => {
+    let kinds: AgentContainerCounts = { container: [], kinds: [] };
+    const view = chooser({ counts: (paths) => paths.map((container) => ({ ...kinds, container })) });
+    await view.open();
+    expect(view.rows().slice(2)).toEqual(["- crm", "- erp"]);
+    expect(view.says()).toBe("");
+    await view.user.keyboard("{Escape}");
+    kinds = {
+      container: [],
+      kinds: [
+        { label: "Table", labelPlural: "Tables", held: 0 },
+        { label: "View", labelPlural: "Views", count: 2, held: 0 },
+      ],
+    };
+    await view.open();
+    expect(view.rows().slice(2)).toEqual(["- crm2 views", "- erp2 views"]);
+    expect(view.says()).toBe("Some were not counted.");
+  });
+
   test("a refused request ends the counting", async () => {
     const names = Array.from({ length: 30 }, (_, at) => `s${at}`);
     const view = chooser({ lists: () => [listing([], ...names)], counts: () => "Too many requests." });
     await view.open();
     expect(view.reads.countContainers).toHaveBeenCalledTimes(1);
-    expect(view.says()).toBe("Some were not counted: Too many requests.");
+    expect(view.says()).toBe("Some were not counted.Too many requests.");
   });
 });
 

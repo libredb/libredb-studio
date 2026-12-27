@@ -24,8 +24,10 @@ export type ContainerRow =
 
 export interface ContainerRows {
   readonly rows: readonly ContainerRow[];
-  /** How many containers there are, drawn or not. */
+  /** How many containers match, drawn or not. */
   readonly total: number;
+  /** How many more there are that the lists do not name, which no search finds. */
+  readonly notListed: number;
   /** The databases a search has not looked into, and how many of them could not be read. */
   readonly unread: readonly Path[];
   readonly unreadable: number;
@@ -49,7 +51,7 @@ const lacks = (list: ContainerList, path: Path): boolean =>
 
 export function containerRows({ read, depth, first, search, pressed }: ContainerRowsOf): ContainerRows {
   const { top } = read;
-  if (top.state !== "read") return { rows: [], total: 0, unread: [], unreadable: 0 };
+  if (top.state !== "read") return { rows: [], total: 0, notListed: 0, unread: [], unreadable: 0 };
   const text = search.trim().toLowerCase();
   // An upper name is a part of every name below it, so one that holds the text shows all of them.
   const holdsText = (path: Path): boolean => objectPathLabel(path).toLowerCase().includes(text);
@@ -67,7 +69,7 @@ export function containerRows({ read, depth, first, search, pressed }: Container
       (lacks(top, path.slice(0, 1)) || (path.length > 1 && lacks(belowOf(read, path.slice(0, 1)), path))),
   );
   const rows: ContainerRow[] = gone.map((path) => rowOf({ path }, true));
-  let total = top.notNamed;
+  let notListed = top.notNamed;
   const unread: Path[] = [];
   let unreadable = 0;
   for (const container of inOrder(top.containers)) {
@@ -79,6 +81,7 @@ export function containerRows({ read, depth, first, search, pressed }: Container
     const list = belowOf(read, path);
     if (list.state === "unasked") unread.push(path);
     if (list.state === "unreadable") unreadable += 1;
+    if (list.state === "read") notListed += list.notNamed;
     const below = list.state === "read" ? inOrder(list.containers).filter((each) => holdsText(each.path)) : [];
     if (!holdsText(path) && below.length === 0) continue;
     const opensItself = text === "" ? isDefault === true || (first ?? []).some((each) => isBelow(each, path)) : true;
@@ -90,8 +93,7 @@ export function containerRows({ read, depth, first, search, pressed }: Container
     if (!isOpen) continue;
     rows.push(...below.map((each) => rowOf(each)));
     if (list.state !== "read" || list.containers.length === 0) rows.push({ kind: "list", parent: path, list });
-    else total += list.notNamed;
   }
-  total += rows.filter(({ kind }) => kind === "container").length;
-  return { rows: rows.slice(0, CONTAINER_ROWS_MAX), total, unread, unreadable };
+  const total = rows.filter(({ kind }) => kind === "container").length;
+  return { rows: rows.slice(0, CONTAINER_ROWS_MAX), total, notListed, unread, unreadable };
 }

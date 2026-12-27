@@ -241,6 +241,7 @@ describe("the agent panel's module boundary", () => {
     "container-lists.ts",
     "container-rows.ts",
     "ContainerChooser.tsx",
+    "composing-key.ts",
     "touch-keyboard.ts",
     "conversation-memory.ts",
     "conversation-store.ts",

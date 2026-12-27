@@ -416,6 +416,8 @@ export interface ChooserWords {
   readonly chosen: (count: number) => string;
   readonly shown: (drawn: number, total: number) => string;
   readonly full: (most: number) => string;
+  /** Of those the answer had no room to name. */
+  readonly notListed: (count: number) => string;
   readonly lookIn: (count: number) => string;
   readonly lookingIn: (count: number) => string;
   readonly unreadable: (count: number) => string;
@@ -440,6 +442,10 @@ export function chooserWords(levels: readonly LevelWords[]): ChooserWords {
     holds: (count) => counted(count, deepest, deepestPlural),
     chosen: (count) => `${figure(count)} chosen`,
     shown: (drawn, total) => `${figure(drawn)} of ${figure(total)} are shown. Search to find the others.`,
+    notListed: (count) =>
+      count === 1
+        ? "1 more was not listed, so a search does not find it."
+        : `${figure(count)} more were not listed, so a search does not find them.`,
     full: (most) => `You can choose at most ${figure(most)}.`,
     lookIn: (count) => `Look in ${counted(count, `more ${upper}`, `more ${upperPlural}`)}`,
     lookingIn: (count) => `Looking in ${counted(count, `more ${upper}`, `more ${upperPlural}`)}.`,
@@ -455,17 +461,10 @@ export function containerHolds(counts: AgentContainerCounts): string | null {
   return known.length === 0 ? null : (some.length === 0 ? known.slice(0, 1) : some).map(kindCount).join(", ");
 }
 
-/** The line that says why some rows have no number, or none where each has one. `refused` ended the counting. */
-export function uncounted(
-  counts: readonly AgentContainerCounts[],
-  refused: { readonly sentence: string | null } | null,
-): readonly string[] {
-  const without = counts.filter((each) => containerHolds(each) === null);
-  if (without.length === 0 && refused === null) return [];
-  const failure = without.flatMap((each) => ("failure" in each ? [each.failure] : [])).at(0);
-  const reason = failure ?? refused?.sentence ?? null;
-  return [reason === null ? "Some were not counted." : `Some were not counted: ${reason}`];
-}
+/** Whether a number is missing. One without a kind has nothing to count. */
+export const isUncounted = (counts: AgentContainerCounts): boolean =>
+  "failure" in counts || counts.kinds.some(({ count }) => count === undefined);
+export const SOME_UNCOUNTED = "Some were not counted.";
 
 export const replaced = (tab: string): string => `Replaced in ${tab}. Undo brings the old text back.`;
 export const alreadyThere = (tab: string): string => `${tab} already has this text.`;

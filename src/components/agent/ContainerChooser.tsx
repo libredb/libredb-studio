@@ -15,13 +15,16 @@ import {
   type ChooserWords,
   chooserWords,
   containerHolds,
+  isUncounted,
   lockedWhileAnswered,
   NAMES,
   nameTheModelWrote,
-  uncounted,
+  onlyIn,
+  SOME_UNCOUNTED,
 } from "./copy";
 import { ACTIONS } from "./failure-copy";
 import { Quoted } from "./Notice";
+import { isComposing } from "./composing-key";
 import { onTouchKeyboard } from "./touch-keyboard";
 
 /** What the next questions are asked about, beside the permission menu, and the dialog that changes it. */
@@ -112,6 +115,7 @@ function Chooser({
   readonly onChoose: (choice: ContainerChoice) => void;
   readonly onDone: () => void;
 }) {
+  const field = useRef<HTMLInputElement>(null);
   const [first] = useState(choice);
   const [lists] = useState(() => new ContainerLists(reads, first));
   const read = useSyncExternalStore(lists.subscribe, lists.snapshot);
@@ -121,7 +125,7 @@ function Chooser({
 
   const depth = containers.levels.length;
   const words = useMemo(() => chooserWords(containers.levels), [containers]);
-  const { rows, total, unread, unreadable } = useMemo(
+  const { rows, total, notListed, unread, unreadable } = useMemo(
     () => containerRows({ read, depth, first, search, pressed }),
     [read, depth, first, search, pressed],
   );
@@ -137,15 +141,21 @@ function Chooser({
   const look = (): void => {
     if (isSearching) void lists.look(unread);
   };
+  // The pressed button goes away with what it asked for, and would take the focus with it.
+  const toField = (): void => field.current?.focus();
+  const counts = drawn.flatMap(({ path }) => read.counts.get(pathKey(path)) ?? []);
+  const uncounted = counts.filter(isUncounted);
+  const reason =
+    uncounted.flatMap((each) => ("failure" in each ? [each.failure] : [])).at(0) ??
+    read.countsRefused?.sentence ??
+    null;
   const says = [
     ...(isFull ? [words.full(AGENT_CHOSEN_CONTAINERS_MAX)] : []),
     ...(total > drawn.length ? [words.shown(drawn.length, total)] : []),
+    ...(notListed > 0 ? [words.notListed(notListed)] : []),
     ...(read.looking > 0 ? [words.lookingIn(read.looking)] : []),
     ...(isSearching && unreadable > 0 ? [words.unreadable(unreadable)] : []),
-    ...uncounted(
-      drawn.flatMap(({ path }) => read.counts.get(pathKey(path)) ?? []),
-      read.countsRefused,
-    ),
+    ...(uncounted.length > 0 || read.countsRefused !== null ? [SOME_UNCOUNTED] : []),
   ];
 
   return (
@@ -155,6 +165,7 @@ function Chooser({
         <DialogDescription className="text-xs">{words.about}</DialogDescription>
       </DialogHeader>
       <Input
+        ref={field}
         type="text"
         value={search}
         aria-label={words.search}
@@ -165,7 +176,7 @@ function Chooser({
           setPressed(new Map());
         }}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && !event.nativeEvent.isComposing) look();
+          if (event.key === "Enter" && !isComposing(event)) look();
         }}
       />
       <ul
@@ -180,7 +191,15 @@ function Chooser({
           onPress={() => onChoose(null)}
         />
         {read.top.state !== "read" ? (
-          <Unlisted list={read.top} words={words} level={0} onCheckAgain={() => void lists.readTop()} />
+          <Unlisted
+            list={read.top}
+            words={words}
+            level={0}
+            onCheckAgain={() => {
+              toField();
+              void lists.readTop();
+            }}
+          />
         ) : (
           rows.length === 0 && (
             <Unlisted list={read.top} words={words} level={0} says={isSearching ? words.noMatch : undefined} />
@@ -193,7 +212,10 @@ function Chooser({
               list={row.list}
               words={words}
               level={1}
-              onCheckAgain={() => void lists.readBelow([row.parent])}
+              onCheckAgain={() => {
+                toField();
+                void lists.readBelow([row.parent]);
+              }}
             />
           ) : (
             <ContainerLine
@@ -219,6 +241,7 @@ function Chooser({
             {sentence}
           </span>
         ))}
+        {reason !== null && <Quoted>{reason}</Quoted>}
       </output>
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-xs text-fg-secondary" title={label}>
@@ -226,7 +249,16 @@ function Chooser({
         </span>
         <span className="flex shrink-0 gap-2">
           {isSearching && read.looking === 0 && unread.length > 0 && (
-            <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={look}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2.5 text-xs"
+              onClick={() => {
+                toField();
+                look();
+              }}
+            >
               {words.lookIn(unread.length)}
             </Button>
           )}
@@ -287,6 +319,10 @@ function ContainerLine({
   return (
     <Row
       name={name}
+      // Two databases can hold schemas of one name, and the list tells a screen reader nothing of what is above.
+      spokenName={
+        isGone || path.length === 1 ? undefined : onlyIn(name, nameTheModelWrote(objectPathLabel(path.slice(0, -1))))
+      }
       notes={notes}
       isTicked={isTicked || covered}
       isLocked={covered || !hasRoom || (isGone && !isTicked)}
@@ -317,6 +353,7 @@ function ContainerLine({
 
 function Row({
   name,
+  spokenName,
   notes = "",
   isTicked,
   isLocked,
@@ -326,6 +363,8 @@ function Row({
   opener,
 }: {
   readonly name: string;
+  /** Where the drawn name alone does not say which one it is. */
+  readonly spokenName?: string;
   readonly notes?: string;
   readonly isTicked: boolean;
   /** It cannot be changed now. Not `disabled`, which would drop the focus of the person who just pressed it. */
@@ -344,6 +383,7 @@ function Row({
         id={id}
         checked={isTicked}
         aria-disabled={isLocked}
+        aria-label={spokenName}
         aria-describedby={notes === "" ? undefined : beside}
         className={isDimmed ? "cursor-not-allowed opacity-50" : undefined}
         onCheckedChange={() => {

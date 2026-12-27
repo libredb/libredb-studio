@@ -503,7 +503,7 @@ function LineButton({ label, onPress }: { readonly label: string; readonly onPre
       type="button"
       variant="outline"
       size="sm"
-      className="h-auto min-h-7 max-w-full whitespace-normal px-2.5 text-xs"
+      className="h-auto min-h-7 min-w-0 max-w-full whitespace-normal px-2.5 text-xs [overflow-wrap:anywhere]"
       onClick={onPress}
     >
       {label}
