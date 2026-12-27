@@ -108,13 +108,31 @@ interface WordCounts {
   readonly counts: ReadonlyMap<string, number>;
 }
 
-function countWords(texts: readonly string[]): WordCounts {
+/** `splitWords` that splits each text once: most column names of a schema stand in many of its tables. */
+function splitOnce(): typeof splitWords {
+  const known = new Map<string, readonly string[]>();
+  return (text) => {
+    const held = known.get(text);
+    if (held !== undefined) return held;
+    const words = splitWords(text);
+    known.set(text, words);
+    return words;
+  };
+}
+
+/** How many words the texts have, and how often each of the `asked` ones is among them: no score reads another word. */
+function countWords(
+  texts: readonly string[],
+  asked: ReadonlyMap<string, number>,
+  split: typeof splitWords,
+): WordCounts {
   const counts = new Map<string, number>();
   let length = 0;
   for (const text of texts) {
-    for (const word of splitWords(text)) {
-      counts.set(word, (counts.get(word) ?? 0) + 1);
-      length += 1;
+    const words = split(text);
+    length += words.length;
+    for (const word of words) {
+      if (asked.has(word)) counts.set(word, (counts.get(word) ?? 0) + 1);
     }
   }
   return { length, counts };
@@ -123,7 +141,7 @@ function countWords(texts: readonly string[]): WordCounts {
 /** The own name of a table, without its container. */
 const ownName = (table: AgentInventoryObject): string => addressSegments(table).at(-1)!;
 
-/** One table with everything about it that no question changes. */
+/** One table with what its score is made of. */
 interface Entry {
   readonly table: AgentInventoryObject;
   readonly name: WordCounts;
@@ -148,11 +166,16 @@ function keysTo(pairs: ReadonlyMap<string, ReadonlySet<string>>): number {
   return Math.round(Math.max(...counts.values()));
 }
 
-function entriesOf(inventory: AgentInventory, names: TableNames): readonly Entry[] {
+function entriesOf(inventory: AgentInventory, names: TableNames, asked: ReadonlyMap<string, number>): readonly Entry[] {
+  const split = splitOnce();
   const entries = inventory.objects.map((table) => ({
     table,
-    name: countWords([ownName(table)]),
-    columns: countWords(table.columns.map((column) => column.name)),
+    name: countWords([ownName(table)], asked, split),
+    columns: countWords(
+      table.columns.map((column) => column.name),
+      asked,
+      split,
+    ),
     neighbours: new Set<Entry>(),
     references: 0,
   }));
@@ -265,8 +288,9 @@ export function rankTables(
   forced: readonly string[] = [],
 ): RankedTables {
   const names = tableNames(inventory);
-  const entries = entriesOf(inventory, names);
-  const own = wordScores(entries, questionWords(question));
+  const words = questionWords(question);
+  const entries = entriesOf(inventory, names, words);
+  const own = wordScores(entries, words);
   const compare = byScore(linkedScores(entries, own));
 
   const { texts, tables } = question.attached ?? { texts: [], tables: [] };
