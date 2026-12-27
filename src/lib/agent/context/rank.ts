@@ -344,7 +344,10 @@ interface NamedContainers {
   readonly factors: ReadonlyMap<Entry, number>;
   /** The question without the names of containers, and without marks. */
   readonly rest: string;
-  /** The words of this question and of the one before that stand outside the names of containers. */
+  /**
+   * The words that stand outside the names of containers: of this question, and of the one before where this one names no
+   * container itself.
+   */
   readonly others: readonly string[];
 }
 
@@ -354,7 +357,8 @@ interface NamedContainers {
  * A name written as one word can be meant as the word. So it counts only where the question is ranked by that word, and
  * more tables stand in containers of that name than hold the word themselves. Otherwise a small container called
  * `product` would pass the tables about products in every question about them. A name written as several words needs one
- * that the question is ranked by, so "a date in it" does not name `init`.
+ * that the question is ranked by, so "a date in it" does not name `init`. One without any word, such as `s_1`, counts
+ * wherever it is written.
  *
  * A level that every table shares tells none of them from another, so it raises no score.
  */
@@ -410,7 +414,9 @@ function namedContainers(
   };
   const previous = read(question.previous ?? "", PREVIOUS_QUESTION_WEIGHT);
   const rest = read(question.text, 1);
-  const others = [...questionWords({ ...question, previous, text: rest }).keys()];
+  // A question that names a container itself asks about that one, whatever the question before it was about.
+  const namesOne = [...weights.values()].includes(1);
+  const others = [...questionWords({ ...question, previous: namesOne ? undefined : previous, text: rest }).keys()];
 
   const factors = new Map<Entry, number>();
   const isShared = (level: number): boolean => every.every(({ path }) => path[level] === every[0].path[level]);

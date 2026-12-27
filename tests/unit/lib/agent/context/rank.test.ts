@@ -430,6 +430,15 @@ describe("a container the question names", () => {
     ]);
   });
 
+  test("a question that names a container asks about it, whatever the one before matched", () => {
+    const schema = snapshotOf([
+      ...placedIn(smallSchema("tickets; id int", "accounts; id int", "leads; up int > accounts.id"), "crm"),
+      ...placedIn(smallSchema("items; id int", "parts; id int"), "erp"),
+    ]);
+    const ranked = rankTables(schema, { text: "What is in erp?", previous: "the open tickets" });
+    expect(ranked.tables.slice(0, 2).map(({ name }) => name)).toEqual(["erp.items", "erp.parts"]);
+  });
+
   describe("by numbers", () => {
     /** A table that as many others refer to: its score is 0.6 times the logarithm of one more than that. */
     const referred = (container: string, count: number) =>
@@ -473,6 +482,21 @@ describe("a container the question names", () => {
       // Twice the score of the parts would pass the notes.
       expect(elsewhere("each invoice")).toEqual(["crm.invoice_notes", "crm.parts"]);
       expect(elsewhere("each invoice in erp")).toEqual(["crm.invoice_notes", "crm.parts"]);
+    });
+
+    test("two named levels multiply", () => {
+      const hubs = (count: number, ...container: string[]) =>
+        placedIn(
+          smallSchema("hub; id int", ...Array.from({ length: count }, (_, at) => `p${at}; up int > hub.id`)),
+          ...container,
+        );
+      const schema = snapshotOf([
+        ...hubs(4, "Sales", "erp"),
+        ...hubs(23, "Sales", "legacy"),
+        ...placedIn(smallSchema("audits; id int"), "Other", "ods"),
+      ]);
+      // ln 24 is 1.97 times ln 5: a factor of 4 against 2 keeps Sales.erp first, 3 against 2 does not.
+      expect(order(schema, "each audit in Sales erp").find((name) => name.endsWith(".hub"))).toBe("Sales.erp.hub");
     });
   });
 

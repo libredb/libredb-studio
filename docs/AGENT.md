@@ -192,8 +192,9 @@ Otherwise it sees:
 
 The closest tables are found by comparing the words of the question with the names of tables and columns, and then by following foreign keys (`src/lib/agent/context/rank.ts`).
 Where the question writes the name of the schema or the database a table is in, the table counts twice, and four times where it writes both.
+The name of a schema or database that holds every table changes nothing.
 A name of a single word counts only where that schema has more tables than carry the word themselves, so a schema called `product` does not take over every question about products.
-If the question holds nothing else that matches a table, the tables of the schema it names are the ones chosen.
+If the question holds nothing else that matches a table, the tables of the schema it names are the ones chosen, whatever the question before it was about.
 The question before it in the conversation counts half.
 Words are compared by their spelling and not translated, so a question in another language than the names finds less.
 
@@ -212,7 +213,7 @@ With **Can read data** the model can look up the rest, wherever the schema holds
 
 | Tool | What it answers |
 | --- | --- |
-| `search_schema` | Up to 20 tables that match the given words, the best match first, with the names of their columns. Where the schema inventory has several schemas, the name of one counts too, and alone it finds the tables in it. |
+| `search_schema` | Up to 20 tables that match the given words, the best match first, with the names of their columns. Where the schema inventory has several schemas, the name of one counts too, and alone it finds the tables in it, unless as many tables carry that word themselves. |
 | `describe_tables` | Up to 20 tables by name, with columns, keys and indexes, and the values of columns where the schema may show them, or the nearest names where one does not exist. |
 
 Both read the schema Studio already holds, so they send nothing to the database and spend no statement.
