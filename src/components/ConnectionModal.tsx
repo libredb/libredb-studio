@@ -52,15 +52,12 @@ import { motion, AnimatePresence } from "framer-motion";
 import { CONNECTION_FORM_DEFAULTS, type ConnectionForm, useConnectionForm } from "@/hooks/use-connection-form";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { ConnectionEnginePicker, type ConnectionEnginePickerHandle } from "@/components/ConnectionEnginePicker";
 import { WireCompatibilityHint } from "@/components/WireCompatibilityHint";
 import { ConnectionImportPanel } from "@/components/ConnectionImportPanel";
 import type { ServerImportAnswer } from "@/lib/connection-import";
 import type { ServerPasteAnswer } from "@/lib/connection-string-parser";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
-import type { EngineLocation } from "@libredb/provider-sdk/manifest";
-
-/** The heading of each location's group in the engine picker, where its declaration places an engine. */
-const LOCATION_HEADINGS: Readonly<Record<EngineLocation, string>> = { external: "External", embedded: "Embedded" };
 
 /**
  * What each SSL mode actually does, in the panel where it is chosen.
@@ -156,8 +153,8 @@ export interface ConnectionModalProps {
 export interface StudioConnectionModalProps extends ConnectionModalProps {
   /**
    * The AI access panel the standalone app draws for the chosen engine, handed the form and the connection being
-   * edited: drawn after the SSL / TLS and SSH panels, for every engine. Only the app's shell
-   * (src/components/studio/StudioOverlays.tsx) passes one.
+   * edited: drawn last, after the connection's settings (query timeout, no-scan, read-only), for every engine. Only the
+   * app's shell (src/components/studio/StudioOverlays.tsx) passes one.
    */
   aiAccessPanel?: (form: ConnectionForm, editConnection: DatabaseConnection | null) => ReactNode;
 }
@@ -192,12 +189,6 @@ export function ConnectionModal({
     host,
     setHost,
     setPort,
-    queryTimeout,
-    setQueryTimeout,
-    skipObjectScan,
-    setSkipObjectScan,
-    readOnly,
-    setReadOnly,
     connectionString,
     connectionMode,
     environment,
@@ -222,7 +213,6 @@ export function ConnectionModal({
     // Derived data
     dbTypes,
     pasteFormats,
-    readOnlyControl,
     editRefusal,
   } = form;
 
@@ -236,17 +226,39 @@ export function ConnectionModal({
   /** The answer panel, so the press that produced it can bring it on screen (below). */
   const testResultRef = useRef<HTMLDivElement | null>(null);
 
+  /** The engine picker, which Escape reaches before the dialog closes. */
+  const pickerRef = useRef<ConnectionEnginePickerHandle | null>(null);
+
+  /** Turns the form to `chosen`, an engine other than the one it holds, picked in the engine picker. */
+  const chooseEngine = (chosen: string) => {
+    // The chosen engine's form, from its entry in the page's catalog, for every served engine.
+    const cfg = engineConnectionForm(engineCatalog, chosen);
+    setType(chosen);
+    if (cfg.defaultPort) setPort(cfg.defaultPort);
+    /*
+     * `localhost` IS NOT AN ENDPOINT URL, and this box held it. An engine whose whole
+     * address is one URL (its form lists no port) was offered the generic host
+     * default, so a reader who picked it, typed nothing
+     * and pressed Test Connection was refused for a value Studio put there. Measured
+     * in a browser: the box read `localhost` under the label "Endpoint URL", beside a
+     * placeholder showing `opc.tcp://plc.example.net:4840/`. Only the UNTOUCHED default
+     * is cleared, so nothing a reader typed is lost, and it comes back when they pick
+     * an engine that is addressed by host and port.
+     */
+    const addressIsOneUrl = !cfg.connectionFields.includes("port");
+    if (addressIsOneUrl && host === CONNECTION_FORM_DEFAULTS.host) setHost("");
+    if (!addressIsOneUrl && host === "") setHost(CONNECTION_FORM_DEFAULTS.host);
+    setTestResult(null);
+  };
+
   /**
-   * The engine picker's groups: each run of one location in the order `dbTypes` lists the engines, which is the
-   * external engines and then the embedded ones. A location no served engine
-   * has draws no group.
+   * Escape clears a search typed in the engine picker, else closes a list Change opened, else closes the dialog.
+   * Asked here, on the shell's own prop: Radix listens on the document in the capture phase, so a key handler inside the
+   * picker would run after the dialog closed.
    */
-  const pickerGroups: { location: EngineLocation; engines: (typeof dbTypes)[number][] }[] = [];
-  for (const engine of dbTypes) {
-    const last = pickerGroups.at(-1);
-    if (last?.location === engine.location) last.engines.push(engine);
-    else pickerGroups.push({ location: engine.location, engines: [engine] });
-  }
+  const undoInPickerFirst = (event: KeyboardEvent) => {
+    if (pickerRef.current?.escape(event.target)) event.preventDefault();
+  };
 
   const formContent = (
     <>
@@ -349,86 +361,6 @@ export function ConnectionModal({
             />
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="queryTimeout" className="text-xs font-medium text-fg-muted">
-              Query Timeout (ms)
-            </Label>
-            <Input
-              id="queryTimeout"
-              type="number"
-              min={1}
-              max={2147483647}
-              step={1}
-              value={queryTimeout}
-              onChange={(e) => setQueryTimeout(e.target.value)}
-              placeholder="60000"
-              aria-describedby="queryTimeout-hint"
-              className="h-10 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs"
-            />
-            <p id="queryTimeout-hint" className="text-xs text-fg-muted">
-              Leave blank to use the default of 60 seconds.
-            </p>
-          </div>
-
-          {/*
-            The no-scan escape hatch (#765). Beside the timeout rather than behind the
-            Advanced accordion, and not gated on the engine: every engine has a catalog,
-            and the connection that holds tens of thousands of objects is the one that
-            knows it does.
-          */}
-          <div className="space-y-2">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                id="skipObjectScan"
-                type="checkbox"
-                checked={skipObjectScan}
-                onChange={(e) => setSkipObjectScan(e.target.checked)}
-                aria-describedby="skipObjectScan-hint"
-                className="rounded border-edge bg-panel"
-              />
-              <span className="text-xs font-medium text-fg-muted">Do not read the object list on connect</span>
-            </label>
-            <p id="skipObjectScan-hint" className="text-xs text-fg-muted">
-              The editor still works. The object panel offers a load action instead.
-            </p>
-          </div>
-
-          {/*
-            The read-only mode (#1089), drawn as the form's `readOnlyControl` names it: a box where every write path
-            of the engine is gated, and never on a copy of a seed, whose mode the server re-resolves from the
-            operator's file; a fixed label where Studio has no write path, since there is nothing to choose; nothing
-            where a path is open. Beside the no-scan choice, because it too is about what this connection does rather
-            than how it is reached.
-          */}
-          {readOnlyControl === "toggle" && (
-            <div className="space-y-2">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  id="readOnly"
-                  type="checkbox"
-                  checked={readOnly}
-                  onChange={(e) => setReadOnly(e.target.checked)}
-                  aria-describedby="readOnly-hint"
-                  className="rounded border-edge bg-panel"
-                />
-                <span className="text-xs font-medium text-fg-muted">Read-only</span>
-              </label>
-              <p id="readOnly-hint" className="text-xs text-fg-muted">
-                {READ_ONLY_TOGGLE_HINT}
-              </p>
-            </div>
-          )}
-          {readOnlyControl === "fixed" && (
-            <fieldset aria-labelledby="readOnly-label" aria-describedby="readOnly-hint" className="space-y-2">
-              <p id="readOnly-label" className="text-xs font-medium text-fg-muted">
-                Read-only
-              </p>
-              <p id="readOnly-hint" className="text-xs text-fg-muted">
-                {READ_ONLY_FIXED_HINT}
-              </p>
-            </fieldset>
-          )}
-
           {/* Environment Selector */}
           <div className="space-y-2">
             <Label className="text-xs font-medium text-fg-muted">Environment</Label>
@@ -451,79 +383,14 @@ export function ConnectionModal({
             </div>
           </div>
 
-          {/* DB Type Selector */}
-          {/*
-            The engine picker: the engines the page's catalog serves, grouped
-            by location, with a prompt while a new connection names no engine. Everything that reads the engine waits
-            for the choice (`ChosenEngineForm`, below).
-          */}
-          <div data-testid="connection-engine-picker" className="space-y-3">
-            {type === null && (
-              <p id="engine-prompt" className="text-xs text-fg-muted">
-                Choose the engine this connection is for.
-              </p>
-            )}
-            {pickerGroups.map((group) => (
-              <fieldset key={group.location} aria-labelledby={`engine-group-${group.location}`} className="space-y-2">
-                <p id={`engine-group-${group.location}`} className="text-xs font-medium text-fg-muted">
-                  {LOCATION_HEADINGS[group.location]}
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                  {group.engines.map((db) => (
-                    <button
-                      key={db.value}
-                      onClick={() => {
-                        // The chosen engine's form, from its entry in the page's catalog, for every served engine.
-                        const chosen = db.value;
-                        const cfg = engineConnectionForm(engineCatalog, chosen);
-                        setType(chosen);
-                        if (cfg.defaultPort) setPort(cfg.defaultPort);
-                        /*
-                         * `localhost` IS NOT AN ENDPOINT URL, and this box held it. An engine whose whole
-                         * address is one URL (its form lists no port) was offered the generic host
-                         * default, so a reader who picked it, typed nothing
-                         * and pressed Test Connection was refused for a value Studio put there. Measured
-                         * in a browser: the box read `localhost` under the label "Endpoint URL", beside a
-                         * placeholder showing `opc.tcp://plc.example.net:4840/`. Only the UNTOUCHED default
-                         * is cleared, so nothing a reader typed is lost, and it comes back when they pick
-                         * an engine that is addressed by host and port.
-                         */
-                        const addressIsOneUrl = !cfg.connectionFields.includes("port");
-                        if (addressIsOneUrl && host === CONNECTION_FORM_DEFAULTS.host) setHost("");
-                        if (!addressIsOneUrl && host === "") setHost(CONNECTION_FORM_DEFAULTS.host);
-                        setTestResult(null);
-                      }}
-                      disabled={isEditMode}
-                      /*
-                       * WHICH ENGINE IS CHOSEN IS SAID, not only drawn. The chosen card is a tint and a
-                       * glow and nothing else, so a screen reader was told the grid holds 33 buttons and
-                       * nothing about which one is active - found by reading the accessibility tree of the
-                       * dialog.
-                       */
-                      aria-pressed={type === db.value}
-                      className={cn(
-                        "flex flex-col items-center justify-center p-3 md:p-4 rounded-xl border transition-all duration-200 gap-2 group",
-                        type === db.value
-                          ? "bg-brand-solid/10 border-brand-tint/50 shadow-[0_0_20px_rgba(59,130,246,0.1)]"
-                          : "bg-panel border-hairline hover:border-hairline-strong hover:bg-raised",
-                        isEditMode && type !== db.value && "opacity-30 cursor-not-allowed",
-                      )}
-                    >
-                      <db.icon
-                        className={cn(
-                          "w-6 h-6 mb-1 transition-transform group-hover:scale-110",
-                          type === db.value ? db.color : "text-fg-subtle",
-                        )}
-                      />
-                      <span className={cn("text-xs font-medium", type === db.value ? "text-fg" : "text-fg-muted")}>
-                        {db.label}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-            ))}
-          </div>
+          {/* The engine's fields and the connection's settings wait for the choice (`ChosenEngineForm`, below). */}
+          <ConnectionEnginePicker
+            ref={pickerRef}
+            engines={dbTypes}
+            type={type}
+            locked={isEditMode}
+            onChoose={chooseEngine}
+          />
 
           {type !== null && (
             <ChosenEngineForm type={type} form={form} aiAccess={aiAccessPanel?.(form, editConnection ?? null)} />
@@ -699,7 +566,10 @@ export function ConnectionModal({
           if (!open) onClose();
         }}
       >
-        <DrawerContent className="max-h-[95dvh] bg-surface border-hairline text-fg p-0 flex flex-col">
+        <DrawerContent
+          className="max-h-[95dvh] bg-surface border-hairline text-fg p-0 flex flex-col"
+          onEscapeKeyDown={undoInPickerFirst}
+        >
           <DrawerHeader className="sr-only">
             <DrawerTitle>{isEditMode ? "Edit Connection" : "New Connection"}</DrawerTitle>
             <DrawerDescription>{description}</DrawerDescription>
@@ -715,6 +585,7 @@ export function ConnectionModal({
       <DialogContent
         className="sm:max-w-[500px] lg:max-w-[540px] max-h-[90vh] bg-surface border-hairline text-fg p-0 overflow-hidden shadow-2xl flex flex-col"
         showCloseButton={false}
+        onEscapeKeyDown={undoInPickerFirst}
       >
         <DialogTitle className="sr-only">{isEditMode ? "Edit Connection" : "New Connection"}</DialogTitle>
         <DialogDescription className="sr-only">{description}</DialogDescription>
@@ -725,10 +596,12 @@ export function ConnectionModal({
 }
 
 /**
- * Everything of the connection dialog that reads the chosen engine: the wire-compatibility hint, the import panel, the
- * address and field body, Advanced, the SSL / TLS and SSH panels, and the AI access panel a shell hands in. Drawn only once an engine is chosen, since a new
- * connection names none until the person chooses one; the dialog's footer
- * draws Test Connection and Establish Connection under the same condition.
+ * Everything the connection dialog draws under the chosen engine: the wire-compatibility hint, the import panel, the
+ * address and field body, Advanced, the SSL / TLS and SSH panels, the connection's settings (query timeout, no-scan,
+ * read-only) and the AI access panel a shell hands in. The settings are the connection's, not the engine's, and stand
+ * after its fields so that they do not push the address and the login down. Drawn only once an engine is chosen, since
+ * a new connection names none until the person chooses one; the dialog's footer draws Test Connection and Establish
+ * Connection under the same condition.
  */
 function ChosenEngineForm({
   type,
@@ -791,6 +664,13 @@ function ChosenEngineForm({
     setSSHPrivateKey,
     sshPassphrase,
     setSSHPassphrase,
+    queryTimeout,
+    setQueryTimeout,
+    skipObjectScan,
+    setSkipObjectScan,
+    readOnly,
+    setReadOnly,
+    readOnlyControl,
     applyImported,
     readImportOnServer,
     credentialWarning,
@@ -862,8 +742,11 @@ function ChosenEngineForm({
 
   return (
     <>
-      {/* Wire-compatible engines served by the selected driver (#424) */}
-      <WireCompatibilityHint type={type} />
+      {/*
+            Wire-compatible engines served by the selected driver (#424). Keyed by the type, so another engine's notes
+            start closed, and with a prefix, since the import panel beside it is keyed by the type alone.
+          */}
+      <WireCompatibilityHint key={`wire-compat-${type}`} type={type} />
 
       {/*
             The import the selected engine declares, read from its entry rather than an isX branch, and only for a
@@ -1408,6 +1291,86 @@ function ChosenEngineForm({
             </>
           )}
         </div>
+      )}
+
+      <div className="space-y-2">
+        <Label htmlFor="queryTimeout" className="text-xs font-medium text-fg-muted">
+          Query Timeout (ms)
+        </Label>
+        <Input
+          id="queryTimeout"
+          type="number"
+          min={1}
+          max={2147483647}
+          step={1}
+          value={queryTimeout}
+          onChange={(e) => setQueryTimeout(e.target.value)}
+          placeholder="60000"
+          aria-describedby="queryTimeout-hint"
+          className="h-10 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs"
+        />
+        <p id="queryTimeout-hint" className="text-xs text-fg-muted">
+          Leave blank to use the default of 60 seconds.
+        </p>
+      </div>
+
+      {/*
+        The no-scan escape hatch (#765). Beside the timeout rather than behind the
+        Advanced accordion, and not gated on the engine: every engine has a catalog,
+        and the connection that holds tens of thousands of objects is the one that
+        knows it does.
+      */}
+      <div className="space-y-2">
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            id="skipObjectScan"
+            type="checkbox"
+            checked={skipObjectScan}
+            onChange={(e) => setSkipObjectScan(e.target.checked)}
+            aria-describedby="skipObjectScan-hint"
+            className="rounded border-edge bg-panel"
+          />
+          <span className="text-xs font-medium text-fg-muted">Do not read the object list on connect</span>
+        </label>
+        <p id="skipObjectScan-hint" className="text-xs text-fg-muted">
+          The editor still works. The object panel offers a load action instead.
+        </p>
+      </div>
+
+      {/*
+        The read-only mode (#1089), drawn as the form's `readOnlyControl` names it: a box where every write path
+        of the engine is gated, and never on a copy of a seed, whose mode the server re-resolves from the
+        operator's file; a fixed label where Studio has no write path, since there is nothing to choose; nothing
+        where a path is open. Beside the no-scan choice, because it too is about what this connection does rather
+        than how it is reached.
+      */}
+      {readOnlyControl === "toggle" && (
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              id="readOnly"
+              type="checkbox"
+              checked={readOnly}
+              onChange={(e) => setReadOnly(e.target.checked)}
+              aria-describedby="readOnly-hint"
+              className="rounded border-edge bg-panel"
+            />
+            <span className="text-xs font-medium text-fg-muted">Read-only</span>
+          </label>
+          <p id="readOnly-hint" className="text-xs text-fg-muted">
+            {READ_ONLY_TOGGLE_HINT}
+          </p>
+        </div>
+      )}
+      {readOnlyControl === "fixed" && (
+        <fieldset aria-labelledby="readOnly-label" aria-describedby="readOnly-hint" className="space-y-2">
+          <p id="readOnly-label" className="text-xs font-medium text-fg-muted">
+            Read-only
+          </p>
+          <p id="readOnly-hint" className="text-xs text-fg-muted">
+            {READ_ONLY_FIXED_HINT}
+          </p>
+        </fieldset>
       )}
 
       {aiAccess}

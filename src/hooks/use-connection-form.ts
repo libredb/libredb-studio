@@ -1609,7 +1609,7 @@ export function useConnectionForm({
       if (newTarget) startNewTarget(parsed.type, parsedForm.defaultHost ?? host);
       if (parsed.host) setHost(parsed.host);
       // A parse with no port (an np:/lpc: server, #1211) still switched the type above, so
-      // the port is that type's default, as the type buttons in ConnectionModal set it,
+      // the port is that type's default, as `chooseEngine` in ConnectionModal sets it,
       // rather than the previous engine's.
       const port = parsed.port || parsedForm.defaultPort;
       if (port) setPort(port);
@@ -1794,15 +1794,16 @@ export function useConnectionForm({
 
   /**
    * The engine picker's entries: every engine the page's catalog serves, in the picker's order (`inPickerOrder`),
-   * each with its location, which the dialog groups by, and its presentation
+   * each with its location, which the dialog groups by, its presentation
    * (`enginePresentation`), a provider package's engine with the icon and colour its presentation declares, or the
-   * neutral icon and colour where it declares none.
+   * neutral icon and colour where it declares none, and the compatible products its package declares.
    */
   const dbTypes = useMemo(
     () =>
       inPickerOrder(engineCatalog.engines).map((engine) => {
         const { label, icon, color } = enginePresentation(engine);
-        return { value: engine.id, location: engine.client.location, label, icon, color };
+        const products: readonly string[] = engine.relatives.map(({ product }) => product);
+        return { value: engine.id, location: engine.client.location, label, icon, color, products };
       }),
     [engineCatalog],
   );

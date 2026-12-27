@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { bundledPackage } from "../scripts/bundled-set.mjs";
 import { expect, test } from "@playwright/test";
 import { READ_ONLY_FIXED_HINT } from "../src/lib/db-ui-config";
-import { openConnectionDialog } from "./helpers/connection-dialog";
+import { changeEngine, openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * What a user sees in the connection dialog when choosing Oxia (SB3-5.8), and the refusals Test Connection answers.
@@ -147,7 +147,7 @@ test.describe("Oxia in the connection dialog", () => {
 
   test("another engine draws no Data servers box", async ({ page }) => {
     const dialog = page.locator('[role="dialog"]');
-    await dialog.getByRole("button", { name: "PostgreSQL", exact: true }).click();
+    await changeEngine(page, "PostgreSQL");
     await expect(dialog.locator("#database")).toBeVisible();
     await expect(dialog.locator("#dataServers")).toHaveCount(0);
   });

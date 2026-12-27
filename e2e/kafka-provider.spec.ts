@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { test, expect } from "@playwright/test";
 import { READ_ONLY_FIXED_HINT } from "../src/lib/db-ui-config";
-import { openConnectionDialog } from "./helpers/connection-dialog";
+import { chosenEngineRow, openCompatibilityNotes, openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * Gate 2 and gate 5 for the Apache Kafka provider (#1088).
@@ -46,9 +46,14 @@ test.describe("Apache Kafka in the connection dialog", () => {
     const mark = option.locator('svg[viewBox="0 0 24 24"]');
     await expect(mark.locator("circle")).toHaveCount(5);
     await expect(mark.locator("path")).toHaveCount(4);
-    // Chosen, the option draws its declared identity colour.
+    // Chosen, the engine's row draws the same mark in its declared identity colour.
+    const drawn = await mark.innerHTML();
     await option.click();
-    await expect(mark).toHaveClass(/(^|\s)text-hue-green(\s|$)/);
+    const chosen = chosenEngineRow(page);
+    await expect(chosen).toContainText("Apache Kafka");
+    const chosenMark = chosen.locator('svg[viewBox="0 0 24 24"]');
+    expect(await chosenMark.innerHTML()).toBe(drawn);
+    await expect(chosenMark).toHaveClass(/(^|\s)text-hue-green(\s|$)/);
   });
 
   test("selecting Apache Kafka prefills port 9092 and offers no connection string", async ({ page }) => {
@@ -66,8 +71,7 @@ test.describe("Apache Kafka in the connection dialog", () => {
     await dialog.getByRole("button", { name: "Apache Kafka", exact: true }).click();
 
     // The relative is the one Kafka's manifest declares, served from its record through the page's catalog.
-    const hint = dialog.getByTestId("wire-compat-hint");
-    await expect(hint).toBeVisible();
+    const hint = await openCompatibilityNotes(page);
     await expect(hint).toContainText("Redpanda");
     await expect(hint).toContainText("(tested on 26.2.2)");
     await expect(hint.getByTestId("wire-compat-notes-Redpanda").getByRole("listitem")).toHaveCount(4);

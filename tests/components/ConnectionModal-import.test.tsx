@@ -2,6 +2,7 @@ import "../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { changeEngine } from "../helpers/connection-dialog";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { MotionGlobalConfig } from "framer-motion";
 
@@ -59,7 +60,7 @@ describe("ConnectionModal: a declared connection import", () => {
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />, { catalog: importingCatalog() });
     choose("Acme Form");
     expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeTruthy();
-    choose(bareName());
+    changeEngine(bareName());
     expect(screen.queryByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeNull();
   });
 
@@ -73,8 +74,8 @@ describe("ConnectionModal: a declared connection import", () => {
     await waitFor(() => {
       expect((screen.getByTestId("connection-import-read") as HTMLButtonElement).disabled).toBe(false);
     });
-    choose(bareName());
-    choose("Acme Form");
+    changeEngine(bareName());
+    changeEngine("Acme Form");
     expect(screen.queryByTestId("connection-import-text")).toBeNull();
     expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID).textContent).toBe(IMPORT_LABEL);
   });
