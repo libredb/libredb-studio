@@ -122,14 +122,14 @@ const rejection = (work: Promise<unknown>): Promise<unknown> =>
   );
 
 describe("withOneShotSession", () => {
-  test("the session closes once and before its tunnel, whether use answers or throws", async () => {
+  test("the session closes once and before its tunnel, whether work answers or throws", async () => {
     const order = ["dial", "open", "close session", "close tunnel"];
     const answer = { rows: 1 };
     expect(await withOneShotSession(TUNNELLED, engine, {}, run(), async () => answer)).toBe(answer);
     expect(events).toEqual(order);
 
     events.length = 0;
-    const thrown = new Error("use failed");
+    const thrown = new Error("work failed");
     expect(await rejection(withOneShotSession(TUNNELLED, engine, {}, run(), () => Promise.reject(thrown)))).toBe(
       thrown,
     );
@@ -139,12 +139,12 @@ describe("withOneShotSession", () => {
   test("a run past the engine's budget rejects with its own sentence and closes a session that arrives late", async () => {
     const late = Promise.withResolvers<unknown>();
     answerOpen = () => late.promise;
-    const use = mock(async () => "used");
+    const work = mock(async () => "worked");
     const budget = packageConnectBudget(engine);
     // The run's deadline, the engine's connect budget, ends 50 ms from now.
     const now = Date.now() - budget + 50;
 
-    const error = await rejection(withOneShotSession(DIRECT, engine, {}, { ...run(), now }, use));
+    const error = await rejection(withOneShotSession(DIRECT, engine, {}, { ...run(), now }, work));
 
     expect(error).toBeInstanceOf(ConnectionError);
     expect((error as Error).message).toBe(`No answer within ${budget} ms.`);
@@ -152,14 +152,14 @@ describe("withOneShotSession", () => {
     late.resolve({ handle: {} });
     await closed.promise;
     expect(events).toEqual(["open", "close session"]);
-    expect(use).not.toHaveBeenCalled();
+    expect(work).not.toHaveBeenCalled();
   });
 
   test("a field rule refuses the connection before a tunnel or a session opens", async () => {
-    const use = mock(async () => "used");
+    const work = mock(async () => "worked");
     const noHost = { ...TUNNELLED, host: undefined } as unknown as EngineConnection;
 
-    const error = await rejection(withOneShotSession(noHost, engine, {}, run(), use));
+    const error = await rejection(withOneShotSession(noHost, engine, {}, run(), work));
 
     expect(error).toBeInstanceOf(DatabaseConfigError);
     expect([(error as DatabaseConfigError).message, (error as DatabaseConfigError).outcome]).toEqual([
@@ -167,7 +167,7 @@ describe("withOneShotSession", () => {
       "not-sent",
     ]);
     expect(events).toEqual([]);
-    expect(use).not.toHaveBeenCalled();
+    expect(work).not.toHaveBeenCalled();
   });
 
   test("the server level reaches the package's open only where the run states it", async () => {

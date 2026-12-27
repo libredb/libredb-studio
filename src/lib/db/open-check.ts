@@ -65,8 +65,8 @@
  * `grants.sshTunnel`, and the host file refusal follows `offers.hostFiles`. Every refusal `assertOpenable` throws is marked not-sent:
  * nothing was opened. So is every refusal `assertOpenableBeforeTunnel` throws, run before a package session's cache key
  * and tunnel by its two callers, `openPackageEntry` in ./factory and the session's `validate` in
- * src/lib/provider-host/session-backed-provider.ts. The step functions it exports run outside this module in Test
- * Connection's one-shot tunnel scope alone (`withEngineOneShotTunnel` in ./factory), ahead of its tunnel. They mark
+ * src/lib/provider-host/session-backed-provider.ts. The step functions it exports run outside this module in the
+ * one-shot tunnel scope alone (`withEngineOneShotTunnel` in ./factory), ahead of its tunnel. They mark
  * nothing themselves: `withEngineOneShotTunnel` marks the refusals it raises before its dial not-sent, as
  * `assertOpenable` does.
  *

@@ -47,7 +47,7 @@
  * `teardownContractSession` tears a session down under the teardown's deadlines: its close under a cleanup
  * context with the package's environment, waited for at most the close deadline, with no rollback step, since a contract
  * session holds no transaction the host reads. The provider factory (src/lib/db/factory.ts) tears its cached sessions
- * down with it, and Test Connection its one session.
+ * down with it, and a one-shot run (`withOneShotSession` in src/lib/api/one-shot-session.ts) its one session.
  *
  * The session (`ContractSession`) is the object the host core's calls take: frozen, each facet member present exactly
  * when its calls offer it, the agent reading (`agentReading`) among them, each calling the package's own function as a

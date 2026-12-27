@@ -8,13 +8,15 @@
  * What it answers is `OpenedPackageSession`: the package's connected session, with the package's declared environment
  * and the socket egress service its open was handed, which every later call is given. The open reads `within`, its
  * deadline and the signal that stops it, and its statement timeout, and refuses an open without either as a host
- * defect, before the package's `open` is called. The statement timeout a caller states (`EngineOpen.statementTimeoutMs`:
- * Test Connection's own, and the connection's on every other open) is handed to the package's open as its context's
- * `statementTimeoutMs`, by which the package bounds its connect's waits; Studio ends nothing at it. One that is no whole
- * number of milliseconds in the SDK's range (`isStatementTimeout`) is a host defect raised before the open is called.
+ * defect, before the package's `open` is called. The statement timeout a caller states
+ * (`EngineOpen.statementTimeoutMs`: a one-shot run's own, `ONE_SHOT_STATEMENT_TIMEOUT_MS` in
+ * src/lib/api/one-shot-session.ts, and the connection's on every other open) is handed to the package's open as its
+ * context's `statementTimeoutMs`, by which the package bounds its connect's waits; Studio ends nothing at it. One that
+ * is no whole number of milliseconds in the SDK's range (`isStatementTimeout`) is a host defect raised before the open
+ * is called.
  *
- * Nothing here wraps an error: the provider factory (src/lib/db/factory.ts) runs it inside `buildPhase` for Test
- * Connection's one open (`openEngineOnce`), and inside `connectPhase` for the cached opens
+ * Nothing here wraps an error: the provider factory (src/lib/db/factory.ts) runs it inside `buildPhase` for the
+ * one-shot open (`openEngineOnce`), and inside `connectPhase` for the cached opens
  * (`getOrCreateEditorSession` and its siblings), which mark its errors not-sent.
  */
 import {
@@ -41,8 +43,9 @@ export interface EngineOpen {
   readonly purpose: OpenPurpose;
   /**
    * The statement timeout the open's caller runs under, in whole milliseconds, handed to the package's open as its
-   * context's `statementTimeoutMs`, which every open of a package states: Test Connection's own, and the connection's
-   * query timeout or Studio's default on every other (`connectionStatementTimeout` in src/lib/db/statement-timeout.ts).
+   * context's `statementTimeoutMs`, which every open of a package states: a one-shot run's own
+   * (`ONE_SHOT_STATEMENT_TIMEOUT_MS` in src/lib/api/one-shot-session.ts), and the connection's query timeout or
+   * Studio's default on every other (`connectionStatementTimeout` in src/lib/db/statement-timeout.ts).
    * No deadline: the open still ends at `within`'s.
    */
   readonly statementTimeoutMs?: number;

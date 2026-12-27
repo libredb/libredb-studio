@@ -37,7 +37,7 @@ export class DatabaseError extends Error {
    * `TransactionLostError`, when the provider raising it says it found the held session ended before sending;
    * `connectPhase`, on what a provider's connect raised, the `ConnectionError` of an open a removal or a cache close overtook included (the
    * factory raises it inside the connect it runs there); `buildPhase`, which the factory's `openEngineOnce` runs around the one open function
-   * (src/lib/provider-host/open-engine.ts), on what opening Test Connection's one session raised; `withheldProviderError` in ./operations/provider-text, which copies `not-sent` onto the
+   * (src/lib/provider-host/open-engine.ts), on what a one-shot open raised; `withheldProviderError` in ./operations/provider-text, which copies `not-sent` onto the
    * error it answers in place of one; and the provider host's accessor (src/lib/provider-host/access.ts), through
    * `markNotSent`, on the class it builds for a console call the host refused before making it; and `withOneShotSession`
    * (src/lib/api/one-shot-session.ts), through `markNotSent`, on the refusal of a connection its engine's field rules refuse before anything is built; and `packageFailureAnswer`

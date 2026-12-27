@@ -261,8 +261,8 @@ export async function withOneShotTunnel<T>(
 }
 
 /**
- * `withOneShotTunnel`'s scope over `engine`, the record of `connection`'s engine as the server catalog serves it: Test
- * Connection's tunnel (`withOneShotSession` in src/lib/api/one-shot-session.ts)
+ * `withOneShotTunnel`'s scope over `engine`, the record of `connection`'s engine as the server catalog serves it: the
+ * tunnel of a one-shot run (`withOneShotSession` in src/lib/api/one-shot-session.ts)
  * for a record that offers one. A package's session, opened by `run` over the tunnelled copy, is handed the tunnel's
  * local end and its far end (`packageOpenContext` in src/lib/provider-host/open-context.ts), and is closed inside `run`
  * before this scope closes the tunnel. A failure to close the tunnel is logged through `scrub`, the caller's scrub of

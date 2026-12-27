@@ -97,10 +97,12 @@ function untilDeadline<T>(work: Promise<T>, deadline: AbortSignal, expired: () =
  * `work` is handed the session, the connection as it was opened, through its tunnel where it has one, and the run's
  * deadline. At that deadline the run rejects with a `ConnectionError` of `run.deadlineSentence`, whether or not `work`
  * has settled: a session the package answers after the stop is closed by the host core, and one `work` still reads is
- * closed, and then its tunnel, once `work` settles, so `work` ends its own waits at the signal. The session is closed
- * under a cleanup context, waited for at most the teardown's close deadline (`teardownContractSession` in
- * src/lib/provider-host/core/contract-session.ts), a close that fails or is cut logged as `run.closeWarning` by kind and
- * code and never changing the answer.
+ * closed, and then its tunnel, once `work` settles, so `work` ends its own waits at the signal. `work` sends no
+ * statement of a person's: on a single-writer file the session opens under the posture of the session that holds the
+ * file, whatever the caller's, so such a statement could reach what the caller's own posture denies. The session is
+ * closed under a cleanup context, waited for at most the teardown's close deadline (`teardownContractSession` in
+ * src/lib/provider-host/core/contract-session.ts), a close that fails or is cut logged as `run.closeWarning` by kind
+ * and code and never changing the answer.
  *
  * @throws {DatabaseConfigError} When a field rule or an open check refuses the connection.
  * @throws {ConnectionError} When the open failed or the deadline ended the run.

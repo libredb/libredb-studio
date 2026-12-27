@@ -84,7 +84,7 @@
  *   (`getOrCreateReadOnlyStatementSession` in src/lib/db/factory.ts); `readOnly` alone where the caller
  *   asks for `readOnly` without `sendsStatements`, the factory's read-only metadata session
  *   (`getOrCreateReadOnlyMetadataSession`); and neither otherwise: the editor's, the metadata session's
- *   and Test Connection's; the caller's file-access posture as a definite boolean; the write refusal (`refuseWrites`)
+ *   and a one-shot run's; the caller's file-access posture as a definite boolean; the write refusal (`refuseWrites`)
  *   exactly where the connection's own read-only switch is on (`readOnly: true`, a seed's or the dialog's), whatever
  *   the session, since an engine whose grants reach no write keeps that mode and its package reads it (a package's
  *   read-only seed stage refuses a seed whose key resolved to nothing), while a read-only statement session's
@@ -98,10 +98,11 @@
  *   directory Studio was started from, which every later call of the session gets too, beside `socketEgress`.
  * - `studioVersion`: Studio's version, read when the context is built, where the build reports one (`callStudioVersion`
  *   in src/lib/app-version.ts), and no key where it reports none, as every later call's context carries it.
- * - `statementTimeoutMs`: the statement timeout the open's caller states (`PackageOpenRequest.statementTimeoutMs`): Test
- *   Connection's own, and on every other Studio open the connection's query timeout or Studio's default
- *   (`connectionStatementTimeout` in src/lib/db/statement-timeout.ts); no key where a request states none, which
- *   `openEngine` refuses as a host defect. It is no deadline, and the package bounds its connect's waits by it.
+ * - `statementTimeoutMs`: the statement timeout the open's caller states (`PackageOpenRequest.statementTimeoutMs`): a
+ *   one-shot run's own (`withOneShotSession` in src/lib/api/one-shot-session.ts), and on every other Studio open the
+ *   connection's query timeout or Studio's default (`connectionStatementTimeout` in src/lib/db/statement-timeout.ts);
+ *   no key where a request states none, which `openEngine` refuses as a host defect. It is no deadline, and the package
+ *   bounds its connect's waits by it.
  * - `operatorQueryTimeoutMs`: the connection's own query timeout, exactly where it sets one a call may run under.
  * No `tunnelRoute` or `timezone`: a tunnel core opens is handed as above.
  */
@@ -160,14 +161,15 @@ export interface PackageOpenRequest {
    */
   readonly pool?: { readonly min: 0; readonly max: number };
   /**
-   * Set only on the open of a server-level connection's server session (`PACKAGE_SERVER_PLACE` in
-   * src/lib/db/factory.ts), handed to the package as `OpenContext.serverLevel`: the session lists the server's
-   * databases and serves no other objects call.
+   * Set only on the open of a server-level connection's server session, the cached one
+   * (`PACKAGE_SERVER_PLACE` in src/lib/db/factory.ts) or a one-shot run's (`OneShotRun.serverLevel` in
+   * src/lib/api/one-shot-session.ts), handed to the package as `OpenContext.serverLevel`: the session lists the
+   * server's databases and serves no other objects call.
    */
   readonly serverLevel?: true;
   /**
    * The statement timeout the open's caller runs under, checked by `openEngine` (./open-engine), which requires one on
-   * every open of a package: Test Connection's own, the connection's on every other. Absent only on a request built
+   * every open of a package: a one-shot run's own, the connection's on every other. Absent only on a request built
    * outside `openEngine`, and the package then bounds its connect by the deadline alone.
    */
   readonly statementTimeoutMs?: number;
