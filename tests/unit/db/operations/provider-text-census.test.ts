@@ -440,7 +440,9 @@ const PROVIDER_TEXT_PATHS = [
   join("src", "lib", "api", "provider-maintenance.ts"),
   join("src", "lib", "api", "provider-monitoring.ts"),
   join("src", "lib", "provider-host"),
+  join("src", "lib", "api", "one-shot-session.ts"),
   join("src", "lib", "api", "test-connection.ts"),
+  join("src", "lib", "api", "connection-containers.ts"),
   join("src", "lib", "api", "connection-paste.ts"),
   join("src", "lib", "query-events"),
   join("src", "lib", "db", "factory.ts"),
@@ -465,7 +467,9 @@ const readOnlyExecute = join("src", "lib", "api", "read-only-execute.ts");
 const objectProfile = join("src", "lib", "api", "object-profile.ts");
 const editorProvider = join("src", "lib", "api", "editor-provider.ts");
 const providerHost = (...path: string[]) => join("src", "lib", "provider-host", ...path);
+const oneShotSession = join("src", "lib", "api", "one-shot-session.ts");
 const testConnectionCore = join("src", "lib", "api", "test-connection.ts");
+const connectionContainersCore = join("src", "lib", "api", "connection-containers.ts");
 const routeEvents = join("src", "lib", "query-events", "route-events.ts");
 const childHandlers = join("vscode-extension", "src", "backend", "handlers.ts");
 const factory = join("src", "lib", "db", "factory.ts");
@@ -525,10 +529,13 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [dbRoute("transaction"), "eventError", "withheldProviderError"],
   [dbRoute("transaction"), "rollBackOnProvider", "withholdProviderError"],
   [dbRoute("test-connection"), "POST", "connectionTextScrub"],
+  [oneShotSession, "withOneShotSession", "connectionTextScrub"],
   [testConnectionCore, "testConnection", "connectionTextScrub"],
   [testConnectionCore, "test", "scrubProviderWarnings"],
   [testConnectionCore, "healthFailureSentence", "withheldProviderError"],
   [testConnectionCore, "packageCheckCautions", "withholdProviderError"],
+  [dbRoute("connection-containers"), "POST", "connectionTextScrub"],
+  [connectionContainersCore, "connectionContainers", "connectionTextScrub"],
   // A provider package's warnings reach the client by its record's grant of its own words, a statement's page and a
   // unit of the editor's script alike: through core's scrub, or only as Studio's count sentence, each logged through
   // core's scrub (`packageWarnings` in src/lib/api/package-errors.ts, which calls `scrubProviderWarnings`).

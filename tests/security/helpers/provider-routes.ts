@@ -163,8 +163,9 @@ export const CONNECTION_ROUTES: Readonly<Record<string, Readonly<Record<string, 
 };
 
 /**
- * Every other provider route, with the reason it passes no request body to `resolveServedConnection`. An entry needs
- * a reason, as `ROUTES_WITHOUT_A_PROVIDER` does, and the inventory test fails when an entry names no provider route.
+ * Every other provider route, with the reason it passes no request body to `resolveServedConnection`, or not one that
+ * names a stored connection. An entry needs a reason, as `ROUTES_WITHOUT_A_PROVIDER` does, and the inventory test
+ * fails when an entry names no provider route.
  */
 export const PROVIDER_ROUTES_WITHOUT_A_CONNECTION_BODY: Readonly<Record<string, string>> = {
   "admin/fleet-health":
@@ -186,6 +187,8 @@ export const PROVIDER_ROUTES_WITHOUT_A_CONNECTION_BODY: Readonly<Record<string, 
   "ai/describe-schema": "reaches only an LLM: the schema it describes arrives as text, and no connection is resolved",
   "ai/explain": "reaches only an LLM: the statement and the plan arrive as text, and no connection is resolved",
   "ai/query-safety": "reaches only an LLM: the statement arrives as text, and no connection is resolved",
+  "db/connection-containers":
+    "opens only a connection typed in the dialog: it refuses a connectionId, and an inline id in the seed: or own: namespace, with 400 before it resolves anything, and passes the inline connection alone to resolveServedConnection, so under governance it answers 403 as every inline connection does (tests/api/db/connection-containers.test.ts)",
   "db/disconnect":
     "builds none, and under governance resolves no connection: it removes only the caller's own cached providers of the connection id it names, which needs no grant; without governance it resolves a connection of the user's own, of any engine, through resolveServedConnection only to name the cache entries it removes, a legacy provider's editor and execution-profile entries or a provider package's editor and metadata sessions of that record (tests/api/db/disconnect.test.ts)",
   "mcp/token":

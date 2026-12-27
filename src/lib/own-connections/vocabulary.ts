@@ -49,6 +49,14 @@ export function isOwnConnectionId(id: string): id is OwnConnectionId {
   return id.startsWith(OWN_PREFIX);
 }
 
+/**
+ * Whether an inline record's `id` is in a namespace the server resolves from its own store, whatever else the record
+ * says: the operator's `seed:` or the user's `own:`.
+ */
+export function claimsStoredConnection(id: unknown): id is string {
+  return typeof id === "string" && (id.startsWith("seed:") || isOwnConnectionId(id));
+}
+
 /** The stored record's `id` an `own:` id names. */
 export function storedIdOf(id: OwnConnectionId): string {
   return id.slice(OWN_PREFIX.length);

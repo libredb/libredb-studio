@@ -110,7 +110,9 @@ export const ROUTE_HELPER_OPENERS: Readonly<Record<string, readonly string[]>> =
   "src/lib/api/agent-database.ts": ["admitAgentDatabase"],
   "src/lib/api/object-route.ts": ["handleObjectRequest"],
   "src/lib/api/maintenance-route.ts": ["handleMaintenanceRequest"],
+  "src/lib/api/one-shot-session.ts": ["withOneShotSession"],
   "src/lib/api/test-connection.ts": ["testConnection"],
+  "src/lib/api/connection-containers.ts": ["connectionContainers"],
 };
 
 /**
@@ -188,6 +190,9 @@ export const ROUTE_HELPER_NOT_OPENERS: Readonly<Record<string, Readonly<Record<s
     downloadFileName: "answers the name a file takes on the person's computer",
     attachmentDisposition: "writes a header's value",
     startDownload: "reads the ranges of an object through the content facade its caller hands it",
+  },
+  "src/lib/api/one-shot-session.ts": {
+    ONE_SHOT_STATEMENT_TIMEOUT_MS: "a number, the statement timeout of a session opened once",
   },
   "src/lib/api/test-connection.ts": {
     TEST_CONNECTION_STATEMENT_TIMEOUT_MS: "a number, the statement timeout of a connection test",

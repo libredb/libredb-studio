@@ -1398,42 +1398,49 @@ export function useConnectionForm({
   }, [queryTimeout]);
 
   /**
-   * An address in the Host box that the engine's declaration refuses, said before anything is sent, as the timeout is:
+   * Why the engine's declaration refuses the address in the Host box, said before anything is sent, as the timeout is:
    * a URI its Host URI schemes refuse, or a text its host reading reads no host from (a blank box is left to the
-   * field's required rule).
+   * field's required rule); undefined where it refuses nothing.
    */
-  const validateHostAddress = useCallback(() => {
+  const hostAddressRefusal = useCallback((): string | undefined => {
     const config = formOf(chosenType(type));
     const hostBox = readHostBox(config, host);
-    const sentence =
-      hostBox.kind === "refused"
-        ? hostBox.sentence
-        : config.hostReading !== undefined && host.trim() !== "" && readHostName(config.hostReading, host) === null
-          ? config.hostReading.refusal
-          : undefined;
+    if (hostBox.kind === "refused") return hostBox.sentence;
+    return config.hostReading !== undefined && host.trim() !== "" && readHostName(config.hostReading, host) === null
+      ? config.hostReading.refusal
+      : undefined;
+  }, [type, host, formOf]);
+
+  const validateHostAddress = useCallback(() => {
+    const sentence = hostAddressRefusal();
     if (sentence === undefined) return true;
     showHostRefusal(sentence);
     return false;
-  }, [type, host, showHostRefusal, formOf]);
+  }, [hostAddressRefusal, showHostRefusal]);
 
   /**
-   * The engine's declared field checks (`fieldRules`), run on the connection as it would be sent, so the value
-   * judged is the value written; the refusal names the field and never the value, as the timeout's does.
+   * Why the engine's declared field checks (`fieldRules`) refuse the connection as it would be sent, so the value
+   * judged is the value written; the refusal names the field and never the value, as the timeout's does. Undefined
+   * where they refuse nothing.
    */
+  const fieldRulesRefusal = useCallback(
+    (): string | undefined => connectionFieldRefusal(formOf(chosenType(type)), buildConnection()),
+    [type, buildConnection, formOf],
+  );
+
   const validateFieldRules = useCallback(() => {
-    const config = formOf(chosenType(type));
-    const connection = buildConnection();
-    const refusal = connectionFieldRefusal(config, connection);
+    const refusal = fieldRulesRefusal();
     if (refusal === undefined) return true;
     // A refusal of the Host box's own text is drawn under the box too, as a refused address is, and an edit of the box
     // takes it away (SF-025): a Host text its rules refuse was otherwise named only in the result banner.
-    if (connectionFieldRefusal({ ...config, connectionFields: ["host"] }, connection) === refusal) {
+    const hostAlone: ConnectionFormSpec = { ...formOf(chosenType(type)), connectionFields: ["host"] };
+    if (connectionFieldRefusal(hostAlone, buildConnection()) === refusal) {
       showHostRefusal(refusal);
     } else {
       setTestResult({ tone: "error", message: refusal });
     }
     return false;
-  }, [type, buildConnection, showHostRefusal, formOf]);
+  }, [type, fieldRulesRefusal, buildConnection, showHostRefusal, formOf]);
 
   const handleTestConnection = useCallback(async () => {
     if (!validateQueryTimeout() || !validateHostAddress() || !validateFieldRules()) return;
@@ -1943,6 +1950,8 @@ export function useConnectionForm({
      * as the AI access panel checks its agent credential (#3632). Only once an engine is chosen.
      */
     buildConnection,
+    hostAddressRefusal,
+    fieldRulesRefusal,
     handlePasteConnectionString,
     applyImported,
     readImportOnServer,

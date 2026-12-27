@@ -6,8 +6,8 @@
  * session, so one connection is refused by one sentence whichever package serves
  * its engine. Every cached session of a package's record (`openPackageEntry` in ./factory) also runs it before its cache
  * key and before its SSH tunnel opens, on the context it then opens with, as `assertOpenableBeforeTunnel`, which takes a
- * tunnel that is on and not yet opened, since the caller opens it next. Test Connection's one-shot open
- * (`openEngineOnce` in ./factory, read by `testConnection` in src/lib/api/test-connection.ts) runs it through the one
+ * tunnel that is on and not yet opened, since the caller opens it next. The one-shot open
+ * (`openEngineOnce` in ./factory, read by `withOneShotSession` in src/lib/api/one-shot-session.ts) runs it through the one
  * open function before the open, and, for a record that offers an SSH tunnel, inside the one-shot tunnel scope
  * (`withEngineOneShotTunnel` in ./factory) after the tunnel opens.
  *
@@ -65,8 +65,8 @@
  * `grants.sshTunnel`, and the host file refusal follows `offers.hostFiles`. Every refusal `assertOpenable` throws is marked not-sent:
  * nothing was opened. So is every refusal `assertOpenableBeforeTunnel` throws, run before a package session's cache key
  * and tunnel by its two callers, `openPackageEntry` in ./factory and the session's `validate` in
- * src/lib/provider-host/session-backed-provider.ts. The step functions it exports run outside this module in Test
- * Connection's one-shot tunnel scope alone (`withEngineOneShotTunnel` in ./factory), ahead of its tunnel. They mark
+ * src/lib/provider-host/session-backed-provider.ts. The step functions it exports run outside this module in the
+ * one-shot tunnel scope alone (`withEngineOneShotTunnel` in ./factory), ahead of its tunnel. They mark
  * nothing themselves: `withEngineOneShotTunnel` marks the refusals it raises before its dial not-sent, as
  * `assertOpenable` does.
  *

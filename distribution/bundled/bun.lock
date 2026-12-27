@@ -4,48 +4,48 @@
   "workspaces": {
     "": {
       "dependencies": {
-        "@libredb/provider-bigquery": "0.1.9",
-        "@libredb/provider-cassandra": "0.1.9",
-        "@libredb/provider-clickhouse": "0.1.10",
-        "@libredb/provider-couchbase": "0.1.9",
-        "@libredb/provider-databend": "0.1.9",
-        "@libredb/provider-db2": "0.1.10",
-        "@libredb/provider-druid": "0.1.10",
-        "@libredb/provider-duckdb": "0.2.8",
-        "@libredb/provider-elasticsearch": "0.1.9",
-        "@libredb/provider-etcd": "0.2.2",
-        "@libredb/provider-firebird": "0.2.8",
-        "@libredb/provider-firestore": "0.1.9",
-        "@libredb/provider-influxdb": "0.1.9",
-        "@libredb/provider-kafka": "0.1.9",
-        "@libredb/provider-kubernetes": "0.2.3",
+        "@libredb/provider-bigquery": "0.1.10",
+        "@libredb/provider-cassandra": "0.1.10",
+        "@libredb/provider-clickhouse": "0.2.0",
+        "@libredb/provider-couchbase": "0.1.10",
+        "@libredb/provider-databend": "0.1.10",
+        "@libredb/provider-db2": "0.1.11",
+        "@libredb/provider-druid": "0.1.11",
+        "@libredb/provider-duckdb": "0.2.9",
+        "@libredb/provider-elasticsearch": "0.1.10",
+        "@libredb/provider-etcd": "0.2.3",
+        "@libredb/provider-firebird": "0.2.9",
+        "@libredb/provider-firestore": "0.1.10",
+        "@libredb/provider-influxdb": "0.1.10",
+        "@libredb/provider-kafka": "0.1.10",
+        "@libredb/provider-kubernetes": "0.2.4",
         "@libredb/provider-libredb": "0.2.0",
-        "@libredb/provider-libsql": "0.2.3",
-        "@libredb/provider-milvus": "0.1.9",
-        "@libredb/provider-modbus": "0.1.9",
-        "@libredb/provider-mongodb": "0.1.10",
-        "@libredb/provider-mqtt": "0.1.10",
-        "@libredb/provider-mssql": "0.2.1",
-        "@libredb/provider-mtconnect": "0.1.10",
-        "@libredb/provider-mysql": "0.2.8",
-        "@libredb/provider-neo4j": "0.1.10",
-        "@libredb/provider-netconf": "0.1.11",
-        "@libredb/provider-opcua": "0.1.12",
-        "@libredb/provider-oracle": "0.1.11",
-        "@libredb/provider-oxia": "0.1.9",
-        "@libredb/provider-postgres": "0.2.1",
-        "@libredb/provider-prometheus": "0.1.10",
-        "@libredb/provider-qdrant": "0.1.10",
-        "@libredb/provider-rabbitmq": "0.3.2",
-        "@libredb/provider-redis": "0.1.10",
-        "@libredb/provider-s3": "0.4.2",
-        "@libredb/provider-snmp": "0.1.10",
-        "@libredb/provider-snowflake": "0.2.8",
-        "@libredb/provider-spark": "0.1.9",
-        "@libredb/provider-sparkplug": "0.1.11",
-        "@libredb/provider-sqlite": "0.3.0",
-        "@libredb/provider-trino": "0.1.9",
-        "@libredb/provider-weaviate": "0.1.10",
+        "@libredb/provider-libsql": "0.2.4",
+        "@libredb/provider-milvus": "0.1.10",
+        "@libredb/provider-modbus": "0.1.10",
+        "@libredb/provider-mongodb": "0.2.0",
+        "@libredb/provider-mqtt": "0.1.11",
+        "@libredb/provider-mssql": "0.3.0",
+        "@libredb/provider-mtconnect": "0.1.11",
+        "@libredb/provider-mysql": "0.3.0",
+        "@libredb/provider-neo4j": "0.1.11",
+        "@libredb/provider-netconf": "0.1.12",
+        "@libredb/provider-opcua": "0.1.13",
+        "@libredb/provider-oracle": "0.1.12",
+        "@libredb/provider-oxia": "0.1.10",
+        "@libredb/provider-postgres": "0.3.0",
+        "@libredb/provider-prometheus": "0.1.11",
+        "@libredb/provider-qdrant": "0.1.11",
+        "@libredb/provider-rabbitmq": "0.3.3",
+        "@libredb/provider-redis": "0.1.11",
+        "@libredb/provider-s3": "0.4.3",
+        "@libredb/provider-snmp": "0.1.11",
+        "@libredb/provider-snowflake": "0.2.9",
+        "@libredb/provider-spark": "0.1.10",
+        "@libredb/provider-sparkplug": "0.1.12",
+        "@libredb/provider-sqlite": "0.3.1",
+        "@libredb/provider-trino": "0.1.10",
+        "@libredb/provider-weaviate": "0.1.11",
       },
     },
   },
@@ -66,89 +66,89 @@
 
     "@duckdb/node-bindings-win32-x64": ["@duckdb/node-bindings-win32-x64@2.0.1-r.1", "", { "os": "win32", "cpu": "x64" }, "sha512-tIyo4NP52GhxRz5ReL9wy6JqcMNfsRr2mVOO40lsx9GB8jE1SRyXZEVFoIskQST8jTiSZV+ezLOPIof62Va/SA=="],
 
-    "@libredb/provider-bigquery": ["@libredb/provider-bigquery@0.1.9", "", {}, "sha512-g5T+HYIsu6AZuSnnT/RxiwjD44Hetfm0I6M2fVfKVPNRkjLWAirAPlPZES77WT944bFl9IAVxP9LU8iGV65Mig=="],
+    "@libredb/provider-bigquery": ["@libredb/provider-bigquery@0.1.10", "", {}, "sha512-RCzK7clll+M5OYWH29OeZ2LCF/O7kiFulk3QjFZblHOS0wDPP7KeSlP6+5UEEf96B7hBdN9KvRNMLGWlleQRfg=="],
 
-    "@libredb/provider-cassandra": ["@libredb/provider-cassandra@0.1.9", "", {}, "sha512-ycAiZXHW0HA35amvEUMnMdKyZqrnOdmxGmJi1JrrqbqjiRWltxURd4Pb5nTVESPbZvez0j4FGSxfleModSFnpg=="],
+    "@libredb/provider-cassandra": ["@libredb/provider-cassandra@0.1.10", "", {}, "sha512-4Y9ZwYSrPqROHmFd7BYwPxeR0sC3hFZVpHT8txJ/BUSS0Vej9qxPWeSTi0zrYcU9z8F3pyBhgHqOe4/XZlj3zg=="],
 
-    "@libredb/provider-clickhouse": ["@libredb/provider-clickhouse@0.1.10", "", {}, "sha512-qE22lfkfwkB7PHkUqH0mXyllRTGjh2aEn+PpQJmU3IboaD/tdvrufkkdTCljjre1tDNmq9DkSooiZUbXaij06Q=="],
+    "@libredb/provider-clickhouse": ["@libredb/provider-clickhouse@0.2.0", "", {}, "sha512-bmXWpREzTDo6Kd91Fw3wO/O+LPu4NjEn09tpH8WJ6xfKvGHcn/k9Huz5dJi9+307FDMr3UAlT4jQgJO/0RCouw=="],
 
-    "@libredb/provider-couchbase": ["@libredb/provider-couchbase@0.1.9", "", {}, "sha512-HAGHdcCMLmEkquz4SLyr+5Vy2Bp7H26nIDObjihh6eYN7KitbZXICdToCafCn0iGmez/n3OU241PEzaRGcgBQA=="],
+    "@libredb/provider-couchbase": ["@libredb/provider-couchbase@0.1.10", "", {}, "sha512-uO6JTmIJT75IfQTYTEE8lbbegSLzahPwxLZtBkULBGJ12W+ryy+O0Cd4PCPJSNAQ+EmZPxEFEpfyYdglTJf/5w=="],
 
-    "@libredb/provider-databend": ["@libredb/provider-databend@0.1.9", "", {}, "sha512-iolgyMPuaTbhzGt30KI/bBUxEiqPCX8IGGJkyzpbRuIvmFte1ACLec1lIYbM+VqXRVKA/AGSsme71ViXkX6hEw=="],
+    "@libredb/provider-databend": ["@libredb/provider-databend@0.1.10", "", {}, "sha512-IDHQ5m5oTVYIytCU9sRhrAmH7lto7zZT/GU+U6zRLnpOBu+MZRShVqHDpJONTazuv51pexWV4+zHVTKjRM4JIg=="],
 
-    "@libredb/provider-db2": ["@libredb/provider-db2@0.1.10", "", { "optionalDependencies": { "db2-node": "1.0.27" } }, "sha512-jIWFZr+Sr/2M0PXLW9mjFcqInnHPvSP/FxFrvCtEE57ljlntKL0nGD7sKJHS7KUE+U9ddbAruCE6hhDxmIkLmQ=="],
+    "@libredb/provider-db2": ["@libredb/provider-db2@0.1.11", "", { "optionalDependencies": { "db2-node": "1.0.27" } }, "sha512-b20wq8RPTiVKZ100a4FF0VbxsUIWtDwkTGS1ZajKdOpOD4Gay5W/r4lyAi7aGLvLNhtaNKD//R3TRoAgWonXzw=="],
 
-    "@libredb/provider-druid": ["@libredb/provider-druid@0.1.10", "", {}, "sha512-ZN7YFMkzHKseUltv45kEXPGUolOcS6b7dSfhJWmHM5cNRaauJcDII6S0RaYUs+oNRhzBhfxNUiMuuVkRVFYNhw=="],
+    "@libredb/provider-druid": ["@libredb/provider-druid@0.1.11", "", {}, "sha512-d2gygbKsE3WW6T3Bv9TYpM2Ngjp3vDhK1O4+5hWI7D/QH1jldhMJXm35HrBr+Uh/3vWMwEzn7fwNbX9quLxv0w=="],
 
-    "@libredb/provider-duckdb": ["@libredb/provider-duckdb@0.2.8", "", { "optionalDependencies": { "@duckdb/node-bindings-darwin-arm64": "2.0.1-r.1", "@duckdb/node-bindings-darwin-x64": "2.0.1-r.1", "@duckdb/node-bindings-linux-arm64": "2.0.1-r.1", "@duckdb/node-bindings-linux-arm64-musl": "2.0.1-r.1", "@duckdb/node-bindings-linux-x64": "2.0.1-r.1", "@duckdb/node-bindings-linux-x64-musl": "2.0.1-r.1", "@duckdb/node-bindings-win32-arm64": "2.0.1-r.1", "@duckdb/node-bindings-win32-x64": "2.0.1-r.1" } }, "sha512-kCC+/7MWTtugdMym1CDgl2H6XJdjHhqKujq83bi4UkdhkM1gDOVLqGArcXzAFZkSBfux7MOkRvYZmC8Y3N/P1g=="],
+    "@libredb/provider-duckdb": ["@libredb/provider-duckdb@0.2.9", "", { "optionalDependencies": { "@duckdb/node-bindings-darwin-arm64": "2.0.1-r.1", "@duckdb/node-bindings-darwin-x64": "2.0.1-r.1", "@duckdb/node-bindings-linux-arm64": "2.0.1-r.1", "@duckdb/node-bindings-linux-arm64-musl": "2.0.1-r.1", "@duckdb/node-bindings-linux-x64": "2.0.1-r.1", "@duckdb/node-bindings-linux-x64-musl": "2.0.1-r.1", "@duckdb/node-bindings-win32-arm64": "2.0.1-r.1", "@duckdb/node-bindings-win32-x64": "2.0.1-r.1" } }, "sha512-hB+atDikL2flWTCdiftLYlqSrHv3P8vBp/d8icqTAoQku0xwm/YdklYWK6eSZhqIZ+iLpauVxtW960+ocWgF/Q=="],
 
-    "@libredb/provider-elasticsearch": ["@libredb/provider-elasticsearch@0.1.9", "", {}, "sha512-bFKvdvEvnS5iXVx6dIcgWkyi4MKcvLGrKzeNGdc3oPQhRBwumu90jAAOGVZEIR2Jk4KVOS9/0HNJ3J1VT7a9LQ=="],
+    "@libredb/provider-elasticsearch": ["@libredb/provider-elasticsearch@0.1.10", "", {}, "sha512-Pcg7f8ptG397qItaGBxnoesVPAyq2hZhPdqXxyx8X4YpA+t4Q6jrKMZf0u780f1Be9EtsEgwdVZXS7F+ZSF5Hw=="],
 
-    "@libredb/provider-etcd": ["@libredb/provider-etcd@0.2.2", "", {}, "sha512-E9UVA0snGThWH50WAKEkydv5G+QlWLUBLpAz3O9iZY6poTPwx8FEjapWQTXPmbXkPmVjo1IfiO0SNHdJANNrRA=="],
+    "@libredb/provider-etcd": ["@libredb/provider-etcd@0.2.3", "", {}, "sha512-ZXLSaBYQuoniu/uPAR8wyOnai0v4UqRaDoNHsYxy2fVcO/DNUL21NWVA0mHmonIr42di5QE7OYlMxcMXt/XcHw=="],
 
-    "@libredb/provider-firebird": ["@libredb/provider-firebird@0.2.8", "", {}, "sha512-2oIEml7nS5KGys+8U7ln5vuPaS8u3CDndR6lng8OIot6bILvUH4bLQyarWg3/GpMM9Fo9W4NdORN0b1o0E6GdA=="],
+    "@libredb/provider-firebird": ["@libredb/provider-firebird@0.2.9", "", {}, "sha512-OajP/Z2Yus1Zdpyxz/If0/ydy91GEL4i4FfmwNAE7gwfhy28Vnmg0LchS+sIqe5YJ4FhUpOLy+P872o3/V+T5g=="],
 
-    "@libredb/provider-firestore": ["@libredb/provider-firestore@0.1.9", "", {}, "sha512-2PYsBreiuB8lxS0d7tOi0HevIlj1ccCxhy61VI5i3ZhvXXY+oUQZBzTzL4SZnQe4Ys3fVfqd6Sy2U/bi0etdGA=="],
+    "@libredb/provider-firestore": ["@libredb/provider-firestore@0.1.10", "", {}, "sha512-Il+/ggTaVBUrwEYGfOh4YQnVAhcYgbGTl/Lch4vTNTbX/0bodTCi3/rn0WLV+d8KtrUko42aBcV/NGvPBNltsg=="],
 
-    "@libredb/provider-influxdb": ["@libredb/provider-influxdb@0.1.9", "", {}, "sha512-8+Nu4rvH8S+lhoTV2S1af61Dwq3VPnINyxG5ZemmtAqK0xVvavEnQfFeUhmSDQvu3C+7nZVn29Lk6ZaBa6+fJg=="],
+    "@libredb/provider-influxdb": ["@libredb/provider-influxdb@0.1.10", "", {}, "sha512-lC+7FRzMApseMMi2UxoX7jv6zGPTDVV2r1jSsY6kDNjsciH38tHwgYcdTHWQ5Jmz1ybNo3zw0M4ALC3HELYhCg=="],
 
-    "@libredb/provider-kafka": ["@libredb/provider-kafka@0.1.9", "", {}, "sha512-Jha8p/h3OOf6MQzmgaGWn0MvgdRUIzk5RmL1/Sc7ySyk1uMev8pKrbIdfzIfwS+W9978djBAUCR1IfMYSEHMUQ=="],
+    "@libredb/provider-kafka": ["@libredb/provider-kafka@0.1.10", "", {}, "sha512-eqla2Gbgd8jlNk4qzLvlArAouMgK3oHL5c+/4kMHBxXfAONaquPqu1+1YhMRVka8wWJExda4nnOmtKHAw6UOyg=="],
 
-    "@libredb/provider-kubernetes": ["@libredb/provider-kubernetes@0.2.3", "", {}, "sha512-wZYFMkOdaZ17yTAS91f/+CmDUAmMAB4e3IVlR4/iLh4Xw6bNir43sbErrRlVw6Hc9gC4OGn5nMoBxDkTkJ1mCw=="],
+    "@libredb/provider-kubernetes": ["@libredb/provider-kubernetes@0.2.4", "", {}, "sha512-QVF04SG8//M6QjtrtMlQxeHuI/SK5asch5Sz0G0aMbM8M2A7sqKLhZtzGlXg44Pw4TsIa4jxbNCRBnamOQHuDw=="],
 
     "@libredb/provider-libredb": ["@libredb/provider-libredb@0.2.0", "", {}, "sha512-poDS1gGH8VjuC4bmd5cHgiO+ZRgMuxbeWeLNicYXKJkfuTn8BEtWlpbBIPLMbz9YgF3745JZV+fkC8y6PaoZhw=="],
 
-    "@libredb/provider-libsql": ["@libredb/provider-libsql@0.2.3", "", {}, "sha512-QGD0R9NUUTHm6gcXA9MC6ZIZE3dghxwQq+oHkPqln91Y2Oh/SfVDBEsOfQ0UIwWWUkw0BgdZazWO7W59WP16LA=="],
+    "@libredb/provider-libsql": ["@libredb/provider-libsql@0.2.4", "", {}, "sha512-PYKxZata2eOEsgwDSYbQ3hvuaw8V5XmQVjbb3P7pRFJmV3Z6f9QkD/rfDqDUnPACqQz/CoEpew7vs7aaP4dgJw=="],
 
-    "@libredb/provider-milvus": ["@libredb/provider-milvus@0.1.9", "", {}, "sha512-yTnoR4hL1Xrxn2s2AGx1wVIKdzVtnawQ9FOelWCQ203uR9MVn3MAwO3XEoyV9CiDeJc8e0u8ednWVU/Zt9Lj/g=="],
+    "@libredb/provider-milvus": ["@libredb/provider-milvus@0.1.10", "", {}, "sha512-71YdRcpnSvuw+RfGLXcJlYHzld9VabR+qkqTD7XL49+I+Trh/0ZRLEIvQFbPROJid7YMw4xZpl/reux7hoUfvg=="],
 
-    "@libredb/provider-modbus": ["@libredb/provider-modbus@0.1.9", "", {}, "sha512-vpfYcnKT58bTmeHu++B1q90p+34t57eXL7/7CJLa1sgg166bcaDyVJCYhMd8K9TkI1biRRkgwyXkrCjTzRDMig=="],
+    "@libredb/provider-modbus": ["@libredb/provider-modbus@0.1.10", "", {}, "sha512-pOY9MhMUXOVd4TLVXHA9g25j6xV2gZwXp75uJcxBylrNyQLIiEh4Ym41MYYItwdWuo8EBfvClRKYoZVdqdPr2g=="],
 
-    "@libredb/provider-mongodb": ["@libredb/provider-mongodb@0.1.10", "", {}, "sha512-gqtf7bPn0Kv8mHlk1Qz6zMeI+vVsLoUBAiIiFTkMtkgSehLRswKcb4eglv9VurYbrtNS3ITGhehoZQV/AibWdQ=="],
+    "@libredb/provider-mongodb": ["@libredb/provider-mongodb@0.2.0", "", {}, "sha512-awCzcEu/IOjBayGLX1zBMR94L+2528wJxGmsSCXDSN9t1y4sbX87sR9/e1p/9UG26BmyolrW2LfZpVJ0eaQRUg=="],
 
-    "@libredb/provider-mqtt": ["@libredb/provider-mqtt@0.1.10", "", {}, "sha512-3UXvB39bhh3PQwVk6f0L6f13Tlr49TchWM1E5755EU/MvdtkXOobVXWbbAYIeXoTxnhbQgI/donbaVXxbOsitw=="],
+    "@libredb/provider-mqtt": ["@libredb/provider-mqtt@0.1.11", "", {}, "sha512-WK3ayvLuyrh/MvG6AHVnGYhsHU3JVod8PUvqPmBPElKG5IXdtrRJV1UwukzSqsiKnbAzRqfeH7PsX6JvahTS3A=="],
 
-    "@libredb/provider-mssql": ["@libredb/provider-mssql@0.2.1", "", {}, "sha512-yFyPGH9l2k1yCmqt8eWj9Rc+HSh/IgPUxicXHL6qs/5K5TD1lgQ2FgdFH9nqs1VqLgasY4lVIGcOnq5enjhoaA=="],
+    "@libredb/provider-mssql": ["@libredb/provider-mssql@0.3.0", "", {}, "sha512-4EH6Mv+PFiPbr6+Z8kFISoSsyMm38wJwfSF2foty6y1eFTXii4tL2giBPN5tJU+mZkCzps8ZQmDA6zvMEMCowg=="],
 
-    "@libredb/provider-mtconnect": ["@libredb/provider-mtconnect@0.1.10", "", {}, "sha512-bqWsd3YAlhT1Zy7qt7gdex8uCwn3M8qQln5FK9na2FlGEYNG99NYAFv7TLYBBMG0/6JdhxMeNpUFrTa5oY1zYQ=="],
+    "@libredb/provider-mtconnect": ["@libredb/provider-mtconnect@0.1.11", "", {}, "sha512-g0ZY0VbZxNrePbrduPq+cSiOh/lO+5Vp7CkGolLP1YWl2pa8or3aHaLWuNHzsuSPKvh/FijoCcoikKk0LiW1bA=="],
 
-    "@libredb/provider-mysql": ["@libredb/provider-mysql@0.2.8", "", {}, "sha512-ApTDOQrmwj2mABLnTvexBvB+14Y8FagwRI3HFOsQsbbfCF2PWq/pOUvLfERScm0OlIoPSjzM2ODxll8sgRD+YQ=="],
+    "@libredb/provider-mysql": ["@libredb/provider-mysql@0.3.0", "", {}, "sha512-ZtIHU/0Nud1pr9Th72wB53SvVDNINkzuEoQ5ZY1UnmYJFlw55houDBPs+T0kmiljbagHb921T0spbp9Xiy47mg=="],
 
-    "@libredb/provider-neo4j": ["@libredb/provider-neo4j@0.1.10", "", {}, "sha512-CJcBIdTmmFrz9Z8BJM4m9qJsS6PgoFgx/cXh2j4qkKC84T5R3r9GkAF82XwiCNF82yRU19FPol+HvM+avfW7Yw=="],
+    "@libredb/provider-neo4j": ["@libredb/provider-neo4j@0.1.11", "", {}, "sha512-O5ELVVyLNIa8Ijg6AdOdt5kX5DdDiDo7Vn9st+7f0khCEYi4MmmBbtJvSS8ja4bhJegcHKzGva14TrqYlEk9tA=="],
 
-    "@libredb/provider-netconf": ["@libredb/provider-netconf@0.1.11", "", {}, "sha512-925MQhO48Rkt9YGwywnixaGigomXRGeGh4Luy583dL/qZf8Gr0Io+FBueu4XUTAJXxsiq3hvaFq8Oz31H4o+oA=="],
+    "@libredb/provider-netconf": ["@libredb/provider-netconf@0.1.12", "", {}, "sha512-Ghq9ux0PHev1m0OlX3k70GkyxG5sTlEv9oyxRN25+yScwXNx2SJ6Gdq6SNB9yhqWWBEx0y62/IJ3AQh0hHpX2g=="],
 
-    "@libredb/provider-opcua": ["@libredb/provider-opcua@0.1.12", "", {}, "sha512-TBYshnvYfmw5VYN1K//kbG9HvchlijmYbCjOB/cx03ChRUTlby9wXBNSPMnWmptPn4Gc4bWzCapug5MnMT6V1Q=="],
+    "@libredb/provider-opcua": ["@libredb/provider-opcua@0.1.13", "", {}, "sha512-LDewupyCsKL08Jjdjk3lBEuRD4ksjz2tKDoGAKBqKGf62lSjaq7vx0oLA0nJ+mxyTgFV9D2yPaoIGx/opc/SGA=="],
 
-    "@libredb/provider-oracle": ["@libredb/provider-oracle@0.1.11", "", { "optionalDependencies": { "oracledb": "26.1.0" } }, "sha512-mYd/8/eYLmTtW4057Gr1QiWalfJQw85URWxhVJRV/SYMAjXOf5n71vpE9Gits5hutaFEYUoYHd1TKpJGJCpTXQ=="],
+    "@libredb/provider-oracle": ["@libredb/provider-oracle@0.1.12", "", { "optionalDependencies": { "oracledb": "26.1.0" } }, "sha512-PY/Kq7NCGqS6diJnigtY/yaxSxqlK7wWiLDWAjSe/zbshQWB0r4QR8/CmQ9QOVthzZNUz6I71HdN2e7TSRcoVw=="],
 
-    "@libredb/provider-oxia": ["@libredb/provider-oxia@0.1.9", "", {}, "sha512-kFPyK5LwImRpvyMibn8SLSSnTjnSw2pwpVGc77zPFI37ug63G63RwrWD0WFTLUs174KFqCxM7zEY+YnFYj0Opw=="],
+    "@libredb/provider-oxia": ["@libredb/provider-oxia@0.1.10", "", {}, "sha512-JJv+Kw4dIYbT77+TOKQOjLb6xOZLuPgAr6T+uCCy1FKJrvEETH4vd4DsMcBykiA9cEZIkfXND92axN2Mp9fwDw=="],
 
-    "@libredb/provider-postgres": ["@libredb/provider-postgres@0.2.1", "", {}, "sha512-NldK5v44cGZG9/v+9Rxjiil7SK3wUh93eQuvZiGjsbby2n7FCmm3IXeBaLnwj7uAA9RmVAliGoDn7mQ1o5EB4g=="],
+    "@libredb/provider-postgres": ["@libredb/provider-postgres@0.3.0", "", {}, "sha512-NxBDSuTlIsNbrlP/2dELkzjTZCKukt36suvns3LnDYFRJT+0VmzGIvhoxhXRA2Goky8CKYHLPVDttv4iGhRfPg=="],
 
-    "@libredb/provider-prometheus": ["@libredb/provider-prometheus@0.1.10", "", {}, "sha512-FPyDKq9wVGaBb1iWsnn3ceMXzaXdIvvzMSw5DIgn8+fM6FRLZoatYsiXds7WQsSP9+A0Kt3OKypWTa0M0Z4TCQ=="],
+    "@libredb/provider-prometheus": ["@libredb/provider-prometheus@0.1.11", "", {}, "sha512-IcdslZC6awioTfGRTAx6wq/FWBzU4kNBW5E1Lz/Xx/kshsenXETu5cwuGr/UFYwu7otZJFFA5dftFxpmzUFziw=="],
 
-    "@libredb/provider-qdrant": ["@libredb/provider-qdrant@0.1.10", "", {}, "sha512-HTDbd9LYHJynReqF86y5Y5D+uy7ny6TWAvzxVbv7reMEWLh+xw6HeHAZvm4D4ywZ85N7qOpn/UwZ6x5FRlloWw=="],
+    "@libredb/provider-qdrant": ["@libredb/provider-qdrant@0.1.11", "", {}, "sha512-CO3dusMoSmKDXMPJvIS7Ski9gN6+jsZZz2ZWr94h/07ELuin8FwPoaJacPJe0ABqugPqVcJBdeDpzD8dDvhsDg=="],
 
-    "@libredb/provider-rabbitmq": ["@libredb/provider-rabbitmq@0.3.2", "", {}, "sha512-1HAyZWfcvCb2unFlJ3+Op/jAJHaHkjT4+1NK2O+5jhur2pHMYrlNA9lVNdiktdDOJ90v6F6JpaBrB1Vdv5P8nA=="],
+    "@libredb/provider-rabbitmq": ["@libredb/provider-rabbitmq@0.3.3", "", {}, "sha512-vu6kXuANuuCseStrOdhqkJFfuNOtdcK8gyDC+p4aUpiITn8pUsT8tohosDw2n4MCOyUIb87SYW22cYA860aM/w=="],
 
-    "@libredb/provider-redis": ["@libredb/provider-redis@0.1.10", "", {}, "sha512-8S58C9SrvwX1trrGyfBfxS2Rz5e6V5Y+fs4RW38uhov8nJp2rR+dlcldhrXrXCFk33S4PByzLUrJH69BwVCevQ=="],
+    "@libredb/provider-redis": ["@libredb/provider-redis@0.1.11", "", {}, "sha512-ARGI2WJ+8OIrDZwaULClwbd8Ij+9Oh773s8fCKE1Iha8yGmRYkKE+hhR2gAO5yfHg10HiKyD7s9uRxbWGahbyQ=="],
 
-    "@libredb/provider-s3": ["@libredb/provider-s3@0.4.2", "", {}, "sha512-x7isOR/Vr1GAsv67EXMRbZ6dzQj0YjNFvy0UIYx9Nm7eVNCsmpvLhcRpaTaQ1zElnz59O4FharY9XpPU0OZyjQ=="],
+    "@libredb/provider-s3": ["@libredb/provider-s3@0.4.3", "", {}, "sha512-YTumpve3WDUDQLcmpFajwI0PF4TlyFYFON/ELbmU0GaflCnM/Fr0TqAo95HQIhxOfHTroLSflQ8H3wNidQoIIA=="],
 
-    "@libredb/provider-snmp": ["@libredb/provider-snmp@0.1.10", "", {}, "sha512-Lnap9b3JFM5aKyDncIF1w/jhdxxYivCAkzYIfnV8LAg8Z/nwb6y5vGnVYTOSdtJwq01ZIAwb885ZJfMFbc6Few=="],
+    "@libredb/provider-snmp": ["@libredb/provider-snmp@0.1.11", "", {}, "sha512-iTqOwcRjaLUudNg5CiDPt5dlfD3Qm3p3vOmooCmJ7cOZug2TfYuCECMsAgSyg3OyXmM1kmV/r7KdXF317wCOuQ=="],
 
-    "@libredb/provider-snowflake": ["@libredb/provider-snowflake@0.2.8", "", {}, "sha512-EuY31m2EMjrJgE1u7AHKyFZI5hp9GMT6fZn66tOdliDkVak7e1SRRQbty1C9mWIzagvr7KQuCfWmcYtFig9TAA=="],
+    "@libredb/provider-snowflake": ["@libredb/provider-snowflake@0.2.9", "", {}, "sha512-OHJsPz+GIs+gsLi3EM+l6XctGkYZefUQ/EFiNZiXnfzO122J45rjiilC5wyptpkXXAxQ/R8UY/9s2+8Ipyoc6Q=="],
 
-    "@libredb/provider-spark": ["@libredb/provider-spark@0.1.9", "", {}, "sha512-cYRG2azH927xMXsrZaSjjrx6jCpQcE8h5hmwR7CuITBZZCgydbt9Cbhwqg10ZVXxHCyFRFlI9USHtE6ThWyfxg=="],
+    "@libredb/provider-spark": ["@libredb/provider-spark@0.1.10", "", {}, "sha512-rb7ka+EjCjGkMPZSE2XPcwzwQvijZgTXpfkBoHGin7wxmmp+EpiBvhGABMHJCkCURJtqFwfiWDC0mUBBuTJeCw=="],
 
-    "@libredb/provider-sparkplug": ["@libredb/provider-sparkplug@0.1.11", "", {}, "sha512-IRSkaHT/jQfBdmJkCno533GZvyrZWSuZulS4K+K7sQLnNdWfSp9tM8DbgAI/cL6LcOtHH36qH2d4Oz0my0FXqw=="],
+    "@libredb/provider-sparkplug": ["@libredb/provider-sparkplug@0.1.12", "", {}, "sha512-qNPkosv85esQv+HkNP9PHqCz91/CpfizQiRPQJ80hyphwnvRQLCPCWqtK/yijiW6Le4JwwZmap5H5ZQm9agGwg=="],
 
-    "@libredb/provider-sqlite": ["@libredb/provider-sqlite@0.3.0", "", {}, "sha512-UUL3d1TWCO9bwTxFX9LEnApnAy9mS3GenuOC0LveRfGK99R468xolKAb3a7eyplMYs2srBVwxMaPl57OrOgL+A=="],
+    "@libredb/provider-sqlite": ["@libredb/provider-sqlite@0.3.1", "", {}, "sha512-n4GVz5wwqwbox4+3RcEni1IhDFGwmjsNVdsxWIQkbC5eNiS+2KLV007TC12vazurEve4BGN1qYBxtzIOcV+cfQ=="],
 
-    "@libredb/provider-trino": ["@libredb/provider-trino@0.1.9", "", {}, "sha512-Q9Co12b/5CBmTB7MCLyKO70WCJHif7ZQ8u00ETHVJ4Hd2s2+M0eQy/CacgsiePxKlLFwsduAdssF7IB6GXwNUw=="],
+    "@libredb/provider-trino": ["@libredb/provider-trino@0.1.10", "", {}, "sha512-5oruvAwBwYshamX4POg585AFc1FNTe/9YXO+a1EtU/1fz3ceXzhC0dA8urQefE3RGDuoOFoO/XJr5brzVdax9w=="],
 
-    "@libredb/provider-weaviate": ["@libredb/provider-weaviate@0.1.10", "", {}, "sha512-U0ceEVW6Sd5KkP8epG98eNy5vjSIm8BAekG9faz/6k+kfVOs7IhFrPngdiBA8okpkBHp43C96rq++ij6bfTpxg=="],
+    "@libredb/provider-weaviate": ["@libredb/provider-weaviate@0.1.11", "", {}, "sha512-xszQArrOfxoKmu716WzzEqQwoe5Of8mZGC4UdFaJn1D/F60uSi39Q6uuvogc5nGoT1nrD2wvLAXPpkWlZNXl2Q=="],
 
     "db2-node": ["db2-node@1.0.27", "", {}, "sha512-+Z89WSAas53eX31o+sL036hI5gfW/yp0qPaEBnVu+JYWx+L7hrEQIugNuBxxZ9pBqkFVvS9vR8Sfttz1+YcYLQ=="],
 

@@ -27,7 +27,13 @@ import {
   ownSecretUnreadableSentence,
 } from "@/lib/own-connections/sentences";
 import { ownConnectionsStore } from "@/lib/own-connections/store";
-import { isOwnConnectionId, type OwnConnectionId, ownConnectionId, storedIdOf } from "@/lib/own-connections/vocabulary";
+import {
+  claimsStoredConnection,
+  isOwnConnectionId,
+  type OwnConnectionId,
+  ownConnectionId,
+  storedIdOf,
+} from "@/lib/own-connections/vocabulary";
 import { ownConnectionsOwnerKey } from "@/lib/storage/owner-key";
 import type { OmittedSecret, SealedStorageProvider } from "@/lib/storage/types";
 
@@ -152,8 +158,7 @@ function requestedConnectionId({ connection, connectionId }: ConnectionBody): st
   }
   // A null id claims nothing: it stays on the inline path, where a route refuses the missing id itself (#1539).
   const id = connection?.id;
-  const claimedId = typeof id === "string" && (id.startsWith("seed:") || isOwnConnectionId(id)) ? id : undefined;
-  return connectionId ?? claimedId;
+  return connectionId ?? (claimsStoredConnection(id) ? id : undefined);
 }
 
 /**
