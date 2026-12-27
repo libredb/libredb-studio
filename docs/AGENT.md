@@ -331,6 +331,7 @@ The choice is not a permission: what the agent may read is still decided by the 
 It says what the question is about, so that the schema fits and an answer about one schema does not come from another one.
 
 - **The names** must be ones the agent's own user sees, and an unknown one is refused before the run exists.
+  Where that list cannot be read, a question that reads data is refused with the failure, and one that only suggests queries is asked as it was sent.
 - **The schema** is read for the chosen ones only.
   Where it is read with catalog statements, up to five schemas are read one by one, each kind of statement within the limits of one, and a schema that does not fit is left out by name while the others are read.
   More than five are taken out of the rows of the whole database.
@@ -339,7 +340,9 @@ It says what the question is about, so that the schema fits and an answer about 
   An earlier question of the conversation keeps a line that says what it was limited to.
 - **A query** that names a table of a schema that was listed and not chosen is not sent, and neither is `EXPLAIN` of it.
   A name without its schema is refused too where it can mean a table of a schema the question does not cover, and the refusal shows how to write it in full.
-  A suggested query is not refused: the panel lists such a name as one the question did not cover.
+  The statement of a question that only suggests queries is not refused: the panel lists a name of a schema that was not chosen as one the question did not cover.
+  Where no schema could be read, nothing is marked.
+  The queries that the answer to a question that reads data suggests are compared with nothing.
 
 Studio judges a query by the names it reads in it (`src/lib/agent/statement-containers.ts`).
 It does so for SQL, and for another language where the engine's package reads the names of a request.
@@ -454,10 +457,11 @@ The names of all schemas of a database are read before their columns, except tho
 A schema of more than 500 tables is taken to be as wide as its first 500, so the columns also end where that estimate reaches the bound.
 The tables after that point are in the inventory by name, and each is marked as one whose columns were not read.
 When the time of the walk ends, the run keeps what was read before, but such a reading is not kept for later questions.
-The inventory's first note then names what is missing: at most 30 containers with how many objects of each kind they hold, the number of the others, how many tables stand by name only, and that the reading ended where it did.
+A note at the top of the inventory then names what is missing: at most 30 containers with how many objects of each kind they hold, the number of the others, how many tables stand by name only, and that the reading ended where it did.
 A smaller context window gets fewer of the names, and at the smallest none, but always the number of containers and of tables without columns.
 The panel says the same under the answer, and a name of a suggested query that is not in such an inventory is listed as not in the part that was read, not as unknown.
 Where the inventory is read by catalog statements, a refused read of the tables leaves the run without an inventory, and the run's record says why.
+Of chosen schemas that are read one by one, a refused read costs that schema only, unless none of them could be read.
 A refused read of the foreign keys or of the indexes costs that part only: the tables stand, a note in the inventory names the part and the reason, the panel names the part under the answer, and the opening of a question that only suggests queries says that every table was read and that part was not.
 Such a refusal spends none of the run's repairs.
 An inventory read by a catalog statement reports only the object kinds that statement saw: a kind the engine declares but the statement cannot see is absent, which does not mean the database holds none of it.
