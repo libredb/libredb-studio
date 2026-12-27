@@ -17,11 +17,10 @@ export type OutsideName =
   /** In a container that was listed and not chosen, `path`. */
   | { readonly kind: "outside"; readonly name: Path; readonly path: Path }
   /**
-   * To be written in full. `lookedIn` is the session's own container, not covered, where the engine would look for it.
-   * Where that is not known, `missing` is the level of the first part that nothing states.
+   * To be written in full, `missing` being the level that is not stated. `lookedIn` is where the engine would look for
+   * it, the front the session gives, where that is known and not covered.
    */
-  | { readonly kind: "in-full"; readonly name: Path; readonly lookedIn: Path }
-  | { readonly kind: "in-full"; readonly name: Path; readonly lookedIn?: undefined; readonly missing: number };
+  | { readonly kind: "in-full"; readonly name: Path; readonly missing: number; readonly lookedIn?: Path };
 
 export interface StatementOutside {
   /** In the order of the statement, each name once. At least one. */
@@ -67,12 +66,15 @@ function judged(name: Path, chosen: AgentChosenContainers, known: Known): Outsid
   const container = [...front, ...written].map((part) => (part === "" ? undefined : part));
   if (known.chosen.some((path) => isWithin(container, path))) return null;
 
-  if (written.length > 0 && front.includes(undefined) && !written.includes("")) {
-    // Nothing says what comes before the written parts, so they are held to the ends of the paths that are known whole.
-    const endsSo = (path: Path) => isWithin(path.slice(missing), written);
-    if (known.chosen.some(endsSo)) return null;
-    const other = known.others.find(({ key }) => endsSo(key));
-    return other === undefined ? null : { kind: "outside", name, path: other.path };
+  const endsSo = (path: Path) => isWithin(path.slice(missing), written);
+  if (missing > 0 && written.length > 0 && !written.includes("")) {
+    const endsChosen = known.chosen.some(endsSo);
+    if (front.includes(undefined)) {
+      // Nothing says what comes before the written parts, so they are held to the ends of the listed paths.
+      const other = endsChosen ? undefined : known.others.find(({ key }) => endsSo(key));
+      return other === undefined ? null : { kind: "outside", name, path: other.path };
+    }
+    if (endsChosen) return { kind: "in-full", name, missing: missing - 1, lookedIn: chosen.session?.slice(0, missing) };
   }
 
   const unknown = container.indexOf(undefined);
@@ -80,7 +82,7 @@ function judged(name: Path, chosen: AgentChosenContainers, known: Known): Outsid
     return { kind: "in-full", name, missing: unknown };
   }
   if (written.length === 0 && chosen.session !== undefined) {
-    return { kind: "in-full", name, lookedIn: chosen.session };
+    return { kind: "in-full", name, missing: missing - 1, lookedIn: chosen.session };
   }
   const other = known.others.find(({ key }) => isWithin(container, key));
   return other === undefined ? null : { kind: "outside", name, path: other.path };
@@ -125,13 +127,13 @@ const listed = (parts: readonly string[]): string =>
 
 /**
  * The refusal of a statement, for the model and for the person alike. `levels` are the engine's own, outermost first,
- * and `fullNameOf` answers the full name of a covered table by its last part, where the run has read one.
+ * and `fullNameOf` answers the full name of the covered table a name can mean, where the run has read one.
  */
 export function outsideSentence(
   { names }: StatementOutside,
   { containers }: AgentChosenContainers,
   levels: readonly { readonly label: string }[],
-  fullNameOf: (table: string) => string | undefined = () => undefined,
+  fullNameOf: (name: Path) => string | undefined = () => undefined,
 ): string {
   const words = levels.map(({ label }) => label.toLowerCase());
   const said = names.slice(0, NAMED_MAX).map((outside) => {
@@ -142,8 +144,8 @@ export function outsideSentence(
     const why =
       outside.lookedIn === undefined
         ? `${name} does not say which ${words[outside.missing]} it is in.`
-        : `${name} has no ${words.at(-1)} before it, and the database would look for it in ${written(outside.lookedIn)}, which this question does not cover.`;
-    const full = fullNameOf(outside.name.at(-1) as string);
+        : `${name} has no ${words[outside.missing]} before it, and the database would look for it in ${written(outside.lookedIn)}, which this question does not cover.`;
+    const full = fullNameOf(outside.name);
     return `${why} Write the name in full, ${full === undefined ? `with its ${listed(words)}` : `for example ${nameForPrompt(full)}`}.`;
   });
   const more = names.length - said.length;

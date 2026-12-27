@@ -136,7 +136,39 @@ const TABLES: readonly (readonly [string, AgentChosenContainers, number, readonl
     2,
     [
       [["invoice"], inFull("Accounting")],
-      [["erp", "invoice"], outside("Accounting")],
+      // What is written ends a chosen path, so what is missing is its front and not the choice.
+      [["erp", "invoice"], inFull("Accounting")],
+      [["ERP", "invoice"], inFull("Accounting")],
+      [["dbo", "orders"], outside("Accounting")],
+      [["Accounting", "erp", "invoice"], outside("Accounting")],
+      [["", "erp", "invoice"], inFull()],
+      [["Sales", "", "invoice"], inFull()],
+    ],
+  ],
+  [
+    "two levels, the session in a schema of a database beside the chosen ones",
+    { ...PLANT, session: ["Accounting", "dbo"] },
+    2,
+    [
+      [["invoice"], inFull("Accounting", "dbo")],
+      [["erp", "invoice"], inFull("Accounting")],
+      [["dbo", "orders"], outside("Accounting")],
+    ],
+  ],
+  [
+    "two levels, one schema name chosen in two databases, the session in one of them",
+    {
+      containers: [
+        ["Sales", "erp"],
+        ["Archive", "erp"],
+      ],
+      others: [["Sales", "dbo"]],
+      session: ["Sales", "dbo"],
+    },
+    2,
+    [
+      [["erp", "invoice"], "sent"],
+      [["dbo", "orders"], outside("Sales", "dbo")],
     ],
   ],
   [
@@ -256,13 +288,13 @@ describe("the sentence of a refusal", () => {
     names: readonly (readonly string[])[],
     chosen: AgentChosenContainers,
     levels: readonly { readonly label: string }[],
-    listed?: (table: string) => string | undefined,
+    listed?: (name: readonly string[]) => string | undefined,
   ) => {
     const found = outsideChosen(names, chosen, levels.length);
     if (found === null) throw new Error("the case is sent");
     return outsideSentence(found, chosen, levels, listed);
   };
-  const listed = (table: string) => (table === "invoice" ? "erp.invoice" : undefined);
+  const listed = (name: readonly string[]) => (name.at(-1) === "invoice" ? "erp.invoice" : undefined);
 
   test("a name in another schema", () => {
     expect(sentence([["crm", "customer"]], SHOP, ONE)).toBe(
@@ -285,6 +317,17 @@ describe("the sentence of a refusal", () => {
     );
     expect(sentence([["invoice"]], UNLISTED, TWO)).toBe(
       "invoice does not say which database it is in. Write the name in full, with its database and schema.",
+    );
+  });
+
+  test("a name whose schema is chosen in another database than the session's", () => {
+    const chosen = { ...PLANT, session: ["Accounting", "dbo"] };
+    const full = (name: readonly string[]) => (name.join(".") === "erp.invoice" ? "Sales.erp.invoice" : undefined);
+    expect(sentence([["erp", "invoice"]], chosen, TWO, full)).toBe(
+      "erp.invoice has no database before it, and the database would look for it in Accounting, which this question does not cover. Write the name in full, for example Sales.erp.invoice.",
+    );
+    expect(sentence([["invoice"]], chosen, TWO)).toStartWith(
+      "invoice has no schema before it, and the database would look for it in Accounting.dbo, which",
     );
   });
 

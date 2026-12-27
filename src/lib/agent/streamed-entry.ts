@@ -65,8 +65,8 @@ export function readerEvent(event: AgentRunEvent, role: string): AgentRunEvent {
 }
 
 /**
- * What a question was limited to, as a browser is told it: the chosen containers alone. The names of the others stay on
- * the server, an administrator's too, because the agent's user can see a container the person's own connection does not.
+ * What a question was limited to, as a browser is told it: the chosen containers alone. The panel has
+ * no use for the others, and an entry of a large server would carry thousands of names to every open page.
  */
 const readerChosen = ({
   chosen,

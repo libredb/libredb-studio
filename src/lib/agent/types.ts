@@ -2248,8 +2248,8 @@ export type AgentThreadHeader = Omit<AgentThreadContext, "threadId"> & { readonl
 /**
  * What a question was limited to, as the listing before the run answered it.
  *
- * A browser is told `containers` alone (`readerRecord`): the others are what the agent's user sees, which may be more
- * than the person's own connection shows.
+ * A browser is told `containers` alone (`readerRecord`): the panel has no use for the others, and a large server has
+ * thousands of them.
  */
 export interface AgentChosenContainers {
   /** The chosen containers, each path 1 to the engine's depth long. */
