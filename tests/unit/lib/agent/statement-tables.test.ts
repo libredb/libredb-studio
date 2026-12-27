@@ -15,7 +15,7 @@ describe("the tables a statement names are read from its own code", () => {
 
   /*
     A quoted alias is not a word, so the alias step walked off it and never reached the
-    comma — the list ended at the first table and every later name escaped the
+    comma: the list ended at the first table and every later name escaped the
     unknown-table finding entirely. An invented table hidden behind a quoted alias is
     precisely what this validation exists to catch (#396 review).
   */
@@ -26,7 +26,7 @@ describe("the tables a statement names are read from its own code", () => {
 
   /*
     `replace` with a string pattern rewrites ONE occurrence, so a name with two doubled
-    delimiters came back still holding one and never matched the inventory — a real
+    delimiters came back still holding one and never matched the inventory, a real
     table reported as unknown (#396 review).
   */
   test("every doubled delimiter in a quoted name is one literal character", () => {
