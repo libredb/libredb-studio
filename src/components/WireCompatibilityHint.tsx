@@ -28,7 +28,9 @@ interface WireCompatibilityHintProps {
  * A declared relative's notes are listed, since the package has no docs table of Studio's
  * to point at and the contract bounds them to eight short sentences. What the dialog must
  * not do is publish a bare name and imply parity we never measured, so the closed line
- * names no product: a name is only ever drawn with its tested versions and its notes.
+ * names no product, and this component draws a name only with its tested versions and its
+ * notes. The engine search is the exception: a card it finds by a product names that product
+ * alone, and its versions and limits are here once the engine is chosen.
  */
 export function WireCompatibilityHint({ type }: WireCompatibilityHintProps) {
   const catalog = useEngineCatalog();

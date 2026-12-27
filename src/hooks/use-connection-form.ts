@@ -1609,7 +1609,7 @@ export function useConnectionForm({
       if (newTarget) startNewTarget(parsed.type, parsedForm.defaultHost ?? host);
       if (parsed.host) setHost(parsed.host);
       // A parse with no port (an np:/lpc: server, #1211) still switched the type above, so
-      // the port is that type's default, as the type buttons in ConnectionModal set it,
+      // the port is that type's default, as `chooseEngine` in ConnectionModal sets it,
       // rather than the previous engine's.
       const port = parsed.port || parsedForm.defaultPort;
       if (port) setPort(port);
