@@ -50,17 +50,17 @@ test("History opens the database of a conversation too, and its query runs there
   const QUERY = "SELECT dept_name FROM department ORDER BY dept_name";
   const SECOND = "Second Database";
   const header = (name: string) => panel(page).getByTitle(name, { exact: true });
-  const table = page.getByRole("treeitem", { name: /^department\b/ });
+  const tables = page.getByRole("treeitem", { name: "Tables 6" });
   model.play(says(`These.\n\n\`\`\`sql\n${QUERY}\n\`\`\``));
   await openSample(page);
-  await expect(table).toBeVisible({ timeout: 30_000 });
+  await expect(tables).toBeVisible({ timeout: 30_000 });
   await ask(page, QUESTION);
   await ended(page, QUESTION);
 
   await page.getByRole("button", { name: SECOND }).first().click();
   await expect(header(SECOND)).toBeVisible();
   await expect(turn(page, QUESTION)).toHaveCount(0);
-  await expect(table).toHaveCount(0);
+  await expect(tables).toHaveCount(0);
 
   await panel(page).getByRole("button", { name: "History" }).click();
   await expect(page.getByText("No conversations about this database yet.")).toBeVisible();
@@ -69,7 +69,7 @@ test("History opens the database of a conversation too, and its query runs there
     .first()
     .click();
   await expect(turn(page, QUESTION)).toContainText("These.");
-  await expect(table).toBeVisible();
+  await expect(tables).toBeVisible();
   await expect(header(SAMPLE)).toBeVisible();
   // The server answers a further question only on the conversation's own database.
   await ask(page, "And how many are there?");
