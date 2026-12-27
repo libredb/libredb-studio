@@ -4412,6 +4412,12 @@ describe("the reads a walk could not make, as each packing tells them", () => {
         `The columns and indexes of the Tables of the Database "shop" were not read: describing them failed with "slow". This inventory holds them by name only. ${CLOSING_ONE}`,
       );
     }
+    const [slow] = described.unreadParts!;
+    for (const packed of packings({ ...described, unreadParts: [{ ...slow, described: 500 }] })) {
+      expect(packed).toContain(
+        `The columns and indexes of 500 of the Tables of the Database "shop" were read, and those of the others were not: describing them failed with "slow". This inventory holds the others by name only. ${CLOSING_ONE}`,
+      );
+    }
     // A part of an engine with no container level is named by its kind alone.
     for (const packed of packings(snapshot({ unreadParts: [{ read: "list", kind: "function", reason: "NOPERM" }] }))) {
       expect(packed).toContain(
