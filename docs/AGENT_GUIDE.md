@@ -150,7 +150,7 @@ Each connection has its own open conversation, and so has each database of a con
 **New** starts another one; when you open another connection or database, the panel shows the conversation of that one, and the rows of an answer under the editor close.
 On a connection that reaches a whole server, the panel names the database beside the connection.
 After a reload the same conversation is there, also while an answer is being written.
-Your browser remembers which conversation was open, the permission of each database and the text you have not sent, and signing out forgets all three.
+Your browser remembers which conversation was open, the permission of each connection and the text you have not sent, and signing out forgets all three.
 
 ![The list of conversations in the panel, each with its first question, its connection, its number of questions and its time, under a box to find one](../public/screenshots/agent-history.png)
 
@@ -161,6 +161,7 @@ While a transaction is open, or while rows you changed in the grid are not appli
 Where the database of a conversation cannot be opened, for example because its connection is no longer in this browser, you can only read the conversation, and a line under it says why.
 Its rows can still be shown, but its queries cannot be opened in a tab.
 Where nothing can be asked on the open database, its conversation is there to read, with the reason.
+In two cases it is not: when a connection of the server was changed in this browser, and when the server could not read its own connections, because the panel cannot tell then which database is open.
 
 Each group keeps the 50 newest conversations; older ones are not listed.
 The list is yours alone.

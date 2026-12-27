@@ -163,6 +163,8 @@ function Groups({ sought, open, nameOf, onOpen }: ListProps & { readonly sought:
   };
 
   const found = readings.map(({ conversations }) => conversations.some(isFound));
+  // What has the words may be on a page that is not read yet.
+  const mayMatch = (index: number) => found[index] || (sought !== "" && readings[index].showOlder !== undefined);
   const isEmpty = open === null && here.conversations.length === 0;
 
   return (
@@ -171,8 +173,8 @@ function Groups({ sought, open, nameOf, onOpen }: ListProps & { readonly sought:
         group(null, here)
       ) : (
         <>
-          {(sought === "" || found[0]) && group(open.name, here)}
-          {found[1] && group(HISTORY.others, others)}
+          {(sought === "" || mayMatch(0)) && group(open.name, here)}
+          {mayMatch(1) && group(HISTORY.others, others)}
         </>
       )}
       <div className="space-y-1.5 px-2 text-xs text-fg-secondary">

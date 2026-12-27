@@ -9,7 +9,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { ConversationPlace } from "@/components/agent/conversation-wire";
-import { rememberedConversation } from "@/components/agent/conversation-memory";
+import { rememberConversation, rememberedConversation } from "@/components/agent/conversation-memory";
 import { type ConversationSettings, ConversationStore } from "@/components/agent/conversation-store";
 import { useConversation, useDraft, useShownConversation } from "@/components/agent/use-conversation";
 import { ApiErrorCode } from "@/lib/api/error-codes";
@@ -1086,6 +1086,18 @@ describe("a conversation opened from History", () => {
     });
     expect(store.snapshot()).toBe(before);
     expect(rememberedFor(CRM)).toBeNull();
+  });
+
+  test("what was picked is forgotten once it is left", async () => {
+    const [unnamed, named] = [{ connectionId: "seed:c" }, { connectionId: "seed:c", catalog: "x" }];
+    const { store } = page();
+    const old = server.keep("Old", answerOf("old"), CRM);
+    const mine = server.keep("Mine", answerOf("mine"), named);
+    rememberConversation("ada", named, mine);
+    expect(await store.open(old, stays, never())).toBeNull();
+    for (const place of [CRM, unnamed, named]) at(store, place);
+    await settled(store);
+    expect(store.snapshot()).toMatchObject({ id: mine, place: named });
   });
 
   test("a reading that was given up opens nothing, also where its answer arrives", async () => {

@@ -260,6 +260,29 @@ describe("the list beside an open database", () => {
     expect(view.queryAllByRole("region")).toEqual([]);
   });
 
+  test.each([
+    ["the open database's", SALES.name, "Other databases", HERE, OTHERS, here],
+    ["the others'", "Other databases", SALES.name, OTHERS, HERE, other],
+  ])(
+    "while Find has words, %s group stays as long as it has older ones to read",
+    async (_, name, rest, path, full, one) => {
+      serve(path, [one("a", { question: "First" })], "7.a");
+      serve(`${path}&cursor=7.a`, [one("b", { question: "A needle" })]);
+      serve(full, []);
+      const view = render(drawn());
+      await settled(view);
+      const find = (value: string) => fireEvent.change(view.getByRole("searchbox"), { target: { value } });
+      find("needle");
+      expect(group(view, rest)).toBeNull();
+      fireEvent.click(within(group(view, name) as HTMLElement).getByRole("button", { name: "Show older" }));
+      await view.findByText("A needle");
+      expect(group(view, name)?.textContent).not.toContain("First");
+      // Read to its end and without a match, it goes.
+      find("zzz");
+      expect(group(view, name)).toBeNull();
+    },
+  );
+
   test("a refusal of both is said once, and Check again reads both", async () => {
     const refuse = () => json({ error: "Too many requests.", code: ApiErrorCode.RATE_LIMITED }, 429);
     server.instead.set(HERE, refuse);

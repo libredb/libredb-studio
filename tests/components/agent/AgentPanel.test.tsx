@@ -597,6 +597,24 @@ describe("History", () => {
     expect(view.queryByText(/The agent cannot run this/)).toBeNull();
   });
 
+  test("a conversation that can only be read stays so once the server has lost it", async () => {
+    const id = server.keep("Who called?", CHANGE, CRM);
+    const working = server.keep("And then?", [DRIVER], { ...CRM, into: id });
+    const view = await panel({ host: { masking: null, onOpenInTab: () => {} } });
+    await pick(view, "Who called");
+    await view.findByText("DELETE FROM calls");
+    server.instead.set(`GET /api/agent/runs/${working}/stream`, () => json({ error: "Down" }, 503));
+    await act(async () => server.cut(working));
+    await view.findByRole("button", { name: "Check again" });
+    server.instead.set(`GET /api/agent/conversations/${id}`, () => json({ error: "No such conversation" }, 404));
+    await press(view, "Check again");
+    await waitFor(() => expect(view.store.snapshot().id).toBeNull());
+    expect(view.getByText("DELETE FROM calls")).toBeTruthy();
+    expect(view.queryByRole("button", { name: /^Open in new tab/ })).toBeNull();
+    expect(view.queryByTestId("agent-box")).toBeNull();
+    expect(about(view)).toBe("Agentcrm_dbHistoryNew");
+  });
+
   test("where the server is opened as a whole, header, box and a changing query name the open database", async () => {
     server.keep("Who called?", CHANGE, { ...SHOP, catalog: "eu" });
     const view = await panel({ host: { masking: null, onOpenInTab: () => {} } }, { ...SHOP, catalog: "eu" });

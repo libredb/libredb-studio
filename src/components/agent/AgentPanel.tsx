@@ -167,7 +167,8 @@ export const AgentPanel = memo(function AgentPanel({
     () => (engine === null || target === null ? [] : permissionChoices(engine, target.name)),
     [engine, target],
   );
-  const isElsewhere = shown.id !== null && !samePlace(shown.place, open);
+  // One the server has lost has no id any more, and its answers are still on the screen.
+  const isElsewhere = (shown.id !== null || last !== undefined) && !samePlace(shown.place, open);
   // Recorded before its connection named one, so there is no database to open for it.
   const isUnnamed = isElsewhere && nowNamed(shown.place, open);
   const isAsking = place !== null && target !== null && !isElsewhere;
