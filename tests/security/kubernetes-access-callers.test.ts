@@ -302,8 +302,8 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/provider-host/session-backed-provider.ts": `${LIBRARY_SESSION_BACKED_PROVIDER}; its cached provider and its object profile (cachedSessionProfile, readObjectProfile's reader) acquire the factory's cached session of that connection`,
   },
   openEngineOnce: {
-    "src/lib/api/test-connection.ts":
-      "testConnection opens the connection its caller hands it, and its one caller in src, POST /api/db/test-connection, resolved it through resolveServedConnection first",
+    "src/lib/api/one-shot-session.ts":
+      "withOneShotSession opens the connection its caller hands it, and every caller, listed under it here, reached it through a reviewed path first",
     "src/lib/provider-host/session-backed-provider.ts": LIBRARY_SESSION_BACKED_PROVIDER,
   },
   createSSHTunnel: {
@@ -314,8 +314,8 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/provider-host/library-admission.ts": LIBRARY_ENTRY_POINT,
   },
   withEngineOneShotTunnel: {
-    "src/lib/api/test-connection.ts":
-      "testConnection opens the tunnel of the connection its caller hands it, and its one caller, POST /api/db/test-connection, resolved it through resolveServedConnection first",
+    "src/lib/api/one-shot-session.ts":
+      "withOneShotSession opens the tunnel of the connection its caller hands it, and every caller, listed under it here, reached it through a reviewed path first",
   },
   findCachedEditorEntry: {
     "src/lib/api/editor-provider.ts":
@@ -426,6 +426,10 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   handleMaintenanceRequest: {
     "src/app/api/db/maintenance/preview/route.ts": MAINTENANCE_ROUTE,
     "src/app/api/db/maintenance/route.ts": MAINTENANCE_ROUTE,
+  },
+  withOneShotSession: {
+    "src/lib/api/test-connection.ts":
+      "testConnection opens the connection its caller hands it, and its one caller in src, POST /api/db/test-connection, resolved it through resolveServedConnection first",
   },
   testConnection: {
     "src/app/api/db/test-connection/route.ts":

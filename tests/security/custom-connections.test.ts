@@ -130,8 +130,8 @@ const PROVIDER_MODULES_IN_LIB: Record<string, string> = {
     "admitAgentDatabase admits a catalog on the connection its caller hands it, and its callers, POST /api/agent/runs and the two container routes of the agent (tests/security/kubernetes-access-callers.test.ts), resolved it through resolveServedConnection first",
   "api/editor-provider.ts":
     "its helpers in ROUTE_HELPER_OPENERS build for the connection their caller hands them, and REVIEWED_CALLERS in tests/security/kubernetes-access-callers.test.ts lists every caller of each with where its connection comes from: resolveServedConnection, or MCP's own listing (src/lib/mcp/context.ts): the seeds that opted in and the caller's own stored connections ticked for MCP, which ownConnectionsAvailability keeps off while custom connections are off or the access review is on",
-  "api/test-connection.ts":
-    "testConnection opens the connection its caller hands it, and its one caller in src is POST /api/db/test-connection (pinned by the caller test below), which resolved it through resolveServedConnection first",
+  "api/one-shot-session.ts":
+    "withOneShotSession opens the connection its caller hands it, and its one caller is testConnection (tests/security/kubernetes-access-callers.test.ts), whose one caller in src is POST /api/db/test-connection (pinned by the caller test below), which resolved it through resolveServedConnection first",
   "provider-host/library-admission.ts":
     "the published library's entry points open the connection an embedder hands them through its session-backed providers, after the library's admission, with no Studio session; nothing in the app imports it (tests/security/kubernetes-access-callers.test.ts)",
   "provider-host/open-engine.ts":

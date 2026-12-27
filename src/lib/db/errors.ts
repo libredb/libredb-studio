@@ -39,8 +39,8 @@ export class DatabaseError extends Error {
    * factory raises it inside the connect it runs there); `buildPhase`, which the factory's `openEngineOnce` runs around the one open function
    * (src/lib/provider-host/open-engine.ts), on what opening Test Connection's one session raised; `withheldProviderError` in ./operations/provider-text, which copies `not-sent` onto the
    * error it answers in place of one; and the provider host's accessor (src/lib/provider-host/access.ts), through
-   * `markNotSent`, on the class it builds for a console call the host refused before making it; and `testConnection`
-   * (src/lib/api/test-connection.ts), through `markNotSent`, on the refusal of a connection its engine's field rules refuse before anything is built; and `packageFailureAnswer`
+   * `markNotSent`, on the class it builds for a console call the host refused before making it; and `withOneShotSession`
+   * (src/lib/api/one-shot-session.ts), through `markNotSent`, on the refusal of a connection its engine's field rules refuse before anything is built; and `packageFailureAnswer`
    * (src/lib/api/package-errors.ts), through `markNotSent`, on its answer of a provider package's open that failed,
    * whatever kind the package raised. Absent otherwise, which
    * `errorOutcome` in ./error-record reads as `unknown`, because the statement may have run. An own field only when set,

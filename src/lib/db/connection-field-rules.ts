@@ -2,7 +2,7 @@
  * The one core module that evaluates each engine's connection field rules (`fieldRules` and `fieldShownWhen` of its
  * form entry in ./connection-form): the connection dialog reads it before Test Connection and Save send anything, the
  * test-connection path both post to reads it again, over the engine record's field rules, before it opens a tunnel or
- * anything else (`connectionFieldRefusal`, read by `testConnection` in src/lib/api/test-connection.ts), and the open
+ * anything else (`connectionFieldRefusal`, read by `withOneShotSession` in src/lib/api/one-shot-session.ts), and the open
  * check reads it before any session of any engine opens to connect, for the required secrets (`requiredSecretOf`, read
  * by `assertOpenable` in ./open-check). The seed load reads it over a seed entry of a provider package's engine
  * (`connectionFieldRuleRefusal`, read in src/lib/seed/types.ts), so a seed file is refused what the dialog refuses,

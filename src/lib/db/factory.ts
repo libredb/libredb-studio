@@ -215,10 +215,10 @@ async function releaseTunnelOfUnopenedProvider(
  * Run `run` against a connection reachable through its SSH tunnel, then close the
  * tunnel unconditionally.
  *
- * This is the transport for a caller that opens a session outside the caches: Test Connection (`testConnection` in src/lib/api/test-connection.ts,
- * which `POST /api/db/test-connection` and the VS Code extension's `connection/test` share),
- * through the one-shot open (`openEngineOnce`) where the engine's record offers a tunnel.
- * Before #457 it connected to the raw database host, so a tunnelled connection could never
+ * This is the transport for a caller that opens a session outside the caches: Test Connection, which
+ * `POST /api/db/test-connection` and the VS Code extension's `connection/test` share, inside `withOneShotSession`
+ * (src/lib/api/one-shot-session.ts), through the one-shot open (`openEngineOnce`) where the engine's record offers a
+ * tunnel. Before #457 it connected to the raw database host, so a tunnelled connection could never
  * be tested and therefore never be saved at all (the dialog gates its only save button on a
  * passing test).
  *
@@ -260,7 +260,7 @@ export async function withOneShotTunnel<T>(
 
 /**
  * `withOneShotTunnel`'s scope over `engine`, the record of `connection`'s engine as the server catalog serves it: Test
- * Connection's tunnel (`testConnection` in src/lib/api/test-connection.ts)
+ * Connection's tunnel (`withOneShotSession` in src/lib/api/one-shot-session.ts)
  * for a record that offers one. A package's session, opened by `run` over the tunnelled copy, is handed the tunnel's
  * local end and its far end (`packageOpenContext` in src/lib/provider-host/open-context.ts), and is closed inside `run`
  * before this scope closes the tunnel. A failure to close the tunnel is logged through `scrub`, the caller's scrub of
@@ -538,7 +538,7 @@ function fileIdentity(connection: EngineConnection): string | null {
  * refuses an open under another configuration while a session holds the file; its engine's former legacy provider kept
  * a second handle's own copy of the catalog and checkpointed it over the file when it closed, which lost the other
  * handle's committed rows on Linux and macOS and was refused outright on Windows). Test Connection opens its own
- * session under the holder's posture (`src/lib/api/test-connection.ts`), which a package of a single-writer file serves
+ * session under the holder's posture (`src/lib/api/one-shot-session.ts`), which a package of a single-writer file serves
  * from the database of the session that holds the file; a read-only open beside a writer is refused on some platforms
  * (Windows, for one such package), so the test asks for none.
  */
@@ -1623,9 +1623,10 @@ async function openCachedSession(
  * (`sessionBackedProvider` in src/lib/provider-host/session-backed-provider.ts): the one open function, which runs the
  * one ordered open check first, with the open's deadline and the signal that stops it, `within`, the caller's own, and
  * the statement timeout the caller states, `statementTimeoutMs` (`EngineOpen.statementTimeoutMs`): Test Connection's
- * own, the library's the connection's. It answers the package's connected session, its open handed that statement
- * timeout, and a session the package answers after the stop is closed by the host core. Every failure is marked
- * not-sent (`buildPhase`): nothing was sent.
+ * own, the library's the connection's. `serverLevel` (`EngineOpen.serverLevel`) is stated only by a run of
+ * `withOneShotSession` (src/lib/api/one-shot-session.ts) that opens the server's own session. It answers the package's
+ * connected session, its open handed that statement timeout, and a session the package answers after the stop is
+ * closed by the host core. Every failure is marked not-sent (`buildPhase`): nothing was sent.
  *
  * @throws {DatabaseConfigError} Not-sent, when the open check refuses the connection, or when it names a local file
  *   core does not admit (`packageOpenContext` in src/lib/provider-host/open-context.ts).
@@ -1637,6 +1638,7 @@ export async function openEngineOnce(
   execution: ProviderExecutionContext,
   within: { readonly deadline: number; readonly signal: AbortSignal },
   statementTimeoutMs?: number,
+  serverLevel?: true,
 ): Promise<OpenedPackageSession> {
   return await buildPhase(() =>
     openEngine(engine, {
@@ -1645,6 +1647,7 @@ export async function openEngineOnce(
       purpose: "connect",
       within,
       ...(statementTimeoutMs !== undefined && { statementTimeoutMs }),
+      ...(serverLevel === true && { serverLevel }),
     }),
   );
 }
