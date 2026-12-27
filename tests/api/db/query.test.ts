@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, test, expect, mock, beforeEach, afterEach, spyOn } from "bun:test";
-import { providerError } from "@libredb/provider-sdk/errors";
+import { PROVIDER_ERROR_POSITION_KEY, providerError } from "@libredb/provider-sdk/errors";
 import { installStandInRecord } from "../../helpers/stand-in-record";
 import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 import { existsSync, readFileSync } from "node:fs";
@@ -651,6 +651,27 @@ describe("control 3.43: POST /api/db/query", () => {
     expect(await refusedAt("nocol", body)).toEqual([
       400,
       "the engine's words",
+      { position: body.sql.indexOf("nocol") + 1 },
+    ]);
+  });
+
+  test.each([
+    ["a run", { sql: "\n SELECT nocol FROM users -- note\n" }],
+    ["an explain", { sql: "\n SELECT nocol FROM users;\n", explain: { mode: "estimate" } }],
+  ])("%s the package refuses before it is sent answers the place it states, not-sent", async (_what, body) => {
+    (mockProvider.query as ReturnType<typeof mock>).mockImplementationOnce(async (sent: string) => {
+      const refused = providerError("refused-before-send", { message: "the package's words", outcome: "not-sent" });
+      // Set by hand: SDK 0.11.0's `providerError` takes a position on a query error alone.
+      throw Object.defineProperty(refused, PROVIDER_ERROR_POSITION_KEY, { value: sent.indexOf("nocol") + 1 });
+    });
+    const req = createMockRequest("/api/db/query", { method: "POST", body: { connection: validConnection, ...body } });
+    const res = await POST(req as never);
+    const { code, kind, outcome, details } = await parseResponseJSON<Record<string, unknown>>(res);
+    expect([res.status, code, kind, outcome, details]).toEqual([
+      400,
+      "QUERY_ERROR",
+      "refused-before-send",
+      "not-sent",
       { position: body.sql.indexOf("nocol") + 1 },
     ]);
   });

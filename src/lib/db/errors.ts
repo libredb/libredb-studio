@@ -368,8 +368,8 @@ export class StudioObjectModelRefusal extends QueryError {
  * provider, and the read allowance's (`ReadAllowanceExceededError`, which only core constructs) in Studio's words.
  */
 export class RefusedBeforeSendError extends QueryError {
-  constructor(message: string, provider?: string, query?: string) {
-    super(message, provider, query);
+  constructor(message: string, provider?: string, query?: string, position?: number) {
+    super(message, provider, query, position);
     this.name = "RefusedBeforeSendError";
     this.outcome = "not-sent";
     Object.setPrototypeOf(this, RefusedBeforeSendError.prototype);

@@ -244,8 +244,8 @@ function packageErrorSentence(call: string, code: ErrorRecordCode): string {
  * `PROVIDER_PROFILE_DENY_CODES`, each one of Studio's own codes, so the agent run's reason and repair sentence follow
  * it), and `PROFILE_UNSUPPORTED_BY_PROVIDER`, the code Studio answers for a package
  * that cannot serve a statement profile, where it states none. `authentication` takes `fixStatement`, the statement
- * `raisedKindAnswer` carries, as an `AuthenticationError`'s own, and `query` takes `position`, the place
- * `raisedKindAnswer` carries, as a `QueryError`'s own. The provider is left undefined, as on every answer of
+ * `raisedKindAnswer` carries, as an `AuthenticationError`'s own, and `query` and `refused-before-send` take `position`,
+ * the place `raisedKindAnswer` carries, as a `QueryError`'s own. The provider is left undefined, as on every answer of
  * a package's failure.
  */
 function kindErrorBuilder(
@@ -277,7 +277,7 @@ function kindErrorBuilder(
     case "offset-unsupported":
       return (message) => new OffsetUnsupportedError(message);
     case "refused-before-send":
-      return (message) => new RefusedBeforeSendError(message);
+      return (message) => new RefusedBeforeSendError(message, undefined, undefined, position);
     case "row-budget-refusal":
       return (message) => new RowBudgetRefusal(message);
     case "byte-budget-refusal":
