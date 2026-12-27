@@ -1,6 +1,7 @@
 /**
  * What a question to the agent can be limited to on an engine: read from the engine's record alone, by the route that
- * takes a choice and by whoever offers one. It imports no agent module, so the catalog the browser is served can state it.
+ * takes a choice and by whoever offers one. It imports no agent module, so the catalog the browser is served can state
+ * it.
  *
  * A limit is offered only where Studio can hold a request to it, which it can where it can tell the tables a request
  * names: in SQL, which it reads itself, and in a language an engine declares as data whose package reads the names of a

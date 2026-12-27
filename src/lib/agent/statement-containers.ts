@@ -50,7 +50,8 @@ interface Known {
 function containerOf(name: Path, { depth, names, tables }: Known): Path {
   const parts = folded(name);
   const addressed = (part: string): Path => (names.has(part) ? [part] : part.split("."));
-  // Alone, the part is the table with its address, unless a covered table is called just so. After a container it is a table, whose name may have a dot.
+  // Alone, the part is the table with its address, unless a covered table is called just so. After a container it is a
+  // table, whose name may have a dot.
   const alone = parts.length === 1 && !tables.has(parts[0]);
   const written = alone ? parts.flatMap(addressed).slice(0, -1) : parts.slice(0, -1).flatMap(addressed);
   return written.slice(-depth);
@@ -85,7 +86,7 @@ function judged(name: Path, chosen: AgentChosenContainers, known: Known): Outsid
   }
   const other = known.others.find(({ key }) => isWithin(container, key));
   if (other === undefined) return null;
-  // Only the session's own front puts it there, so where it is is not known.
+  // Only the session's own front puts it there, and nothing the statement says.
   if (other.path.length <= missing) {
     return { kind: "in-full", name, missing: missing - 1, lookedIn: chosen.session?.slice(0, missing) };
   }

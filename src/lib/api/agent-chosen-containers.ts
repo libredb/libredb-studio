@@ -7,8 +7,8 @@
  *
  * Nothing is opened before the request's own shape and the engine's levels are checked. Then the names are held to the
  * container listing on a read-only session of the agent's own user, where the connection has one, and never of the
- * person: the names of the containers beside the chosen ones go to the model's provider, so
- * they must be names the agent's user sees.
+ * person: the names of the containers beside the chosen ones go to the model's provider, so they must be names the
+ * agent's user sees.
  */
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import type { AgentChosenContainers, AgentPermission } from "@/lib/agent/types";
