@@ -262,7 +262,7 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
       i = word.end;
       continue;
     }
-    const afterTest = expects === "target" && word?.text === "IF" ? readExistenceTest(sql, word.end) : null;
+    const afterTest = expects !== null && word?.text === "IF" ? readExistenceTest(sql, word.end) : null;
     if (afterTest !== null) {
       i = afterTest;
       continue;

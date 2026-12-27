@@ -394,6 +394,7 @@ describe("a word beside a keyword is no table", () => {
       ["CREATE TRIGGER t AFTER UPDATE ON film", []],
       ["CREATE TRIGGER t AFTER UPDATE OF title ON film", []],
       ["UPDATE film SET x = 1", ["film"]],
+      ["CREATE PUBLICATION p FOR TABLE film", ["film"]],
     ]);
   });
 
