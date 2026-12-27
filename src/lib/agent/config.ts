@@ -1,5 +1,6 @@
 import { access, constants, mkdir, readFile, unlink, writeFile } from "fs/promises";
 import * as path from "path";
+import { agentLedgerDirectory } from "@/lib/data-dir";
 import { governanceEnabled } from "@/lib/governance/config";
 import { runtimeSetting } from "@/lib/governance/settings";
 import { authProviderSetting } from "@/lib/config/auth-provider";
@@ -172,9 +173,6 @@ const HOSTED_DEPLOYMENT_ENV = "VERCEL_DEPLOYMENT_ID";
  * not necessarily the running one.
  */
 const AGENT_LOCAL_DATA_DIR_ENV = "WORKFLOW_LOCAL_DATA_DIR";
-
-/** The SDK's own default, mirrored so the probe tests the directory it would pick. */
-const LOCAL_DATA_DIR_DEFAULT = ".workflow-data";
 
 /** How long a ledger probe's answer is reused before the directory is touched again. */
 export const LEDGER_PROBE_TTL_MS = 5_000;
@@ -575,16 +573,6 @@ export function mayHoldQuestions(availability: AgentAvailability): boolean {
 }
 
 /**
- * The directory the `local` backend would keep run state in. Pure and
- * side-effect free so the resolution can be asserted without creating anything.
- */
-export function resolveAgentLedgerDirectory(): string {
-  const configured = process.env[AGENT_LOCAL_DATA_DIR_ENV]?.trim();
-  // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why.
-  return path.resolve(/* turbopackIgnore: true */ configured || LOCAL_DATA_DIR_DEFAULT);
-}
-
-/**
  * Distinguishes one probe from the next **within a process**. `process.pid` alone
  * does not: it is constant for the process's whole lifetime, so two page loads
  * served concurrently would write and remove the *same* file — A writes, B writes,
@@ -815,7 +803,7 @@ export async function resolveAgentAvailability(): Promise<AgentAvailability> {
   // piece of work; what is NOT acceptable is leaving this reading as verified.
   if (backend === "postgres") return { available: true, ledgerVerified: false };
 
-  return probeLedgerDirectory(resolveAgentLedgerDirectory());
+  return probeLedgerDirectory(agentLedgerDirectory());
 }
 
 /**
@@ -825,7 +813,7 @@ export async function resolveAgentAvailability(): Promise<AgentAvailability> {
 export function availabilityWhileLedgerIsSilent(waitMs: number): AgentAvailability {
   const withoutIO = availabilityWithoutIO();
   if (!withoutIO.available) return withoutIO;
-  const detail = ledgerSilentMessage(resolveAgentLedgerDirectory(), waitMs);
+  const detail = ledgerSilentMessage(agentLedgerDirectory(), waitMs);
   return { available: false, reason: "LEDGER_UNAVAILABLE", detail };
 }
 

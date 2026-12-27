@@ -140,6 +140,9 @@ import { moduleSpecifiers } from "../lib/db/provider-imports/scan";
 import { assertOwnExit } from "../../helpers/spawn-outcome";
 
 /** The two npm majors the acceptance reads, at the versions their pack answers were recorded with. */
+// The fixture refuses a handle denied file access, so an administrator opens it only where the server grants it.
+process.env.LIBREDB_ADMIN_FILE_ACCESS = "full";
+
 const NPM_11: Npm = { version: "11.19.1", major: 11 };
 const NPM_12: Npm = { version: "12.2.3", major: 12 };
 const ROOT = path.resolve(import.meta.dir, "../../..");

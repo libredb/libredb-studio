@@ -23,7 +23,7 @@ const CANNOT_RUN = missingPosixShell("bash") ?? MISSING_POSIX_FILE_MODES;
 
 const STUB_NODE_SCRIPT =
   '#!/bin/sh\necho "STORAGE_SQLITE_PATH=$STORAGE_SQLITE_PATH"\n' +
-  'echo "WORKFLOW_LOCAL_DATA_DIR=$WORKFLOW_LOCAL_DATA_DIR"\necho "STORAGE_PROVIDER=$STORAGE_PROVIDER"\n';
+  'echo "WORKFLOW_LOCAL_DATA_DIR=$WORKFLOW_LOCAL_DATA_DIR"\necho "STORAGE_PROVIDER=$STORAGE_PROVIDER"\necho "LIBREDB_ADMIN_FILE_ACCESS=$LIBREDB_ADMIN_FILE_ACCESS"\n';
 
 function writeStubNode(binDir: string): string {
   mkdirSync(binDir, { recursive: true });
@@ -65,6 +65,8 @@ describeIf(CANNOT_RUN, "packaging/homebrew/libredb-studio.rb.tmpl data dir (#135
         HOSTNAME: "",
         LIBREDB_BIND: "",
         STORAGE_PROVIDER: "",
+        LIBREDB_ADMIN_FILE_ACCESS: "",
+        INVOCATION_ID: "",
         STORAGE_SQLITE_PATH: "",
         WORKFLOW_LOCAL_DATA_DIR: "",
         ...env,
@@ -80,6 +82,16 @@ describeIf(CANNOT_RUN, "packaging/homebrew/libredb-studio.rb.tmpl data dir (#135
     const output = result.stdout.toString();
     expect(output).toContain(`STORAGE_SQLITE_PATH=${join(brewVar, "libredb-studio/libredb-storage.db")}`);
     expect(output).not.toContain("keg-libexec");
+  });
+
+  test("a direct run gives an administrator full file access unless the operator chose, and the service does not", () => {
+    expect(runWrapper().result.stdout.toString()).toContain("LIBREDB_ADMIN_FILE_ACCESS=full\n");
+    const { result } = runWrapper({ LIBREDB_ADMIN_FILE_ACCESS: "database" });
+    expect(result.stdout.toString()).toContain("LIBREDB_ADMIN_FILE_ACCESS=database\n");
+    const service = runWrapper({ INVOCATION_ID: "e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2" });
+    expect(service.result.stdout.toString()).toContain("LIBREDB_ADMIN_FILE_ACCESS=\n");
+    const formula = readFileSync(join(import.meta.dir, "../../packaging/homebrew/libredb-studio.rb.tmpl"), "utf8");
+    expect(formula.slice(formula.indexOf("service do"))).toContain('LIBREDB_ADMIN_FILE_ACCESS: "database"');
   });
 
   test("keeps its data in SQLite, as the service does, unless the operator chose a storage", () => {

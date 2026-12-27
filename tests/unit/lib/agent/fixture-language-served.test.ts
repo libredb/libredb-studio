@@ -86,6 +86,8 @@ import { workflowAvailability } from "../../../helpers/bundled-agent-registry";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 pinMcpTestEnvironment();
+// The fixture refuses a handle denied file access, so an administrator opens it only where the server grants it.
+process.env.LIBREDB_ADMIN_FILE_ACCESS = "full";
 const SESSION = { role: "admin" as const, username: "admin", iat: 1_700_000_000 };
 const realAuth = { ...(await import("@/lib/auth")) };
 mock.module("@/lib/auth", () => ({

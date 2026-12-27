@@ -23,6 +23,7 @@ function editorKey(connection: DatabaseConnection, execution: EditorExecutionCon
     connection,
     execution.allowExternalFileAccess === true,
     providerOwner(connection, execution.owner),
+    execution.confinedAdministrator,
   );
 }
 
@@ -159,7 +160,11 @@ describe("POST /api/db/disconnect without governance", () => {
 
   /** The key the factory caches `connection`'s editor provider under for `session`, as the query routes open it. */
   function keyOf(connection: DatabaseConnection, session: MockSession): Promise<string> {
-    return editorKey(connection, { allowExternalFileAccess: session.role === "admin" });
+    // The server's default: an administrator is denied other files as a user is, and keeps a session of their own.
+    return editorKey(connection, {
+      allowExternalFileAccess: false,
+      ...(session.role === "admin" && { confinedAdministrator: true as const }),
+    });
   }
 
   /**

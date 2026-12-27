@@ -181,6 +181,26 @@ export function assertOwnerPoolHonoured(engine: EngineRecord, execution: Provide
   );
 }
 
+/** The refusal of an administrator the server's setting alone denies, on an engine that cannot confine a handle. */
+export const ADMINISTRATOR_NOT_CONFINED_SENTENCE =
+  "This engine's provider cannot keep an administrator's statements to the connection's own database file, so its connections open only where the server sets LIBREDB_ADMIN_FILE_ACCESS=full, which lets them reach every file the server can";
+
+/**
+ * The sentence an open under `execution` is refused with for its file access, or null: `grants.deniedFileAccessRefusal`
+ * where the posture is denied. An administrator only the server's setting denies (`confinedAdministrator`) is no caller
+ * that refusal is about: the engine opens confined where its package confines a denied handle
+ * (`grants.confinesDeniedFileAccess`), and is refused with a sentence that names the setting where it cannot. MCP's
+ * listing reads the same answer (src/lib/mcp/availability.ts), so a listed connection and its open agree.
+ */
+export function fileAccessRefusal(
+  grants: Pick<EngineRecord["grants"], "deniedFileAccessRefusal" | "confinesDeniedFileAccess">,
+  execution: ProviderExecutionContext,
+): string | null {
+  if (execution.allowExternalFileAccess !== false || grants.deniedFileAccessRefusal === null) return null;
+  if (execution.confinedAdministrator !== true) return grants.deniedFileAccessRefusal;
+  return grants.confinesDeniedFileAccess ? null : ADMINISTRATOR_NOT_CONFINED_SENTENCE;
+}
+
 /**
  * Refuse a denied file-access posture (`allowExternalFileAccess: false`, the provider's own condition) where the
  * record's `grants.deniedFileAccessRefusal` refuses one, with that sentence, before the storage location, the
@@ -189,8 +209,8 @@ export function assertOwnerPoolHonoured(engine: EngineRecord, execution: Provide
  * check it (`openWritable` and `openPackageEntry` in ./factory), so a cached open refuses it.
  */
 function assertFileAccessPostureHonoured(engine: EngineRecord, execution: ProviderExecutionContext): void {
-  const sentence = engine.grants.deniedFileAccessRefusal;
-  if (sentence !== null && execution.allowExternalFileAccess === false) throw refusal(sentence);
+  const sentence = fileAccessRefusal(engine.grants, execution);
+  if (sentence !== null) throw refusal(sentence);
 }
 
 /**

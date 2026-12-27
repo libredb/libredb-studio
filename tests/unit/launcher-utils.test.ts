@@ -46,6 +46,7 @@ import {
   STORAGE_FILE_NAME,
   STORAGE_PATH_VARIABLE,
   storagePathEnv,
+  adminFileAccessEnv,
   storageProviderEnv,
   URL_PATH_VARIABLES,
   OTHER_PROGRAM_PATH_VARIABLES,
@@ -1442,6 +1443,7 @@ describe("launcher data location", () => {
     'console.log("DATA=" + path.dirname(storage));',
     'console.log("STORAGE_SQLITE_PATH=" + process.env.STORAGE_SQLITE_PATH);',
     'console.log("STORAGE_PROVIDER=" + process.env.STORAGE_PROVIDER);',
+    'console.log("LIBREDB_ADMIN_FILE_ACCESS=" + process.env.LIBREDB_ADMIN_FILE_ACCESS);',
     'console.log("WORKFLOW_LOCAL_DATA_DIR=" + process.env.WORKFLOW_LOCAL_DATA_DIR);',
     'if (fs.existsSync(bootstrap)) console.log("KEPT=" + fs.readFileSync(bootstrap, "utf8"));',
     "else {",
@@ -1511,6 +1513,7 @@ describe("launcher data location", () => {
       "HOSTNAME",
       "STORAGE_SQLITE_PATH",
       "STORAGE_PROVIDER",
+      "LIBREDB_ADMIN_FILE_ACCESS",
       "WORKFLOW_LOCAL_DATA_DIR",
     ])
       delete env[name];
@@ -1581,6 +1584,17 @@ describe("launcher data location", () => {
         out.includes(`STORAGE_PROVIDER=${provider ?? "sqlite"}`),
       ]).toEqual([provider, true, true]);
     }
+  }, 60_000);
+
+  test("an administrator reaches every file of the person's machine unless the operator chose otherwise", () => {
+    const { home } = fixtureHome();
+    const planted = plant(home, "2.0.0");
+    expect(launch(planted, home)).toContain("LIBREDB_ADMIN_FILE_ACCESS=full");
+    expect(launch(planted, home, { overrides: { LIBREDB_ADMIN_FILE_ACCESS: "database" } })).toContain(
+      "LIBREDB_ADMIN_FILE_ACCESS=database",
+    );
+    expect(adminFileAccessEnv("")).toEqual({ LIBREDB_ADMIN_FILE_ACCESS: "full" });
+    expect(adminFileAccessEnv("anything")).toEqual({});
   }, 60_000);
 
   test("an empty STORAGE_PROVIDER counts as unset", () => {

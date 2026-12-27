@@ -409,6 +409,11 @@ const BUILD_CONTEXT_CENSUS = {
   readOnly: { where: "policy", member: "readOnly" },
   sendsStatements: { where: "policy", member: "sendsStatements" },
   allowExternalFileAccess: { where: "policy", member: "allowExternalFileAccess" },
+  confinedAdministrator: {
+    where: "host",
+    reason:
+      "The open check decides with it who may open a file under a denied posture; the package is handed the posture itself.",
+  },
   owner: {
     where: "host",
     reason: "The host keys each session by its owner, so two owners never share one; a provider never names the owner.",

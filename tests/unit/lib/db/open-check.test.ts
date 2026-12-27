@@ -15,6 +15,7 @@ import { forgetEgressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
 import {
+  ADMINISTRATOR_NOT_CONFINED_SENTENCE,
   assertClaimsGranted,
   assertOpenable,
   assertOpenableBeforeTunnel,
@@ -271,6 +272,32 @@ describe("the one ordered open check", () => {
       expect(() =>
         assertOpenable(granted(engine, { deniedFileAccessRefusal: null }), connectionOf(engine), denied, "connect"),
       ).not.toThrow();
+
+      // 7a. The same posture of an administrator only the setting denies: open where the package confines the handle.
+      const confined = { ...denied, confinedAdministrator: true as const };
+      const administrators = { deniedFileAccessRefusal: "Denied by its grants." };
+      expect(() =>
+        assertOpenable(
+          granted(engine, { ...administrators, confinesDeniedFileAccess: true }),
+          connectionOf(engine),
+          confined,
+          "connect",
+        ),
+      ).not.toThrow();
+      expect(
+        openRefusal(
+          granted(engine, { ...administrators, confinesDeniedFileAccess: true }),
+          connectionOf(engine),
+          denied,
+        ),
+      ).toEqual(refusal(engine, "Denied by its grants."));
+      expect(
+        openRefusal(
+          granted(engine, { ...administrators, confinesDeniedFileAccess: false }),
+          connectionOf(engine),
+          confined,
+        ),
+      ).toEqual(refusal(engine, ADMINISTRATOR_NOT_CONFINED_SENTENCE));
 
       // 9. A host path field the grants name, set, is refused only for a record that offers no host file.
       const [hostPath] = PLANTED_HOST_PATH_FIELDS;

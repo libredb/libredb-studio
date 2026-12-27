@@ -559,6 +559,20 @@ export function storageProviderEnv(current) {
 }
 
 /**
+ * The administrator file access the launcher starts the server with: `full` when the operator set no
+ * LIBREDB_ADMIN_FILE_ACCESS or an empty one, since the person who runs npx on their machine owns the files a statement
+ * would reach. The server's own default keeps an administrator to the connection's own database. Any value the
+ * operator set reaches the server as it is.
+ *
+ * @param {string | undefined} current the operator's LIBREDB_ADMIN_FILE_ACCESS, read from process.env
+ * @returns {{ LIBREDB_ADMIN_FILE_ACCESS?: string }}
+ */
+export function adminFileAccessEnv(current) {
+  if (typeof current === "string" && current !== "") return {};
+  return { LIBREDB_ADMIN_FILE_ACCESS: "full" };
+}
+
+/**
  * Parse `sha256sum` output (the SHA256SUMS release asset): one
  * "<hex>  <name>" line per file, with an optional "*" binary marker before
  * the name. Returns a Map of file name to lowercase hex digest; malformed

@@ -2109,6 +2109,7 @@ export interface ServerInput {
 /**
  * The server's environment: bound to 127.0.0.1 on `port`, the providers directory by its absolute path (the standalone
  * server changes into its own directory before boot reads it), the run's credentials, its own HOME and data directory,
+ * an administrator's full file access, which the fixture asks for by refusing a handle denied it,
  * the agent's run ledger under that data directory (WORKFLOW_LOCAL_DATA_DIR, which would otherwise default to a
  * directory beside the standalone), both samples off and no storage provider. The seed file, the stand-in model (the
  * `custom` provider with the endpoint's URL and model, and no key) and MCP (enabled, its URL and token label) are named
@@ -2131,6 +2132,7 @@ export function serverEnvironment(input: ServerInput): Record<string, string> {
     HOSTNAME: "127.0.0.1",
     PORT: String(input.port),
     [STUDIO.providersDirVariable]: input.providersDirectory,
+    LIBREDB_ADMIN_FILE_ACCESS: "full",
     STORAGE_SQLITE_PATH: path.join(input.dataDirectory, "libredb-storage.db"),
     WORKFLOW_LOCAL_DATA_DIR: path.join(input.dataDirectory, "workflow"),
     SEED_CONFIG_PATH: input.seedConfig ?? "",

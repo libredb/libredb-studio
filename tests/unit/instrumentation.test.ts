@@ -87,6 +87,7 @@ const ENV_KEYS = [
   "NODE_EXTRA_CA_CERTS",
   "DB_HTTP_BLOCK_PRIVATE_HOSTS",
   "LIBREDB_RUN_CONFIRMATION",
+  "LIBREDB_ADMIN_FILE_ACCESS",
   "LIBREDB_STORED_SETTINGS",
   "NEXT_MANUAL_SIG_HANDLE",
   "STORAGE_ENCRYPTION_RESEAL",
@@ -1250,6 +1251,29 @@ describe("control 0.6: instrumentation register()", () => {
     expect(output).not.toContain("Star the project");
     // Neither the store nor a backup of it was created: the re-seal never ran.
     expect(fs.readdirSync(tmpDir).filter((name) => name.startsWith("libredb-storage.db"))).toEqual([]);
+  });
+
+  test("an unknown LIBREDB_ADMIN_FILE_ACCESS stops the boot by name", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.LIBREDB_ADMIN_FILE_ACCESS = "all";
+    const originalExit = process.exit;
+    const exitCalls: Array<number | undefined> = [];
+    process.exit = ((code?: number) => {
+      exitCalls.push(code);
+    }) as unknown as typeof process.exit;
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    let banner = "";
+    try {
+      await register();
+      banner = errorSpy.mock.calls.flat().join("\n");
+    } finally {
+      process.exit = originalExit;
+      errorSpy.mockRestore();
+    }
+    expect(exitCalls).toEqual([1]);
+    expect(banner).toContain("LIBREDB_ADMIN_FILE_ACCESS is invalid");
+    expect(noSampleStarted()).toBe(true);
   });
 
   test("an unknown LIBREDB_STORED_SETTINGS stops the boot by name", async () => {
