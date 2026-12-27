@@ -59,3 +59,15 @@ export function connectionOfId(connections: readonly DatabaseConnection[], id: s
 export function serverIdOf(connection: DatabaseConnection, resolved: AgentRunConnection): string | null {
   return resolved.id ?? (hasSeedOrigin(connection) ? null : ownConnectionId(connection.id));
 }
+
+/**
+ * Whether `connection` names its own database, so that none of its server's can be chosen on it: the server's own
+ * condition (`catalogServerLevel` in src/lib/db/catalog-scope.ts). The connection string of a connection the server
+ * holds never reaches the browser, so for one that names its database there this is learned only by opening it.
+ */
+export function namesOwnDatabase(connection: DatabaseConnection, catalog: ClientCatalog): boolean {
+  const level = engineOf(catalog, connection.type)?.grants.serverLevelAtCatalogChoice ?? null;
+  if (level === null || connection.connectionString) return true;
+  const fields: Readonly<Record<string, unknown>> = { ...connection };
+  return Boolean(fields[level.field]);
+}

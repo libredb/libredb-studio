@@ -4008,30 +4008,39 @@ describe("Studio", () => {
     );
   const WHOLE_SERVER = { catalogSessions: true, containerLevels: [{ id: "catalog" }, { id: "schema" }] };
 
+  /** Reaches a whole server: it names no database of its own. */
+  const serverConn = { ...pgConn, id: "server", name: "Server", database: "" };
+
   test("a conversation's connection becomes the open one, in the conversation's database", async () => {
     mockAgentConfig(true);
     capabilitiesOverride = WHOLE_SERVER;
-    connMgrOverride = { activeConnection: managedConn, connections: [managedConn, pgConn] };
+    connMgrOverride = { activeConnection: managedConn, connections: [managedConn, serverConn] };
     await render(<Studio />).findByTestId("agent-panel");
-    const order: string[] = [];
-    mockStorageSetActiveCatalog.mockImplementationOnce(() => void order.push("remembered"));
-    mockSetActiveConnection.mockImplementationOnce(() => {
-      order.push("opened");
-      return true;
-    });
-    expect(openPlace({ connectionId: "own:c1", catalog: "eu" })).toBeNull();
-    expect(mockStorageSetActiveCatalog).toHaveBeenCalledWith("c1", "eu");
-    expect(mockSetActiveConnection).toHaveBeenCalledWith(pgConn);
-    // The connection reads the database it opens with from there.
-    expect(order).toEqual(["remembered", "opened"]);
+    expect(openPlace({ connectionId: "own:server", catalog: "eu" })).toBeNull();
+    expect(mockSetActiveConnection.mock.calls).toEqual([[serverConn, "eu"]] as never);
+    // Whether the server still has it is known only once it is open, so what it remembers stays until then.
+    expect(mockStorageSetActiveCatalog).not.toHaveBeenCalled();
     mockSetActiveConnection.mockClear();
-    mockStorageSetActiveCatalog.mockClear();
     mockMarkActiveUsed.mockClear();
     expect(openPlace({ connectionId: "seed:sales", catalog: "us" })).toBeNull();
     expect(mockSetActiveCatalog.mock.calls).toEqual([["us"]]);
     // A connection that waits for its first use reads its databases now.
     expect(mockMarkActiveUsed).toHaveBeenCalledTimes(1);
     expect(mockSetActiveConnection).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["names its own database now", pgConn],
+    ["names it in a connection string", { ...serverConn, id: "c1", connectionString: "postgres://localhost/test" }],
+    ["is of an engine without a server level", { ...serverConn, id: "c1", type: "sqlite" }],
+  ])("a conversation of one of a server's databases leaves alone a connection that %s", async (_, named) => {
+    mockAgentConfig(true);
+    connMgrOverride = { activeConnection: managedConn, connections: [managedConn, named] };
+    // Nothing would open, so nothing has to be ended for it either.
+    txnOverride = { transactionActive: true };
+    await render(<Studio />).findByTestId("agent-panel");
+    expect(openPlace({ connectionId: "own:c1", catalog: "eu" })).toBeNull();
+    expect(leftMoved()).toBe(false);
   });
 
   test("a transaction and rows that are not applied keep the open database, with the reason", async () => {
@@ -4093,7 +4102,7 @@ describe("Studio", () => {
     connMgrOverride = { activeConnection: pgConn, ...both };
     await render(<Studio />).findByTestId("agent-panel");
     openPlace({ connectionId: "seed:sample" });
-    expect(mockSetActiveConnection.mock.calls).toEqual([[managed]] as never);
+    expect(mockSetActiveConnection.mock.calls).toEqual([[managed, undefined]] as never);
   });
 
   test("signing in again comes back to this page", async () => {

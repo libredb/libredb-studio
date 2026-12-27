@@ -203,6 +203,11 @@ export function useConnectionManager(storageReady = false) {
   const usedIdRef = useRef<string | null>(null);
   /** The connection whose catalog read stopped at its declaration for the reason above, to be read once it is used. */
   const heldIdRef = useRef<string | null>(null);
+  /**
+   * The databases asked for on a server-level connection, the wanted one first, until a read has the server's list and
+   * chooses. A ref, because another read may take the place of the first one before that.
+   */
+  const askedCatalogsRef = useRef<{ readonly connectionId: string; readonly names: readonly string[] } | null>(null);
   const markUsed = useCallback((id: string | null) => {
     usedIdRef.current = id;
     setUsedId(id);
@@ -307,7 +312,7 @@ export function useConnectionManager(storageReady = false) {
     `loadObjects` is the one call that is allowed past the guard.
   */
   const readSchema = useCallback(
-    async (conn: DatabaseConnection, chosenCatalog?: string, openCatalog?: string) => {
+    async (conn: DatabaseConnection) => {
       /** Whether this read is still the one on screen. Every write below asks first. */
       const isCurrent = reads.begin();
       heldIdRef.current = null;
@@ -349,8 +354,8 @@ export function useConnectionManager(storageReady = false) {
           return;
         }
 
-        // A server-level connection reads one database (#1530): the chosen one, else the remembered
-        // one while the server still lists it, else the first. A choice it does not list leaves the open one open.
+        // A server-level connection reads one database (#1530): the first the server lists of those asked for and the
+        // remembered one, else the first it has. The one that opened is remembered, never one the server does not list.
         let scoped: ScopedContainers | undefined;
         if (declaresCatalogSessions(capabilities)) {
           const containersRes = await appFetch(...init("/api/db/objects/containers"));
@@ -359,9 +364,11 @@ export function useConnectionManager(storageReady = false) {
             throw new Error(body.error || "Failed to list the server's databases");
           }
           const listed = ((await containersRes.json()) as Container[]).map((container) => container.name);
-          const wanted = [chosenCatalog ?? storage.getActiveCatalog(conn.id), openCatalog];
-          const chosen = wanted.find((name) => typeof name === "string" && listed.includes(name)) ?? listed[0];
           if (!isCurrent()) return;
+          const asked = askedCatalogsRef.current;
+          const wanted = [...(asked?.connectionId === conn.id ? asked.names : []), storage.getActiveCatalog(conn.id)];
+          const chosen = wanted.find((name) => name !== null && listed.includes(name)) ?? listed[0];
+          askedCatalogsRef.current = null;
           owner = readOwner(conn, engineCatalog, chosen);
           setCatalogState({
             connectionId: conn.id,
@@ -568,17 +575,22 @@ export function useConnectionManager(storageReady = false) {
    * A pick is a use of the connection. Picking the one already active changes nothing the shell's
    * connection effect reads, so the read a restore held for it is taken here.
    *
+   * `catalog` is the database a server-level connection is opened for, in place of the one it remembers. Where the
+   * server does not list it, the remembered one opens.
+   *
    * Answers whether it selected: a connection whose type names no provider is refused by name and changes nothing,
    * not the active connection, not the used id, not a pending link (FND-1).
    */
   const selectConnection = useCallback(
-    (next: DatabaseConnection | null): boolean => {
+    (next: DatabaseConnection | null, catalog?: string): boolean => {
       const refusal = next === null ? null : engineRefusal(engineCatalog, next.type);
       if (next !== null && refusal !== null) {
         refuseUnavailable(next, refusal.sentence);
         return false;
       }
       pendingLinkIdRef.current = null;
+      askedCatalogsRef.current =
+        next === null || catalog === undefined ? null : { connectionId: next.id, names: [catalog] };
       markUsed(next?.id ?? null);
       setActiveConnection(next);
       if (next !== null && next === activeConnectionRef.current && heldIdRef.current === next.id) {
@@ -615,13 +627,14 @@ export function useConnectionManager(storageReady = false) {
   const activeCatalog =
     catalogState !== null && catalogState.connectionId === visibleActive?.id ? catalogState.active : undefined;
 
-  /** Makes `catalog` the active database (#1530), remembered for this connection, and reads it. */
+  /** Makes `catalog` the active database (#1530) and reads it. Where the server does not list it, the open one stays. */
   const setActiveCatalog = useCallback(
     (catalog: string) => {
       const conn = visibleActive;
       if (conn === null) return;
-      storage.setActiveCatalog(conn.id, catalog);
-      void readSchema(conn, catalog, activeCatalog);
+      const names = activeCatalog === undefined ? [catalog] : [catalog, activeCatalog];
+      askedCatalogsRef.current = { connectionId: conn.id, names };
+      void readSchema(conn);
     },
     [visibleActive, readSchema, activeCatalog],
   );

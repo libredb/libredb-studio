@@ -63,7 +63,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useAgentCapability } from "@/hooks/use-agent-capability";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
 import { useAgentArtifact } from "@/components/agent/use-agent-artifact";
-import { serverIdOf } from "@/components/agent/agent-target";
+import { namesOwnDatabase, serverIdOf } from "@/components/agent/agent-target";
 import type { ConversationPlace } from "@/components/agent/conversation-wire";
 import { rowsNotAppliedOn, transactionOpenOn } from "@/components/agent/copy";
 import type { AgentTurnResult } from "@/components/agent/turn-types";
@@ -1587,18 +1587,17 @@ export default function Studio() {
       opening.find(({ id }) => id === openId) ?? opening.find(({ managed }) => managed) ?? opening.at(0);
     if (connection === undefined) return null;
     const isOpen = connection.id === openId;
-    // The open connection names its own database now, or the conversation names none of its databases.
-    const namesOwn = metadata !== null && !declaresCatalogSessions(metadata.capabilities);
-    if (isOpen && (catalog === undefined || namesOwn)) return null;
+    if (isOpen) {
+      // The conversation names none of its databases, or the connection names its own now.
+      if (catalog === undefined) return null;
+      if (metadata !== null && !declaresCatalogSessions(metadata.capabilities)) return null;
+    } else if (catalog !== undefined && namesOwnDatabase(connection, engineCatalog)) return null;
 
     const open = agent.target?.name;
     if (open !== undefined && txn.transactionActive) return transactionOpenOn(open);
     if (open !== undefined && editing.pendingChanges.length > 0) return rowsNotAppliedOn(open);
-    if (!isOpen) {
-      // The connection's own memory of a database is what opening it reads.
-      if (catalog !== undefined) storage.setActiveCatalog(connection.id, catalog);
-      conn.setActiveConnection(connection);
-    } else if (catalog !== undefined) {
+    if (!isOpen) conn.setActiveConnection(connection, catalog);
+    else if (catalog !== undefined) {
       conn.setActiveCatalog(catalog);
       // A connection the page opened by itself may wait for its first use before it reads anything.
       conn.markActiveUsed();
