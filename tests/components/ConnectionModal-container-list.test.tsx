@@ -132,17 +132,15 @@ function listButton(): HTMLElement {
 function press(): void {
   fireEvent.pointerDown(listButton(), { button: 0, ctrlKey: false });
   fireEvent.pointerUp(listButton(), { button: 0 });
-  fireEvent.click(listButton());
+  fireEvent.click(listButton(), { detail: 1 });
 }
 
 /** A press outside the open menu, whose pointer goes down on the page behind and closes the menu. */
-async function pressOutside(ending: "click" | "pointercancel" | "contextmenu"): Promise<void> {
-  fireEvent.pointerDown(document.body, { button: ending === "contextmenu" ? 2 : 0 });
+async function pressOutside(button = 0): Promise<void> {
+  fireEvent.pointerDown(document.body, { button });
   await settled();
   expect(names()).toEqual([]);
-  if (ending === "click") fireEvent.click(document.body);
-  else if (ending === "pointercancel") fireEvent.pointerCancel(document.body);
-  else fireEvent.contextMenu(document.body);
+  fireEvent.pointerUp(document.body, { button });
 }
 
 /** What the line under the box says; null while it says nothing. */
@@ -273,7 +271,7 @@ describe("the connection dialog's List button", () => {
     fireEvent.pointerDown(document.body, { button: 0, pointerType: "touch" });
     await settled();
     expect(names()).toEqual([]);
-    fireEvent.click(listButton());
+    fireEvent.click(listButton(), { detail: 1 });
     expect(requests).toHaveLength(1);
     press();
     expect(requests).toHaveLength(2);
@@ -282,9 +280,16 @@ describe("the connection dialog's List button", () => {
   test("a click with no pointer reads, however the menu was closed before it", async () => {
     // A screen reader and speech control click the button without a pointer going down on it.
     const closings: Record<string, () => unknown> = {
-      "a press elsewhere": () => pressOutside("click"),
-      "a press elsewhere that became a scroll": () => pressOutside("pointercancel"),
-      "a press elsewhere of the right button": () => pressOutside("contextmenu"),
+      // The drawer of a narrow screen reports no click and no cancel after a swipe.
+      "a swipe elsewhere": () => pressOutside(),
+      "a press elsewhere": async () => {
+        await pressOutside();
+        fireEvent.click(document.body, { detail: 1 });
+      },
+      "a press elsewhere of the right button": async () => {
+        await pressOutside(2);
+        fireEvent.contextMenu(document.body);
+      },
       Escape: escape,
       "a pick": () => fireEvent.click(screen.getByRole("menuitem", { name: "crm" })),
     };
@@ -317,7 +322,7 @@ describe("the connection dialog's List button", () => {
       await escape();
       expect(document.querySelector('[role="menu"]')?.getAttribute("data-state")).toBe("closed");
       fireEvent.pointerDown(document.body, { button: 0 });
-      fireEvent.click(button);
+      fireEvent.click(button, { detail: 1 });
       expect(requests).toHaveLength(2);
     } finally {
       cleanup();
