@@ -1430,6 +1430,8 @@ function inventoryNotes(inventory: AgentInventory, shown: readonly AgentInventor
   return notes;
 }
 
+const formatCount = (count: number): string => count.toLocaleString("en-US");
+
 /** The note of one read the walk could not make (`AgentUnreadPart`), by the read that failed. */
 function unreadPartNote(inventory: AgentInventory, part: AgentUnreadPart): string {
   const subject = unreadPartSubject(inventory, part);
@@ -1443,6 +1445,9 @@ function unreadPartNote(inventory: AgentInventory, part: AgentUnreadPart): strin
     case "list":
       return `${said} were not read: listing them failed with ${reason}.`;
     case "describeMany":
+      if (part.described !== undefined) {
+        return `The columns and indexes of ${formatCount(part.described)} of ${subject} were read, and those of the others were not: describing them failed with ${reason}. The others are listed below by name only.`;
+      }
       return `The columns and indexes of ${subject} were not read: describing them failed with ${reason}. They are listed below by name only.`;
   }
 }

@@ -2470,9 +2470,8 @@ describe("captureContextSnapshot — the object surface that says what each entr
 
   /**
    * A provider whose listing of its first kind is capped, and whose bulk read past the cap reports the cap as
-   * `truncated`, as the contract requires. This walk stops at the first truncated batch, so past the cap plan mode
-   * grounds that kind and nothing else: a stated limit, not one the declaration order can fix without reordering the
-   * tree. The provider is planted: its kinds, cap and columns are this file's, its sentences generated at run time.
+   * `truncated`, as the contract requires. That bound concerns the one folder, so the walk records it and goes on with
+   * the other kinds. The provider is planted: its kinds, cap and columns are this file's, its sentences generated at run time.
    */
   const CAPPED_KINDS: readonly ObjectKindSpec[] = [
     { id: "acmeitem", role: "relation", label: "Item", labelPlural: "Items", hasColumns: true },
@@ -2524,17 +2523,19 @@ describe("captureContextSnapshot — the object surface that says what each entr
     return { harness, sampledFrom, reason };
   }
 
-  test("past its listing cap: the walk grounds the first kind only and says why, in the provider's sentence", async () => {
+  test("past its listing cap: the walk says why in the provider's sentence and grounds the other kinds as well", async () => {
     const { harness, sampledFrom, reason } = cappedHarness(LISTING_CAP + 1);
 
     const snapshot = await inventoryOf(harness);
 
-    expect(snapshot.objects).toHaveLength(LISTING_CAP);
-    expect(new Set(snapshot.objects.map((object) => object.kind))).toEqual(new Set(["acmeitem"]));
+    const byKind = Object.groupBy(snapshot.objects, (object) => object.kind ?? "");
+    expect(byKind.acmeitem).toHaveLength(LISTING_CAP);
+    expect(byKind.acmegroup).toHaveLength(1);
+    expect(byKind.acmenode).toHaveLength(2);
     expect(snapshot.truncated).toEqual({ limit: LISTING_CAP, reason });
     expect(snapshot.kinds?.find((kind) => kind.id === "acmeitem")?.sampledFrom).toBe(sampledFrom);
-    // The walk stopped at the first kind's folder: the other kinds were counted but never listed.
-    expect(harness.listObjects.mock.calls.map((call) => call[1])).toEqual(["acmeitem"]);
+    expect(harness.listObjects.mock.calls.map((call) => call[1])).toEqual(["acmeitem", "acmegroup", "acmenode"]);
+    expect(snapshot.leftOut).toBeUndefined();
   });
 
   test("below its listing cap: the walk also grounds the other kinds, each object addressed by its name and shown by its label", async () => {
@@ -2557,7 +2558,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
 
   /**
    * A provider whose count of a kind is a floor (`sampledFrom`) while its bulk read cuts nothing, as a key-value store's
-   * capped prefix walk is (#1089 4.3, R12 CIC-3): the walk stops only at a batch the read marks truncated, so it goes on
+   * capped prefix walk is (#1089 4.3, R12 CIC-3): the walk goes on
    * to every other kind, and plan mode carries the floor note in the provider's sentence.
    */
   test("a kind counted as a floor whose bulk read cut nothing does not stop the walk, and its floor is packed", async () => {
@@ -2578,41 +2579,6 @@ describe("captureContextSnapshot — the object surface that says what each entr
     expect(schemaMessageOf(snapshot, "Which items are there?", RELAYED_BY)).toContain(
       `they were counted from ${sampledFrom}.`,
     );
-  });
-
-  test("more container and kind pairs than the read may issue is reported as truncated too", async () => {
-    const snapshot = await inventoryOf(
-      objectHarness({
-        containers: () =>
-          Array.from({ length: 1_200 }, (_unused, index) => ({ path: [`s_${index}`], name: `s_${index}`, level: 0 })),
-        counts: () => ({ table: { count: 1 }, view: { count: 0 }, function: { count: 0 } }),
-        objects: (container, kind) =>
-          kind === "table" ? [{ path: [...container, "orders"], name: "orders", kind }] : [],
-      }),
-    );
-
-    expect(snapshot.truncated).toEqual({ limit: 1_000, reason: "container and kind pair limit reached" });
-    expect(snapshot.objects.filter((object) => object.kind !== undefined)).toHaveLength(1_000);
-  });
-
-  test("more objects than the inventory may hold stops the listing at the object limit, and says so", async () => {
-    const snapshot = await inventoryOf(
-      objectHarness({
-        containers: () => [{ path: ["app"], name: "app", level: 0 }],
-        counts: () => ({ table: { count: 5_200 }, view: { count: 0 }, function: { count: 0 } }),
-        objects: (container, kind) =>
-          kind === "table"
-            ? Array.from({ length: 5_200 }, (_unused, index) => ({
-                path: [...container, `t_${index}`],
-                name: `t_${index}`,
-                kind,
-              }))
-            : [],
-      }),
-    );
-
-    expect(snapshot.truncated).toEqual({ limit: 5_000, reason: "inventory limit reached" });
-    expect(snapshot.objects.filter((object) => object.kind === "table")).toHaveLength(5_000);
   });
 
   /**
