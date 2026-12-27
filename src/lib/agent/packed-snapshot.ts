@@ -45,15 +45,17 @@ export async function unpackSnapshot(snapshot: AgentPackedSnapshot): Promise<Age
   const { objects: packed } = snapshot;
   const objects: AgentInventoryObject[] = [];
   const decoder = new TextDecoder();
-  let rest = "";
+  /** The pieces of the line whose end has not arrived, joined once, so a long line costs its length. */
+  const rest: string[] = [];
   await pipeline([Buffer.from(packed.deflated, "base64")], createInflateRaw(), async (lines: AsyncIterable<Buffer>) => {
     for await (const part of lines) {
-      const whole = (rest + decoder.decode(part, { stream: true })).split("\n");
-      rest = whole.pop()!;
-      for (const line of whole) objects.push(JSON.parse(line) as AgentInventoryObject);
+      for (const [at, piece] of decoder.decode(part, { stream: true }).split("\n").entries()) {
+        if (at > 0) objects.push(JSON.parse(rest.splice(0).join("")) as AgentInventoryObject);
+        rest.push(piece);
+      }
     }
   });
-  if (rest !== "" || objects.length !== packed.count) {
+  if (rest.join("") !== "" || objects.length !== packed.count) {
     throw new Error(`the packed schema holds ${objects.length} whole objects and names ${packed.count}`);
   }
   return { ...snapshot, objects };

@@ -58,6 +58,11 @@ describe("a packed snapshot", () => {
     }
   });
 
+  test("reads back an object whose line arrives in many pieces", async () => {
+    const objects = ["a", "\u6ce8".repeat(300_000), "b"].map((name) => ({ name, columns: [], indexes: [] }));
+    expect((await unpackSnapshot(await packSnapshot(snapshotOf(objects)))).objects).toStrictEqual(objects);
+  });
+
   test("is refused where an object holds what no record may, by the path of the value", async () => {
     const objects = Array.from({ length: 150 }, (_, at) => ({ name: `t${at}`, columns: [], indexes: [] }));
     const holding = [...objects, { name: "t150", columns: [{ ...column("id"), rows: [] }], indexes: [] }];
