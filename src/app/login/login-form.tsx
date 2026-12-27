@@ -477,7 +477,7 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
                     subject - and on the default STORAGE_PROVIDER=local deployment it had no
                     referent beyond the TLS the browser already indicates: credentials live in the
                     browser's localStorage in plaintext by design, and the at-rest AES-256-GCM in
-                    src/lib/storage/encryption.ts covers the sqlite/postgres server store only.
+                    src/lib/storage/encryption.ts covers the server store only.
                     "OIDC Protected" survives because it states something this branch actually does.
                   */}
                   <div className="flex items-center justify-center gap-4 pt-2">

@@ -13,14 +13,18 @@
  *      minAvailable: 0 rendered nothing, and nothing enforced the
  *      minAvailable/maxUnavailable mutual exclusivity.
  *   4. templates/hpa.yaml rendered a multi-replica HPA even with
- *      single-writer sqlite storage.
+ *      single-writer sqlite storage. libredb storage, a file one process at a
+ *      time has open, follows the same rule, and also refuses replicaCount
+ *      above 1: sqlite only warns there, but no second pod can open that file.
  *
  * Exercises the real `helm template` output against the actual chart - no
  * reimplementation of the templating logic. Failure assertions check the
  * offending key name in stderr (present in both helm 3 and helm 4 schema
  * error formats), never exact message text.
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseAllDocuments } from "yaml";
 import { howItFailed } from "../helpers/spawn-outcome";
@@ -37,6 +41,7 @@ const MINIMAL_ARGS = [
 interface RenderedManifest {
   kind: string;
   metadata: { name: string };
+  data?: Record<string, string>;
   spec?: {
     replicas?: number;
     minAvailable?: number;
@@ -45,16 +50,19 @@ interface RenderedManifest {
   };
 }
 
-function helmTemplate(args: string[]): { exitCode: number | null; stdout: string; stderr: string } {
-  const run = Bun.spawnSync(["helm", "template", "release-under-test", CHART_DIR, ...args], {
+function helmTemplate(
+  args: string[],
+  chartDir = CHART_DIR,
+): { exitCode: number | null; stdout: string; stderr: string } {
+  const run = Bun.spawnSync(["helm", "template", "release-under-test", chartDir, ...args], {
     stdout: "pipe",
     stderr: "pipe",
   });
   return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
 }
 
-function renderDocs(args: string[]): RenderedManifest[] {
-  const run = helmTemplate(args);
+function renderDocs(args: string[], chartDir = CHART_DIR): RenderedManifest[] {
+  const run = helmTemplate(args, chartDir);
   if (run.exitCode !== 0) {
     throw new Error(`helm template ${howItFailed(run)}: ${run.stderr}`);
   }
@@ -186,25 +194,84 @@ describe("charts/libredb-studio hardening (#45)", () => {
     });
   });
 
-  describe("autoscaling vs single-writer sqlite storage", () => {
-    test("sqlite storage renders no HPA and pins the deployment to replicaCount", () => {
-      const docs = renderDocs([
-        ...MINIMAL_ARGS,
-        "--set",
-        "autoscaling.enabled=true",
-        "--set",
-        "config.storageProvider=sqlite",
-      ]);
-      expect(findKind(docs, "HorizontalPodAutoscaler")).toBeUndefined();
-      expect(findKind(docs, "Deployment")?.spec?.replicas).toBe(1);
+  describe("autoscaling vs storage in one file", () => {
+    // helm template never emits NOTES.txt, so the real file is rendered as a ConfigMap in a throwaway
+    // copy of the chart, the technique tests/unit/helm-chart-dualstack.test.ts documents.
+    let notesChart: string;
+
+    beforeAll(() => {
+      notesChart = mkdtempSync(join(tmpdir(), "libredb-storage-notes-probe-"));
+      cpSync(CHART_DIR, notesChart, { recursive: true });
+      writeFileSync(
+        join(notesChart, "templates/zz-notes-probe.yaml"),
+        `{{- define "notesProbe" -}}\n${readFileSync(join(CHART_DIR, "templates/NOTES.txt"), "utf8")}\n{{- end -}}\n` +
+          'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: notes-probe\ndata:\n  notes: {{ include "notesProbe" . | quote }}\n',
+      );
     });
 
-    test("non-sqlite storage still renders the HPA and omits deployment replicas", () => {
+    afterAll(() => rmSync(notesChart, { recursive: true, force: true }));
+
+    function notes(args: string[]): string {
+      const probe = renderDocs([...MINIMAL_ARGS, ...args], notesChart).find(
+        (doc) => doc.metadata.name === "notes-probe",
+      );
+      if (!probe?.data?.notes) throw new Error("the notes probe rendered no notes");
+      return probe.data.notes;
+    }
+
+    const FILE_STORES: Array<[string, string]> = [
+      ["sqlite", "SQLite"],
+      ["libredb", "LibreDB"],
+    ];
+
+    for (const [provider, name] of FILE_STORES) {
+      const autoscaled = ["--set", "autoscaling.enabled=true", "--set", `config.storageProvider=${provider}`];
+
+      test(`${provider} storage renders no HPA and pins the deployment to replicaCount`, () => {
+        const docs = renderDocs([...MINIMAL_ARGS, ...autoscaled]);
+        expect(findKind(docs, "HorizontalPodAutoscaler")).toBeUndefined();
+        expect(findKind(docs, "Deployment")?.spec?.replicas).toBe(1);
+      });
+
+      test(`NOTES warn that autoscaling is ignored with ${provider} storage, and only when it is on`, () => {
+        const warning = `WARNING: autoscaling.enabled is ignored with ${name} storage.`;
+        expect(notes(autoscaled)).toContain(warning);
+        expect(notes(["--set", `config.storageProvider=${provider}`])).not.toContain("WARNING");
+      });
+    }
+
+    test("storage in no file still renders the HPA and omits deployment replicas", () => {
       const docs = renderDocs([...MINIMAL_ARGS, "--set", "autoscaling.enabled=true"]);
       const hpa = findKind(docs, "HorizontalPodAutoscaler");
       expect(hpa).toBeDefined();
       expect(hpa?.spec?.maxReplicas).toBeGreaterThan(1);
       expect(findKind(docs, "Deployment")?.spec?.replicas).toBeUndefined();
+    });
+  });
+
+  describe("replicaCount above 1 vs libredb storage", () => {
+    const LIBREDB = ["--set", "config.storageProvider=libredb"];
+    const TWO = ["--set", "replicaCount=2"];
+
+    test("two replicas on libredb storage fail the render, naming the value and the way out", () => {
+      for (const extra of [[], ["--set", "autoscaling.enabled=true"]]) {
+        const run = helmTemplate([...MINIMAL_ARGS, ...LIBREDB, ...TWO, ...extra]);
+        expect(run.exitCode).not.toBe(0);
+        expect(run.stderr).toContain(
+          "config.storageProvider=libredb needs replicaCount=1, not 2: one process at a time can open a LibreDB store, so sign-ins and storage requests would fail on every other pod; set replicaCount=1, or config.storageProvider=postgres to run more replicas",
+        );
+      }
+    });
+
+    test("one replica on libredb storage renders", () => {
+      expect(findKind(renderDocs([...MINIMAL_ARGS, ...LIBREDB]), "Deployment")?.spec?.replicas).toBe(1);
+    });
+
+    test("two replicas on every other storage still render", () => {
+      for (const provider of ["local", "sqlite", "postgres"]) {
+        const docs = renderDocs([...MINIMAL_ARGS, ...TWO, "--set", `config.storageProvider=${provider}`]);
+        expect(findKind(docs, "Deployment")?.spec?.replicas).toBe(2);
+      }
     });
   });
 });

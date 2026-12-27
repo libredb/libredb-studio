@@ -296,7 +296,7 @@ RUN --mount=type=bind,from=builder,source=/usr/src/app/scripts/lib/probe-native-
 # the group of .next, and not recursive, so no file is copied into a new layer.
 RUN chgrp 0 /app/data /app/.next && chmod g=u /app/data && chmod g=u,+t /app/.next
 
-# Entrypoint makes the SQLite data dir writable by `nextjs` then drops privileges.
+# Entrypoint makes the data directory writable by `nextjs` then drops privileges.
 # The container starts as root only long enough to chown the volume mount; the
 # app process itself runs as the non-root `nextjs` user.
 # --chmod sets the bit as the layer is written, so no `RUN chmod` layer follows.

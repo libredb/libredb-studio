@@ -4,14 +4,17 @@
  * store, and a store that may be gone after a restart. What could not be checked is said and never taken for fine. No
  * sentence holds an address, and no warning holds up a save.
  */
+import path from "node:path";
 import { parse } from "pg-connection-string";
 import { authSecretOrigins } from "@/lib/auth-bootstrap";
+import { storageLocation } from "@/lib/data-dir";
 import { dataPersistenceSetting } from "@/lib/provider-install/install-mode";
 import { isCredentialReference } from "@/lib/seed/credential-resolver";
 import { loadOperatorSources } from "@/lib/seed/operator-loader";
 import type { OperatorEntry } from "@/lib/seed/sources/types";
 import { storagePoolConfig } from "@/lib/storage/pool-config";
 import { storageSharedByReplicas } from "@/lib/storage/provider-type";
+import { storeFile } from "@/lib/storage/store-file";
 import type { SettingsStore } from "@/lib/storage/types";
 import type { SettingsWarning } from "./answer";
 import { WAIT_MS, within } from "./wait";
@@ -129,13 +132,16 @@ function keyInDataDirectory(): boolean {
   return !process.env.STORAGE_ENCRYPTION_KEY && authSecretOrigins()?.jwtSecret === "bootstrap-file";
 }
 
+/** Whether the store is a file in the data directory, as it is unless a setting of its own names another place. */
+function storeInDataDirectory(): boolean {
+  return storeFile()?.startsWith(path.join(storageLocation().dataDirectory, path.sep)) ?? false;
+}
+
 /** Whether the store, or the key that opens it, lies in a data directory declared not to outlive the container. */
 function mayNotLast(): boolean {
   const persistence = dataPersistenceSetting();
   if (!("value" in persistence) || persistence.value !== "ephemeral") return false;
-  // The store replicas do not share is a file in that directory.
-  if (!storageSharedByReplicas()) return true;
-  return keyInDataDirectory();
+  return storeInDataDirectory() || keyInDataDirectory();
 }
 
 /** The warnings for a server that stores settings in `store`, null for one that is known not to answer. */
@@ -152,8 +158,10 @@ export async function settingsWarnings(
         },
       ]
     : [];
-  // A file is signed in to by nobody. It lies in the data directory, and with it a key that the first start made.
-  if (!storageSharedByReplicas()) return keyInDataDirectory() ? [KEY_BESIDE_STORE, ...last] : last;
+  // A file is signed in to by nobody.
+  if (!storageSharedByReplicas()) {
+    return storeInDataDirectory() && keyInDataDirectory() ? [KEY_BESIDE_STORE, ...last] : last;
+  }
   const roles = await Promise.all([roleWarning(store, waitMs), seedWarnings(waitMs)]);
   return [...roles.flat(), ...last];
 }

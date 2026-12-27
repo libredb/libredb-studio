@@ -41,7 +41,7 @@ LibreDB Studio is listed by the PostgreSQL project and in the documentation or e
 
 ## Features
 
-- Connections over TLS and an SSH tunnel where the engine supports them, kept in the browser or on the server in SQLite or PostgreSQL ([storage](docs/STORAGE.md)).
+- Connections over TLS and an SSH tunnel where the engine supports them, kept in the browser or on the server in SQLite, LibreDB or PostgreSQL ([storage](docs/STORAGE.md)).
 - A Monaco editor with schema-aware autocomplete, tabs and saved queries, and visual EXPLAIN plans where the engine supports them.
 - A virtualized results grid with column filters, a pivot table, charts and CSV, JSON or SQL export, plus inline editing where the engine supports it.
 - ER diagrams, schema diff with migration DDL, and a snapshot timeline, where the engine supports them.

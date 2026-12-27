@@ -4,7 +4,10 @@
  */
 
 /** The storage providers that keep a server store, the values `STORAGE_PROVIDER` accepts besides none. */
-export const SERVER_STORE_PROVIDERS = Object.freeze(["sqlite", "postgres"] as const);
+export const SERVER_STORE_PROVIDERS = Object.freeze(["sqlite", "libredb", "postgres"] as const);
+
+/** The same values as a sentence names them. */
+export const SERVER_STORES = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(SERVER_STORE_PROVIDERS);
 
 export type StorageProviderType = "local" | (typeof SERVER_STORE_PROVIDERS)[number];
 
@@ -30,7 +33,7 @@ export function storageProviderProblem(): string | null {
 
 /**
  * Whether the store of `type` is one every replica shares, which a rolling restart needs: the server database store is;
- * the file store and local storage each belong to one process. Read by the provider install screen's restart cost.
+ * the file stores and local storage each belong to one process. Read by the provider install screen's restart cost.
  */
 export function storageSharedByReplicas(type: StorageProviderType = getStorageProviderType()): boolean {
   return type === "postgres";

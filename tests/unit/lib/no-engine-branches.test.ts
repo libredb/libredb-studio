@@ -87,7 +87,7 @@ export const FALSE_POSITIVES: readonly Listed[] = [
   {
     path: "src/lib/storage/factory.ts",
     declaration: "getStorageProvider",
-    count: 2,
+    count: 3,
     reason: "Studio's own storage backends (`STORAGE_PROVIDER`), not a database engine",
   },
   {
@@ -101,6 +101,12 @@ export const FALSE_POSITIVES: readonly Listed[] = [
     declaration: "storageSharedByReplicas",
     count: 1,
     reason: "Studio's own storage backends (`STORAGE_PROVIDER`): which one every replica shares",
+  },
+  {
+    path: "src/lib/storage/store-file.ts",
+    declaration: "storeFile",
+    count: 2,
+    reason: "Studio's own storage backends (`STORAGE_PROVIDER`) that are a file of the server, not database engines",
   },
   {
     path: "src/lib/config/auth-preflight.ts",

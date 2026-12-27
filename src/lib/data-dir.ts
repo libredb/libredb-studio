@@ -4,17 +4,18 @@
  * and generated auth credentials live alongside it. Launchers (npx/brew/deb)
  * point STORAGE_SQLITE_PATH at a platform-appropriate location.
  *
- * This module is the only code that reads STORAGE_SQLITE_PATH (FND-2 slice 3, the provider plugins design section 0.1;
- * `tests/unit/lib/db/provider-environment-scan.test.ts` holds it).
+ * This module is the only code that reads STORAGE_SQLITE_PATH and STORAGE_LIBREDB_PATH (FND-2 slice 3, the provider
+ * plugins design section 0.1; `tests/unit/lib/db/provider-environment-scan.test.ts` holds it).
  *
- * Studio's storage location, the storage file the variable names resolved against the working directory and the
- * directory that holds it, is taken once per process (`storageLocation`): at boot on a standalone server, after the
- * shutdown handler and before the auth bootstrap (`src/instrumentation.ts`), and at the first call of the provider
- * factory, whatever engine it builds, where `register()` does not run (the published package, the VS Code backend). The reserved set
- * below is derived from it, so a later change of the working directory or of the variable moves neither the files
- * Studio protects nor what a connection is compared with. The location lives on `globalThis` under a registered
- * symbol, not in a module-level variable, because Next.js bundles the instrumentation apart from the route handlers,
- * so one server process holds this module twice (`src/lib/db/egress-decision.ts` does the same for the same reason).
+ * Studio's storage location, the storage file the first variable names resolved against the working directory, the
+ * directory that holds it, and the LibreDB store file, which lies there too unless the second variable names another
+ * place, is taken once per process (`storageLocation`): at boot on a standalone server, after the shutdown handler and
+ * before the auth bootstrap (`src/instrumentation.ts`), and at the first call of the provider factory, whatever engine
+ * it builds, where `register()` does not run (the published package, the VS Code backend). The reserved set below is
+ * derived from it, so a later change of the working directory or of a variable moves neither the files Studio protects
+ * nor what a connection is compared with. The location lives on `globalThis` under a registered symbol, not in a
+ * module-level variable, because Next.js bundles the instrumentation apart from the route handlers, so one server
+ * process holds this module twice (`src/lib/db/egress-decision.ts` does the same for the same reason).
  * Real paths and file identities are not part of it: they are read at each check, so a symbolic link made at a sidecar
  * or backup name still reserves the file it points to.
  *
@@ -35,6 +36,11 @@ export interface StorageLocation {
    * engine declares live.
    */
   readonly dataDirectory: string;
+  /**
+   * The LibreDB store file: `STORAGE_LIBREDB_PATH` resolved the same way, or its default name in the data directory. It
+   * is not in the storage database's place, since a server may have used the one before the other.
+   */
+  readonly libredbFile: string;
 }
 
 const LOCATION_KEY = Symbol.for("libredb-studio.storage-location");
@@ -42,9 +48,9 @@ const LOCATION_KEY = Symbol.for("libredb-studio.storage-location");
 type LocationHolder = { [LOCATION_KEY]?: StorageLocation };
 
 /**
- * Studio's storage location for the life of the process. The first call reads `STORAGE_SQLITE_PATH`, resolves it
- * against the working directory at that moment, keeps the outcome and logs it once at info; every later call returns
- * the kept location.
+ * Studio's storage location for the life of the process. The first call reads `STORAGE_SQLITE_PATH` and
+ * `STORAGE_LIBREDB_PATH`, resolves them against the working directory at that moment, keeps the outcome and logs it once
+ * at info; every later call returns the kept location.
  */
 export function storageLocation(): StorageLocation {
   const holder = globalThis as LocationHolder;
@@ -55,13 +61,13 @@ export function storageLocation(): StorageLocation {
   // rest) into .next/standalone, which scripts/lib/check-standalone-payload-root.sh then refuses. The build names each
   // such call with the warning "Dynamic filesystem access causes tracing of the whole project"; mark it the same way.
   const storageFile = path.resolve(/* turbopackIgnore: true */ getStorageSqlitePath());
-  const location: StorageLocation = Object.freeze({ storageFile, dataDirectory: path.dirname(storageFile) });
+  const dataDirectory = path.dirname(storageFile);
+  const libredbFile = path.resolve(
+    /* turbopackIgnore: true */ process.env.STORAGE_LIBREDB_PATH || path.join(dataDirectory, "libredb-storage.libredb"),
+  );
+  const location: StorageLocation = Object.freeze({ storageFile, dataDirectory, libredbFile });
   holder[LOCATION_KEY] = location;
-  logger.info("Studio's storage location is taken for this process", {
-    route: "storage-location",
-    storageFile: location.storageFile,
-    dataDirectory: location.dataDirectory,
-  });
+  logger.info("Studio's storage location is taken for this process", { route: "storage-location", ...location });
   return location;
 }
 
@@ -113,18 +119,33 @@ export function getStorageSqlitePath(): string {
 }
 
 /**
- * The server's own storage database file and its WAL/SHM sidecars, as real paths.
+ * The SQLite and the LibreDB store file with what each engine keeps beside its own. The `-wal` and `-shm` files are
+ * included because SQLite's write-ahead log keeps committed changes there until a checkpoint, `.lock` because it is what
+ * keeps a second process out of the LibreDB store, and `.libredb-compact` because that store is written there whole
+ * before it takes the old file's place.
+ */
+function storeFiles(storageFile: string, libredbFile: string): string[] {
+  return [
+    storageFile,
+    `${storageFile}-wal`,
+    `${storageFile}-shm`,
+    libredbFile,
+    `${libredbFile}.lock`,
+    `${libredbFile}.libredb-compact`,
+  ];
+}
+
+/**
+ * The server's own storage files, as real paths, whichever of them the storage mode uses.
  *
  * These are Studio's to manage, not a target a connection may open: a database connection
  * that points a file-based provider at one of them would be reaching into the server's own
  * state rather than a user's data. The set is derived from the storage location this process
- * took (`storageLocation`), so a later working directory moves none of it. The `-wal` and
- * `-shm` sidecars are included because SQLite's write-ahead log keeps committed changes there
- * until a checkpoint.
+ * took (`storageLocation`), so a later working directory moves none of it.
  */
 export function reservedStoragePaths(): string[] {
-  const base = canonicalPath(storageLocation().storageFile);
-  return [base, `${base}-wal`, `${base}-shm`];
+  const { storageFile, libredbFile } = storageLocation();
+  return storeFiles(canonicalPath(storageFile), canonicalPath(libredbFile));
 }
 
 /**
@@ -243,31 +264,37 @@ export const BOOTSTRAP_FILE_NAME = "auth-bootstrap.json";
 const STORE_BACKUP_LABEL_PREFIX = "pre-reseal-";
 
 /**
- * The re-seal backups of the store that exist now: every entry of the data directory whose name, letter case and
- * Unicode normalization folded, starts with the store file's name and `.pre-reseal-`. None when the data directory does
- * not exist; any other error reading it is thrown.
+ * The re-seal backups of the store at `store` that exist now: every entry of its directory whose name, letter case and
+ * Unicode normalization folded, starts with the store file's name and `.pre-reseal-`. None when the directory does not
+ * exist; any other error reading it is thrown.
  */
-function storeBackups(location: StorageLocation): string[] {
-  const prefix = foldPathKey(`${path.basename(location.storageFile)}.${STORE_BACKUP_LABEL_PREFIX}`);
+function backupsOf(store: string): string[] {
+  const directory = path.dirname(store);
+  const prefix = foldPathKey(`${path.basename(store)}.${STORE_BACKUP_LABEL_PREFIX}`);
   let entries: string[];
   try {
-    entries = fs.readdirSync(location.dataDirectory);
+    entries = fs.readdirSync(directory);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return [];
   }
   return entries
     .filter((entry) => foldPathKey(entry).startsWith(prefix))
-    .map((entry) => path.join(location.dataDirectory, entry));
+    .map((entry) => path.join(/* turbopackIgnore: true */ directory, entry));
+}
+
+/** The re-seal backups of either store file that exist now. */
+function storeBackups({ storageFile, libredbFile }: StorageLocation): string[] {
+  return [storageFile, libredbFile].flatMap(backupsOf);
 }
 
 /**
- * Whether a folded path (`foldPathKey`) names one of the server's own storage files: the storage database and the
- * agent's ledger (`agentLedgerFiles`), each with its `-wal` and `-shm` files, every name that starts with the store
- * file's name and `.pre-reseal-` (the re-seal's backups of the store and their sidecars,
- * `STORE_BACKUP_LABEL_PREFIX`), and the bootstrap credentials file with its `.bak` and
- * temporary (`<file>.<id>.tmp`) names, as configured and as real paths, each name also resolved on its own, so a
- * symbolic link at a sidecar or backup name reserves the file it points to. The names are those of the storage
+ * Whether a folded path (`foldPathKey`) names one of the server's own storage files: a store file or what its engine
+ * keeps beside it (`storeFiles`), the agent's ledger with its `-wal` and `-shm` files (`agentLedgerFiles`), every name
+ * that starts with a store file's name and `.pre-reseal-` (the re-seal's backups of the store and their sidecars,
+ * `STORE_BACKUP_LABEL_PREFIX`), and the bootstrap credentials file with its `.bak` and temporary (`<file>.<id>.tmp`)
+ * names, as configured and as real paths, each name also resolved on its own, so a symbolic link at a sidecar or
+ * backup name reserves the file it points to. The names are those of the storage
  * location this process took (`storageLocation`), and their real paths are read at each call. Two spellings that
  * differ only in letter case, or only in Unicode normalization form (NFC against NFD), are one file here on every OS,
  * because on macOS (both) and Windows (letter case) they name one file, whether or not it exists yet. Throws what the
@@ -275,14 +302,12 @@ function storeBackups(location: StorageLocation): string[] {
  */
 export function reservedStorageKey(): (key: string) => boolean {
   const location = storageLocation();
-  const storage = location.storageFile;
+  const { storageFile, libredbFile } = location;
   const bootstrap = path.join(location.dataDirectory, BOOTSTRAP_FILE_NAME);
   const bootstraps = [bootstrap, canonicalPath(bootstrap)];
   const named = [
     ...reservedStoragePaths(),
-    storage,
-    `${storage}-wal`,
-    `${storage}-shm`,
+    ...storeFiles(storageFile, libredbFile),
     ...bootstraps.flatMap((file) => [file, `${file}.bak`]),
     ...storeBackups(location),
     ...agentLedgerFiles(),
@@ -292,10 +317,10 @@ export function reservedStorageKey(): (key: string) => boolean {
   const tmp = foldPathKey(".tmp");
   // The backups sit beside the store's configured name, so its directory's real path is the other spelling of them.
   // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why.
-  const stores = [
-    storage,
-    path.join(/* turbopackIgnore: true */ canonicalPath(location.dataDirectory), path.basename(storage)),
-  ];
+  const stores = [storageFile, libredbFile].flatMap((store) => [
+    store,
+    path.join(/* turbopackIgnore: true */ canonicalPath(path.dirname(store)), path.basename(store)),
+  ]);
   const backups = stores.map((file) => foldPathKey(`${file}.${STORE_BACKUP_LABEL_PREFIX}`));
   return (key) =>
     files.has(key) ||

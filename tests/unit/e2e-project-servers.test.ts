@@ -328,7 +328,10 @@ describe("the Admin, Settings spec runs against a server of its own that starts 
 
   test("it keeps its data in a store of its own, which is empty at every start", () => {
     expect(settings?.command).toStartWith("rm -rf data-e2e-settings && ");
-    expect(settings?.env?.STORAGE_PROVIDER).toBe("sqlite");
+    // The browser tests of the two store files: this server has the LibreDB one, the other two in store mode SQLite.
+    expect(settings?.env?.STORAGE_PROVIDER).toBe("libredb");
+    const stores = servers.map((server) => server.env?.STORAGE_PROVIDER).filter((store) => store !== undefined);
+    expect(stores.sort()).toEqual(["libredb", "sqlite", "sqlite"]);
     expect(settings?.env?.STORAGE_SQLITE_PATH).toStartWith("./data-e2e-settings/");
     expect(settings?.env?.WORKFLOW_LOCAL_DATA_DIR).toStartWith("./data-e2e-settings/");
   });

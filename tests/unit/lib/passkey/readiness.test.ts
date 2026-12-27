@@ -33,7 +33,7 @@ describe("passkey readiness", () => {
     const local = thrown(requireReadyPasskeys);
     expect(local).toBeInstanceOf(AccountError);
     expect((local as AccountError).status).toBe(409);
-    expect((local as AccountError).message).toContain("STORAGE_PROVIDER=sqlite or postgres");
+    expect((local as AccountError).message).toContain("STORAGE_PROVIDER=sqlite, libredb or postgres");
 
     process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
     const oidc = thrown(requireReadyPasskeys);

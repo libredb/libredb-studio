@@ -69,11 +69,13 @@ services:
       # -----------------------------------------------------------------------
       # STORAGE — where connections/config are persisted (server-side)
       #   "sqlite"   (default here) server file on the volume below, single-node persistent
+      #   "libredb"  LibreDB file on the volume below, one Studio process at a time
       #   "local"    browser localStorage; Admin, Settings is then read-only
       #   "postgres" multi-node persistent (uncomment the postgres service below)
       # -----------------------------------------------------------------------
       STORAGE_PROVIDER: ${STORAGE_PROVIDER:-sqlite}
       # STORAGE_SQLITE_PATH: ${STORAGE_SQLITE_PATH:-/app/data/libredb-storage.db}
+      # STORAGE_LIBREDB_PATH: ${STORAGE_LIBREDB_PATH:-/app/data/libredb-storage.libredb}
       # STORAGE_POSTGRES_URL: ${STORAGE_POSTGRES_URL:-postgresql://postgres:${STORAGE_POSTGRES_PASSWORD}@libredb-postgres:5432/libredb_storage?sslmode=disable}
 
       # -----------------------------------------------------------------------
@@ -89,7 +91,7 @@ services:
       # -----------------------------------------------------------------------
       # AGENT RUNTIME — standalone only, and there is no flag to turn it on.
       # It appears once a model is configured, through the LLM_* settings above
-      # or, with STORAGE_PROVIDER sqlite or postgres, on Admin, Settings, AND the
+      # or, with any STORAGE_PROVIDER but local, on Admin, Settings, AND the
       # ledger path below is writable. Uncomment the line below to keep the AI
       # configuration and have no agent, also on an upgrade, where an LLM_API_KEY
       # that used to power NL2SQL now brings an agent with it.
@@ -108,7 +110,7 @@ services:
 
       # -----------------------------------------------------------------------
       # MCP SERVER: off unless LIBREDB_MCP_ENABLED says on or, with
-      # STORAGE_PROVIDER sqlite or postgres, an administrator turns it on under
+      # any STORAGE_PROVIDER but local, an administrator turns it on under
       # Admin, Settings. An AI client of your own reads schemas and runs bounded,
       # read-only statements in each engine's own language at /api/mcp with a
       # token each person makes on the MCP page of their own settings. MCP needs
@@ -122,8 +124,8 @@ services:
       # LIBREDB_MCP_TOKEN_TTL_DAYS: ${LIBREDB_MCP_TOKEN_TTL_DAYS:-30}
 
       # -----------------------------------------------------------------------
-      # PASSKEYS: off unless PASSKEY_ORIGIN is set; also needs STORAGE_PROVIDER
-      # sqlite or postgres. Open Studio at exactly this address. See docs/PASSKEYS.md.
+      # PASSKEYS: off unless PASSKEY_ORIGIN is set; also needs a
+      # STORAGE_PROVIDER other than local. Open Studio at exactly this address. See docs/PASSKEYS.md.
       # -----------------------------------------------------------------------
       # PASSKEY_ORIGIN: ${PASSKEY_ORIGIN:-http://localhost:3000}
 

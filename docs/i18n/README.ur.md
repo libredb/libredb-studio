@@ -46,7 +46,7 @@ Single sign-on، roles، audit log اور AI خصوصیات، سب MIT license �
 
 ## خصوصیات
 
-- جہاں engine سپورٹ کرے وہاں TLS اور SSH tunnel پر connections، جو browser میں یا server پر SQLite یا PostgreSQL میں محفوظ رہتے ہیں ([اسٹوریج](../STORAGE.md))۔
+- جہاں engine سپورٹ کرے وہاں TLS اور SSH tunnel پر connections، جو browser میں یا server پر SQLite، LibreDB یا PostgreSQL میں محفوظ رہتے ہیں ([اسٹوریج](../STORAGE.md))۔
 - Monaco editor، جس میں schema سے واقف autocomplete، tabs اور محفوظ queries ہیں، اور جہاں engine سپورٹ کرے وہاں بصری EXPLAIN plans۔
 - Virtualized results grid، جس میں column filters، pivot table، charts اور CSV، JSON یا SQL export ہیں، اور جہاں engine سپورٹ کرے وہاں inline editing بھی۔
 - ER diagrams، migration DDL کے ساتھ schema diff، اور snapshot timeline، جہاں engine انہیں سپورٹ کرے۔

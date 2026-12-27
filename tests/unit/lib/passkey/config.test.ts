@@ -17,7 +17,7 @@ const saved: Record<string, string | undefined> = {};
 const PASSKEYS_OIDC = "Passkeys for this sign-in are managed by your identity provider.";
 const PASSKEYS_OPENSHIFT = "Passkeys are not used with OpenShift sign-in: the OpenShift OAuth server signs you in.";
 const PASSKEYS_LOCAL =
-  "Passkeys need STORAGE_PROVIDER=sqlite or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in.";
+  "Passkeys need STORAGE_PROVIDER=sqlite, libredb or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in.";
 const PASSKEYS_OFF =
   "Passkeys are off on this server. An administrator turns them on by setting PASSKEY_ORIGIN to the address people open Studio at, such as https://studio.example.com.";
 const ORIGIN_NOT_URL =

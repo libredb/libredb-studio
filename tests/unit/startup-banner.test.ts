@@ -156,7 +156,7 @@ describe("printStartupBanner", () => {
     process.env.STORAGE_PROVIDER = "local";
     const localStore = capture();
     expect(localStore).toContain(
-      "Passkeys are unavailable: Passkeys need STORAGE_PROVIDER=sqlite or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in.",
+      "Passkeys are unavailable: Passkeys need STORAGE_PROVIDER=sqlite, libredb or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in.",
     );
     expect(localStore).not.toContain("Passkeys  ->");
 

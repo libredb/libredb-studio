@@ -25,7 +25,7 @@ import {
 const SWITCH_OFF =
   "Agent, Plan and MCP are off for your own connections on this server. An administrator turns them on with LIBREDB_AI_ON_USER_CONNECTIONS.";
 const STORAGE_LOCAL =
-  "Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to sqlite or postgres.";
+  "Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to sqlite, libredb or postgres.";
 const CUSTOM_CONNECTIONS_OFF =
   "This server opens only the operator's connections (ALLOW_CUSTOM_CONNECTIONS is off), so your own connections cannot be used here.";
 const SETTINGS_UNKNOWN =

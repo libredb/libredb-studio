@@ -2,7 +2,7 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.142
+version: 0.1.143
 appVersion: "2.7.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
@@ -416,7 +416,11 @@ annotations:
   # With more than one replica, set agent.enabled=false: a model saved on that page turns the agent on,
   # and its ledger is each pod's own. The chart's own edits are comments, schema descriptions and the
   # README, and what it renders does not move.
-  artifacthub.io/containsSecurityUpdates: "true"
+  # False: 0.1.143 adds the libredb value of config.storageProvider and config.storageLibredbPath,
+  # which writes STORAGE_LIBREDB_PATH only with that provider, so an install that does not choose it
+  # renders as before. It takes effect with an application image that knows the value: appVersion
+  # 2.7.0 does not, and keeps the data in the browser.
+  artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: libredb-studio
       image: ghcr.io/libredb/libredb-studio:2.7.0
@@ -436,15 +440,9 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "The default image is 2.7.0: with server storage (config.storageProvider sqlite or postgres, or postgresql.enabled), an administrator changes the AI model, the agent, MCP, the rate limits and the file limits in Studio, on Admin, Settings, without an upgrade of the release"
-    - "A value this chart writes wins over that page and locks its field; LIBREDB_STORED_SETTINGS=false in extraEnv leaves the environment alone in charge"
-    - "mcp.enabled=false and config.aiOnUserConnections=false write nothing, so with server storage an administrator can turn either on in Studio; LIBREDB_MCP_ENABLED=false and LIBREDB_AI_ON_USER_CONNECTIONS=false in extraEnv keep them off"
-    - "With more than one replica, set agent.enabled=false: a model an administrator saves on that page turns the agent on, and its ledger is each pod's own"
-    - "Check STORAGE_POSTGRES_URL before the upgrade: Studio refuses to start with a URL that sets connectionTimeoutMillis (docs/STORAGE.md)"
-    - "Set config.llmApiUrl to the address of the model server itself: a redirect to another scheme, host or port is followed without the key"
-    - "With server storage, Studio opens the store at every start and adds two tables, on PostgreSQL with up to five more connections per pod; until the store has answered once, AI, the agent, MCP, downloads and uploads work only where their settings are in the environment"
-    - "The image hardens sessions, the redirects of a model server and the error texts of the AI routes"
-    - "Track app release 2.7.0 (appVersion bump; default image tag follows)"
+    - "config.storageProvider accepts libredb: Studio's own data in one LibreDB database file on a volume claim the chart creates; it needs an application image after 2.7.0"
+    - "New value config.storageLibredbPath writes STORAGE_LIBREDB_PATH, the store file, only with config.storageProvider=libredb"
+    - "With config.storageProvider=libredb, replicaCount above 1 fails to render and autoscaling.enabled is ignored, because one process at a time can open the store"
 dependencies:
   - name: postgresql
     version: "16.x.x"

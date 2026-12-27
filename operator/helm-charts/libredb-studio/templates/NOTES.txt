@@ -147,7 +147,7 @@ Governance (docs/GOVERNANCE.md):
 {{- if and .Values.config.passkeyOrigin (eq $storage "local") }}
 
 WARNING: config.passkeyOrigin is set, but passkeys stay off until
-config.storageProvider is sqlite or postgres: with the browser-local store
+config.storageProvider is sqlite, libredb or postgres: with the browser-local store
 there is no account registry to keep them in. See docs/PASSKEYS.md.
 {{- end }}
 {{- if and .Values.config.passkeyOrigin (ne .Values.authProvider "local") }}
@@ -238,6 +238,14 @@ SQLite is a single-writer database. Consider using storageProvider=postgres for 
 
 WARNING: autoscaling.enabled is ignored with SQLite storage.
 SQLite is a single-writer database, so the HorizontalPodAutoscaler was not
+rendered and the deployment stays at replicaCount ({{ .Values.replicaCount }}).
+Use storageProvider=postgres for multi-replica setups.
+{{- end }}
+
+{{- if and (eq (include "libredb-studio.storageProvider" .) "libredb") .Values.autoscaling.enabled }}
+
+WARNING: autoscaling.enabled is ignored with LibreDB storage.
+One process at a time can open a LibreDB store, so the HorizontalPodAutoscaler was not
 rendered and the deployment stays at replicaCount ({{ .Values.replicaCount }}).
 Use storageProvider=postgres for multi-replica setups.
 {{- end }}

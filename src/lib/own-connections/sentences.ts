@@ -2,12 +2,13 @@ import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { SeedAgentCredential } from "@/lib/db/connection-fields";
 import type { AgentCredentialRefusal } from "@/lib/db/credential-form-rules";
 import type { OwnConnectionsUnavailableReason, OwnConnectionsUnmet } from "@/lib/own-connections/vocabulary";
+import { SERVER_STORES } from "@/lib/storage/provider-type";
 
 /**
  * Every sentence Studio shows about Agent, Plan and MCP on a user's own connections (#3632), in one
  * place, so the connection dialog, the agent panel and the MCP settings page say the same thing.
  *
- * Import-free except the vocabulary and types, so the browser reads it. The three hold sentences are the
+ * Import-free except the vocabulary, the names of the stores and types, so the browser reads it. The three hold sentences are the
  * agent's own: `src/lib/agent/config.ts` returns these constants as the detail of its holds, so the
  * text has one home.
  */
@@ -27,8 +28,7 @@ const SENTENCES: Readonly<Record<OwnConnectionsUnavailableReason, string>> = {
   SIGN_IN_MODE_HOLD: `${SIGN_IN_MODE_HOLD_SENTENCE}.`,
   CUSTOM_CONNECTIONS_OFF:
     "This server opens only the operator's connections (ALLOW_CUSTOM_CONNECTIONS is off), so your own connections cannot be used here.",
-  STORAGE_LOCAL:
-    "Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to sqlite or postgres.",
+  STORAGE_LOCAL: `Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to ${SERVER_STORES}.`,
   SWITCH_OFF:
     "Agent, Plan and MCP are off for your own connections on this server. An administrator turns them on with LIBREDB_AI_ON_USER_CONNECTIONS.",
   SETTINGS_UNKNOWN:
