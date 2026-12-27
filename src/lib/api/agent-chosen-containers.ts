@@ -6,8 +6,8 @@
  * question is about.
  *
  * Nothing is opened before the request's own shape and the engine's levels are checked. Then the names are held to the
- * container listing of the session the agent reads its schema on, opened as the agent's own user where the connection
- * has one and never as the person: the names of the containers beside the chosen ones go to the model's provider, so
+ * container listing on a read-only session of the agent's own user, where the connection has one, and never of the
+ * person: the names of the containers beside the chosen ones go to the model's provider, so
  * they must be names the agent's user sees.
  */
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
@@ -26,9 +26,10 @@ import {
   AGENT_CHOSEN_CONTAINERS_MAX,
   AGENT_LISTED_CONTAINERS_MAX,
 } from "@/lib/db/inventory-bounds";
-import { containerDepth, declaredLevels } from "@/lib/db/object-kinds";
+import { declaredLevels } from "@/lib/db/object-kinds";
 import { isWithin, objectPathLabel, pathKey } from "@/lib/db/object-path";
 import { type ProviderTextScrub, providerSentence } from "@/lib/db/operations/provider-text";
+import { type QuestionLimit, questionLimitOf } from "@/lib/db/question-limit";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import type { Container } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
@@ -41,6 +42,20 @@ interface Refusal {
 
 /** How many containers a refusal names. */
 const NAMED_MAX = 5;
+
+/** Why an engine takes no choice, by its name and its levels. */
+const NOT_LIMITED: Readonly<
+  Record<
+    Extract<QuestionLimit, { kind: "none" }>["why"],
+    (engine: string, levels: ReturnType<typeof declaredLevels>) => string
+  >
+> = {
+  "no-levels": (engine) => `${engine} has no schemas or databases that a question could be limited to`,
+  "not-listed": (engine) =>
+    `${engine} lists nothing for the agent, so a question cannot be limited to a part of the database`,
+  "names-not-read": (engine, levels) =>
+    `Studio cannot tell which ${levels.map(({ labelPlural }) => labelPlural.toLowerCase()).join(" and ")} a ${engine} request reads, so a question on it cannot be limited to a part of the database`,
+};
 
 /** `check`'s answer, or the sentence of the refusal the object routes' own checks throw. */
 function refusable<T extends object>(check: () => T): T | Refusal {
@@ -91,12 +106,8 @@ export function requestedContainers(
 /** Why a question on `engine` cannot be limited to `containers`, from its record alone, or null. */
 export function containersRefusal(engine: EngineRecord, containers: Paths): string | null {
   const { capabilities } = agentEngineDeclarations(engine);
-  if (containerDepth(capabilities) === 0) {
-    return `${engine.displayName} has no schemas or databases that a question could be limited to`;
-  }
-  if (capabilities.agentWalkScope?.mode === "none") {
-    return `${engine.displayName} lists nothing for the agent, so a question cannot be limited to a part of the database`;
-  }
+  const limit = questionLimitOf(engine);
+  if (limit.kind === "none") return NOT_LIMITED[limit.why](engine.displayName, declaredLevels(capabilities));
   const checked = refusable(() => {
     for (const path of containers) assertContainerDepth(capabilities, engine.displayName, "containers", path);
     return {};

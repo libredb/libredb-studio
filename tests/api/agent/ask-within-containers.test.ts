@@ -14,10 +14,12 @@ import { randomUUID } from "node:crypto";
 import type { OpenContext, TreeContainersAnswer, TreeRequest } from "@libredb/provider-sdk/calls";
 import { providerError } from "@libredb/provider-sdk/errors";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { configureAgentModel, restoreAgentModel } from "../../helpers/agent-model-env";
+import { acmetextData } from "../../helpers/declared-agent-language";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../helpers/local-world";
 import { createMockRequest } from "../../helpers/mock-next";
-import { type EditableEngine, plantedAgentCredential } from "../../helpers/package-catalog";
+import { type EditableEngine, plantedAgentCredential, withStatementLanguageData } from "../../helpers/package-catalog";
 import {
   admitSessionPackages,
   declaredGrammarSha256,
@@ -87,6 +89,8 @@ const SCOPED = "acmewithinscoped";
 const SILENT = "acmewithinsilent";
 /** No level at all. */
 const FLAT = "acmewithinflat";
+/** Two levels, asked in a language of its own whose package does not read the names of a request. */
+const UNREAD = "acmewithinunread";
 /** One level on a server whose connection names no database. */
 const SERVER = "acmewithinserver";
 
@@ -110,7 +114,18 @@ const planted = (engine: string, model: Partial<ObjectModel> = {}, serverLevel =
       declared.connection.serverLevel = { field: "database", label: "Database", labelPlural: "Databases" };
   },
 });
+/** `UNREAD`'s language, declared as data, with a request form that names no inventory check. */
+const UNREAD_DATA = acmetextData("acmewithintext", "run_acmewithin_read");
+const inItsOwnLanguage = (pkg: SessionPackage): SessionPackage => ({
+  ...pkg,
+  edit: (declared: EditableEngine) => {
+    pkg.edit?.(declared);
+    declared.agent = { statementLanguage: UNREAD_DATA.name };
+    withStatementLanguageData(declared, UNREAD_DATA);
+  },
+});
 const PACKAGES = [
+  inItsOwnLanguage(planted(UNREAD, { containerLevels: LEVELS } as never)),
   planted(ONE),
   planted(TWO, { containerLevels: LEVELS } as never),
   planted(SCOPED, { containerLevels: LEVELS, agentWalkScope: { mode: "session-default" } } as never),
@@ -130,7 +145,9 @@ beforeAll(async () => {
         pkg.engine,
         {
           deniedFileAccessRefusal: null,
-          statementLanguage: "sql",
+          ...(pkg.engine === UNREAD
+            ? { statementLanguage: UNREAD_DATA.name, languageSha256: languageDataSha256(UNREAD_DATA) }
+            : { statementLanguage: "sql" }),
           grammarSha256: declaredGrammarSha256(pkg),
           agentExecution: true,
           readRootsRequired: false,
@@ -308,6 +325,10 @@ describe("a choice that is refused before anything is opened", () => {
     for (const [engine, error] of [
       [FLAT, /has no schemas or databases that a question could be limited to$/],
       [SILENT, /lists nothing for the agent, so a question cannot be limited to a part of the database$/],
+      [
+        UNREAD,
+        /^Studio cannot tell which databases and schemas a \S.* request reads, so a question on it cannot be limited to a part of the database$/,
+      ],
     ] as const) {
       resolved = connectionOf(engine);
       const { opens } = serve(engine, SHOP);

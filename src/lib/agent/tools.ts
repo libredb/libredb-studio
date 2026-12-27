@@ -3642,8 +3642,8 @@ function outsideRefusal(
 
 /**
  * The tables a statement names. SQL, whose adapter admits nothing itself (`admit`), is read by its own reader. Of a
- * declared language they are the names its inventory does not list, each one text that is read at its dots; one that
- * states no inventory check is not judged.
+ * declared language they are the names its inventory does not list, each one text that is read at its dots; a
+ * question in one that states no inventory check has no choice (`questionLimitOf`).
  */
 function namesOf(
   { admit, planDraftIdentifiers }: AgentLanguageServerAdapter,
