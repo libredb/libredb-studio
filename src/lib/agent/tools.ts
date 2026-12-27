@@ -2170,7 +2170,7 @@ function columnsThatExist(message: string, snapshot: AgentInventory | null): Col
       .map((entry) => nameForPrompt(entry.name));
     if (holders.length === 0) return undefined;
     return {
-      text: `${missing} is in ${holders.join(", ")} — join through one of those, or qualify it.`,
+      text: `${missing} is in ${holders.join(", ")}: join through one of those, or qualify it.`,
       answered: true,
     };
   }
@@ -2201,7 +2201,7 @@ function columnsThatExist(message: string, snapshot: AgentInventory | null): Col
       .map((entry) => nameForPrompt(entry.name));
     return holders.length === 0
       ? undefined
-      : { text: `${missing} is in ${holders.join(", ")} — "${qualifier}" is not one of them.`, answered: true };
+      : { text: `${missing} is in ${holders.join(", ")}, and "${qualifier}" is not one of them.`, answered: true };
   }
   /*
     And WHERE the column it wanted actually lives, when the inventory has it elsewhere.
