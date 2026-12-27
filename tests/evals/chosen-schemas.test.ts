@@ -146,7 +146,7 @@ describe("a question limited to one schema", () => {
       }),
       expect.objectContaining({
         detail:
-          "invoice has no schema before it, and the database would look for it in public, which this question does not cover. Write the name in full, for example erp.invoice.",
+          "invoice has no schema before it, so it can mean a table in public, which this question does not cover. Write the name in full, for example erp.invoice.",
       }),
     ]);
 

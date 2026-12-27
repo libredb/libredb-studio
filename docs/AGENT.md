@@ -338,13 +338,13 @@ It says what the question is about, so that the schema fits and an answer about 
   Where no schema could be read, that sentence names the chosen ones itself, at most ten of them.
   An earlier question of the conversation keeps a line that says what it was limited to.
 - **A query** that names a table of a schema that was listed and not chosen is not sent, and neither is `EXPLAIN` of it.
-  A name without its schema is refused too where the database would look for it in a schema the question does not cover, and the refusal shows how to write it in full.
+  A name without its schema is refused too where it can mean a table of a schema the question does not cover, and the refusal shows how to write it in full.
   A suggested query is not refused: the panel lists such a name as one the question did not cover.
 
 Studio judges a query by the names it reads in it (`src/lib/agent/statement-containers.ts`).
 It does so for SQL, and for another language where the engine's package reads the names of a request.
 On any other engine a question cannot be limited, because Studio could not hold its requests to the choice.
-A name Studio does not know, such as a system catalog, is sent, and a view or a function of a chosen schema can read tables of another one.
+A name with a schema Studio does not know, such as that of a system catalog, is sent, and a view or a function of a chosen schema can read tables of another one.
 `profile_table` and `describe_tables` answer for the tables of the chosen schemas only.
 A question about server activity cannot be limited, because the server's readings are about all of it.
 

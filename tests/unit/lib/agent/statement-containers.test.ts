@@ -36,7 +36,7 @@ const NOWHERE: AgentChosenContainers = {
 
 type Verdict = "sent" | { readonly outside: readonly string[] } | { readonly inFull: readonly string[] | null };
 const outside = (...path: string[]): Verdict => ({ outside: path });
-/** Refused for its missing part, the session's container the database would look in given where it is known. */
+/** Refused for its missing part, with the front the session gives it where that is known and not covered. */
 const inFull = (...lookedIn: string[]): Verdict => ({ inFull: lookedIn.length === 0 ? null : lookedIn });
 type Case = readonly [name: readonly string[], verdict: Verdict];
 
@@ -139,7 +139,8 @@ const TABLES: readonly (readonly [string, AgentChosenContainers, number, readonl
       // What is written ends a chosen path, so what is missing is its front and not the choice.
       [["erp", "invoice"], inFull("Accounting")],
       [["ERP", "invoice"], inFull("Accounting")],
-      [["dbo", "orders"], outside("Accounting")],
+      // Only the session says it is in Accounting, so it is no more than what the name can mean.
+      [["dbo", "orders"], inFull("Accounting")],
       [["Accounting", "erp", "invoice"], outside("Accounting")],
       [["", "erp", "invoice"], inFull()],
       [["Sales", "", "invoice"], inFull()],
@@ -152,7 +153,7 @@ const TABLES: readonly (readonly [string, AgentChosenContainers, number, readonl
     [
       [["invoice"], inFull("Accounting", "dbo")],
       [["erp", "invoice"], inFull("Accounting")],
-      [["dbo", "orders"], outside("Accounting")],
+      [["dbo", "orders"], inFull("Accounting")],
     ],
   ],
   [
@@ -179,6 +180,17 @@ const TABLES: readonly (readonly [string, AgentChosenContainers, number, readonl
       [["invoice"], "sent"],
       [["dbo", "orders"], "sent"],
       [["Sales", "", "orders"], "sent"],
+      [["Accounting", "dbo", "x"], outside("Accounting")],
+    ],
+  ],
+  [
+    "two levels, a whole database chosen and the session in another one",
+    { containers: [["Sales"]], others: [["Accounting"]], session: ["Accounting"] },
+    2,
+    [
+      [["erp", "invoice"], inFull("Accounting")],
+      [["invoice"], inFull("Accounting")],
+      [["Sales", "erp", "invoice"], "sent"],
       [["Accounting", "dbo", "x"], outside("Accounting")],
     ],
   ],
@@ -279,6 +291,19 @@ describe("the names a limited question does not cover", () => {
     ]);
     expect(outsideChosen([], SHOP, 1)).toBeNull();
   });
+
+  test("a covered table with a dot in its name is not read as an address", () => {
+    const chosen = { containers: [["public"]], others: [["sales"], ["crm"]], session: ["public"] };
+    const found = (name: readonly string[]) => outsideChosen([name], chosen, 1, ["Sales.2024", "shop.crm"]);
+    expect(found(["sales.2024"])).toBeNull();
+    expect(found(["sales.2025"])).not.toBeNull();
+    // Before a table the same text is an address still.
+    expect(found(["shop.crm", "customer"])).not.toBeNull();
+    // It has no schema before it, so where the session is elsewhere it is to be written in full.
+    expect(outsideChosen([["sales.2024"]], { ...chosen, session: ["crm"] }, 1, ["sales.2024"])?.names[0].kind).toBe(
+      "in-full",
+    );
+  });
 });
 
 describe("the sentence of a refusal", () => {
@@ -307,16 +332,16 @@ describe("the sentence of a refusal", () => {
 
   test("a name without its schema, with the full name of the table where it is known", () => {
     expect(sentence([["invoice"]], SHOP, ONE, listed)).toBe(
-      "invoice has no schema before it, and the database would look for it in public, which this question does not cover. Write the name in full, for example erp.invoice.",
+      "invoice has no schema before it, so it can mean a table in public, which this question does not cover. Write the name in full, for example erp.invoice.",
     );
     expect(sentence([["order"]], SHOP, ONE, listed)).toBe(
-      "order has no schema before it, and the database would look for it in public, which this question does not cover. Write the name in full, with its schema.",
+      "order has no schema before it, so it can mean a table in public, which this question does not cover. Write the name in full, with its schema. A system view has one too.",
     );
     expect(sentence([["Sales", "", "invoice"]], PLANT, TWO)).toBe(
-      "Sales..invoice does not say which schema it is in. Write the name in full, with its database and schema.",
+      "Sales..invoice does not say which schema it is in. Write the name in full, with its database and schema. A system view has them too.",
     );
     expect(sentence([["invoice"]], UNLISTED, TWO)).toBe(
-      "invoice does not say which database it is in. Write the name in full, with its database and schema.",
+      "invoice does not say which database it is in. Write the name in full, with its database and schema. A system view has them too.",
     );
   });
 
@@ -324,17 +349,17 @@ describe("the sentence of a refusal", () => {
     const chosen = { ...PLANT, session: ["Accounting", "dbo"] };
     const full = (name: readonly string[]) => (name.join(".") === "erp.invoice" ? "Sales.erp.invoice" : undefined);
     expect(sentence([["erp", "invoice"]], chosen, TWO, full)).toBe(
-      "erp.invoice has no database before it, and the database would look for it in Accounting, which this question does not cover. Write the name in full, for example Sales.erp.invoice.",
+      "erp.invoice has no database before it, so it can mean a table in Accounting, which this question does not cover. Write the name in full, for example Sales.erp.invoice.",
     );
     expect(sentence([["invoice"]], chosen, TWO)).toStartWith(
-      "invoice has no schema before it, and the database would look for it in Accounting.dbo, which",
+      "invoice has no schema before it, so it can mean a table in Accounting.dbo, which",
     );
   });
 
   test("three names are written and the others counted", () => {
     const names = [["crm", "a"], ["crm", "b"], ["invoice"], ["crm", "c"], ["crm", "d"]];
     expect(sentence(names, SHOP, ONE, listed)).toBe(
-      "crm.a is in the schema crm. crm.b is in the schema crm. invoice has no schema before it, and the database would look for it in public, which this question does not cover. Write the name in full, for example erp.invoice. The query has 2 more such names. This question covers only erp and ods, so the query was not sent.",
+      "crm.a is in the schema crm. crm.b is in the schema crm. invoice has no schema before it, so it can mean a table in public, which this question does not cover. Write the name in full, for example erp.invoice. The query has 2 more such names. This question covers only erp and ods, so the query was not sent.",
     );
     expect(sentence(names.slice(0, 4), SHOP, ONE, listed)).toContain(" The query has 1 more such name. ");
   });

@@ -78,13 +78,13 @@ const REFUSED = [
     name: "a table without its schema, with the full name of the covered one",
     sql: "SELECT * FROM Invoice",
     detail:
-      "Invoice has no schema before it, and the database would look for it in public, which this question does not cover. Write the name in full, for example erp.invoice.",
+      "Invoice has no schema before it, so it can mean a table in public, which this question does not cover. Write the name in full, for example erp.invoice.",
   },
   {
     name: "one that is in no covered schema",
     sql: "SELECT * FROM customer",
     detail:
-      "customer has no schema before it, and the database would look for it in public, which this question does not cover. Write the name in full, with its schema.",
+      "customer has no schema before it, so it can mean a table in public, which this question does not cover. Write the name in full, with its schema. A system view has one too.",
   },
 ] as const;
 
@@ -126,6 +126,17 @@ describe("a query about a part the question does not cover", () => {
     }
 
     expect(run.requests).toHaveLength(sent.length);
+  });
+
+  test("a covered table whose name has a dot is sent by that name", async () => {
+    const { context } = runOf({ ...CHOSEN, session: ["ods"] });
+    const table = { name: "ods.crm.2024", path: ["ods", "crm.2024"], kind: "table", columns: [column], indexes: [] };
+    const read = await runReadQueryTool(
+      context,
+      { sql: 'SELECT * FROM "crm.2024"' },
+      { ...SNAPSHOT, objects: [...SNAPSHOT.objects, table] },
+    );
+    expect(read.kind).toBe("completed");
   });
 
   test("without a choice every schema is read", async () => {

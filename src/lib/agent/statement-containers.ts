@@ -2,9 +2,9 @@
  * Which tables a statement names outside the schemas or databases its question was limited to, and the sentence that
  * says so.
  *
- * It is not a permission: the names are what a reader of the statement found, and a name Studio does not know, such as
- * a system catalog or a column of an alias, is sent, since the engine answers it. What it stops is a question about one
- * schema that is answered from another one.
+ * It is not a permission: the names are what a reader of the statement found, and a name with a schema Studio does not
+ * know, such as that of a system catalog or an alias before its column, is sent, since the engine answers it. What it
+ * stops is a question about one schema that is answered from another one.
  */
 import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import { isWithin, pathKey } from "@/lib/db/object-path";
@@ -17,8 +17,8 @@ export type OutsideName =
   /** In a container that was listed and not chosen, `path`. */
   | { readonly kind: "outside"; readonly name: Path; readonly path: Path }
   /**
-   * To be written in full, `missing` being the level that is not stated. `lookedIn` is where the engine would look for
-   * it, the front the session gives, where that is known and not covered.
+   * To be written in full, `missing` being the level that is not stated. `lookedIn` is the front the session gives it,
+   * where that is known and not covered: the name can mean a table there, and nothing says that it does.
    */
   | { readonly kind: "in-full"; readonly name: Path; readonly missing: number; readonly lookedIn?: Path };
 
@@ -42,14 +42,17 @@ interface Known {
   readonly session: Path | undefined;
   /** The own name of every chosen and listed container, so one with a dot in it is not read as an address. */
   readonly names: ReadonlySet<string | undefined>;
+  /** The own name of every covered table, for the same reason. */
+  readonly tables: ReadonlySet<string | undefined>;
 }
 
 /** The container `name` states: its parts before the table, a part that holds a whole address read at its dots. */
-function containerOf(name: Path, { depth, names }: Known): Path {
+function containerOf(name: Path, { depth, names, tables }: Known): Path {
   const parts = folded(name);
   const addressed = (part: string): Path => (names.has(part) ? [part] : part.split("."));
-  // Alone, the part is the table with its address. After a container it is a table, whose name may have a dot.
-  const written = parts.length === 1 ? parts.flatMap(addressed).slice(0, -1) : parts.slice(0, -1).flatMap(addressed);
+  // Alone, the part is the table with its address, unless a covered table is called just so. After a container it is a table, whose name may have a dot.
+  const alone = parts.length === 1 && !tables.has(parts[0]);
+  const written = alone ? parts.flatMap(addressed).slice(0, -1) : parts.slice(0, -1).flatMap(addressed);
   return written.slice(-depth);
 }
 
@@ -81,18 +84,25 @@ function judged(name: Path, chosen: AgentChosenContainers, known: Known): Outsid
     return { kind: "in-full", name, missing: missing - 1, lookedIn: chosen.session };
   }
   const other = known.others.find(({ key }) => isWithin(container, key));
-  return other === undefined ? null : { kind: "outside", name, path: other.path };
+  if (other === undefined) return null;
+  // Only the session's own front puts it there, so where it is is not known.
+  if (other.path.length <= missing) {
+    return { kind: "in-full", name, missing: missing - 1, lookedIn: chosen.session?.slice(0, missing) };
+  }
+  return { kind: "outside", name, path: other.path };
 }
 
 /**
  * The names among `names` that a question limited to `chosen` does not cover, on an engine with `depth` levels of
  * containers, or null where the statement can be sent. The last part of a name is its table and those before it its
- * container; the start of one that is not written is the session's own.
+ * container; the start of one that is not written is the session's own. `tables` are the own names of the covered
+ * tables, where the run has read them.
  */
 export function outsideChosen(
   names: readonly Path[],
   chosen: AgentChosenContainers,
   depth: number,
+  tables: readonly string[] = [],
 ): StatementOutside | null {
   if (depth === 0) return null;
   const others = (chosen.others ?? []).map((path) => ({ path, key: folded(path) }));
@@ -104,6 +114,7 @@ export function outsideChosen(
     others,
     session,
     names: new Set([...paths, ...others.map(({ key }) => key)].flat()),
+    tables: new Set(folded(tables)),
   };
   const seen = new Set<string>();
   const [first, ...rest] = names.flatMap((name) => {
@@ -147,9 +158,11 @@ export function outsideSentence(
     const why =
       outside.lookedIn === undefined
         ? `${name} does not say which ${words[outside.missing]} it is in.`
-        : `${name} has no ${words[outside.missing]} before it, and the database would look for it in ${written(outside.lookedIn)}, which this question does not cover.`;
+        : `${name} has no ${words[outside.missing]} before it, so it can mean a table in ${written(outside.lookedIn)}, which this question does not cover.`;
     const full = fullNameOf(outside.name);
-    return `${why} Write the name in full, ${full === undefined ? `with its ${listed(words)}` : `for example ${nameForPrompt(full)}`}.`;
+    return full === undefined
+      ? `${why} Write the name in full, with its ${listed(words)}. A system view has ${words.length === 1 ? "one" : "them"} too.`
+      : `${why} Write the name in full, for example ${nameForPrompt(full)}.`;
   });
   const more = names.length - said.length;
   if (more > 0) said.push(`The query has ${more} more such ${more === 1 ? "name" : "names"}.`);

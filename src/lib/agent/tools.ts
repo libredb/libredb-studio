@@ -3631,9 +3631,10 @@ function outsideRefusal(
   snapshot: AgentContextSnapshot | null,
 ): AgentToolUnavailable | null {
   if (chosen === undefined) return null;
-  const outside = outsideChosen(names(), chosen, containerDepth(capabilities));
-  if (outside === null) return null;
   const addresses = snapshot === null ? [] : addressableObjects(snapshot).map(addressSegments);
+  const tables = addresses.flatMap((address) => address.slice(-1));
+  const outside = outsideChosen(names(), chosen, containerDepth(capabilities), tables);
+  if (outside === null) return null;
   const sentence = outsideSentence(outside, chosen, capabilities.containerLevels ?? [], (name) =>
     coveredTable(name, addresses)?.join("."),
   );
