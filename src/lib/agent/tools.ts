@@ -2170,7 +2170,7 @@ function columnsThatExist(message: string, snapshot: AgentInventory | null): Col
       .map((entry) => nameForPrompt(entry.name));
     if (holders.length === 0) return undefined;
     return {
-      text: `${missing} is in ${holders.join(", ")}: join through one of those, or qualify it.`,
+      text: `${missing} is in ${holders.join(", ")} (join through one of those, or qualify it).`,
       answered: true,
     };
   }
