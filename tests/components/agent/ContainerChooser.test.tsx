@@ -27,7 +27,7 @@ const TWO: ClientAgentContainers = { levels: [{ label: "Database", labelPlural: 
 const listing = (parent: Path, ...names: string[]): AgentContainerListing => ({
   parent,
   containers: names.map((name) => ({
-    path: [...parent, name.replace("*", "")],
+    path: [...parent, name.endsWith("*") ? name.slice(0, -1) : name],
     ...(name.endsWith("*") ? { isDefault: true as const } : {}),
   })),
 });

@@ -79,6 +79,8 @@ Where the agent cannot read a database, the menu says so and the agent can still
 
 ## Which schemas a question covers
 
+![The dialog the schemas are chosen in: the database Sales is open with its schemas and their numbers of tables, and erp and ods are ticked](../public/screenshots/agent-schemas.png)
+
 On an engine with schemas, databases or keyspaces, a second button under the box says what your next question is about.
 At first it says **All schemas**, in the engine's own word.
 On an engine where the agent reads only the schema your connection opens on, it says **Default schemas only**; choose a schema there to ask about another one.
@@ -178,9 +180,9 @@ Each connection has its own open conversation, and so has each database of a con
 **New** starts another one; when you open another connection or database, the panel shows the conversation of that one, and the rows of an answer under the editor close.
 On a connection that reaches a whole server, the panel names the database beside the connection.
 After a reload the same conversation is there, also while an answer is being written.
-Your browser remembers which conversation was open, the permission of each connection and the text you have not sent, and signing out forgets all three.
+Your browser remembers which conversation was open, the permission of each connection, the schemas you chose for each database and the text you have not sent, and signing out forgets all of it.
 
-![The list of conversations in the panel, each with its first question, its connection, its number of questions and its time, under a box to find one](../public/screenshots/agent-history.png)
+![The list of conversations in the panel, under a box to find one: first those about the open database, each with its first question, its number of questions and its time, then one about another database, with the name of its connection](../public/screenshots/agent-history.png)
 
 **History** lists the conversations about the open database first, then those about **Other databases**, each newest first.
 Opening one about another database opens that connection and database too, so the panel and the editor stay on the same one.
