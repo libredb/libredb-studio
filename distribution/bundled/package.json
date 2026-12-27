@@ -16,7 +16,7 @@
     "@libredb/provider-influxdb": "0.1.10",
     "@libredb/provider-kafka": "0.1.10",
     "@libredb/provider-kubernetes": "0.2.4",
-    "@libredb/provider-libredb": "0.2.0",
+    "@libredb/provider-libredb": "0.2.1",
     "@libredb/provider-libsql": "0.2.4",
     "@libredb/provider-milvus": "0.1.10",
     "@libredb/provider-modbus": "0.1.10",
