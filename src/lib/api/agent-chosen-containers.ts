@@ -47,8 +47,8 @@ function refusable<T extends object>(check: () => T): T | Refusal {
   try {
     return check();
   } catch (error) {
-    if (error instanceof ObjectRouteError) return { refusal: error.message };
-    throw error;
+    if (!(error instanceof ObjectRouteError)) throw error;
+    return { refusal: error.message };
   }
 }
 
