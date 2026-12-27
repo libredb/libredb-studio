@@ -35,7 +35,7 @@ const IDLE = { status: "idle", names: [], failure: null } as const;
 /** Where a menu that opened by itself would take the focus from someone who is typing or choosing. */
 const TYPING_IN = "input, textarea, select";
 
-/** Said after an answered failure where the box holds a name, which may be the cause: the browser cannot tell. */
+/** Said after an answered failure where a name in the box took part, which may be the cause: the browser cannot tell. */
 const WAY_OUT = "If the name in the box is wrong, empty it and press List again.";
 
 /** Names a menu draws: 10,000 opened in 0.7 s and moved in 0.15 s per Arrow Down, headless Chromium, 2026-12-27. */
@@ -94,15 +94,15 @@ async function readNames(
   }
 }
 
-/** What the dialog shows for `answer`, read while the box held `name`, at the moment it arrives. */
+/** What the dialog shows for `answer` at the moment it arrives; `named`: a name in the box took part in the reading. */
 function shownFor(
   answer: ListDatabasesAnswer | null,
-  name: string,
+  named: boolean,
 ): Pick<ContainerList, "status" | "names" | "failure"> {
   if (answer === null) return { status: "failed", names: [], failure: "Network error - could not reach server" };
   if (!answer.success) {
     const { error } = answer;
-    const failure = name.trim() === "" ? error : `${error}${error.endsWith(".") ? "" : "."} ${WAY_OUT}`;
+    const failure = named ? `${error}${error.endsWith(".") ? "" : "."} ${WAY_OUT}` : error;
     return { status: "failed", names: [], failure };
   }
   if (answer.databases.length > MAX_NAMES || answer.databases.some((listed) => listed.length > MAX_NAME_LENGTH)) {
@@ -120,11 +120,14 @@ function shownFor(
  */
 export function useContainerList({
   field,
+  fieldLeftOut,
   connection,
   refusal,
   onListDatabases,
 }: {
   readonly field: string;
+  /** Whether the server reads the names without what `field` holds. */
+  readonly fieldLeftOut: boolean;
   /** The connection as typed, as Test Connection would send it. */
   readonly connection: () => DatabaseConnection;
   /** Why the connection would not be sent, or undefined where it would. */
@@ -149,7 +152,7 @@ export function useContainerList({
     // The timeout limits statements, and the list runs none of the person's.
     const typed = connection();
     delete typed.queryTimeout;
-    const name = nameIn(typed, field);
+    const named = !fieldLeftOut && nameIn(typed, field).trim() !== "";
     const next = { key: containerListKey(typed, field), request: new AbortController() };
     const refused = refusal();
     if (refused !== undefined) {
@@ -158,7 +161,7 @@ export function useContainerList({
     }
     setHeld({ ...next, status: "reading", names: [], failure: null });
     void readNames(typed, next.request.signal, onListDatabases).then((answer) => {
-      if (!next.request.signal.aborted) setHeld({ ...next, ...shownFor(answer, name) });
+      if (!next.request.signal.aborted) setHeld({ ...next, ...shownFor(answer, named) });
     });
   };
 

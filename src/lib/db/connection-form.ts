@@ -20,6 +20,7 @@ import type {
   DeclaredFieldName,
   DialogFieldName,
   EngineDeclaration,
+  ServerLevel,
 } from "@libredb/provider-sdk/manifest";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionImportDeclaration } from "@/lib/connection-import";
@@ -151,6 +152,12 @@ export interface ConnectionFormSpec {
    * that declares none.
    */
   containerField?: DialogField;
+  /**
+   * `true` where the server's list is read without what `containerField` holds: the field is the engine's server
+   * level's (`serverLevelAtCatalogChoice` of its grants), whose names are read on the server's own session (`listedOn`
+   * in src/lib/api/connection-containers.ts). Absent otherwise.
+   */
+  containerFieldLeftOut?: true;
   /**
    * `false` where the engine's declaration lists no TLS mode (`connection.tls.modes` empty), since its endpoint fixes
    * its own TLS, so an SSL mode would be read by nothing. Absent means the dialog offers the panel. Read through
@@ -446,13 +453,17 @@ function composedForm(id: string, { entry, fields, offersUri, drawn }: FormMembe
 interface FormSource {
   readonly id: string;
   readonly client: Pick<ClientFactsEntry, "connection">;
-  readonly grants: { readonly connectionFieldClasses: readonly GrantedFieldClass[] };
+  readonly grants: {
+    readonly connectionFieldClasses: readonly GrantedFieldClass[];
+    readonly serverLevelAtCatalogChoice: ServerLevel | null;
+  };
 }
 
 /**
  * `engine`'s connection form, composed from its catalog entry: the fields are its `connection.fields`, each a field Studio's dialog draws or one it declares
  * for itself in `connection.declaredFields`, whose descriptor (`declaredFields`) and granted class (`fieldClasses`,
- * from its grants' `connectionFieldClasses`) the form carries only where it declares any; the connection string toggle
+ * from its grants' `connectionFieldClasses`) the form carries only where it declares any; `containerFieldLeftOut` its
+ * grants' `serverLevelAtCatalogChoice`, only where that level's field is the container field; the connection string toggle
  * its `connection.dialogOffersUri`; the label, defaults, TLS modes, dialog entries, Host URI schemes and field rules
  * its `connection.form`; the credential warnings its `connection.credentialWarnings`, and the fields it declares with
  * no dialog its `connection.operatorOnlyFields`, each only where it declares any. No function the entry names is bound
@@ -467,6 +478,7 @@ export function composeServedForm(engine: FormSource): ConnectionFormSpec {
   const { connection } = engine.client;
   const drawn = drawnDeclaredFields(connection.declaredFields, engine.grants.connectionFieldClasses);
   const declared = new Set(drawn.map(({ field }) => field.name));
+  const serverLevel = engine.grants.serverLevelAtCatalogChoice;
   const spec = composedForm(id, {
     entry: composeFormEntry(connection.form),
     fields: Object.freeze(connection.fields.map((field) => dialogField(id, field, declared))),
@@ -475,6 +487,7 @@ export function composeServedForm(engine: FormSource): ConnectionFormSpec {
   });
   return Object.freeze({
     ...spec,
+    ...(serverLevel !== null && serverLevel.field === spec.containerField ? { containerFieldLeftOut: true } : {}),
     ...(connection.credentialWarnings.length === 0 ? {} : { credentialWarnings: connection.credentialWarnings }),
     ...(connection.operatorOnlyFields.length === 0 ? {} : { operatorOnlyFields: connection.operatorOnlyFields }),
   });

@@ -30,12 +30,12 @@ export function ContainerListControl<Field extends DrawnField>({
   onPick,
   ...control
 }: Omit<ConnectionFieldControlProps<Field>, "beside" | "below" | "describedBy"> & {
-  readonly list: Omit<Parameters<typeof useContainerList>[0], "field">;
+  readonly list: Omit<Parameters<typeof useContainerList>[0], "field" | "fieldLeftOut">;
   /** Called after a name chosen in the menu filled the box, which no change event says. */
   readonly onPick: () => void;
 }): ReactElement {
   const { config, field, descriptor, onChange } = control;
-  const list = useContainerList({ ...source, field });
+  const list = useContainerList({ ...source, field, fieldLeftOut: config.containerFieldLeftOut === true });
   /** Set by the pointer that closed the menu, until List is next pressed: a tap on List that did ends in its click. */
   const closingPress = useRef(false);
   const reading = list.status === "reading";

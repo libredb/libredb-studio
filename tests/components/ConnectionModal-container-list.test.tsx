@@ -12,7 +12,7 @@ import type { DatabaseConnection } from "@/lib/types";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { type EditableEngine, type EditableManifest, withUrlForm } from "../helpers/package-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
-import { SCHEMA_MODEL } from "../helpers/server-level-package";
+import { DATABASE_SERVER_LEVEL, SCHEMA_MODEL, SERVER_LEVEL_ROW } from "../helpers/server-level-package";
 
 /**
  * The List button of the connection dialog, through the real dialog, the real form hook and the real composer, on a
@@ -27,6 +27,9 @@ MotionGlobalConfig.skipAnimations = true;
 const LISTED = "acmelisted";
 const LISTED_NAME = "Acme Listed";
 const UNLISTED_NAME = "Acme Unlisted";
+/** An engine whose names are read on the server's own session, without what the box holds. */
+const SERVER_LISTED = "acmeserverlisted";
+const SERVER_LISTED_NAME = "Acme Server Listed";
 const HINT = "Leave it empty to open the login's default.";
 const LIST_ROUTE = "/api/db/connection-containers";
 const WAY_OUT = "If the name in the box is wrong, empty it and press List again.";
@@ -52,15 +55,28 @@ function dialogOf(name: string, lists: boolean): (engine: EditableEngine) => voi
   };
 }
 
+/** `dialogOf` an engine that lists its names and states a server level, whose field is the box's. */
+function serverDialogOf(name: string): (engine: EditableEngine) => void {
+  return (engine) => {
+    dialogOf(name, true)(engine);
+    engine.connection.serverLevel = { ...DATABASE_SERVER_LEVEL };
+  };
+}
+
 function offersTree(manifest: EditableManifest): void {
   (manifest.calls as Record<string, Record<string, unknown>>).objects.tree = "offered";
 }
 
 const CATALOG = plantedClientCatalog(
-  [LISTED, "acmeunlisted"],
+  [LISTED, "acmeunlisted", SERVER_LISTED],
   [],
-  { [LISTED]: dialogOf(LISTED_NAME, true), acmeunlisted: dialogOf(UNLISTED_NAME, false) },
-  { [LISTED]: offersTree, acmeunlisted: offersTree },
+  {
+    [LISTED]: dialogOf(LISTED_NAME, true),
+    acmeunlisted: dialogOf(UNLISTED_NAME, false),
+    [SERVER_LISTED]: serverDialogOf(SERVER_LISTED_NAME),
+  },
+  { [LISTED]: offersTree, acmeunlisted: offersTree, [SERVER_LISTED]: offersTree },
+  { [SERVER_LISTED]: SERVER_LEVEL_ROW },
 ).client;
 
 interface ListRequest {
@@ -113,10 +129,10 @@ function type(id: string, value: string): void {
   fireEvent.change(box(id), { target: { value } });
 }
 
-/** The dialog with the listing engine chosen and an address and a login typed. */
-function openTyped(props: Partial<ConnectionModalProps> = {}) {
+/** The dialog with a listing engine chosen and an address and a login typed. */
+function openTyped(props: Partial<ConnectionModalProps> = {}, engineName = LISTED_NAME) {
   const view = open(props);
-  fireEvent.click(screen.getByRole("button", { name: LISTED_NAME }));
+  fireEvent.click(screen.getByRole("button", { name: engineName }));
   type("host", "db.example.test");
   type("port", "6543");
   type("user", "reader");
@@ -366,6 +382,16 @@ describe("the connection dialog's List button", () => {
     press();
     await answer({ error: "No such database: shpo" }, 503);
     expect(line()).toBe(`No such database: shpo. ${WAY_OUT}`);
+  });
+
+  test("a failure ends after the server's words where the names are read without the name in the box", async () => {
+    openTyped({}, SERVER_LISTED_NAME);
+    type("database", "shop");
+    press();
+    // What is sent stays the connection as typed: the server decides what it opens.
+    expect(requests[0].body.connection.database).toBe("shop");
+    await answer({ error: 'Permission denied for database "main".' }, 503);
+    expect(line()).toBe('Permission denied for database "main".');
   });
 
   test("a failure goes once the name in the box changes, since it speaks of the name that was there", async () => {
@@ -669,6 +695,15 @@ describe("a host that lists the names itself", () => {
     press();
     await settled();
     expect(line()).toBe(`The host is offline. ${WAY_OUT}`);
+  });
+
+  test("fails in its own words alone where the names are read without the name in the box", async () => {
+    const onListDatabases = async () => ({ success: false as const, error: "Not now." });
+    openTyped({ onTestConnection, onListDatabases }, SERVER_LISTED_NAME);
+    type("database", "shop");
+    press();
+    await settled();
+    expect(line()).toBe("Not now.");
   });
 
   test("is held to the same bound on what the menu draws", async () => {
