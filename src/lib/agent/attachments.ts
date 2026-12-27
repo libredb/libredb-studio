@@ -78,3 +78,19 @@ export function attachmentPlace(attachment: AgentAttachment, written = (name: st
       return `the result of ${written(attachment.tab.name)}`;
   }
 }
+
+/**
+ * The container the object at `address` stands in, at most `depth` parts and never the object's own name, or null where
+ * it stands in another database than the question reads.
+ *
+ * `database` is that database on a connection that reaches a whole server, and null on any other: there an address
+ * begins with the database, which is none of the `depth` levels the engine's record states.
+ */
+export function containerOf(
+  address: readonly string[],
+  database: string | null,
+  depth: number,
+): readonly string[] | null {
+  if (database !== null && address[0] !== database) return null;
+  return address.slice(database === null ? 0 : 1, -1).slice(0, depth);
+}

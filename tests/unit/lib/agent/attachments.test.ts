@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 import { attachmentsOf } from "@/lib/agent/attachment-request";
-import { type AgentAttachment, attachmentPlace, type TextRange } from "@/lib/agent/attachments";
+import { type AgentAttachment, attachmentPlace, containerOf, type TextRange } from "@/lib/agent/attachments";
 import { attachedNames, attachmentBlock, attachmentLine } from "@/lib/agent/context/attachment-blocks";
 import {
   UNTRUSTED_CONTENT_BEGIN,
@@ -219,5 +219,20 @@ describe("the attachments of a request", () => {
   ])("%s is refused at its place", (_name, value, refusal) => {
     const answer = attachmentsOf(value);
     expect("refusal" in answer ? answer.refusal : "taken").toStartWith(refusal);
+  });
+});
+
+describe("the container an attached object stands in", () => {
+  test.each([
+    ["one level", ["erp", "invoice"], null, 1, ["erp"]],
+    ["two levels", ["Sales", "erp", "invoice"], null, 2, ["Sales", "erp"]],
+    ["a part of a table", ["erp", "invoice", "invoice_audit"], null, 1, ["erp"]],
+    ["an object of an upper level, whose own name is no container", ["Sales", "nightly"], null, 2, ["Sales"]],
+    ["no level", ["invoice"], null, 0, []],
+    ["a whole server: its database is not one of the engine's levels", ["shop", "erp", "invoice"], "shop", 1, ["erp"]],
+    ["a whole server, an object of the database itself", ["shop", "pgcrypto"], "shop", 1, []],
+    ["a whole server, a database the question does not read", ["other", "erp", "invoice"], "shop", 1, null],
+  ] as const)("%s", (_, address, database, depth, container) => {
+    expect(containerOf(address, database, depth)).toEqual(container as never);
   });
 });
