@@ -384,7 +384,7 @@ export function ConnectionModal({
             </div>
           </div>
 
-          {/* Everything that reads the engine waits for the choice (`ChosenEngineForm`, below). */}
+          {/* Everything below the engine waits for the choice (`ChosenEngineForm`, below). */}
           <ConnectionEnginePicker
             ref={pickerRef}
             engines={dbTypes}

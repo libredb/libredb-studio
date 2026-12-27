@@ -1510,8 +1510,9 @@ describe("ConnectionModal", () => {
     expect(mockSetTestResult).toHaveBeenCalledWith(null);
   });
 
-  // #3632: the AI access panel is the standalone shell's, handed in; the dialog draws it after the SSL / TLS and SSH
-  // panels and outside their file-engine condition.
+  // #3632: the AI access panel is the standalone shell's, handed in; the dialog draws it last, after the SSL / TLS
+  // and SSH panels and the connection's settings (query timeout, no-scan, read-only), outside the panels' file-engine
+  // condition.
   test("the panel a shell passes is drawn for a network and a file engine alike", () => {
     const edited = { id: "own-pg", name: "Own", type: "postgres", createdAt: new Date(0) };
     const aiAccessPanel = mock((form: { readonly type: string | null }, editing: { readonly id: string } | null) =>

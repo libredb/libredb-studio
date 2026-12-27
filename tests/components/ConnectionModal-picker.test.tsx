@@ -517,6 +517,13 @@ describe("the connection's settings in the dialog", () => {
     expect(inOrder).toEqual(drawn);
   });
 
+  test("an engine without network fields has the settings after its file path", () => {
+    open();
+    choose("SQLite");
+    const drawn = document.querySelectorAll("#database, #queryTimeout, #skipObjectScan");
+    expect([...drawn].map((element) => element.id)).toEqual(["database", "queryTimeout", "skipObjectScan"]);
+  });
+
   test("the settings are the connection's, so another engine keeps what was typed and ticked", () => {
     open(guarded("postgres", "mysql"));
     choose("PostgreSQL");
