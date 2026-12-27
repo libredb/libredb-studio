@@ -1,6 +1,6 @@
 import { describe, test, expect, mock, beforeAll, afterAll, beforeEach, afterEach, spyOn, jest } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { providerError } from "@libredb/provider-sdk/errors";
+import { PROVIDER_ERROR_POSITION_KEY, providerError } from "@libredb/provider-sdk/errors";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
@@ -857,6 +857,25 @@ describe("POST /api/db/transaction", () => {
       "syntax error line 1 at position 26 unexpected '501' Studio added the clause LIMIT 501 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.",
     );
     expect((await send("relation users does not exist")).error).toBe("relation users does not exist");
+  });
+
+  test("a statement the package refuses inside the transaction before it is sent answers the place it states, not-sent", async () => {
+    const sql = "\n SELECT nocol FROM users";
+    (mockTxProvider.queryInTransaction as ReturnType<typeof mock>).mockImplementationOnce(async (sent: string) => {
+      const refused = providerError("refused-before-send", { message: "the package's words", outcome: "not-sent" });
+      // Set by hand: SDK 0.11.0's `providerError` takes a position on a query error alone.
+      throw Object.defineProperty(refused, PROVIDER_ERROR_POSITION_KEY, { value: sent.indexOf("nocol") + 1 });
+    });
+    const req = createMockRequest("/api/db/transaction", {
+      method: "POST",
+      body: { connection: validConnection, action: "query", sql },
+    });
+    const data = await parseResponseJSON<Record<string, unknown>>(await POST(req as never));
+    expect([data.kind, data.outcome, data.details]).toEqual([
+      "refused-before-send",
+      "not-sent",
+      { position: sql.indexOf("nocol") + 1 },
+    ]);
   });
 
   test.each([
