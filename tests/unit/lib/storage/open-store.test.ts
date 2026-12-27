@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   appendFileSync,
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,12 +13,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { type FileSystem, kv, nodeFileSystem, type Store } from "@libredb/libredb";
+import { type FileSystem, kv, nodeFileSystem, type Store, version } from "@libredb/libredb";
 import { logger } from "@/lib/logger";
 import { acquireStore, closeOpenStores, type StoreFile } from "@/lib/storage/open-store";
 
 const HOLDER = join(import.meta.dir, "../../../helpers/store-holder.ts");
 const MEBIBYTE = 1024 * 1024;
+
+/**
+ * LibreDB 0.3.0 cannot cut the end off its file on Windows, so there a store that a crash or a full disk left with half
+ * a record does not open again (libredb/libredb-database#105). The next version can, and these tests run with it.
+ */
+const whereTheEndIsCut = test.skipIf(process.platform === "win32" && version === "0.3.0");
 
 let dir = "";
 let file = "";
@@ -148,7 +155,7 @@ describe("a store file and the providers that use it", () => {
     expect(readdirSync(dir)).toEqual(["store.libredb"]);
   });
 
-  test.each([
+  whereTheEndIsCut.each([
     ["the first bytes of a record", Uint8Array.of(9, 0, 0)],
     ["zeros in the place of one", new Uint8Array(64)],
   ])("%s, which a crash can leave at the end, are dropped with a warning", (_, rest) => {
@@ -186,7 +193,13 @@ describe("a store file the system does not give", () => {
   });
 
   test("a file that cannot be opened is named in the log and not in the answer, and leaves no lock", () => {
-    mkdirSync(file);
+    // Root writes to a read-only file, and Windows opens a directory, so each gets what nobody can write to there.
+    if (process.platform === "win32") {
+      writeFileSync(file, "");
+      chmodSync(file, 0o444);
+    } else {
+      mkdirSync(file);
+    }
     expectPathInLogOnly(() => acquireStore(file));
     expect(readdirSync(dir)).toEqual(["store.libredb"]);
   });
@@ -242,7 +255,7 @@ describe("a store file and other processes", () => {
 });
 
 describe("a write that does not reach the disk", () => {
-  test("is reported to the caller, loses nothing written before it, and the next use works again", () => {
+  whereTheEndIsCut("is reported to the caller, loses nothing written before it, and the next use works again", () => {
     const failing: { append?: Error } = {};
     const store = acquireStore(file, filesThatFail(failing));
     set(store, "k", "kept");
