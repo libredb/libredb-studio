@@ -17,6 +17,7 @@ export interface ContainerList {
   /** `waiting`: the names were read while someone typed, and the next press opens them. */
   readonly status: "idle" | "reading" | "waiting" | "open" | "empty" | "failed";
   readonly names: readonly string[];
+  /** What to say of a failure, whole. */
   readonly failure: string | null;
   press(): void;
   close(): void;
@@ -25,6 +26,8 @@ export interface ContainerList {
 /** One press and what became of it, for the connection `key` stands for. */
 interface ListRecord extends Pick<ContainerList, "status" | "names" | "failure"> {
   readonly key: string;
+  /** What the listed field held at the press. A failure speaks of it, so it goes once the field holds another value. */
+  readonly name: string;
   /** Aborted once the record is no longer the one being read. */
   readonly request: AbortController;
 }
@@ -34,17 +37,41 @@ const IDLE = { status: "idle", names: [], failure: null } as const;
 /** Where a menu that opened by itself would take the focus from someone who is typing or choosing. */
 const TYPING_IN = "input, textarea, select";
 
-/** The names `connection`'s server lists, from the host's own reading or from the route, a failed read in its words. */
+/** Said after an answered failure where the box holds a name, which may be the cause: the browser cannot tell. */
+const WAY_OUT = "If the name in the box is wrong, empty it and press List again.";
+
+/** What `connection` holds in `field`, whose name is the engine's own. */
+function nameIn(connection: DatabaseConnection, field: string): string {
+  return String((connection as unknown as Readonly<Record<string, unknown>>)[field] ?? "");
+}
+
+/**
+ * `answer`, what the route or a host's adapter answered, read as data: a list of names, or a failure in the answer's
+ * words, or in Test Connection's own where it has none, as a proxy's answer can.
+ */
+function readAnswer(answer: unknown): ListDatabasesAnswer {
+  const { success, databases, error } = (answer ?? {}) as Record<string, unknown>;
+  if (success === true && Array.isArray(databases) && databases.every((name) => typeof name === "string")) {
+    return { success, databases };
+  }
+  const words = typeof error === "string" ? error.trim() : "";
+  return { success: false, error: words === "" ? "Connection failed" : words };
+}
+
+/**
+ * The names `connection`'s server lists, from the host's own reading or from the route; null where the route could not
+ * be reached.
+ */
 async function readNames(
   connection: DatabaseConnection,
   signal: AbortSignal,
   onListDatabases: ListDatabases | undefined,
-): Promise<ListDatabasesAnswer> {
+): Promise<ListDatabasesAnswer | null> {
   if (onListDatabases) {
     try {
-      return await onListDatabases(connection);
+      return readAnswer(await onListDatabases(connection));
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
+      return readAnswer({ error: error instanceof Error ? error.message : error });
     }
   }
   try {
@@ -55,18 +82,32 @@ async function readNames(
       signal,
     });
     const body = await response.json();
-    return response.ok ? { success: true, databases: body.containers } : { success: false, error: body.error };
+    return readAnswer({ success: response.ok, databases: body?.containers, error: body?.error });
   } catch {
-    return { success: false, error: "Network error - could not reach server" };
+    return null;
   }
 }
 
-/** What the dialog shows for `answer` at the moment it arrives. */
-function shownFor(answer: ListDatabasesAnswer): Pick<ContainerList, "status" | "names" | "failure"> {
-  if (!answer.success) return { status: "failed", names: [], failure: answer.error };
+/** What the dialog shows for `answer`, read while the box held `name`, at the moment it arrives. */
+function shownFor(
+  answer: ListDatabasesAnswer | null,
+  name: string,
+): Pick<ContainerList, "status" | "names" | "failure"> {
+  if (answer === null) return { status: "failed", names: [], failure: "Network error - could not reach server" };
+  if (!answer.success) {
+    const { error } = answer;
+    const failure = name.trim() === "" ? error : `${error}${error.endsWith(".") ? "" : "."} ${WAY_OUT}`;
+    return { status: "failed", names: [], failure };
+  }
   if (answer.databases.length === 0) return { status: "empty", names: [], failure: null };
   const typing = document.activeElement?.matches(TYPING_IN) === true;
   return { status: typing ? "waiting" : "open", names: answer.databases, failure: null };
+}
+
+/** Whether `record` still speaks of `connection`: the same server and login, and for a failure the same name in the box. */
+function stands(record: ListRecord, connection: DatabaseConnection, field: string): boolean {
+  if (record.key !== containerListKey(connection, field)) return false;
+  return record.status !== "failed" || record.name === nameIn(connection, field);
 }
 
 /**
@@ -89,7 +130,7 @@ export function useContainerList({
 }): ContainerList {
   const [held, setHeld] = useState<ListRecord | null>(null);
   // Dropped during render and not in an effect, so another server's names are never painted beside the edited fields.
-  const record = held !== null && held.key === containerListKey(connection(), field) ? held : null;
+  const record = held !== null && stands(held, connection(), field) ? held : null;
   if (held !== record) setHeld(record);
 
   // A record that is replaced, dropped or unmounted while it is read ends its request.
@@ -97,7 +138,7 @@ export function useContainerList({
   useEffect(() => () => request?.abort(), [request]);
 
   const press = () => {
-    if (record?.status === "reading") return;
+    if (record?.status === "reading" || record?.status === "open") return;
     if (record?.status === "waiting") {
       setHeld({ ...record, status: "open" });
       return;
@@ -105,7 +146,8 @@ export function useContainerList({
     // The timeout limits statements, and the list runs none of the person's.
     const typed = connection();
     delete typed.queryTimeout;
-    const next = { key: containerListKey(typed, field), request: new AbortController() };
+    const name = nameIn(typed, field);
+    const next = { key: containerListKey(typed, field), name, request: new AbortController() };
     const refused = refusal();
     if (refused !== undefined) {
       setHeld({ ...next, status: "failed", names: [], failure: refused });
@@ -113,7 +155,7 @@ export function useContainerList({
     }
     setHeld({ ...next, status: "reading", names: [], failure: null });
     void readNames(typed, next.request.signal, onListDatabases).then((answer) => {
-      if (!next.request.signal.aborted) setHeld({ ...next, ...shownFor(answer) });
+      if (!next.request.signal.aborted) setHeld({ ...next, ...shownFor(answer, name) });
     });
   };
 
