@@ -545,6 +545,34 @@ export function storagePathEnv(homeDir, current) {
 }
 
 /**
+ * The storage the launcher has the server use: the file `storagePathEnv` names, when the operator set no
+ * STORAGE_PROVIDER or an empty one, so an administrator can change the settings on Admin, Settings from the first
+ * start; otherwise nothing, so the operator's value, `local` included, reaches the server as given. The server's own
+ * default stays `local` (src/lib/storage/provider-type.ts). Every other launcher follows the same rule. Pure.
+ *
+ * @param {string | undefined} current the operator's STORAGE_PROVIDER, read from process.env
+ * @returns {Record<string, string>}
+ */
+export function storageProviderEnv(current) {
+  if (typeof current === "string" && current !== "") return {};
+  return { STORAGE_PROVIDER: "sqlite" };
+}
+
+/**
+ * The administrator file access the launcher starts the server with: `full` when the operator set no
+ * LIBREDB_ADMIN_FILE_ACCESS or an empty one, since the person who runs npx on their machine owns the files a statement
+ * would reach. The server's own default keeps an administrator to the connection's own database. Any value the
+ * operator set reaches the server as it is.
+ *
+ * @param {string | undefined} current the operator's LIBREDB_ADMIN_FILE_ACCESS, read from process.env
+ * @returns {{ LIBREDB_ADMIN_FILE_ACCESS?: string }}
+ */
+export function adminFileAccessEnv(current) {
+  if (typeof current === "string" && current !== "") return {};
+  return { LIBREDB_ADMIN_FILE_ACCESS: "full" };
+}
+
+/**
  * Parse `sha256sum` output (the SHA256SUMS release asset): one
  * "<hex>  <name>" line per file, with an optional "*" binary marker before
  * the name. Returns a Map of file name to lowercase hex digest; malformed
@@ -672,7 +700,7 @@ export function assessNodeRuntime(version) {
       message: [
         `LibreDB Studio requires Node.js ${MINIMUM_NODE.major}.${MINIMUM_NODE.minor} or newer; this is Node ${version}.`,
         "Install Node 24 LTS (https://nodejs.org) or run Studio with Docker:",
-        "  docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest",
+        "  docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest",
       ].join("\n"),
     };
   }

@@ -7,15 +7,11 @@ import type { AgentPermission } from "@/lib/agent/types";
 import type { Draft } from "./conversation-memory";
 import { ATTACH, BUTTONS, NAMES, removeAttachment, sendName, WAITING_TO_SEND } from "./copy";
 import type { EditorDesk } from "./editor-desk";
+import { ContainerChooser } from "./ContainerChooser";
 import { PermissionMenu } from "./PermissionMenu";
 import type { PermissionChoice } from "./permissions";
-
-/** Safari ends a composition before the Enter that ended it, and still marks that Enter with this code. */
-const COMPOSING_KEY_CODE = 229;
-
-/** A keyboard on the glass has no Shift+Enter, so its Enter adds the line and the button sends. */
-const TOUCH_KEYBOARD = "(hover: none) and (pointer: coarse)";
-const onTouchKeyboard = (): boolean => window.matchMedia(TOUCH_KEYBOARD).matches;
+import { isComposing } from "./composing-key";
+import { onTouchKeyboard } from "./touch-keyboard";
 
 /**
  * Attaches the text of the open tab, or the part of it that is selected, and names it as it is now. It is not there while
@@ -55,6 +51,7 @@ export function Composer({
   placeholder,
   choices,
   permission,
+  chooser,
   working,
   stopping,
   canSend,
@@ -71,6 +68,8 @@ export function Composer({
   readonly placeholder: string;
   readonly choices: readonly PermissionChoice[];
   readonly permission: AgentPermission;
+  /** What the question is about, left out where it cannot be limited. */
+  readonly chooser?: Omit<Parameters<typeof ContainerChooser>[0], "locked">;
   /** A question is being answered, so the button stops it and the text waits. */
   readonly working: boolean;
   readonly stopping: boolean;
@@ -91,6 +90,7 @@ export function Composer({
   const { text, attachments } = draft;
   const isBlank = text.trim() === "";
   const waits = working && !isBlank;
+  // Its Enter adds the line, and the button sends.
   const touch = onTouchKeyboard();
 
   const send = (): void => {
@@ -99,7 +99,7 @@ export function Composer({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === COMPOSING_KEY_CODE) return;
+    if (event.key !== "Enter" || isComposing(event)) return;
     const commands = event.ctrlKey || event.metaKey;
     if (!commands && (event.shiftKey || event.altKey || onTouchKeyboard())) return;
     event.preventDefault();
@@ -166,7 +166,10 @@ export function Composer({
         </p>
       )}
       <div className="flex items-center justify-between gap-2">
-        <PermissionMenu choices={choices} permission={permission} locked={working} onChange={onChoose} />
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <PermissionMenu choices={choices} permission={permission} locked={working} onChange={onChoose} />
+          {chooser !== undefined && <ContainerChooser {...chooser} locked={working} />}
+        </div>
         {working ? (
           <Button
             type="button"

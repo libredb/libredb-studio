@@ -1,3 +1,4 @@
+import { agentLedgerDirectory } from "@/lib/data-dir";
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import * as fs from "fs";
 import * as fsPromises from "fs/promises";
@@ -16,7 +17,6 @@ import {
   LEDGER_PROBE_TTL_MS,
   resolveAgentAvailability,
   resolveAgentDurableBackend,
-  resolveAgentLedgerDirectory,
   SANCTIONED_WORLD_TARGETS,
 } from "@/lib/agent/config";
 import * as runtimeSettings from "@/lib/governance/settings";
@@ -964,18 +964,18 @@ describe("the ledger probe's cost", () => {
 
 // ─── where the ledger lands ─────────────────────────────────────────────────
 
-describe("resolveAgentLedgerDirectory", () => {
+describe("agentLedgerDirectory", () => {
   test("resolves the configured directory to an absolute path", () => {
     const dataDir = freshLedgerDir();
     process.env.WORKFLOW_LOCAL_DATA_DIR = dataDir;
-    expect(resolveAgentLedgerDirectory()).toBe(path.resolve(dataDir));
+    expect(agentLedgerDirectory()).toBe(path.resolve(dataDir));
   });
 
   test.each([undefined, "", "   "])(
     "falls back to the SDK's own default for %p, so the probe tests the directory the world would build",
     (value) => {
       if (value !== undefined) process.env.WORKFLOW_LOCAL_DATA_DIR = value;
-      expect(resolveAgentLedgerDirectory()).toBe(path.resolve(".workflow-data"));
+      expect(agentLedgerDirectory()).toBe(path.resolve(".workflow-data"));
     },
   );
 });

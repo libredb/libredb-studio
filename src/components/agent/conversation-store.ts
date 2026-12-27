@@ -7,11 +7,15 @@
  */
 import type { AgentConversationView } from "@/lib/agent/conversations";
 import { AGENT_MAX_ATTACHMENTS, type AgentAttachment } from "@/lib/agent/attachments";
+import type { AgentContainerCounts, AgentContainerListing } from "@/lib/agent/container-lists";
 import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import type { AgentPermission } from "@/lib/agent/types";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
+import { AGENT_CONTAINERS_KEY_PREFIX } from "@/lib/storage/local-storage";
 import type { StorageFlushResult } from "@/hooks/use-storage-sync";
+import type { ContainerChoice } from "./chosen-containers";
 import {
+  ChosenContainers,
   ChosenPermissions,
   type Draft,
   draftKey,
@@ -23,13 +27,16 @@ import {
 } from "./conversation-memory";
 import { askedTurn, type ConversationShown, HeldTurn, NOTHING_SHOWN } from "./conversation-turns";
 import {
+  type Answer,
   type AskedQuestion,
   askQuestion,
   askToStop,
   type ConversationPlace,
+  countContainers,
   entriesOf,
   failureOfCause,
   isTooLong,
+  listContainers,
   nowNamed,
   readConversation,
   samePlace,
@@ -42,17 +49,25 @@ import { isSameSource } from "./turn-attachments";
 export interface ConversationSettings {
   /** Who is signed in, null until that is known: then nothing is remembered. */
   readonly person: string | null;
-  /** The database a new question is about, null while there is none that the server can open. */
+  /** The database that is open beside the panel, null while there is none that the server knows. */
   readonly place: ConversationPlace | null;
+  /** Whether something can be asked there. */
+  readonly asks: boolean;
   /** Sends this browser's pending changes to the server, which opens its own copy of a person's connection. */
   readonly saveOwnConnections: () => Promise<StorageFlushResult>;
   /** What a question on `place` asks for of the values of columns, null for none. Read as each question is sent. */
   readonly columnValues: () => AgentColumnValuesRequest | null;
+  /** How many levels of schemas or databases a question on `place` can be limited by, 0 where by none. */
+  readonly containerLevels: number;
   readonly readingOf: (connectionId: string) => TurnReading;
 }
 
 /** How often in a row the entries are asked for again without a new one before the panel says that they are lost. */
 const FRUITLESS_READINGS_MAX = 3;
+
+/** The database a conversation the server told is about. */
+const placeOf = ({ connectionId, catalog }: AgentConversationView): ConversationPlace =>
+  catalog === undefined ? { connectionId } : { connectionId, catalog };
 
 export class ConversationStore {
   private shown: ConversationShown = NOTHING_SHOWN;
@@ -63,10 +78,13 @@ export class ConversationStore {
   private visit = new AbortController();
   /** The latest following of a question, with the visit it belongs to, or null once nothing brings its entries. */
   private following: { readonly visit: AbortSignal } | null = null;
+  /** The conversation on the screen was chosen in History, so its database may only be about to open. */
+  private picked = false;
   private mounted = false;
   private readonly listeners = new Listeners();
   private readonly drafts = new Drafts();
   private readonly permissions = new ChosenPermissions();
+  private readonly chosen = new ChosenContainers();
 
   constructor(
     private settings: ConversationSettings,
@@ -80,11 +98,18 @@ export class ConversationStore {
   /** The panel's shell is on the page. Answers what ends it. */
   readonly mount = (): (() => void) => {
     this.mounted = true;
+    window.addEventListener("storage", this.onOtherTab);
     this.openRemembered();
     return () => {
       this.mounted = false;
+      window.removeEventListener("storage", this.onOtherTab);
       this.visit.abort();
     };
+  };
+
+  /** Another tab changed the choice, or cleared the store, and a question sends what stands there now. */
+  private readonly onOtherTab = ({ key }: StorageEvent): void => {
+    if (key === null || key.startsWith(AGENT_CONTAINERS_KEY_PREFIX)) this.drafts.tell();
   };
 
   /** Takes what the shell says now, and moves to another database's conversation where it is another one. */
@@ -93,10 +118,33 @@ export class ConversationStore {
     this.settings = settings;
     if (!this.mounted) return;
     const moved = !samePlace(before.place, settings.place);
+    if (moved && this.isArriving(before.place)) {
+      this.rememberShown();
+      this.drafts.tell();
+      return;
+    }
     const nowKnown = moved ? nowNamed(before.place, settings.place) : before.person !== settings.person;
     if (nowKnown && this.shown.id === null && !this.shown.sending) this.keepingWhatIsTyped(() => this.openRemembered());
     else if (moved) this.openRemembered();
     if (before.person !== settings.person) this.drafts.tell();
+  }
+
+  /**
+   * Whether the change of the open database from `before` is the one that brings the database of the conversation picked
+   * in History. A connection that reaches a whole server names its database a moment after it opened, and may name
+   * another one: the conversation is then there to be read, until the next database is opened.
+   */
+  private isArriving(before: ConversationPlace | null): boolean {
+    const { place } = this.settings;
+    const about = this.shown.place;
+    if (!this.picked || place === null || about?.connectionId !== place.connectionId) return false;
+    return samePlace(about, place) || before?.connectionId !== place.connectionId || nowNamed(before, place);
+  }
+
+  /** The conversation on the screen is the one that opens with its database, once that is the open one. */
+  private rememberShown(): void {
+    const { person, place } = this.settings;
+    if (place !== null && samePlace(this.shown.place, place)) rememberConversation(person, place, this.shown.id);
   }
 
   /** What is typed while it is not known yet which conversation is open goes with the one that opens. */
@@ -119,6 +167,7 @@ export class ConversationStore {
     this.visit = new AbortController();
     this.turns = [];
     this.continues = null;
+    this.picked = false;
     this.change({ ...NOTHING_SHOWN, place: this.settings.place, ...next });
     return this.visit.signal;
   }
@@ -156,16 +205,16 @@ export class ConversationStore {
 
   /** Shows what the server has of the conversation, and follows the question that is being answered. */
   private take(served: AgentConversationView, trouble: AgentTurnFailure | null = null): void {
-    const { id, connectionId, catalog } = served;
+    const { id } = served;
     const nowMs = Date.now();
     this.turns = served.turns.map((turn, index) => {
       const held = this.turns.find(({ runId }) => runId === turn.runId);
       return held === undefined ? new HeldTurn(turn, index === 0, nowMs) : held.reread(turn, index === 0, nowMs);
     });
     this.continues = id;
-    const place = catalog === undefined ? { connectionId } : { connectionId, catalog };
-    if (samePlace(place, this.settings.place)) rememberConversation(this.settings.person, place, id);
+    const place = placeOf(served);
     this.draw({ id, place, opening: false, trouble });
+    this.rememberShown();
     this.turns.forEach((turn, index) => {
       if (this.shown.turns[index].turn.state === "working") void this.follow(turn.runId, this.visit.signal);
     });
@@ -244,21 +293,22 @@ export class ConversationStore {
 
   /** Sends a question, and answers whether the server took it. A refused one stays in the box. */
   async send(asked: AskedQuestion): Promise<boolean> {
-    const { place, person, columnValues } = this.settings;
+    const { place, asks, person, columnValues } = this.settings;
     const question = asked.question.trim();
-    if (person === null || place === null || question === "" || this.isBusy() || !samePlace(place, this.shown.place))
-      return false;
+    if (person === null || place === null || !asks || question === "") return false;
+    if (this.isBusy() || !samePlace(place, this.shown.place)) return false;
     if (isTooLong(question, asked.attachments)) return this.refuse(failureOfCause("question-too-long"));
     const conversationId = this.continues;
     // The box belongs to the conversation on the screen, also where that one could not be read.
     const key = draftKey(this.shown.id, place);
     const { signal } = this.visit;
+    // The server's activity has no schemas.
+    const containers = asked.permission === "server-activity" ? null : this.containers();
+    const sent = { ...asked, question, containers };
     this.change({ sending: true, trouble: null });
-    if (isOwnConnectionId(place.connectionId)) {
-      const saved = await this.settings.saveOwnConnections();
-      if (!saved.ok) return this.refuse(failureOfCause("not-saved", saved.error), signal);
-    }
-    const answer = await askQuestion({ ...asked, question }, place, conversationId, columnValues());
+    const unsaved = await this.saveFirst(place);
+    if (unsaved !== null) return this.refuse(unsaved, signal);
+    const answer = await askQuestion(sent, place, conversationId, columnValues());
     if ("refusal" in answer) return this.refused(answer.refusal, conversationId, signal);
 
     const runId = answer.value;
@@ -278,12 +328,19 @@ export class ConversationStore {
     const nowMs = Date.now();
     if (conversationId === null) this.turns = [];
     const unread = conversationId !== null && this.turns.length === 0;
-    this.turns.push(askedTurn({ ...asked, question }, runId, conversationId === null, nowMs));
+    this.turns.push(askedTurn(sent, runId, conversationId === null, nowMs));
     this.continues = id;
     this.draw({ id, place, sending: false });
     if (unread) void this.bringEarlier(id, runId, signal);
     else void this.follow(runId, signal);
     return true;
+  }
+
+  /** Saves a person's own connection, which the server opens from its own copy, or answers why it could not. */
+  private async saveFirst(place: ConversationPlace): Promise<AgentTurnFailure | null> {
+    if (!isOwnConnectionId(place.connectionId)) return null;
+    const saved = await this.settings.saveOwnConnections();
+    return saved.ok ? null : failureOfCause("not-saved", saved.error);
   }
 
   /** Reads what a conversation that could not be read holds beside its new question, whose answer is followed. */
@@ -362,20 +419,27 @@ export class ConversationStore {
     this.leave({});
   };
 
-  /** Shows a conversation of the History, and answers why it cannot be shown, or null. The one shown stays until then. */
-  async open(id: string, signal: AbortSignal): Promise<AgentTurnFailure | null> {
+  /**
+   * Shows a conversation of the History, and answers why it cannot be shown, or null. The one shown stays until then.
+   * Where it is about another database than the open one, `openPlace` opens that, or answers why the open one has to
+   * stay. A reading that was given up is thrown.
+   */
+  async open(
+    id: string,
+    openPlace: (place: ConversationPlace) => string | null,
+    signal: AbortSignal,
+  ): Promise<AgentTurnFailure | null> {
     const answer = await readConversation(id, signal);
+    signal.throwIfAborted();
     if ("refusal" in answer) return answer.refusal;
+    const place = placeOf(answer.value);
+    const refusal = samePlace(place, this.settings.place) ? null : openPlace(place);
+    if (refusal !== null) return failureOfCause("refused", refusal);
     this.leave({});
+    this.picked = true;
     this.take(answer.value);
     return null;
   }
-
-  /** Opens this conversation again when its database is the open one, which the shell is about to make it. */
-  readonly keepForItsPlace = (): void => {
-    const { id, place } = this.shown;
-    if (id !== null && place !== null) rememberConversation(this.settings.person, place, id);
-  };
 
   /** Reads the conversation again, after it could not be read or its entries stopped arriving. */
   readonly readAgain = (): void => {
@@ -415,6 +479,48 @@ export class ConversationStore {
     this.permissions.write(person, place.connectionId, permission);
     this.drafts.tell();
   };
+
+  /** What the questions on the open database are limited to, null for no limit. */
+  readonly containers = (): ContainerChoice => {
+    const { person, place, containerLevels } = this.settings;
+    if (place === null) return null;
+    const choice = this.chosen.read(person, place);
+    // Another engine may stand behind the connection since the choice was made.
+    return choice?.every(({ length }) => length <= containerLevels) ? choice : null;
+  };
+
+  readonly chooseContainers = (choice: ContainerChoice): void => {
+    const { person, place } = this.settings;
+    if (place === null) return;
+    this.chosen.write(person, place, choice);
+    // The refusal was about the choice before this one.
+    if (this.shown.trouble?.cause === "containers-not-listed") this.change({ trouble: null });
+    else this.drafts.tell();
+  };
+
+  /** What a question on the open database can be limited to: below each of `parents`, or the top level for null. */
+  readonly listContainers = (
+    parents: readonly (readonly string[])[] | null,
+    signal: AbortSignal,
+  ): Promise<Answer<readonly AgentContainerListing[]>> =>
+    this.readHere((place) => listContainers(place, parents, signal), signal);
+
+  readonly countContainers = (
+    containers: readonly (readonly string[])[],
+    signal: AbortSignal,
+  ): Promise<Answer<readonly AgentContainerCounts[]>> =>
+    this.readHere((place) => countContainers(place, containers, signal), signal);
+
+  private async readHere<Value>(
+    read: (place: ConversationPlace) => Promise<Answer<Value>>,
+    signal: AbortSignal,
+  ): Promise<Answer<Value>> {
+    const { place } = this.settings;
+    if (place === null) throw new Error("no database is open whose schemas could be listed");
+    const unsaved = await this.saveFirst(place);
+    signal.throwIfAborted();
+    return unsaved === null ? read(place) : { refusal: unsaved };
+  }
 
   /** Puts a question into the box, unless the person has written another one there. */
   readonly offer = (question: Partial<Draft>): void => {

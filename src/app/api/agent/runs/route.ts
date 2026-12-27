@@ -18,20 +18,19 @@ import { driveAgentRun, getAgentRunService } from "@/lib/agent/runtime";
 import { threadContextFor } from "@/lib/agent/thread-context";
 import {
   AGENT_WORKFLOW_SENDS_STATEMENTS,
+  type AgentChosenContainers,
   type AgentRunFailureReason,
   type AgentRunRecord,
   type AgentThreadHeader,
 } from "@/lib/agent/types";
+import { admitChosenContainers, containersRefusal, requestedContainers } from "@/lib/api/agent-chosen-containers";
+import { admitAgentDatabase, requestedDatabase } from "@/lib/api/agent-database";
 import { historyPageRequest } from "@/lib/api/agent-history-page";
 import { agentOff } from "@/lib/api/agent-off";
 import { createErrorResponse } from "@/lib/api/errors";
 import { noSuchConversation, questionAtWork } from "@/lib/api/conversation-answers";
-import { openWithinBudget } from "@/lib/api/editor-query";
-import { editorExecutionContext } from "@/lib/api/execution-context";
-import { catalogServerLevel, catalogSessionConnection } from "@/lib/db/catalog-scope";
+import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { READ_ROOTS_REQUIRED_SENTENCE } from "@/lib/db/compatibility";
-import { admitCatalog } from "@/lib/db/factory";
-import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { guardRoute } from "@/lib/api/require-session";
 import { logger } from "@/lib/logger";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
@@ -76,12 +75,13 @@ const MAX_OBJECTIVE_LENGTH = AGENT_MAX_OBJECTIVE_LENGTH;
  * A refusal a CLIENT has to be able to tell apart from the route's other `400`s, as a
  * code rather than as prose (#513).
  *
- * Every other refusal here is a rule the caller reads off the message. These two the panel answers with the permission
- * that works on the engine, so it needs to know WHICH refusal this is, and `400` cannot tell it. The names are
- * `AgentRunFailureReason`'s own, because the same facts travel under them on a run that ended this way; the other end
- * of the wire is `conversation-wire.ts`.
+ * Every other refusal here is a rule the caller reads off the message. Two of these the panel answers with the permission
+ * that works on the engine, so it needs to know WHICH refusal this is, and `400` cannot tell it. Their names are
+ * `AgentRunFailureReason`'s own, because the same facts travel under them on a run that ended this way. The third is
+ * answered with the way to choose again. The other end of the wire is `conversation-wire.ts`.
  */
-type AgentStartRefusalCode = Extract<AgentRunFailureReason, "engine-unsupported" | "read-roots-required">;
+type AgentStartRefusalCode =
+  Extract<AgentRunFailureReason, "engine-unsupported" | "read-roots-required"> | "containers-not-listed";
 
 /**
  * The thread of a further question of a conversation. It stays the conversation's also where nothing of the earlier
@@ -146,6 +146,8 @@ export async function POST(req: Request) {
   // connection ("any") to `createErrorResponse`, which keeps the failure's own status, code, kind and outcome when its
   // text is withheld.
   let scrub: ProviderTextScrub | undefined;
+  // The failures of the engine's package that were answered, and logged, while the chosen containers were checked.
+  let answers: PackageAnswers | undefined;
   try {
     let body: Record<string, unknown>;
     try {
@@ -154,7 +156,7 @@ export async function POST(req: Request) {
       return badRequest("Request body must be JSON");
     }
 
-    const { permission, objective, connectionId, catalog, conversationId } = body;
+    const { permission, objective, conversationId } = body;
     if (!isAgentPermission(permission)) {
       return badRequest(`permission must be one of ${Object.keys(AGENT_PERMISSIONS).join(", ")}`);
     }
@@ -169,20 +171,15 @@ export async function POST(req: Request) {
     if ("refusal" in attached) return badRequest(attached.refusal);
     const values = columnValuesOf(body.columnValues, permission);
     if ("refusal" in values) return badRequest(values.refusal);
-    if (body.connection !== undefined) {
-      return badRequest(
-        "A question needs a connectionId the server can resolve; an inline connection cannot be read again",
-      );
-    }
-    if (typeof connectionId !== "string" || connectionId.trim().length === 0) {
-      return badRequest("connectionId must be a non-empty string");
-    }
+    const database = requestedDatabase(body);
+    if ("refusal" in database) return badRequest(database.refusal);
+    const { connectionId, catalog } = database;
     if (conversationId !== undefined && (typeof conversationId !== "string" || conversationId.trim().length === 0)) {
       return badRequest("conversationId must be a non-empty string when provided");
     }
-    if (catalog !== undefined && (typeof catalog !== "string" || catalog.trim().length === 0)) {
-      return badRequest("catalog must be a non-empty string when provided");
-    }
+
+    const limited = requestedContainers(body, permission);
+    if ("refusal" in limited) return badRequest(limited.refusal);
 
     const { connection, engine } = await resolveServedConnection({ connectionId }, guard.session);
     scrub = connectionTextScrub(connection, undefined, "any");
@@ -270,38 +267,40 @@ export async function POST(req: Request) {
     ) {
       return badRequest(READ_ROOTS_REQUIRED_SENTENCE, "read-roots-required");
     }
-    /*
-      ON A SERVER-LEVEL CONNECTION A RUN READS ONE DATABASE (#1530), named in `catalog` and
-      decided here, once: the connection itself names none, and a run that walked every
-      database on the server to ground itself would open a session in each. Required exactly
-      where the connection serves catalog sessions (`catalogServerLevel`: its record grants
-      the server level, and it leaves the level's field empty and names no connection string), and refused on
-      every other connection. The catalog is admitted on the server session's listing
-      (`admitCatalog`) before the run exists, so a database the connection cannot open (one
-      the package's listing leaves out, a template among them) is refused here rather than
-      after the run's first drive. The admission waits within the engine's connect budget and
-      the request's own signal: a client that leaves is answered 499 at once and an open past
-      the budget 504, both not-sent, and no run is opened.
-    */
-    const serverLevel = catalogServerLevel(engine, connection);
-    /** The connection the run reads through: the one naming `catalog` on a server-level connection, else its own. */
-    let runConnection = connection;
-    if (serverLevel !== null && catalog === undefined) {
-      return badRequest(
-        "This connection reaches every database on its server: name the database the question reads in catalog",
-      );
+    if (limited.containers !== undefined) {
+      const refusal = containersRefusal(engine, limited.containers);
+      if (refusal !== null) return badRequest(refusal);
     }
-    if (catalog !== undefined) {
-      if (serverLevel === null) {
-        return badRequest(
-          "catalog names a database only on a connection that reaches a whole server, and this one names its own",
-        );
-      }
-      const execution = editorExecutionContext(guard.session, connection);
-      await openWithinBudget(req.signal, packageConnectBudget(engine), (wait) =>
-        admitCatalog(connection, engine, execution, catalog, wait),
-      );
-      runConnection = catalogSessionConnection(serverLevel, connection, catalog);
+    // On a server-level connection, the database the question names in `catalog`, admitted before the run exists.
+    const admittedDatabase = await admitAgentDatabase({
+      session: guard.session,
+      connection,
+      engine,
+      catalog,
+      caller: req.signal,
+    });
+    if ("refusal" in admittedDatabase) return badRequest(admittedDatabase.refusal);
+    const runConnection = admittedDatabase.connection;
+
+    /*
+      WHAT THE QUESTION IS LIMITED TO, held to what the agent's own user is listed before the run exists, as the
+      database above is, and on the connection that names it.
+    */
+    let chosen: AgentChosenContainers | undefined;
+    if (limited.containers !== undefined) {
+      answers = packageAnswers(engine, scrub, "api/agent/runs");
+      const admitted = await admitChosenContainers({
+        session: guard.session,
+        connection: runConnection,
+        engine,
+        permission,
+        containers: limited.containers,
+        caller: req.signal,
+        scrub,
+        answers,
+      });
+      if ("refusal" in admitted) return badRequest(admitted.refusal, "containers-not-listed");
+      chosen = admitted.chosen;
     }
 
     /*
@@ -359,6 +358,7 @@ export async function POST(req: Request) {
       // predecessor's instead would keep declining (#512).
       connectionIdentity: connectionIdentityOfRun,
       ...(catalog === undefined ? {} : { catalog }),
+      ...(chosen === undefined ? {} : { chosen }),
       objective,
       ...(attached.attachments.length === 0 ? {} : { attachments: attached.attachments }),
       ...values,
@@ -410,10 +410,12 @@ export async function POST(req: Request) {
         // its own conversation reports the thread of one the fold gave it.
         thread: record.thread,
         ...(record.catalog === undefined ? {} : { catalog: record.catalog }),
+        // The chosen ones alone; the names of the others stay on the server (`readerRecord`).
+        ...(record.chosen === undefined ? {} : { containers: record.chosen.containers }),
       },
       { status: 202 },
     );
   } catch (error) {
-    return createErrorResponse(error, { route: "api/agent/runs", scrub });
+    return createErrorResponse(error, { route: "api/agent/runs", scrub, logged: answers?.logged(error) });
   }
 }

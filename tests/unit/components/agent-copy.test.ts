@@ -11,7 +11,7 @@ import type { AgentFailureCause, AgentTurnFact, AgentTurnStep } from "@/componen
 import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 import type { ModelWindow } from "@/lib/agent/context/window/model-window";
 import { type AgentRunHeaderVocabulary, RUN_HEADER_VOCABULARY, runHeaderRefusal } from "@/lib/agent/run-ledger-ids";
-import type { AgentPermission } from "@/lib/agent/types";
+import type { AgentInventoryLeftOut, AgentLeftOutKind, AgentPermission } from "@/lib/agent/types";
 
 const TABLES = TABLE_INVENTORY_NOUN;
 const COLLECTIONS = { singular: "collection", plural: "collections" };
@@ -211,6 +211,39 @@ describe("while an answer is written, and after", () => {
     expect(copy.stepLine(read({ of: "reading", words: "Sampled the widgets" }), TABLES)).toBe(
       "Sampled the widgets, 0.1 s",
     );
+    const views = { label: "View", labelPlural: "Views", held: 0 };
+    const of = (count: number, held = 0) => ({ label: "Table", labelPlural: "Tables", count, held });
+    const left = (container: string | null, ...kinds: readonly AgentLeftOutKind[]) =>
+      copy.stepLine({ kind: "schema-left-out", container, kinds }, TABLES);
+    expect(left("Accounting.dbo", of(5_200))).toBe("Did not read Accounting.dbo: 5,200 tables");
+    expect(left("my schema", of(1), { ...views, count: 310, atLeast: true })).toBe(
+      'Did not read "my schema": 1 table, at least 310 views',
+    );
+    expect(left(null, of(12))).toBe("Did not read 12 tables");
+    expect(left("Sales.old", views)).toBe("Did not read Sales.old: views that were not counted");
+    const part = (container: string | null, held: AgentLeftOutKind & { readonly count: number }) =>
+      copy.stepLine({ kind: "schema-read-in-part", container, held }, TABLES);
+    expect(part("Sales.erp", of(6_000, 5_000))).toBe("Read 5,000 of the 6,000 tables of Sales.erp");
+    expect(part(null, { ...of(12_000, 10_000), atLeast: true })).toBe("Read 10,000 of at least 12,000 tables");
+    const rest = [
+      { count: 25, label: "Schema", labelPlural: "Schemas" },
+      { count: 1, label: "Database", labelPlural: "Databases" },
+    ];
+    expect(copy.stepLine({ kind: "schema-left-out-more", counts: rest, named: true }, TABLES)).toBe(
+      "Did not read 25 more schemas and 1 more database",
+    );
+    expect(copy.stepLine({ kind: "schema-left-out-more", counts: rest, named: false }, TABLES)).toBe(
+      "Did not read 25 schemas and 1 database",
+    );
+    expect(copy.stepLine({ kind: "schema-more-in-part", count: { ...rest[0], count: 2 } }, TABLES)).toBe(
+      "Read 2 more schemas in part",
+    );
+    expect(copy.stepLine({ kind: "schema-columns-left-out", objectCount: 2_200 }, TABLES)).toBe(
+      "Did not read the columns of 2,200 tables",
+    );
+    expect(copy.stepLine({ kind: "schema-reading-ended", afterMs: 10_000 }, TABLES)).toBe(
+      "The reading ended after 10 seconds",
+    );
     expect(copy.stepLine({ kind: "schema-part-unread", part: "the indexes", reason: "denied" }, TABLES)).toBe(
       "Could not read the indexes",
     );
@@ -303,6 +336,15 @@ describe("rows and queries", () => {
     expect(say({ kind: "unknown-names", names })).toBe(
       'Not found in your schema: "orders, customers", "payments. Every name was found in your schema", "ord\\u{200b}ers".',
     );
+    expect(say({ kind: "unknown-names", names: ["payments"], inPart: true })).toBe(
+      "Not in the part of the schema that was read: payments.",
+    );
+    expect(say({ kind: "outside-names", names: ["crm.customer"] })).toBe(
+      "It names crm.customer, which this question did not cover.",
+    );
+    expect(say({ kind: "outside-names", names: ["crm.customer", "hr.a, b"] })).toBe(
+      'It names crm.customer and "hr.a, b", which this question did not cover.',
+    );
     expect(say({ kind: "query-failed", count: 1 })).toBe("The query failed, so this answer read no rows.");
     expect(say({ kind: "query-failed", count: 3 })).toBe("All 3 queries failed, so this answer read no rows.");
     expect(say({ kind: "schema-incomplete", part: "the indexes" })).toBe(
@@ -311,10 +353,130 @@ describe("rows and queries", () => {
     expect(say({ kind: "reply-cut" })).toBe("The answer was cut at the model's limit.");
     expect(say({ kind: "unknown-result" })).toBe("The answer names a result that this conversation does not have.");
   });
+
+  test("what was left out of the schema is said by at most three names and a number", () => {
+    const SCHEMAS = { label: "Schema", labelPlural: "Schemas" };
+    const DATABASES = { label: "Database", labelPlural: "Databases" };
+    const say = (leftOut: AgentInventoryLeftOut, levels = [DATABASES, SCHEMAS], canChoose = true): string =>
+      copy.factSentence({ kind: "schema-left-out", leftOut, noun: TABLES, levels }, canChoose);
+    const schema = (container: string, held = 0) => ({
+      container,
+      kinds: [{ label: "Table", labelPlural: "Tables", count: 6_000, held }],
+    });
+    const CHOOSE = " Choose the schemas you need under the question box.";
+    const START = "This database did not fit into one reading, so the model did not get";
+
+    const two = [schema("Accounting.dbo"), schema("Accounting.audit")];
+    expect(say({ level: SCHEMAS, containers: two, notReached: [{ count: 25, ...SCHEMAS }] })).toBe(
+      `${START} Accounting.dbo, Accounting.audit and 25 more.${CHOOSE}`,
+    );
+    expect(say({ level: SCHEMAS, containers: two })).toBe(`${START} Accounting.dbo and Accounting.audit.${CHOOSE}`);
+    expect(say({ level: SCHEMAS, containers: [schema("Sales.erp", 5_000)] })).toBe(
+      `${START} part of Sales.erp.${CHOOSE}`,
+    );
+    const eight = [...["a, b", "c", "d", "e", "f"].map((name) => schema(name)), schema("g", 1), schema("h", 1)];
+    expect(
+      say({
+        endedAfterMs: 10_000,
+        level: SCHEMAS,
+        containers: eight,
+        notNamed: 10,
+        notNamedInPart: 3,
+        notReached: [{ count: 3, ...DATABASES }],
+        columnsOf: 2_200,
+      }),
+    ).toBe(
+      `${START} "a, b", c, d, 12 more, part of 5 more, 3 more databases and the columns of 2,200 tables.${CHOOSE}`,
+    );
+    expect(
+      say({
+        endedAfterMs: 10_000,
+        level: SCHEMAS,
+        containers: [],
+        notReached: [
+          { count: 12, ...SCHEMAS },
+          { count: 1, ...DATABASES },
+        ],
+      }),
+    ).toBe(`${START} 12 schemas and 1 database.${CHOOSE}`);
+    expect(say({ level: SCHEMAS, containers: [], columnsOf: 1 })).toBe(`${START} the columns of 1 table.${CHOOSE}`);
+    expect(say({ containers: [], columnsOf: 2 }, [])).toBe(`${START} the columns of 2 tables.`);
+    // Nothing can be chosen where the engine cannot be limited, and where the button is not drawn.
+    expect(say({ level: SCHEMAS, containers: two }, [])).toBe(`${START} Accounting.dbo and Accounting.audit.`);
+    expect(say({ level: SCHEMAS, containers: two }, [SCHEMAS], false)).toBe(
+      `${START} Accounting.dbo and Accounting.audit.`,
+    );
+    // An engine without containers has no name for what is missing.
+    expect(say({ containers: [{ kinds: schema("", 5_000).kinds }], columnsOf: 2 })).toBe(`${START} all of it.`);
+  });
+
+  test("after a limited question the advice is to choose fewer, where it covers more than one", () => {
+    const SCHEMAS = { label: "Schema", labelPlural: "Schemas" };
+    const kinds = [{ label: "Table", labelPlural: "Tables", count: 6_000, held: 0 }];
+    const DATABASES = { label: "Database", labelPlural: "Databases" };
+    const say = (onlyIn: string[][], leftOut: Partial<AgentInventoryLeftOut>, levels = [SCHEMAS]): string =>
+      copy.factSentence(
+        {
+          kind: "schema-left-out",
+          leftOut: { level: levels.at(-1), containers: [], ...leftOut },
+          noun: TABLES,
+          levels,
+          onlyIn,
+        },
+        true,
+      );
+    const TWO = [DATABASES, SCHEMAS];
+    const START = "What this question covers did not fit into one reading, so the model did not get";
+    const crm = { containers: [{ container: "crm", kinds }] };
+    const FEWER = " Choose fewer schemas under the question box.";
+
+    expect(say([["crm"]], crm)).toBe(`${START} crm.`);
+    expect(say([["crm"]], { columnsOf: 9 })).toBe(`${START} the columns of 9 tables.`);
+    expect(say([["Sales", "erp"]], { containers: [{ container: "Sales.erp", kinds }] }, TWO)).toBe(
+      `${START} Sales.erp.`,
+    );
+    expect(say([["erp"], ["crm"]], crm)).toBe(`${START} crm.${FEWER}`);
+    expect(say([["erp"], ["crm"]], { columnsOf: 9 })).toBe(`${START} the columns of 9 tables.${FEWER}`);
+    // All of one database, whatever of it was left out.
+    expect(say([["Sales"]], { containers: [{ container: "Sales.erp", kinds }] }, TWO)).toBe(
+      `${START} Sales.erp.${FEWER}`,
+    );
+    expect(say([["Sales"]], { notReached: [{ count: 12, ...SCHEMAS }] }, TWO)).toBe(`${START} 12 schemas.${FEWER}`);
+    expect(say([["Sales"]], { notReached: [{ count: 1, ...DATABASES }] }, TWO)).toBe(`${START} 1 database.${FEWER}`);
+    expect(say([["Sales"]], { columnsOf: 9 }, TWO)).toBe(`${START} the columns of 9 tables.${FEWER}`);
+    expect(say([["a"], ["b"]], crm, [{ label: "Keyspace", labelPlural: "Keyspaces" }])).toEndWith(
+      " Choose fewer keyspaces under the question box.",
+    );
+  });
+
+  test("the dialog says what a choice limits and what it does not", () => {
+    expect(copy.chooserWords([{ label: "Schema", labelPlural: "Schemas" }]).about).toBe(
+      "From the next question on, the agent is given only the tables of what you choose. What it may read at all is decided by the database.",
+    );
+  });
+
+  test("a schema whose reading was refused for its size says so, and what to do about it", () => {
+    const SCHEMA = { label: "Schema", labelPlural: "Schemas" };
+    const DATABASE = { label: "Database", labelPlural: "Databases" };
+    const say = (levels: (typeof SCHEMA)[], onlyIn?: string[][], canChoose = true): string =>
+      copy.factSentence({ kind: "schema-too-large", levels, onlyIn }, canChoose);
+    const all = "This database did not fit into one reading, so the model did not get its schema.";
+    const part = "What this question covers did not fit into one reading, so the model did not get its schema.";
+
+    expect(say([SCHEMA])).toBe(`${all} Choose the schemas you need under the question box.`);
+    expect(say([])).toBe(all);
+    expect(say([SCHEMA], undefined, false)).toBe(all);
+    expect(say([SCHEMA], [["erp"], ["ods"]])).toBe(`${part} Choose fewer schemas under the question box.`);
+    expect(say([SCHEMA], [["erp"]])).toBe(part);
+    expect(say([DATABASE, SCHEMA], [["Sales", "erp"]])).toBe(part);
+    // All of one database, which holds schemas.
+    expect(say([DATABASE, SCHEMA], [["Sales"]])).toBe(`${part} Choose fewer schemas under the question box.`);
+  });
 });
 
 /** Total: a new reason does not compile until it has a row here. */
 const FAILURES: Record<AgentFailureCause, readonly [string, failures.AgentFailureAction | null]> = {
+  "containers-not-listed": ["What you chose to ask about is no longer in the database.", "choose-again"],
   "model-not-set-up": ["No model is set up on this server.", "details"],
   "agent-off": [
     "The agent is switched off. Your conversations are kept. Ask an administrator, or check again later.",
@@ -455,6 +617,7 @@ describe("a question that was not answered", () => {
       "check-again": "Check again",
       "suggest-only": 'Use "Only suggests queries"',
       "sign-in": "Sign in",
+      "choose-again": "Choose again",
     });
     expect(failures.KEPT_BELOW).toBe("What it read so far is kept below.");
     expect(failures.ASK_ADMINISTRATOR).toBe("An administrator can check the model settings.");
@@ -484,8 +647,10 @@ describe("conversations", () => {
 
   test("a conversation of another day or connection says which", () => {
     expect(copy.continuesDay("Monday")).toBe("Continues the conversation of Monday.");
-    expect(copy.aboutConnection("crm")).toBe("This conversation is about crm.");
-    expect(copy.switchTo("crm")).toBe("Switch to crm");
+    expect(copy.aboutClosed(copy.placeName("server", "eu"))).toBe(
+      "This conversation is about server, database eu, which is not open.",
+    );
+    expect(copy.placeName("crm", undefined)).toBe("crm");
     expect(copy.BUTTONS.startNew).toBe("Start new");
   });
 
@@ -498,6 +663,8 @@ describe("conversations", () => {
       working: "Working",
       failed: "Failed",
       empty: "No conversations yet.",
+      emptyHere: "No conversations about this database yet.",
+      others: "Other databases",
       older: "Older conversations are not listed.",
       connectionGone: "connection no longer here",
       gone: "This conversation is no longer on this server.",
@@ -507,6 +674,16 @@ describe("conversations", () => {
     });
     expect(copy.conversationLine("shop_db", 3, "14:02")).toBe("shop_db, 3 questions, 14:02");
     expect(copy.conversationLine("shop_db", 1, "14:02")).toBe("shop_db, 1 question, 14:02");
+    expect(copy.conversationLine(null, 3, "14:02")).toBe("3 questions, 14:02");
+  });
+
+  test("a conversation that is not opened says what to do first", () => {
+    expect(copy.transactionOpenOn("server, database eu")).toBe(
+      "A transaction is open on server, database eu. Commit or roll it back, then open this conversation.",
+    );
+    expect(copy.rowsNotAppliedOn("shop")).toBe(
+      "Rows you changed on shop are not applied yet. Apply or discard them, then open this conversation.",
+    );
   });
 
   test("the buttons", () => {

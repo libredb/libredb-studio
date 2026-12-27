@@ -21,7 +21,7 @@ import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import type { AgentToolContext } from "@/lib/agent/tools";
-import type { AgentContextSnapshot, AgentInventory } from "@/lib/agent/types";
+import type { AgentContextSnapshot, AgentInventory, AgentLeftOutKind } from "@/lib/agent/types";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { READ_ALLOWANCE_PREFIX, RunReadAllowance } from "@/lib/db/read-allowance";
 import { logger } from "@/lib/logger";
@@ -104,7 +104,7 @@ interface Stub {
   /** Fields the run's connection carries beyond the fixture's, such as a password. */
   readonly connection?: Partial<AgentToolContext["connection"]>;
   /** The bulk description of one folder; absent answers no detail. */
-  readonly describe?: (container: readonly string[], kind: string) => ObjectDetailBatch;
+  readonly describe?: (container: readonly string[], kind: string, limit?: number) => ObjectDetailBatch;
   /** The engine's register row beyond the planted one's, such as a grant of no words of its own. */
   readonly grants?: Partial<RegisterGrants>;
 }
@@ -131,8 +131,8 @@ function stub(options: Stub = {}) {
       ],
   );
   const describeObjects = mock(
-    async (container: readonly string[], kind: string, ..._rest: unknown[]): Promise<ObjectDetailBatch> =>
-      options.describe?.(container, kind) ?? { details: [] },
+    async (container: readonly string[], kind: string, limit?: number): Promise<ObjectDetailBatch> =>
+      options.describe?.(container, kind, limit) ?? { details: [] },
   );
   const inventoryNeedsConfiguration = mock(async () => options.needs?.reason);
   const capabilities: ProviderCapabilities = {
@@ -483,16 +483,16 @@ describe("a scoped walk", () => {
       extra: { agentWalkScope: { mode: "session-default", alsoWalk: [["Cluster"]] } },
     });
 
-    expect(harness.countObjects.mock.calls.map((call) => call[0])).toEqual([["Cluster"], ["default"]]);
+    expect(harness.countObjects.mock.calls.map((call) => call[0])).toEqual([["default"], ["Cluster"]]);
     expect(snapshot.unreadContainers).toEqual({
       count: 2,
       label: "Namespace",
       labelPlural: "Namespaces",
-      read: ["Cluster", "default"],
+      read: ["default", "Cluster"],
     });
     for (const packed of packings(snapshot)) {
       expect(packed).toContain(
-        'Not read: 2 other Namespaces. This inventory covers only what it read in ("Cluster", "default"), so an object in any other Namespace is not listed below.',
+        'Not read: 2 other Namespaces. This inventory covers only what it read in ("default", "Cluster"), so an object in any other Namespace is not listed below.',
       );
     }
   });
@@ -507,7 +507,7 @@ describe("a scoped walk", () => {
     expect(snapshot.objects).toEqual([]);
     for (const packed of packings(snapshot)) {
       expect(packed).toContain(
-        'Not read: 1 other Namespace. This inventory covers only what it read in ("Cluster", "default"),',
+        'Not read: 1 other Namespace. This inventory covers only what it read in ("default", "Cluster"),',
       );
     }
   });
@@ -973,6 +973,8 @@ describe("control 3.43: a scoped walk over two levels where a catalog's namespac
             columns: [],
             indexes: [],
             foreignKeys: [],
+            // The stub describes nothing.
+            columnsUnread: true,
             label: "ORDERS",
           },
         ],
@@ -1380,6 +1382,10 @@ describe("an object with no columns", () => {
         kind === "tables"
           ? [{ path: [...container, "orders"], name: "orders", kind }]
           : [{ path: [...container, "pod/web"], name: "pod/web", kind }],
+      describe: (container, kind) => ({
+        details:
+          kind === "tables" ? [{ path: [...container, "orders"], columns: [], indexes: [], foreignKeys: [] }] : [],
+      }),
     });
     // The schema block's lines: the operations packer lists names and indexes only, never columns.
     const lines = schemaMessageOf(snapshot, "why do pods restart", RELAYED_BY).split("\n");
@@ -1441,9 +1447,9 @@ describe("the walk on the host core", () => {
     expect(seen.map(({ request }) => request.action)).toEqual([
       "containers",
       "count",
+      "count",
       "list",
       "describeMany",
-      "count",
       "list",
       "describeMany",
     ]);
@@ -1511,4 +1517,1075 @@ describe("the walk on the host core", () => {
     expect(harness.listContainers.mock.calls).toEqual([[undefined], [["app"]]]);
     expect(harness.countObjects.mock.calls.map((call) => call[0])).toEqual([["app", "public"]]);
   });
+});
+
+const TABLE_KIND: ObjectKindSpec = {
+  id: "table",
+  role: "relation",
+  label: "Table",
+  labelPlural: "Tables",
+  hasColumns: true,
+};
+const VIEW_KIND: ObjectKindSpec = {
+  id: "view",
+  role: "relation",
+  label: "View",
+  labelPlural: "Views",
+  hasColumns: true,
+};
+const PROCEDURE_KIND: ObjectKindSpec = {
+  id: "procedure",
+  role: "routine",
+  label: "Procedure",
+  labelPlural: "Procedures",
+};
+const SCHEMAS = { label: "Schema", labelPlural: "Schemas" };
+const TWO_LEVELS: ProviderCapabilities["containerLevels"] = [
+  { id: "catalog", label: "Database", labelPlural: "Databases" },
+  { id: "schema", label: "Schema", labelPlural: "Schemas" },
+];
+
+/** How many objects of a kind a schema of `server` holds, and how many columns each has. */
+interface Folder {
+  readonly count: number;
+  readonly columns?: number;
+}
+type SchemaOf = Readonly<Record<string, Folder>>;
+
+/** One array for every table of a width, so a large folder costs its rows and not its columns. */
+const columnsOf = new Map<number, ObjectDetailBatch["details"][number]["columns"]>();
+function width(count: number) {
+  const held = columnsOf.get(count);
+  if (held !== undefined) return held;
+  const columns = Array.from({ length: count }, (_unused, index) => ({
+    name: `c${index}`,
+    type: "int",
+    nullable: true,
+    isPrimary: false,
+  }));
+  columnsOf.set(count, columns);
+  return columns;
+}
+
+/**
+ * A server of databases, each of schemas, each of the kinds it holds; `open` is the path the session is in, marked at
+ * every level as the contract asks. A bulk description reports the caller's own limit as its bound, as packages do.
+ */
+function server(
+  databases: Readonly<Record<string, Readonly<Record<string, SchemaOf>>>>,
+  open: readonly string[],
+  extra: Partial<Stub> = {},
+): Stub {
+  const folder = ([database, schema]: readonly string[], kind: string): Folder =>
+    databases[database][schema][kind] ?? { count: 0 };
+  const names = (container: readonly string[], kind: string): readonly string[][] =>
+    Array.from({ length: folder(container, kind).count }, (_unused, index) => [...container, `${kind}_${index}`]);
+  return {
+    kinds: [PROCEDURE_KIND, TABLE_KIND, VIEW_KIND],
+    extra: { containerLevels: TWO_LEVELS },
+    containersUnder: (parent) =>
+      Object.keys(parent === undefined ? databases : databases[parent[0]]).map((name) => {
+        const path = [...(parent ?? []), name];
+        return {
+          path,
+          name,
+          level: path.length - 1,
+          ...(path.every((segment, at) => segment === open[at]) ? { isSessionDefault: true } : {}),
+        };
+      }),
+    counts: (container) =>
+      Object.fromEntries(
+        [PROCEDURE_KIND, TABLE_KIND, VIEW_KIND].map(({ id }) => [id, { count: folder(container, id).count }]),
+      ),
+    objects: (container, kind) => names(container, kind).map((path) => ({ path, name: path[2], kind })),
+    describe: (container, kind, limit = Number.POSITIVE_INFINITY) => {
+      const paths = names(container, kind);
+      const columns = width(folder(container, kind).columns ?? 1);
+      const details = paths.slice(0, limit).map((path) => ({ path, columns, indexes: [], foreignKeys: [] }));
+      return paths.length <= limit
+        ? { details }
+        : { details, truncated: { limit, reason: `bounded at ${limit} objects by its caller` } };
+    },
+    ...extra,
+  };
+}
+
+/** A tree request in one line: its action, the container it is of, the kind and the limit it states. */
+const readLine = (request: TreeRequest): string =>
+  [
+    request.action,
+    ("container" in request ? request.container : "parent" in request ? request.parent : undefined)?.join("."),
+    "kind" in request ? request.kind : undefined,
+    "limit" in request ? request.limit : undefined,
+  ]
+    .filter((part) => part !== undefined)
+    .join(" ");
+
+async function walked(
+  options: Stub,
+  prepare: (harness: ReturnType<typeof stub>) => AgentToolContext = ({ context }) => context,
+) {
+  const harness = stub(options);
+  const context = prepare(harness);
+  return withTreeCalls(async (seen) => {
+    const capture = await captureContextSnapshot(context);
+    return { capture, reads: seen.map(({ request }) => readLine(request)), harness };
+  });
+}
+
+async function walkedSnapshot(...args: Parameters<typeof walked>) {
+  const { capture, ...rest } = await walked(...args);
+  if (capture.kind !== "captured") throw new Error(`expected a capture, got ${JSON.stringify(capture)}`);
+  return { snapshot: capture.snapshot, ...rest };
+}
+
+/** How many objects of each container and kind an inventory holds. */
+function heldBy(snapshot: AgentContextSnapshot): Readonly<Record<string, number>> {
+  const held: Record<string, number> = {};
+  for (const object of snapshot.objects) {
+    const key = `${object.path!.slice(0, -1).join(".")} ${object.kind}`;
+    held[key] = (held[key] ?? 0) + 1;
+  }
+  return held;
+}
+
+/** How many objects of each container and kind stand by name only. */
+const nameOnly = (snapshot: AgentContextSnapshot): Readonly<Record<string, number>> =>
+  heldBy({ ...snapshot, objects: snapshot.objects.filter(({ columnsUnread }) => columnsUnread === true) });
+
+const columnCount = (snapshot: AgentContextSnapshot): number =>
+  snapshot.objects.reduce((sum, { columns }) => sum + columns.length, 0);
+
+describe("the open database is read first", () => {
+  const ONE_TABLE: SchemaOf = { table: { count: 1 } };
+
+  test("on two levels: its own schema, its other schemas, then the next database, listed when its turn comes", async () => {
+    const { snapshot, reads } = await walkedSnapshot(
+      server({ Accounting: { dbo: ONE_TABLE }, Sales: { crm: ONE_TABLE, erp: ONE_TABLE } }, ["Sales", "erp"]),
+    );
+
+    expect(reads).toEqual([
+      "containers",
+      "containers Sales",
+      ...["Sales.erp", "Sales.crm"].flatMap((path) => [
+        `count ${path}`,
+        `list ${path} table`,
+        `describeMany ${path} table 1`,
+      ]),
+      "containers Accounting",
+      "count Accounting.dbo",
+      "list Accounting.dbo table",
+      "describeMany Accounting.dbo table 1",
+    ]);
+    expect(snapshot.defaultContainer).toEqual(["Sales", "erp"]);
+    expect(snapshot.leftOut).toBeUndefined();
+  });
+
+  test("on one level: the session's container, then the others as they were listed", async () => {
+    const { reads } = await walkedSnapshot({
+      kinds: [TABLE_KIND],
+      containers: [
+        { path: ["b"], name: "b", level: 0 },
+        { path: ["open"], name: "open", level: 0, isSessionDefault: true },
+        { path: ["a"], name: "a", level: 0 },
+      ],
+      counts: () => ({ table: { count: 1 } }),
+      objects: (container, kind) => [{ path: [...container, "t"], name: "t", kind }],
+    });
+
+    expect(reads.filter((read) => read.startsWith("count"))).toEqual(["count open", "count b", "count a"]);
+  });
+
+  test("a schema of another database that is that database's default is not the session's own", async () => {
+    const stubbed = server(
+      { Sales: { dbo: ONE_TABLE }, Accounting: { audit: ONE_TABLE, dbo: { table: { count: 2 } } } },
+      ["Sales", "dbo"],
+    );
+    const { reads } = await walkedSnapshot({
+      ...stubbed,
+      containersUnder: (parent) =>
+        stubbed.containersUnder!(parent).map((container) =>
+          container.name === "dbo" ? { ...container, isSessionDefault: true } : container,
+        ),
+    });
+
+    // The columns of the session's own schema are read before another schema is, and these two smallest first.
+    expect(reads.slice(reads.indexOf("containers Accounting"))).toEqual([
+      "containers Accounting",
+      "count Accounting.dbo",
+      "list Accounting.dbo table",
+      "count Accounting.audit",
+      "list Accounting.audit table",
+      "describeMany Accounting.audit table 1",
+      "describeMany Accounting.dbo table 2",
+    ]);
+  });
+
+  test("another database whose listing fails costs the open one nothing", async () => {
+    const databases = { Broken: { dbo: ONE_TABLE }, Sales: { erp: { table: { count: 2 }, procedure: { count: 1 } } } };
+    const stubbed = server(databases, ["Sales", "erp"]);
+    const { snapshot } = await walkedSnapshot({
+      ...stubbed,
+      containersUnder: (parent) => {
+        if (parent?.[0] === "Broken") throw providerError("query", { message: "the database is offline" });
+        return stubbed.containersUnder!(parent);
+      },
+    });
+
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 2, "Sales.erp procedure": 1 });
+    expect(snapshot.unreadParts).toEqual([
+      { read: "containers", container: "Broken", containerLabel: "Database", reason: "the database is offline" },
+    ]);
+  });
+
+  test("another database whose listing never answers costs the open one none of its tables", async () => {
+    const databases = { Slow: { dbo: ONE_TABLE }, Sales: { erp: { table: { count: 2 } } } };
+    const { snapshot, reads } = await walkedSnapshot(server(databases, ["Sales", "erp"]), (harness) => {
+      const listed = harness.listContainers.getMockImplementation()!;
+      harness.listContainers.mockImplementation((parent) =>
+        parent?.[0] === "Slow" ? new Promise(() => {}) : listed(parent),
+      );
+      return shortGrant(harness);
+    });
+
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 2 });
+    expect(reads.at(-1)).toBe("containers Slow");
+    expect(snapshot.leftOut).toEqual({
+      level: SCHEMAS,
+      endedAfterMs: 250,
+      containers: [],
+      notReached: [{ count: 1, label: "Database", labelPlural: "Databases" }],
+    });
+  });
+
+  test("a flagged container of every database is no default, as before", async () => {
+    const stubbed = server({ A: { dbo: ONE_TABLE }, B: { dbo: ONE_TABLE } }, ["B", "dbo"]);
+    const { snapshot, reads } = await walkedSnapshot({
+      ...stubbed,
+      containersUnder: (parent) =>
+        stubbed.containersUnder!(parent).map((container) =>
+          parent === undefined ? container : { ...container, isSessionDefault: true },
+        ),
+    });
+
+    expect(reads.filter((read) => read.startsWith("count"))).toEqual(["count B.dbo", "count A.dbo"]);
+    expect(snapshot.defaultContainer).toBeUndefined();
+  });
+
+  test("an engine that states a scope reads the same containers, the session's own first, and counts the rest as before", async () => {
+    const { snapshot, reads } = await walkedSnapshot({
+      kinds: [TABLE_KIND],
+      extra: { agentWalkScope: { mode: "session-default", alsoWalk: [["cluster"]] } },
+      containers: ["cluster", "other", "open", "last"].map((name) => ({
+        path: [name],
+        name,
+        level: 0,
+        ...(name === "open" ? { isSessionDefault: true } : {}),
+      })),
+      counts: () => ({ table: { count: 1 } }),
+      objects: (container, kind) => [{ path: [...container, "t"], name: "t", kind }],
+    });
+
+    expect(reads.filter((read) => read.startsWith("count"))).toEqual(["count open", "count cluster"]);
+    expect(snapshot.unreadContainers).toEqual({
+      count: 2,
+      label: "Namespace",
+      labelPlural: "Namespaces",
+      read: ["open", "cluster"],
+    });
+  });
+
+  test("a container of the scope whose count failed is one the walk read, not one it left out", async () => {
+    const { snapshot } = await walkedSnapshot({
+      kinds: [TABLE_KIND],
+      extra: { agentWalkScope: { mode: "session-default", alsoWalk: [["cluster"]] } },
+      containers: ["cluster", "other", "open"].map((name) => ({
+        path: [name],
+        name,
+        level: 0,
+        ...(name === "open" ? { isSessionDefault: true } : {}),
+      })),
+      counts: ([name]) => {
+        if (name === "cluster") throw providerError("query", { message: "permission denied" });
+        return { table: { count: 1 } };
+      },
+      objects: (container, kind) => [{ path: [...container, "t"], name: "t", kind }],
+    });
+
+    expect(snapshot.unreadParts).toMatchObject([{ read: "count", container: "cluster" }]);
+    expect(snapshot.unreadContainers).toMatchObject({ count: 1, read: ["open", "cluster"] });
+  });
+});
+
+describe("a walk limited to chosen containers", () => {
+  const ONE_TABLE: SchemaOf = { table: { count: 1 } };
+  const limitedTo =
+    (...containers: readonly (readonly string[])[]) =>
+    ({ context }: ReturnType<typeof stub>): AgentToolContext => ({ ...context, chosen: { containers } });
+  const PLANT = {
+    Accounting: { dbo: ONE_TABLE, audit: ONE_TABLE },
+    Sales: { dbo: ONE_TABLE, crm: ONE_TABLE, erp: ONE_TABLE },
+    Old: { dbo: ONE_TABLE },
+  };
+  const readsOf = (path: string) => [`count ${path}`, `list ${path} table`, `describeMany ${path} table 1`];
+
+  test("only what lies in a chosen one or above it is asked for, in the order of the walk", async () => {
+    const { snapshot, reads } = await walkedSnapshot(
+      server(PLANT, ["Sales", "dbo"]),
+      limitedTo(["Accounting"], ["Sales", "erp"]),
+    );
+
+    expect(reads).toEqual([
+      "containers",
+      "containers Sales",
+      ...readsOf("Sales.erp"),
+      "containers Accounting",
+      "count Accounting.dbo",
+      "list Accounting.dbo table",
+      "count Accounting.audit",
+      "list Accounting.audit table",
+      "describeMany Accounting.dbo table 1",
+      "describeMany Accounting.audit table 1",
+    ]);
+    expect(snapshot.onlyIn).toEqual([["Accounting"], ["Sales", "erp"]]);
+    // The session is where it is, also where its own schema is not read.
+    expect(snapshot.defaultContainer).toEqual(["Sales", "dbo"]);
+    expect(snapshot.leftOut).toBeUndefined();
+    expect(snapshot.unreadParts).toBeUndefined();
+  });
+
+  test("the session's own chosen one comes first", async () => {
+    const { reads } = await walkedSnapshot(
+      server(PLANT, ["Sales", "erp"]),
+      limitedTo(["Sales", "crm"], ["Sales", "erp"]),
+    );
+    expect(reads.filter((read) => read.startsWith("count"))).toEqual(["count Sales.erp", "count Sales.crm"]);
+  });
+
+  test("a schema that another database marks is no place of the session", async () => {
+    const stubbed = server(PLANT, ["Sales", "dbo"]);
+    const { snapshot } = await walkedSnapshot(
+      {
+        ...stubbed,
+        containersUnder: (parent) =>
+          stubbed.containersUnder!(parent).map((container) =>
+            container.name === "dbo" ? { ...container, isSessionDefault: true } : container,
+          ),
+      },
+      limitedTo(["Accounting", "audit"]),
+    );
+    expect(snapshot.defaultContainer).toBeUndefined();
+  });
+
+  test("a choice takes the place of the engine's scope, also outside it", async () => {
+    const stubbed = server(PLANT, ["Sales", "dbo"]);
+    const scoped = {
+      ...stubbed,
+      extra: { ...stubbed.extra, agentWalkScope: { mode: "session-default", alsoWalk: [] } },
+    };
+    const { snapshot, reads } = await walkedSnapshot(scoped as Stub, limitedTo(["Accounting", "audit"]));
+
+    expect(reads).toEqual(["containers", "containers Accounting", ...readsOf("Accounting.audit")]);
+    expect(snapshot.unreadContainers).toBeUndefined();
+  });
+
+  test("one that is not listed any more is an unread part, at either level, and the others are read", async () => {
+    const { snapshot } = await walkedSnapshot(
+      server(PLANT, ["Sales", "dbo"]),
+      limitedTo(["Gone"], ["Lost", "erp"], ["Sales", "erp"], ["Sales", "nope"]),
+    );
+
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 1 });
+    const reason = "it is not listed any more";
+    expect(snapshot.unreadParts).toEqual([
+      { read: "containers", container: "Gone", containerLabel: "Database", reason },
+      { read: "containers", container: "Lost.erp", containerLabel: "Schema", reason },
+      { read: "containers", container: "Sales.nope", containerLabel: "Schema", reason },
+    ]);
+    for (const packed of packings(snapshot)) {
+      expect(packed).toContain('The Schema "Sales.nope" was not read: it is not listed any more.');
+    }
+  });
+
+  test("where none is listed any more the inventory is empty and says so, and it is no failure", async () => {
+    const { snapshot, reads } = await walkedSnapshot(
+      server(PLANT, ["Sales", "dbo"]),
+      limitedTo(["A"], ["B"], ["C"], ["D"]),
+    );
+    expect(reads).toEqual(["containers"]);
+    expect(snapshot.objects).toEqual([]);
+    expect(snapshot.unreadParts).toHaveLength(3);
+    expect(snapshot.unreadPartsNotNamed).toBe(1);
+  });
+
+  test("a parent whose listing fails is the unread part it is without a choice, and says nothing of what is below", async () => {
+    const stubbed = server(PLANT, ["Sales", "dbo"]);
+    const { snapshot } = await walkedSnapshot(
+      {
+        ...stubbed,
+        containersUnder: (parent) => {
+          if (parent?.[0] === "Accounting") throw providerError("query", { message: "the database is offline" });
+          return stubbed.containersUnder!(parent);
+        },
+      },
+      limitedTo(["Accounting", "audit"], ["Sales", "erp"]),
+    );
+    expect(snapshot.unreadParts).toEqual([
+      { read: "containers", container: "Accounting", containerLabel: "Database", reason: "the database is offline" },
+    ]);
+  });
+
+  test("what the choice leaves is not counted as left out where the time ends", async () => {
+    const { snapshot } = await walkedSnapshot(server(PLANT, ["Sales", "erp"]), (harness) => {
+      const counting = harness.countObjects.getMockImplementation()!;
+      harness.countObjects.mockImplementation((container) =>
+        container[1] === "crm" ? new Promise(() => {}) : counting(container),
+      );
+      return { ...limitedTo(["Sales", "erp"], ["Sales", "crm"])(harness), deadline: shortGrant(harness).deadline };
+    });
+    expect(snapshot.leftOut).toEqual({
+      level: SCHEMAS,
+      endedAfterMs: 250,
+      containers: [],
+      notReached: [{ count: 1, ...SCHEMAS }],
+    });
+  });
+
+  test("an inventory that needs configuration says that it was limited too", async () => {
+    const { snapshot } = await walkedSnapshot(
+      { ...server(PLANT, ["Sales", "dbo"]), needs: { reason: "name a project" } },
+      limitedTo(["Sales"]),
+    );
+    expect(snapshot.onlyIn).toEqual([["Sales"]]);
+  });
+
+  test("the choice is not part of the fingerprint", async () => {
+    const { snapshot } = await walkedSnapshot(server(PLANT, ["Sales", "dbo"]), limitedTo(["Sales"]));
+    const { onlyIn, ...whole } = snapshot;
+    expect(onlyIn).toEqual([["Sales"]]);
+    expect(fingerprintInventory(whole)).toBe(snapshot.fingerprint);
+  });
+});
+
+/** The run's whole time as one read's grant: 250 ms, the smallest call a run's deadline admits. */
+const shortGrant = (harness: ReturnType<typeof stub>): AgentToolContext => ({
+  ...harness.context,
+  deadline: new AgentRunDeadline(250, frozenClock),
+});
+
+describe("tables and views before everything else", () => {
+  test("the relation kinds of every container, then the other kinds in the same order, each container counted once", async () => {
+    const all: SchemaOf = { table: { count: 1 }, view: { count: 1 }, procedure: { count: 1 } };
+    const { reads } = await walkedSnapshot(server({ Sales: { erp: all, crm: all } }, ["Sales", "erp"]));
+
+    expect(reads.filter((read) => !read.startsWith("describeMany"))).toEqual([
+      "containers",
+      "containers Sales",
+      "count Sales.erp",
+      "list Sales.erp table",
+      "list Sales.erp view",
+      "count Sales.crm",
+      "list Sales.crm table",
+      "list Sales.crm view",
+      "list Sales.erp procedure",
+      "list Sales.crm procedure",
+    ]);
+  });
+
+  test("a schema with 9,900 procedures before a schema with tables costs none of the tables", async () => {
+    const { snapshot } = await walkedSnapshot(
+      server({ Sales: { api: { procedure: { count: 9_900 } }, erp: { table: { count: 200 } } } }, ["Sales", "api"]),
+    );
+
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 200 });
+    expect(snapshot.leftOut?.containers).toEqual([
+      {
+        container: "Sales.api",
+        kinds: [{ label: "Procedure", labelPlural: "Procedures", count: 9_900, held: 0 }],
+      },
+    ]);
+  });
+});
+
+describe("what one reading holds", () => {
+  const tables = (count: number, columns?: number): SchemaOf => ({
+    table: { count, ...(columns === undefined ? {} : { columns }) },
+  });
+  const kindOf = (count: number, held: number): AgentLeftOutKind => ({
+    label: "Table",
+    labelPlural: "Tables",
+    count,
+    held,
+  });
+  const schema = (container: string, ...kinds: readonly AgentLeftOutKind[]) => ({
+    container,
+    kinds,
+  });
+
+  test("a folder that does not fit is left out by its count alone, and a smaller one after it is read", async () => {
+    const { snapshot, reads } = await walkedSnapshot(
+      server({ Sales: { erp: tables(6_000), crm: tables(5_000), ods: tables(200) } }, ["Sales", "erp"]),
+    );
+
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 6_000, "Sales.ods table": 200 });
+    expect(reads.filter((read) => read.includes("Sales.crm"))).toEqual(["count Sales.crm"]);
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [schema("Sales.crm", kindOf(5_000, 0))] });
+    expect(snapshot.truncated).toBeUndefined();
+  });
+
+  test("a folder larger than one reading is held by its first names, and a description of other names costs them nothing", async () => {
+    const stubbed = server({ Sales: { erp: tables(10_400) } }, ["Sales", "erp"]);
+    const { snapshot, reads } = await walkedSnapshot({
+      ...stubbed,
+      // A description in the reverse order of the listing: its first N are the listing's last.
+      describe: (container, kind, limit = 0) => {
+        const { details } = stubbed.describe!(container, kind);
+        return {
+          details: details.toReversed().slice(0, limit),
+          truncated: { limit, reason: `bounded at ${limit} objects by its caller` },
+        };
+      },
+    });
+
+    expect(reads.slice(-3)).toEqual([
+      "list Sales.erp table",
+      "describeMany Sales.erp table 500",
+      "describeMany Sales.erp table 10000",
+    ]);
+    expect(snapshot.objects).toHaveLength(10_000);
+    expect(snapshot.objects.some(({ path }) => Number(path?.[2].slice("table_".length)) >= 10_000)).toBe(false);
+    expect(nameOnly(snapshot)).toEqual({ "Sales.erp table": 400 });
+    expect(snapshot.leftOut).toEqual({
+      level: SCHEMAS,
+      containers: [schema("Sales.erp", kindOf(10_400, 10_000))],
+      columnsOf: 400,
+    });
+    // The bound was this reading's own, so it is not said as one the package has.
+    expect(snapshot.truncated).toBeUndefined();
+  });
+
+  test("schemas of one database: all names first, then the columns from the smallest to the largest", async () => {
+    const { snapshot, reads } = await walkedSnapshot(
+      server({ Sales: { crm: tables(1_000, 60), erp: tables(6_000, 60), ods: tables(200, 60) } }, ["Sales", "none"]),
+    );
+
+    expect(reads.slice(2)).toEqual([
+      ...["crm", "erp", "ods"].flatMap((name) => [`count Sales.${name}`, `list Sales.${name} table`]),
+      "describeMany Sales.ods table 200",
+      "describeMany Sales.crm table 500",
+      "describeMany Sales.crm table 1000",
+      "describeMany Sales.erp table 500",
+      "describeMany Sales.erp table 2133",
+    ]);
+    expect(heldBy(snapshot)).toEqual({ "Sales.crm table": 1_000, "Sales.erp table": 6_000, "Sales.ods table": 200 });
+    expect(nameOnly(snapshot)).toEqual({ "Sales.erp table": 3_867 });
+    expect(columnCount(snapshot)).toBe(199_980);
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [], columnsOf: 3_867 });
+  });
+
+  test("the session's own schema has its columns first, also where it is the largest", async () => {
+    const { snapshot, reads } = await walkedSnapshot(
+      server({ Sales: { ods: tables(200, 60), erp: tables(6_000, 60) } }, ["Sales", "erp"]),
+    );
+
+    expect(reads.slice(2)).toEqual([
+      "count Sales.erp",
+      "list Sales.erp table",
+      "describeMany Sales.erp table 500",
+      "describeMany Sales.erp table 3333",
+      "count Sales.ods",
+      "list Sales.ods table",
+    ]);
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [], columnsOf: 2_867 });
+  });
+
+  test("the next database is asked for nothing before the columns of the one before it were read", async () => {
+    const { reads } = await walkedSnapshot(
+      server({ Other: { b: tables(2), a: tables(1) }, Sales: { erp: tables(1), crm: tables(3), ods: tables(2) } }, [
+        "Sales",
+        "erp",
+      ]),
+    );
+
+    expect(reads.slice(4).filter((read) => !read.startsWith("count"))).toEqual([
+      "describeMany Sales.erp table 1",
+      "list Sales.crm table",
+      "list Sales.ods table",
+      "describeMany Sales.ods table 2",
+      "describeMany Sales.crm table 3",
+      "containers Other",
+      "list Other.b table",
+      "list Other.a table",
+      "describeMany Other.a table 1",
+      "describeMany Other.b table 2",
+    ]);
+  });
+
+  test("columns that fit the bound exactly are all read, and no folder is described after them", async () => {
+    for (const [count, wide] of [
+      [500, 400],
+      [1_000, 200],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one walk at a time, as a run makes them.
+      const { snapshot, reads } = await walkedSnapshot(
+        server({ Sales: { erp: tables(count, wide), crm: tables(3) } }, ["Sales", "erp"]),
+      );
+
+      expect(columnCount(snapshot)).toBe(200_000);
+      expect(nameOnly(snapshot)).toEqual({ "Sales.crm table": 3 });
+      expect(reads.at(-1)).toBe("list Sales.crm table");
+      expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [], columnsOf: 3 });
+    }
+  });
+
+  test("one column too many costs its table the columns, and every table after it", async () => {
+    const stubbed = server({ Sales: { erp: tables(500, 400), crm: tables(3) } }, ["Sales", "erp"]);
+    const { snapshot, reads } = await walkedSnapshot({
+      ...stubbed,
+      describe: (container, kind, limit) => ({
+        details: stubbed.describe!(container, kind, limit).details.map((detail, at) =>
+          at === 498 ? { ...detail, columns: width(801) } : detail,
+        ),
+      }),
+    });
+
+    expect(columnCount(snapshot)).toBe(498 * 400);
+    expect(nameOnly(snapshot)).toEqual({ "Sales.erp table": 2, "Sales.crm table": 3 });
+    expect(reads.at(-1)).toBe("list Sales.crm table");
+  });
+
+  test("where the first 500 tables alone pass what is left, no second description is sent", async () => {
+    const { snapshot, reads } = await walkedSnapshot(server({ Sales: { erp: tables(700, 1_000) } }, ["Sales", "erp"]));
+
+    expect(reads.at(-1)).toBe("describeMany Sales.erp table 500");
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [], columnsOf: 500 });
+  });
+
+  test("500 tables, and more of which only 500 fit, are described once", async () => {
+    for (const [count, wide, columnsLeft] of [
+      [500, 1, undefined],
+      [700, 400, 200],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one walk at a time, as a run makes them.
+      const { snapshot, reads } = await walkedSnapshot(
+        server({ Sales: { erp: tables(count, wide) } }, ["Sales", "erp"]),
+      );
+
+      expect(reads.filter((read) => read.startsWith("describeMany"))).toEqual(["describeMany Sales.erp table 500"]);
+      expect(snapshot.leftOut?.columnsOf).toBe(columnsLeft);
+    }
+  });
+
+  test("a column that was only inferred from sampled data takes no room, so it costs no table its columns", async () => {
+    const stubbed = server({ Sales: { erp: tables(2_000) } }, ["Sales", "erp"]);
+    const columns = [...width(1), ...width(300).map((column) => ({ ...column, provenance: "sampled" as const }))];
+    const { snapshot } = await walkedSnapshot({
+      ...stubbed,
+      describe: (container, kind, limit) => ({
+        details: stubbed.describe!(container, kind, limit).details.map((detail) => ({ ...detail, columns })),
+      }),
+    });
+
+    expect(columnCount(snapshot)).toBe(2_000);
+    expect(snapshot.leftOut).toBeUndefined();
+  });
+
+  test("tables wider than the first 500 have their columns only as far as these fit", async () => {
+    const stubbed = server({ Sales: { erp: tables(1_000) } }, ["Sales", "erp"]);
+    const { snapshot } = await walkedSnapshot({
+      ...stubbed,
+      describe: (container, kind, limit) => ({
+        details: stubbed.describe!(container, kind, limit).details.map((detail, at) =>
+          at < 500 ? detail : { ...detail, columns: width(1_000) },
+        ),
+      }),
+    });
+
+    // 500 of 1 column and 199 of 1,000 are 199,500.
+    expect(columnCount(snapshot)).toBe(199_500);
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [], columnsOf: 301 });
+  });
+
+  test("a folder of exactly 10,000 would fit an empty inventory, so it is left out where it does not fit", async () => {
+    const { snapshot } = await walkedSnapshot(
+      server({ Sales: { erp: tables(1), crm: tables(10_000) } }, ["Sales", "erp"]),
+    );
+
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 1 });
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [schema("Sales.crm", kindOf(10_000, 0))] });
+  });
+
+  test("a folder of more than 10,000 has as many names as there is room for, however little there is for columns", async () => {
+    const { snapshot, reads } = await walkedSnapshot(
+      server({ Sales: { erp: tables(500, 390), crm: tables(10_400, 10) } }, ["Sales", "erp"]),
+    );
+
+    expect(reads.at(-1)).toBe("describeMany Sales.crm table 500");
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 500, "Sales.crm table": 9_500 });
+    expect(snapshot.leftOut).toEqual({
+      level: SCHEMAS,
+      containers: [schema("Sales.crm", kindOf(10_400, 9_500))],
+      columnsOf: 9_000,
+    });
+  });
+
+  test("a package's own lower bound is recorded also on a folder that was described in part", async () => {
+    const stubbed = server({ Sales: { erp: tables(10_400) } }, ["Sales", "erp"]);
+    const { snapshot } = await walkedSnapshot({
+      ...stubbed,
+      describe: (container, kind) => ({
+        details: stubbed.describe!(container, kind, 100).details,
+        truncated: { limit: 100, reason: "one page" },
+      }),
+    });
+
+    expect(snapshot.truncated).toEqual({ limit: 100, reason: "one page" });
+    expect(nameOnly(snapshot)).toEqual({ "Sales.erp table": 9_900 });
+    // The package was asked for them, so they are no loss of this reading's own bounds.
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [schema("Sales.erp", kindOf(10_400, 10_000))] });
+  });
+
+  test("a table is marked where nothing described it, never where it has no columns or its kind has none", async () => {
+    const stubbed = server({ Sales: { erp: { table: { count: 3, columns: 0 }, procedure: { count: 1 } } } }, [
+      "Sales",
+      "erp",
+    ]);
+    const { snapshot } = await walkedSnapshot({
+      ...stubbed,
+      describe: (container, kind) => ({
+        details: kind === "table" ? stubbed.describe!(container, kind).details.slice(0, 2) : [],
+      }),
+    });
+
+    expect(snapshot.objects.map(({ path, columnsUnread }) => [path?.[2], columnsUnread])).toEqual([
+      ["procedure_0", undefined],
+      ["table_0", undefined],
+      ["table_1", undefined],
+      ["table_2", true],
+    ]);
+    expect(snapshot.leftOut).toBeUndefined();
+  });
+
+  test("a description that fails marks its tables and is an unread part, and nothing was left out", async () => {
+    for (const [count, read] of [
+      [3, undefined],
+      [700, 500],
+    ] as const) {
+      const stubbed = server({ Sales: { erp: tables(count), crm: tables(1) } }, ["Sales", "erp"]);
+      // oxlint-disable-next-line no-await-in-loop -- one walk at a time, as a run makes them.
+      const { snapshot } = await walkedSnapshot({
+        ...stubbed,
+        describe: (container, kind, limit) => {
+          if (container[1] === "erp" && limit === count) throw providerError("query", { message: "no such page" });
+          return stubbed.describe!(container, kind, limit);
+        },
+      });
+
+      expect(nameOnly(snapshot)).toEqual({ "Sales.erp table": count - (read ?? 0) });
+      expect(snapshot.unreadParts).toEqual([
+        {
+          read: "describeMany",
+          container: "Sales.erp",
+          containerLabel: "Schema",
+          kind: "table",
+          ...(read === undefined ? {} : { described: read }),
+          reason: "no such page",
+        },
+      ]);
+      expect(snapshot.leftOut).toBeUndefined();
+    }
+  });
+
+  test("a refused listing is an unread part, and nothing was left out", async () => {
+    const stubbed = server({ Sales: { erp: { table: { count: 2 }, procedure: { count: 5 } } } }, ["Sales", "erp"]);
+    const { snapshot } = await walkedSnapshot({
+      ...stubbed,
+      objects: (container, kind) => {
+        if (kind === "procedure") throw providerError("query", { message: "permission denied" });
+        return stubbed.objects!(container, kind);
+      },
+    });
+
+    expect(snapshot.unreadParts).toMatchObject([{ read: "list", kind: "procedure", reason: "permission denied" }]);
+    expect(snapshot.leftOut).toBeUndefined();
+    for (const packed of packings(snapshot)) expect(packed).not.toContain("does not hold the whole database");
+  });
+
+  test("where the count was refused or is a floor the length of the listing decides", async () => {
+    const counts: Record<string, KindCount> = {
+      refused: { unavailable: "no count for this login" },
+      sampled: { count: 10, sampledFrom: "one bounded page" },
+      small: { count: 100, sampledFrom: "one bounded page" },
+    };
+    const { snapshot, reads } = await walkedSnapshot({
+      ...server({ Sales: { erp: tables(9_000), refused: tables(1_500), sampled: tables(2_000), small: tables(100) } }, [
+        "Sales",
+        "erp",
+      ]),
+      counts: ([, name]) => ({ table: counts[name] ?? { count: 9_000 } }),
+      kinds: [TABLE_KIND],
+    });
+
+    expect(reads.filter((read) => read.startsWith("list"))).toEqual([
+      "list Sales.erp table",
+      "list Sales.refused table",
+      "list Sales.sampled table",
+      "list Sales.small table",
+    ]);
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 9_000, "Sales.small table": 100 });
+    expect(snapshot.leftOut).toEqual({
+      level: SCHEMAS,
+      containers: [
+        schema("Sales.refused", kindOf(1_500, 0)),
+        schema("Sales.sampled", { ...kindOf(2_000, 0), atLeast: true }),
+      ],
+    });
+  });
+
+  test("past 1,000 listings nothing more is listed, 30 containers are named and the rest is only counted", async () => {
+    const small = Object.fromEntries(Array.from({ length: 1_050 }, (_unused, index) => [`s${index}`, tables(1)]));
+    const { snapshot, reads } = await walkedSnapshot(server({ Sales: small, Other: small }, ["Sales", "s0"]));
+
+    expect(reads.filter((read) => read.startsWith("list"))).toHaveLength(1_000);
+    expect(reads.filter((read) => read.startsWith("count"))).toHaveLength(1_030);
+    expect(snapshot.leftOut?.containers).toHaveLength(30);
+    expect(snapshot.leftOut?.containers[0]).toEqual(schema("Sales.s1000", kindOf(1, 0)));
+    expect(snapshot.leftOut?.notReached).toEqual([
+      { count: 20, label: "Schema", labelPlural: "Schemas" },
+      { count: 1, label: "Database", labelPlural: "Databases" },
+    ]);
+    expect(snapshot.truncated).toBeUndefined();
+  });
+
+  test("a container that holds nothing is not left out, and one the 30 leave no name for is counted", async () => {
+    const schemas: Record<string, SchemaOf> = { erp: tables(10_000), empty: {} };
+    for (let index = 0; index < 29; index += 1) schemas[`t${index}`] = tables(1);
+    for (let index = 0; index < 3; index += 1) schemas[`p${index}`] = { procedure: { count: 4 } };
+    const { snapshot } = await walkedSnapshot(server({ Sales: schemas }, ["Sales", "erp"]));
+
+    expect(snapshot.leftOut?.containers).toHaveLength(30);
+    expect(snapshot.leftOut?.containers.map(({ container }) => container)).not.toContain("Sales.empty");
+    expect(snapshot.leftOut?.containers.at(-1)?.container).toBe("Sales.p0");
+    expect(snapshot.leftOut?.notReached).toBeUndefined();
+    expect(snapshot.leftOut?.notNamed).toBe(2);
+  });
+
+  test("a kind whose listing was refused and one whose listing is empty are no part of what a container misses", async () => {
+    const stubbed = server(
+      { Sales: { erp: tables(9_990), crm: { ...tables(100), procedure: { count: 5 }, view: { count: 2 } } } },
+      ["Sales", "erp"],
+    );
+    const { snapshot } = await walkedSnapshot({
+      ...stubbed,
+      objects: (container, kind) => {
+        if (kind === "procedure") throw providerError("query", { message: "permission denied" });
+        return kind === "view" ? [] : stubbed.objects!(container, kind);
+      },
+    });
+
+    expect(snapshot.unreadParts).toMatchObject([{ read: "list", kind: "procedure", container: "Sales.crm" }]);
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [schema("Sales.crm", kindOf(100, 0))] });
+  });
+
+  test("a container that misses tables is named before those that miss only other kinds", async () => {
+    const both: SchemaOf = { ...tables(1_900), procedure: { count: 1_000 } };
+    const names = ["s0", "s1", "s2", "s3", "s4", "s5"];
+    const { snapshot } = await walkedSnapshot(
+      server({ Sales: Object.fromEntries(names.map((name) => [name, both])) }, ["Sales", "s0"]),
+    );
+
+    expect(snapshot.leftOut?.containers.map(({ container }) => container)).toEqual(
+      ["s5", "s0", "s1", "s2", "s3", "s4"].map((name) => `Sales.${name}`),
+    );
+  });
+
+  test("past the 30 those held in part are counted apart from those nothing is held of", async () => {
+    const schemas: Record<string, SchemaOf> = { big: tables(3_000), none: { procedure: { count: 9_999 } } };
+    for (let index = 0; index < 34; index += 1) {
+      schemas[`s${index}`] = { ...tables(200), procedure: { count: 300 } };
+    }
+    const { snapshot } = await walkedSnapshot(server({ Sales: schemas }, ["Sales", "big"]));
+
+    // 9,800 names are tables, so no procedures fit. The 34 and "none" miss them, and "none" is the first of the 35.
+    expect(snapshot.leftOut?.containers).toHaveLength(30);
+    expect(snapshot.leftOut?.notNamed).toBeUndefined();
+    expect(snapshot.leftOut?.notNamedInPart).toBe(5);
+  });
+
+  test("an engine without container levels reads its one root, also where it states a scope", async () => {
+    const { snapshot } = await walkedSnapshot({
+      kinds: [TABLE_KIND],
+      extra: { containerLevels: [], agentWalkScope: { mode: "session-default" } },
+      counts: () => ({ table: { count: 1 } }),
+      objects: (_container, kind) => [{ path: ["t"], name: "t", kind }],
+    });
+
+    expect(snapshot.objects.map(({ name }) => name)).toEqual(["t"]);
+    expect(snapshot.unreadContainers).toBeUndefined();
+  });
+
+  test("an engine without container levels names the kinds alone", async () => {
+    const { snapshot } = await walkedSnapshot({
+      kinds: [TABLE_KIND, VIEW_KIND],
+      extra: { containerLevels: [] },
+      counts: () => ({ table: { count: 10_001 }, view: { count: 3 } }),
+      objects: (_container, kind) =>
+        Array.from({ length: kind === "table" ? 10_001 : 3 }, (_unused, at) => ({
+          path: [`${kind}${at}`],
+          name: `${kind}${at}`,
+          kind,
+        })),
+    });
+
+    expect(snapshot.leftOut).toEqual({
+      containers: [
+        {
+          kinds: [
+            { label: "Table", labelPlural: "Tables", count: 10_001, held: 10_000 },
+            { label: "View", labelPlural: "Views", count: 3, held: 0 },
+          ],
+        },
+      ],
+    });
+  });
+
+  test("a bound a package reports itself concerns that folder: it is recorded, the first one, and the walk goes on", async () => {
+    const stubbed = server({ Sales: { erp: tables(2), crm: tables(2), ods: tables(1) } }, ["Sales", "erp"]);
+    const { snapshot } = await walkedSnapshot({
+      ...stubbed,
+      describe: (container, kind, limit) => ({
+        ...stubbed.describe!(container, kind, limit),
+        ...(container[1] === "ods" ? {} : { truncated: { limit: 1, reason: `one page of ${container[1]}` } }),
+      }),
+    });
+
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 2, "Sales.crm table": 2, "Sales.ods table": 1 });
+    expect(snapshot.truncated).toEqual({ limit: 1, reason: "one page of erp" });
+    expect(snapshot.leftOut).toBeUndefined();
+  });
+});
+
+describe("a walk whose time ends keeps what it read", () => {
+  const DATABASES = {
+    Sales: { erp: { table: { count: 2 } }, crm: { table: { count: 700 }, procedure: { count: 3 } } },
+    Other: { dbo: { table: { count: 1 } } },
+  } as const;
+  const never = new Promise<never>(() => {});
+  /** The capture of `databases` where the read `hangs` names never answers. */
+  const hanging = (hangs: string, databases: Parameters<typeof server>[0] = DATABASES) =>
+    walked(server(databases, ["Sales", "erp"]), (harness) => {
+      const [action, path, kind, limit] = hangs.split(" ");
+      const { listContainers, countObjects, listObjects, describeObjects } = harness;
+      const listing = listContainers.getMockImplementation()!;
+      const counting = countObjects.getMockImplementation()!;
+      const naming = listObjects.getMockImplementation()!;
+      const describing = describeObjects.getMockImplementation()!;
+      const is = (wanted: string, container: readonly string[] | undefined): boolean =>
+        action === wanted && (container ?? []).join(".") === path;
+      listContainers.mockImplementation((parent) => (is("containers", parent) ? never : listing(parent)));
+      countObjects.mockImplementation((container) => (is("count", container) ? never : counting(container)));
+      listObjects.mockImplementation((container, of) =>
+        is("list", container) && of === kind ? never : naming(container, of),
+      );
+      describeObjects.mockImplementation((container, of, most) =>
+        is("describeMany", container) && of === kind && (limit === undefined || Number(limit) === most)
+          ? never
+          : describing(container, of, most),
+      );
+      return shortGrant(harness);
+    });
+  const kept = async (hangs: string, databases?: Parameters<typeof server>[0]) => {
+    const { capture, reads, harness } = await hanging(hangs, databases);
+    if (capture.kind !== "captured") throw new Error(`expected a capture, got ${JSON.stringify(capture)}`);
+    // Nothing is sent after the read that did not answer, and the run counts that one until it settles.
+    expect(reads.at(-1)).toBe(hangs);
+    expect(harness.context.tracker.usage("run-1").activeExecutions).toBe(1);
+    return capture.snapshot;
+  };
+  const crm = (...kinds: readonly AgentLeftOutKind[]) => ({ container: "Sales.crm", kinds });
+  const TABLES_OF_CRM = { label: "Table", labelPlural: "Tables", count: 700, held: 0 };
+  const PROCEDURES_OF_CRM = { label: "Procedure", labelPlural: "Procedures", count: 3, held: 0 };
+  const ONE_DATABASE = { count: 1, label: "Database", labelPlural: "Databases" };
+
+  test("in a container listing: the database is counted as not reached", async () => {
+    const snapshot = await kept("containers Other");
+
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 2, "Sales.crm table": 700 });
+    expect(snapshot.leftOut).toEqual({
+      level: SCHEMAS,
+      endedAfterMs: 250,
+      containers: [crm({ ...TABLES_OF_CRM, held: 700 }, PROCEDURES_OF_CRM)],
+      notReached: [ONE_DATABASE],
+    });
+  });
+
+  test("in a count: the container is counted as not reached", async () => {
+    const snapshot = await kept("count Sales.crm");
+
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 2 });
+    expect(snapshot.leftOut).toEqual({
+      level: SCHEMAS,
+      endedAfterMs: 250,
+      containers: [],
+      notReached: [{ count: 1, label: "Schema", labelPlural: "Schemas" }, ONE_DATABASE],
+    });
+  });
+
+  test("in a listing: the folder is left out with its count", async () => {
+    const snapshot = await kept("list Sales.crm table");
+
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 2 });
+    expect(snapshot.leftOut).toEqual({
+      level: SCHEMAS,
+      endedAfterMs: 250,
+      containers: [crm(TABLES_OF_CRM, PROCEDURES_OF_CRM)],
+      notReached: [ONE_DATABASE],
+    });
+  });
+
+  test.each([
+    ["first", "describeMany Sales.crm table 500", 700],
+    ["second", "describeMany Sales.crm table 700", 200],
+  ])(
+    "in the %s description of a folder: its names are there, and what has no columns is counted",
+    async (_which, hangs, left) => {
+      const snapshot = await kept(hangs);
+
+      expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 2, "Sales.crm table": 700 });
+      expect(nameOnly(snapshot)).toEqual({ "Sales.crm table": left });
+      // Nothing failed.
+      expect(snapshot.unreadParts).toBeUndefined();
+      expect(snapshot.leftOut).toEqual({
+        level: SCHEMAS,
+        endedAfterMs: 250,
+        containers: [crm({ ...TABLES_OF_CRM, held: 700 }, PROCEDURES_OF_CRM)],
+        notReached: [ONE_DATABASE],
+        columnsOf: left,
+      });
+    },
+  );
+
+  test("in the description of the open schema: its names are the inventory", async () => {
+    const snapshot = await kept("describeMany Sales.erp table 2");
+
+    expect(nameOnly(snapshot)).toEqual({ "Sales.erp table": 2 });
+    expect(snapshot.leftOut).toMatchObject({ containers: [], columnsOf: 2 });
+  });
+
+  test("in the description of what has no columns: nothing is missing, so nothing was left out", async () => {
+    const snapshot = await kept("describeMany Sales.erp procedure 3", {
+      Sales: { erp: { table: { count: 2 }, procedure: { count: 3 } } },
+    });
+
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 2, "Sales.erp procedure": 3 });
+    expect(snapshot.leftOut).toBeUndefined();
+  });
+
+  test.each(["containers Sales", "count Sales.erp", "list Sales.erp table"])(
+    "before anything was read, in %s, the capture is timed out as before",
+    async (hangs) => {
+      const { capture } = await hanging(hangs);
+      expect(capture).toMatchObject({ kind: "unavailable", reasonCode: "PROVIDER_INVENTORY_TIMED_OUT" });
+    },
+  );
 });

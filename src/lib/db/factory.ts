@@ -825,6 +825,7 @@ export async function editorCacheKey(
     connection,
     execution.allowExternalFileAccess === true,
     providerOwner(connection, execution.owner),
+    execution.confinedAdministrator,
   );
 }
 
@@ -1429,6 +1430,7 @@ async function openPackageEntry(
   // statement session, the read-only policy for a read-only metadata session, and nothing for any other.
   const opened: ProviderExecutionContext = {
     allowExternalFileAccess,
+    ...(execution.confinedAdministrator === true && { confinedAdministrator: true }),
     ...(owner !== undefined && { owner, ownerPoolMax: execution.ownerPoolMax }),
     ...place.execution,
   };
@@ -1465,6 +1467,7 @@ async function packageEditorKey(
     declaredKeyFields: engine.connection.cacheKeyFields,
     fingerprintFields: engine.connection.fingerprintFields,
     allowExternalFileAccess: execution.allowExternalFileAccess === true,
+    confinedAdministrator: execution.confinedAdministrator,
     owner,
   });
   return { owner, frame, editorKey: `package\u0000${servedPackage(engine).name}\u0000${frame}` };

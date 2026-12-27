@@ -6,6 +6,7 @@ Studio keeps each person's connections, saved queries, history and settings in o
 - `sqlite`: a database file on the server.
 - `postgres`: a PostgreSQL database.
 
+The server's own default is `local`; the npx, Homebrew, Linux package, snap, Windows and desktop launchers and the compose files use `sqlite` when you set nothing.
 The mode is read at runtime, so one image serves every mode.
 The browser learns the mode from `GET /api/storage/config`, which answers `{"provider":"sqlite","serverMode":true}` and needs no session.
 Every storage variable is documented with an example in [.env.example](../.env.example); this guide says how to run each mode and what the operator decides.
@@ -40,7 +41,7 @@ For a team, pair a server store with single sign-on ([OIDC.md](OIDC.md)) so ever
 
 ## Local mode
 
-Nothing to configure: start Studio and the data lives in the browser.
+With `STORAGE_PROVIDER=local` there is nothing else to configure: start Studio and the data lives in the browser.
 It survives a reload, and is lost when the browser storage is cleared or the person moves to another browser or device.
 
 ## SQLite
@@ -545,6 +546,20 @@ A connection copied from a seed the account dismissed is not added again.
 
 Only the first account to sign in on that browser profile takes its local data.
 Switching back to `local` does not bring the server data into the browser; the rows stay in the server store until you switch again.
+
+### An upgrade that switched to SQLite
+
+After 2.7.0 the npx and Windows launchers, the Homebrew and Linux package commands started directly, and the compose files use `sqlite` where no `STORAGE_PROVIDER` is set.
+An installation of theirs that kept its data in the browser moves as described above, and these things change:
+
+- The first account to sign in on a shared browser profile takes its connections, saved passwords included, so sign in as the person they belong to first.
+- `ADMIN_PASSWORD`, `USER_PASSWORD` and the TOTP secrets are read at the first start with an empty store only ([Accounts](#accounts)).
+  If the store already existed, for example from the Homebrew service, its passwords count: set `ADMIN_PASSWORD_RESET=true` for one start to apply yours.
+- Keep `JWT_SECRET` the same between starts, or set `STORAGE_ENCRYPTION_KEY`: a new one makes the stored passwords unreadable ([Rotating a key](#rotating-a-key-invalidates-stored-credentials)).
+- The data directory must be writable, or nobody can sign in.
+- A `STORAGE_ENCRYPTION_KEY` of fewer than 32 characters stops the start.
+
+`STORAGE_PROVIDER=local` keeps everything as it was.
 
 ## Accounts
 

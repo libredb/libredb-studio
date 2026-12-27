@@ -345,6 +345,12 @@ const VSCODE_PACKING =
   "HELD_BACK, the VS Code channel's packing policy for the packages a VSIX cannot carry (#3257, scope 3)";
 
 export const EXCEPTIONS: readonly Exception[] = [
+  {
+    file: "bin/lib/launcher-utils.mjs",
+    ids: ["sqlite"],
+    line: 'return { STORAGE_PROVIDER: "sqlite" };',
+    reason: STORAGE_VALUE,
+  },
   { file: "src/lib/storage/factory.ts", ids: ["sqlite"], line: 'case "sqlite": {', reason: STORAGE_VALUE },
   { file: "src/lib/storage/factory.ts", ids: ["postgres"], line: 'case "postgres": {', reason: STORAGE_VALUE },
   {

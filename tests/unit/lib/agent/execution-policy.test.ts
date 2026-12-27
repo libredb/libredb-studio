@@ -7,6 +7,7 @@ import {
   AGENT_REPORT_RESERVE_MS,
   AGENT_REPORT_RESERVE_TURNS,
   AGENT_WORKFLOW_BUDGETS,
+  CATALOG_READ_LIMITS,
   catalogReadPolicy,
 } from "@/lib/agent/execution-policy";
 import type { AgentRunWorkflowType } from "@/lib/agent/types";
@@ -437,7 +438,7 @@ describe("catalogReadPolicy, the limits of the server's own catalog reads (#3878
   test.each(workflowTypes)("%s: only the result limits and the name differ from the workflow's row", (workflow) => {
     const { policy } = AGENT_WORKFLOW_BUDGETS[workflow];
 
-    const catalog = catalogReadPolicy(policy);
+    const catalog = catalogReadPolicy(policy, CATALOG_READ_LIMITS);
 
     expect(catalog.version).toBe(`${DECIDED[workflow].version}.catalog`);
     expect(catalog).toEqual({

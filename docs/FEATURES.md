@@ -112,6 +112,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **What the agent may do:** under the box you choose whether it reads data with read-only queries or only suggests queries that you run yourself.
   Where the only reading an engine allows is what its server reports about itself, the choice is that one.
   None of them lets it change anything.
+- **Which schemas a question covers:** beside it you choose the schemas or databases your questions are about, and your browser remembers them ([how](./AGENT_GUIDE.md#which-schemas-a-question-covers)).
 - **Column values for the agent:** a tick in a connection's AI access, off by default, sends the model the values of columns with few different values with the schema, where the engine's provider package declares how to read them.
   A value that repeats can be sent whatever it is, a person's name among them.
   It counts only for a question that may read data, and before the first question the panel says that such values are sent where a question would send them.
@@ -122,7 +123,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Ask from where you are:** a selection, a failed query, a plan, a result or a table goes to the agent with one press, and its query can replace the text you asked about as one undoable edit.
   What is attached is a copy of the text and, with a selection, of the tab around it, the failed query with its error, the query behind the plan or the result, or the table's name, and never the rows.
   Your text is replaced only when you press the button for it, and nothing runs then.
-- **Agent conversations:** History lists yours, and you can read an earlier one or go on with it.
+- **Agent conversations:** the panel goes with the database that is open, and History lists yours and opens an earlier one together with its database.
 - **Explain a plan:** an EXPLAIN plan described in plain language.
 - **Describe the schema:** AI Describe in the database documentation asks the model for a written account of the schema, and the Markdown export includes it.
 - **Unfinished setup:** with `LLM_PROVIDER` set and the key it needs missing, the risk analysis shows that configuration error instead of being left out as it is with no model configured.

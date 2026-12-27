@@ -18,6 +18,7 @@ interface KeptQuestion {
   readonly runId: string;
   readonly question: string;
   readonly attachments: readonly unknown[];
+  readonly containers?: unknown;
   readonly permission: string | null;
   readonly askedAtMs: number;
   readonly lines: Json[];
@@ -73,6 +74,7 @@ export class AgentConversationServer {
       askedAtMs?: number;
       permission?: string;
       attachments?: readonly unknown[];
+      containers?: unknown;
     } = {},
   ): string {
     this.asked += 1;
@@ -90,6 +92,7 @@ export class AgentConversationServer {
       runId,
       question,
       attachments: over.attachments ?? [],
+      ...(over.containers === undefined ? {} : { containers: over.containers }),
       permission: over.permission ?? "read-data",
       askedAtMs: over.askedAtMs ?? 1_000,
       lines: [{ kind: "run-opened", atMs: 1_000, runId, mode: "agent", thread: { threadId: id, steps, text: "" } }],
@@ -138,7 +141,8 @@ export class AgentConversationServer {
     const instead = this.instead.get(`${method} ${path}`);
     if (instead !== undefined) return instead(init);
     if (method === "POST" && path === "/api/agent/runs") return this.take(body as Json);
-    if (path.split("?")[0] === "/api/agent/conversations") return this.list();
+    if (path.split("?")[0] === "/api/agent/conversations")
+      return this.list(new URL(path, "http://studio").searchParams);
     const conversation = /^\/api\/agent\/conversations\/([^/]+)$/.exec(path)?.[1];
     if (conversation !== undefined) return this.tell(decodeURIComponent(conversation));
     const [, runId = "", stream] = /^\/api\/agent\/runs\/([^/]+)(\/stream)?$/.exec(path) ?? [];
@@ -165,6 +169,7 @@ export class AgentConversationServer {
       askedAtMs,
       permission,
       attachments: body.attachments as readonly unknown[] | undefined,
+      containers: body.containers,
     });
     return json({ runId, permission }, 202);
   }
@@ -182,10 +187,16 @@ export class AgentConversationServer {
     return json({ id, connectionId, catalog, permission: turns.at(-1)?.permission ?? null, turns });
   }
 
-  private list(): Response {
-    const conversations = [...this.conversations.values()].map(({ id, connectionId, questions }) => ({
+  private list(asked: URLSearchParams): Response {
+    const [connection, database] = [asked.get("connectionId"), asked.get("catalog") ?? undefined];
+    const wanted = [...this.conversations.values()].filter(
+      ({ connectionId, catalog }) =>
+        connection === null || (connectionId === connection && catalog === database) !== asked.has("others"),
+    );
+    const conversations = wanted.map(({ id, connectionId, catalog, questions }) => ({
       id,
       connectionId,
+      catalog,
       question: questions[0].question,
       questionCount: questions.length,
       updatedAtMs: questions[questions.length - 1].askedAtMs,

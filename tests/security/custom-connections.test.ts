@@ -113,8 +113,12 @@ const PROVIDER_ROUTES = DB_ROUTES.filter(([key]) => !(key in ROUTES_THAT_BUILD_N
 const PROVIDER_ROUTES_OUTSIDE_DB: Record<string, string> = {
   "admin/fleet-health":
     "resolves every item through resolveServedConnection before the factory sees it; the fleet health case below sends it a caller's connection",
+  "agent/containers":
+    "answerContainerLists (src/lib/api/agent-container-lists.ts) lists only on the connection it resolved from the request's connectionId through resolveServedConnection, and refuses a connection supplied inline with 400 before it resolves anything (tests/api/agent/containers.test.ts)",
+  "agent/containers/counts":
+    "answerContainerCounts (src/lib/api/agent-container-lists.ts) counts only on the connection it resolved from the request's connectionId through resolveServedConnection, and refuses a connection supplied inline with 400 before it resolves anything (tests/api/agent/containers.test.ts)",
   "agent/runs":
-    "admits a run's catalog through admitCatalog only on the connection it resolved from the request's connectionId through resolveServedConnection, and refuses a connection supplied inline with 400 before it resolves anything (tests/api/agent/runs.test.ts)",
+    "admits a run's catalog through admitAgentDatabase only on the connection it resolved from the request's connectionId through resolveServedConnection, and refuses a connection supplied inline with 400 before it resolves anything (tests/api/agent/runs.test.ts)",
 };
 
 /**
@@ -122,6 +126,8 @@ const PROVIDER_ROUTES_OUTSIDE_DB: Record<string, string> = {
  * its connection comes from. Paths are relative to src/lib.
  */
 const PROVIDER_MODULES_IN_LIB: Record<string, string> = {
+  "api/agent-database.ts":
+    "admitAgentDatabase admits a catalog on the connection its caller hands it, and its callers, POST /api/agent/runs and the two container routes of the agent (tests/security/kubernetes-access-callers.test.ts), resolved it through resolveServedConnection first",
   "api/editor-provider.ts":
     "its helpers in ROUTE_HELPER_OPENERS build for the connection their caller hands them, and REVIEWED_CALLERS in tests/security/kubernetes-access-callers.test.ts lists every caller of each with where its connection comes from: resolveServedConnection, or MCP's own listing (src/lib/mcp/context.ts): the seeds that opted in and the caller's own stored connections ticked for MCP, which ownConnectionsAvailability keeps off while custom connections are off or the access review is on",
   "api/test-connection.ts":

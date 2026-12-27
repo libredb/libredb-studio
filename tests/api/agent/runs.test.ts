@@ -24,6 +24,7 @@ import { LLMConfigError } from "@/lib/llm/types";
 import { AgentRunStoreError, AgentRunUnavailableError } from "@/lib/agent/run-store";
 import { noAdapterSentence } from "@/lib/agent/posture";
 import { AGENT_PERMISSIONS } from "@/lib/agent/permission";
+import { packSnapshot } from "@/lib/agent/packed-snapshot";
 import type { AgentPermission } from "@/lib/agent/types";
 import { craftedCatalog } from "../../helpers/package-catalog";
 import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
@@ -831,6 +832,35 @@ describe("GET /api/agent/runs/[runId]", () => {
       record: fakeRun({ events: [started, { ...capture, snapshot: { ...snapshot, objects: [], objectCount: 1 } }] }),
       cancellationRequested: false,
     });
+  });
+
+  test("sends a capture with its objects packed as the one that lists them, on this route and on the stream", async () => {
+    const snapshot = {
+      objects: [{ name: "orders", columns: [], indexes: [] }],
+      connectionId: "seed:sales",
+      fingerprint: "ctx_1",
+      capturedAtMs: 2,
+    };
+    const capture = { kind: "context-captured", atMs: 2, fingerprint: "ctx_1", tableCount: 1 };
+    const sent = async (event: Record<string, unknown>) => {
+      runs.set("arun_1", fakeRun({ events: [event] }));
+      const report = await GET(createMockRequest("/api/agent/runs/arun_1"), params("arun_1"));
+      mockStream.mockResolvedValueOnce(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue({ kind: "event", event });
+            controller.close();
+          },
+        }),
+      );
+      const stream = await STREAM(createMockRequest("/api/agent/runs/arun_1/stream"), params("arun_1"));
+      return [await report.text(), await stream.text()];
+    };
+
+    const packed = await sent({ ...capture, packedSnapshot: await packSnapshot(snapshot) });
+
+    expect(packed).toEqual(await sent({ ...capture, snapshot }));
+    for (const text of packed) expect(text).toContain('"objects":[],');
   });
 
   test("another session cannot read the run, and is not told it exists", async () => {

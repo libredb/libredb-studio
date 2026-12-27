@@ -6,18 +6,20 @@
  * question without an end has its ledger read.
  */
 import type { AgentAttachment } from "./attachments";
-import type { AgentHistoryCursor, AgentIndexedQuestion } from "./history";
-import { latestAtMs } from "./history";
+import type { AgentHistoryQuery, AgentIndexedQuestion } from "./history";
+import { conversationDatabase, latestAtMs } from "./history";
 import { lastResultNumber, numberedEvents } from "./result-ids";
 import { answerTextOf } from "./run-answer";
 import { type AgentQuestionStanding, isWorking, stateOfEnding, stateOfRun } from "./run-state";
 import { type AgentRunLedgerView, type AgentRunStore, AgentRunUnavailableError } from "./run-store";
-import type { AgentPermission, AgentRunEvent, AgentRunNote, AgentRunRecord } from "./types";
+import type { AgentChosenContainers, AgentPermission, AgentRunEvent, AgentRunNote, AgentRunRecord } from "./types";
 
 /** One conversation of the list. `state` is that of its last question. */
 export interface AgentConversationItem extends AgentQuestionStanding {
   readonly id: string;
   readonly connectionId: string;
+  /** Its database where the connection reaches a whole server, absent where only an earlier Studio recorded it. */
+  readonly catalog?: string;
   /** The first question, which is the conversation's title. */
   readonly question: string;
   readonly questionCount: number;
@@ -35,6 +37,8 @@ export interface AgentConversationTurn extends AgentQuestionStanding {
   readonly question: string;
   /** What the person attached to it. Empty also where this Studio cannot read the run. */
   readonly attachments: readonly AgentAttachment[];
+  /** The containers the question was limited to. Absent where it was not limited, and where the run cannot be read. */
+  readonly containers?: AgentChosenContainers["containers"];
   /** Null where the question was opened by mode and workflow, or by a Studio whose run this one cannot read. */
   readonly permission: AgentPermission | null;
   readonly askedAtMs: number;
@@ -109,7 +113,7 @@ async function standingOf(
 export async function listConversationStates(
   store: AgentRunStore,
   sessionId: string,
-  options: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
+  options: AgentHistoryQuery,
   nowMs: number,
 ): Promise<AgentConversationPage> {
   const page = await store.listIndexedConversations(sessionId, options);
@@ -125,7 +129,7 @@ export async function listConversationStates(
     if (first === undefined || last === undefined) continue;
     conversations.push({
       id: conversation.threadId,
-      connectionId: first.question.connectionId,
+      ...conversationDatabase(conversation),
       ...last.standing,
       question: first.question.objective,
       questionCount: questions.length,
@@ -163,7 +167,7 @@ export async function readConversation(
     const run = await readRun(store, sessionId, runId);
     if (run.kind === "none") continue;
     if (run.kind === "unavailable") {
-      about ??= { connectionId };
+      about ??= conversationDatabase(indexed);
       turns.push({
         runId,
         question: objective,
@@ -188,6 +192,7 @@ export async function readConversation(
       runId,
       question: record.objective,
       attachments: record.attachments ?? [],
+      ...(record.chosen === undefined ? {} : { containers: record.chosen.containers }),
       permission: record.permission ?? null,
       askedAtMs: record.createdAtMs,
       ...stateOfRun(run.view, nowMs),
@@ -235,9 +240,11 @@ export async function readConversationHead(
     if (run.kind === "read" && isWorking(run.view, nowMs)) workingRunId ??= question.runId;
   }
   if (last === undefined) return null;
+  // Where this Studio can read none of the runs, the index still says what they were asked on.
+  const catalog = about === null ? conversationDatabase(indexed).catalog : about.catalog;
   return {
     connectionId,
-    ...(about?.catalog === undefined ? {} : { catalog: about.catalog }),
+    ...(catalog === undefined ? {} : { catalog }),
     workingRunId,
     last,
   };

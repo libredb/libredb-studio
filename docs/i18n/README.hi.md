@@ -59,7 +59,7 @@ Studio जो कुछ करता है, वह क्षेत्रवा�
 ## जल्दी शुरू करें
 
 ```bash
-docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 http://localhost:3000 खोलें और `admin@libredb.org` के रूप में उस password से sign in करें जो पहली बार चालू होने पर terminal में print होता है।
@@ -74,7 +74,7 @@ Node.js 24 या उससे नए version के साथ, Docker के �
 
 | तरीका | Command |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx (Node.js 24+) | `npx @libredb/studio` |
 | Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |

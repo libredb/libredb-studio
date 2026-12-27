@@ -11,6 +11,7 @@ import {
   ownConnectionsUnavailableSentence,
   ownEngineLimitSentences,
   ownMcpCredentialRequiredSentence,
+  ownMcpAdministratorFileAccessSentence,
   ownMcpFileAccessSentence,
   ownMcpNotOfferedSentence,
   ownMcpTooLargeSentence,
@@ -187,6 +188,10 @@ describe("the MCP sentences of a user's own connections", () => {
     expect(ownMcpFileAccessSentence("Acme")).toBe(
       "Acme opens only with full file access, which Studio grants an admin alone, so your tokens cannot read this connection. Untick Expose to MCP clients in this connection's AI access.",
     );
+  });
+
+  test("where the server's setting denies an administrator, the sentence names it", () => {
+    expect(ownMcpAdministratorFileAccessSentence("Acme")).toContain("LIBREDB_ADMIN_FILE_ACCESS=full");
   });
 });
 

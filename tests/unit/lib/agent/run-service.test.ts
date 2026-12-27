@@ -1239,6 +1239,20 @@ describe("AgentRunService — run history", () => {
     expect(page.nextCursor).toBeNull();
   });
 
+  test("a finished run is indexed with the database it read", async () => {
+    const h = harness();
+    const recorded = spyOn(h.store, "recordHistoryFinish");
+    for (const over of [{ catalog: "sales" }, {}]) {
+      const { runId } = await h.service.start({ ...START_INPUT, ...over });
+      await h.service.markRunning(runId);
+      await h.service.finish(runId, "succeeded");
+    }
+    const [named, unnamed] = recorded.mock.calls.map(([line]) => line);
+    expect(named?.catalog).toBe("sales");
+    expect(unnamed).not.toHaveProperty("catalog");
+    recorded.mockRestore();
+  });
+
   test("a history-index write that fails is logged, not fatal to the finish", async () => {
     const h = harness();
     const { runId } = await h.service.start(START_INPUT);

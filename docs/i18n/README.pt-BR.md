@@ -59,7 +59,7 @@ Tudo o que o Studio faz, área por área, está em [docs/FEATURES.md](../FEATURE
 ## Início rápido
 
 ```bash
-docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 Abra http://localhost:3000 e entre como `admin@libredb.org` com a senha que a primeira execução imprime no terminal.
@@ -74,7 +74,7 @@ Para experimentar sem instalar nada, abra [app.libredb.org](https://app.libredb.
 
 | Canal | Comando |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx (Node.js 24+) | `npx @libredb/studio` |
 | Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |

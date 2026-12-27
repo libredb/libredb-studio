@@ -1165,8 +1165,7 @@ function stripEdit(part: ObjectSourcePart, kindEditable: boolean): ObjectSourceP
 }
 
 // The inventory bounds are `src/lib/db/inventory-bounds.ts`'s, and the two the object routes and their tests read are
-// re-exported here because those routes and the agent's grounding walk have to bound one read the same way. Their sentences are
-// read by the inventory scan (`src/lib/db/inventory-scan.ts`), which reports a bound.
+// re-exported here. Their sentences are read by the inventory scan (`src/lib/db/inventory-scan.ts`), which reports a bound.
 // They were declared in both modules until Task 28a gave them one owner (#789).
 export { INVENTORY_LIMIT, INVENTORY_PAIR_LIMIT } from "@/lib/db/inventory-bounds";
 

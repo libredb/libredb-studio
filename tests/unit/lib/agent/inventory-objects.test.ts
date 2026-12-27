@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { addressableObjects, inventoryGaps, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
+import {
+  addressableObjects,
+  inventoryGaps,
+  holdsEveryName,
+  leavesNamesOut,
+  leftOutCounts,
+  unlistedInventoryReason,
+} from "@/lib/agent/inventory-objects";
 import type { AgentInventory, AgentInventoryKind, AgentInventoryObject } from "@/lib/agent/types";
 
 /**
@@ -215,5 +222,75 @@ describe("inventoryGaps", () => {
         ],
       }),
     ).toStrictEqual({ named: [], notNamed: 0 });
+  });
+});
+
+describe("leftOutCounts", () => {
+  const SCHEMAS = { label: "Schema", labelPlural: "Schemas" };
+  const DATABASES = { label: "Database", labelPlural: "Databases" };
+  const containers = Array.from({ length: 7 }, (_unused, at) => ({
+    container: `Sales.s${at}`,
+    kinds: [{ label: "Table", labelPlural: "Tables", count: 9, held: at === 6 ? 1 : 0 }],
+  }));
+
+  test("past the named ones, those nothing is held of are one number with the unreached, those held in part another", () => {
+    const leftOut = {
+      level: SCHEMAS,
+      containers,
+      notNamed: 4,
+      notNamedInPart: 2,
+      notReached: [
+        { count: 10, ...SCHEMAS },
+        { count: 3, ...DATABASES },
+      ],
+    };
+
+    expect(leftOutCounts(leftOut, 5)).toEqual({
+      whole: [
+        { count: 15, ...SCHEMAS },
+        { count: 3, ...DATABASES },
+      ],
+      inPart: { count: 3, ...SCHEMAS },
+    });
+  });
+
+  test("nothing is counted where every one is named, and where the engine has no containers", () => {
+    expect(leftOutCounts({ level: SCHEMAS, containers }, 7)).toEqual({ whole: [] });
+    expect(leftOutCounts({ level: SCHEMAS, containers: [], notReached: [{ count: 1, ...DATABASES }] }, 5)).toEqual({
+      whole: [{ count: 1, ...DATABASES }],
+    });
+    expect(leftOutCounts({ containers: [{ kinds: [] }] }, 0)).toEqual({ whole: [] });
+  });
+});
+
+describe("holdsEveryName", () => {
+  const whole: AgentInventory = { objects: [object("public.orders", "table")], kinds: [kind("table", "relation")] };
+  const level = { label: "Schema", labelPlural: "Schemas" };
+
+  test("a name can only be missing where a container is named or was not reached, not where columns are", () => {
+    for (const leftOut of [
+      { containers: [], columnsOf: 1 },
+      { endedAfterMs: 10_000, containers: [], columnsOf: 1 },
+    ]) {
+      expect(leavesNamesOut(leftOut)).toBe(false);
+      expect(holdsEveryName({ ...whole, leftOut })).toBe(true);
+    }
+    for (const leftOut of [
+      { containers: [{ kinds: [] }] },
+      { level, containers: [], notReached: [{ count: 1, ...level }] },
+    ]) {
+      expect(leavesNamesOut(leftOut)).toBe(true);
+      expect(holdsEveryName({ ...whole, leftOut })).toBe(false);
+    }
+  });
+
+  test("the older reasons a name can be missing, and the unread indexes that leave none out", () => {
+    expect(holdsEveryName(whole)).toBe(true);
+    expect(holdsEveryName({ ...whole, unreadCatalogParts: [{ part: "indexes", reason: "refused" }] })).toBe(true);
+    expect(holdsEveryName({ ...whole, truncated: { limit: 1, reason: "bound" } })).toBe(false);
+    expect(holdsEveryName({ ...whole, unreadParts: [{ read: "count", reason: "refused" }] })).toBe(false);
+    expect(holdsEveryName({ ...whole, unreadPartsNotNamed: 1 })).toBe(false);
+    expect(holdsEveryName({ ...whole, unreadContainers: { count: 1, ...level, read: ["public"] } })).toBe(false);
+    expect(holdsEveryName({ ...whole, onlyIn: [["public"]] })).toBe(false);
   });
 });

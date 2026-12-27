@@ -249,7 +249,7 @@ Until that release is out, run the `main` tag instead, which every push to `main
 Open exactly `http://localhost:3000` on the machine that runs the container, not the `127.0.0.1` URL in `docker logs`.
 Behind a reverse proxy, set the public `https://` origin instead, such as `-e PASSKEY_ORIGIN=https://studio.example.com`.
 `docker-compose.example.yml` carries the same setting as a commented block.
-A first run without `STORAGE_PROVIDER` uses local storage, where the settings page says passkeys need `sqlite` or `postgres`.
+The image without `STORAGE_PROVIDER` uses local storage, where the settings page says passkeys need `sqlite` or `postgres`.
 
 ---
 

@@ -59,7 +59,7 @@ Semua yang dilakukan Studio, area demi area, ada di [docs/FEATURES.md](../FEATUR
 ## Mulai Cepat
 
 ```bash
-docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 Buka http://localhost:3000 dan login sebagai `admin@libredb.org` dengan kata sandi yang dicetak di terminal saat pertama kali dijalankan.
@@ -74,7 +74,7 @@ Untuk mencobanya tanpa menginstal apa pun, buka [app.libredb.org](https://app.li
 
 | Kanal | Perintah |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx (Node.js 24+) | `npx @libredb/studio` |
 | Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |

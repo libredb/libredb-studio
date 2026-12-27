@@ -2,7 +2,7 @@
  * Unit tests for where the .deb/.rpm/AUR wrapper keeps Studio's state: the storage database, and the agent's run
  * history beside it. The server's own default for the history, `.workflow-data`, would resolve inside the payload,
  * which the packages install read-only, and the agent would stay off. Exercises the real wrapper as a subprocess
- * against a stub "node" that only echoes the two variables - no real server starts.
+ * against a stub "node" that only echoes the variables - no real server starts.
  */
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -17,7 +17,7 @@ const CANNOT_RUN = missingPosixShell("sh") ?? MISSING_POSIX_FILE_MODES;
 const REPO_ROOT = join(import.meta.dir, "../..");
 const STUB_NODE_SCRIPT =
   '#!/bin/sh\necho "STORAGE_SQLITE_PATH=$STORAGE_SQLITE_PATH"\n' +
-  'echo "WORKFLOW_LOCAL_DATA_DIR=$WORKFLOW_LOCAL_DATA_DIR"\n';
+  'echo "WORKFLOW_LOCAL_DATA_DIR=$WORKFLOW_LOCAL_DATA_DIR"\necho "STORAGE_PROVIDER=$STORAGE_PROVIDER"\necho "LIBREDB_ADMIN_FILE_ACCESS=$LIBREDB_ADMIN_FILE_ACCESS"\n';
 
 describeIf(CANNOT_RUN, "packaging/linux/libredb-studio data dir", () => {
   const fixtureRoots: string[] = [];
@@ -39,6 +39,9 @@ describeIf(CANNOT_RUN, "packaging/linux/libredb-studio data dir", () => {
         LIBREDB_STUDIO_HOME: join(home, "payload"),
         HOME: home,
         XDG_STATE_HOME: "",
+        STORAGE_PROVIDER: "",
+        LIBREDB_ADMIN_FILE_ACCESS: "",
+        INVOCATION_ID: "",
         STORAGE_SQLITE_PATH: "",
         WORKFLOW_LOCAL_DATA_DIR: "",
         ...env,
@@ -54,7 +57,31 @@ describeIf(CANNOT_RUN, "packaging/linux/libredb-studio data dir", () => {
     const { output, home } = runWrapper();
     const state = join(home, ".local/state/libredb-studio");
     expect(output).toBe(
-      `STORAGE_SQLITE_PATH=${join(state, "libredb-storage.db")}\nWORKFLOW_LOCAL_DATA_DIR=${join(state, "workflow-data")}\n`,
+      `STORAGE_SQLITE_PATH=${join(state, "libredb-storage.db")}\nWORKFLOW_LOCAL_DATA_DIR=${join(state, "workflow-data")}\nSTORAGE_PROVIDER=sqlite\nLIBREDB_ADMIN_FILE_ACCESS=full\n`,
+    );
+  });
+
+  test("keeps the storage the operator chose", () => {
+    for (const provider of ["local", "postgres"]) {
+      expect(runWrapper({ STORAGE_PROVIDER: provider }).output).toContain(`STORAGE_PROVIDER=${provider}\n`);
+    }
+  });
+
+  test("keeps the file access the operator or the systemd unit chose, and the unit chooses the server's default", () => {
+    const unit = readFileSync(join(REPO_ROOT, "packaging/linux/libredb-studio.service"), "utf8");
+    expect(unit).toMatch(/^Environment=LIBREDB_ADMIN_FILE_ACCESS=database$/m);
+    // The operator's file is read after it, so a value there wins.
+    expect(unit.indexOf("LIBREDB_ADMIN_FILE_ACCESS")).toBeLessThan(unit.indexOf("\nEnvironmentFile="));
+    expect(runWrapper({ LIBREDB_ADMIN_FILE_ACCESS: "database" }).output).toContain(
+      "LIBREDB_ADMIN_FILE_ACCESS=database\n",
+    );
+  });
+
+  test("adds no file access under systemd, where an unset or empty value is the server's default", () => {
+    const INVOCATION_ID = "e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2";
+    expect(runWrapper({ INVOCATION_ID }).output).toEndWith("LIBREDB_ADMIN_FILE_ACCESS=\n");
+    expect(runWrapper({ INVOCATION_ID, LIBREDB_ADMIN_FILE_ACCESS: "full" }).output).toEndWith(
+      "LIBREDB_ADMIN_FILE_ACCESS=full\n",
     );
   });
 

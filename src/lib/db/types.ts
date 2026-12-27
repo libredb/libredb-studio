@@ -2254,7 +2254,7 @@ export interface DatabaseProvider {
    * such a provider lists no container, and a reader of that empty answer could not tell "holds nothing" from
    * "was asked nothing". The tree's top-level `containers` listing answers its reason
    * as the containers answer's `needsConfiguration`, which the
-   * agent's grounding walk reads first (`walkObjectInventory` in `src/lib/agent/tools.ts`), marking every kind
+   * agent's grounding walk reads first (`walkObjectInventory` in `src/lib/agent/inventory-walk.ts`), marking every kind
    * unavailable with this sentence and saying nothing was listed, instead of "reported no tables". The sentence
    * completes "could be listed:", so it is written in lower case and with no stop.
    */
@@ -2636,6 +2636,13 @@ export interface ProviderExecutionContext {
    */
   allowExternalFileAccess?: boolean;
   /**
+   * True for an administrator whose file access the server's setting alone denies (`LIBREDB_ADMIN_FILE_ACCESS`), on a
+   * connection no other role can use. Read only by the open check's file access step (`fileAccessRefusal` in
+   * ./open-check): an engine reviewed to refuse a denied handle still opens for this caller where its package confines
+   * one, and the package is handed the denied posture. Absent, a denied caller is any other.
+   */
+  confinedAdministrator?: true;
+  /**
    * The user this provider is opened for (docs/GOVERNANCE.md#per-user-providers): in Studio, the identity provider
    * subject of the session, which `editorExecutionContext` sets under governance only.
    *
@@ -2667,7 +2674,7 @@ export interface ProviderExecutionContext {
  */
 export type EditorExecutionContext = Pick<
   ProviderExecutionContext,
-  "allowExternalFileAccess" | "owner" | "ownerPoolMax"
+  "allowExternalFileAccess" | "confinedAdministrator" | "owner" | "ownerPoolMax"
 >;
 
 /**

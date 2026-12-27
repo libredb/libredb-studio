@@ -101,6 +101,7 @@ export async function providerCacheKey(
   connection: EngineConnection & WithTunnelFarEnd & WithLiteralSeedFile & WithOperatorSeed,
   allowExternalFileAccess?: boolean,
   owner?: string,
+  confinedAdministrator?: boolean,
 ): Promise<string> {
   // Read before either digest, so a type naming no engine is refused by name before anything is framed.
   const { grants, connection: tables } = servedEngineRecord(connection.type);
@@ -109,6 +110,7 @@ export async function providerCacheKey(
     declaredKeyFields: tables.cacheKeyFields,
     fingerprintFields: tables.fingerprintFields,
     allowExternalFileAccess,
+    confinedAdministrator,
     owner: providerOwner(connection, owner),
   });
 }
@@ -132,6 +134,8 @@ export interface KeyFrame {
    */
   readonly fingerprintFields: readonly string[];
   readonly allowExternalFileAccess?: boolean;
+  /** Whether that posture is an administrator's whom the server's setting alone denies (`confinedAdministrator`). */
+  readonly confinedAdministrator?: boolean;
   /** The owner the key frames, already decided for the engine (`providerOwner`), or undefined for a shared one. */
   readonly owner?: string;
 }
@@ -147,7 +151,14 @@ export async function frameCacheKey(
   connection: EngineConnection & WithTunnelFarEnd & WithLiteralSeedFile & WithOperatorSeed,
   frame: KeyFrame,
 ): Promise<string> {
-  const { readsPosture, declaredKeyFields, fingerprintFields, allowExternalFileAccess, owner: keyedOwner } = frame;
+  const {
+    readsPosture,
+    declaredKeyFields,
+    fingerprintFields,
+    allowExternalFileAccess,
+    confinedAdministrator,
+    owner: keyedOwner,
+  } = frame;
   const [server, credentials] = await Promise.all([
     connectionFingerprint(connection, fingerprintFields),
     credentialDigest(connection, declaredKeyFields),
@@ -162,6 +173,9 @@ export async function frameCacheKey(
   // engine is read from its record's `readsFileAccessPosture` grant, not a `connection.type` branch (`tests/unit/lib/no-engine-branches.test.ts`).
   if (readsPosture && allowExternalFileAccess === false) {
     parts.push(`${connection.type}-deny-file-access`);
+    // An administrator's session stays apart from another role's, as the full reach kept it: an engine may open for the
+    // first alone, and neither reads the other's session state or closes its handle.
+    if (confinedAdministrator === true) parts.push("confined-administrator");
   }
   // Last, and only when there is one: without an owner the key is byte-identical to before owners existed.
   if (keyedOwner !== undefined) parts.push(`owner:${keyedOwner}`);

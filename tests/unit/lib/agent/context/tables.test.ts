@@ -36,6 +36,13 @@ describe("how a table is called", () => {
     expect(tableNames(inventory).home).toBe("shop.sales");
   });
 
+  test("whole where the question covers one container only, because the session can be in another one", () => {
+    const inventory = { objects: [table("erp.invoice")], onlyIn: [["erp"]] };
+    expect(shown(inventory)).toEqual(["erp.invoice"]);
+    expect(tableNames(inventory).home).toBeUndefined();
+    expect(tableNames({ ...inventory, defaultContainer: ["erp"] }).home).toBe("erp");
+  });
+
   test("no container is named where the engine has none, or where nothing sits in the session's own", () => {
     expect(tableNames({ objects: [table(["orders"])], defaultContainer: [] }).home).toBeUndefined();
     expect(tableNames({ objects: [table("sales.orders")], defaultContainer: ["public"] }).home).toBeUndefined();

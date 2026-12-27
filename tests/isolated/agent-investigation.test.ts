@@ -25,12 +25,14 @@ import {
 import { type AgentModel, createAgentModel, PLAN_NO_REASONING_EFFORT } from "@/lib/agent/model-adapter";
 import { modelWindowAnswer, windowForQuestion } from "@/lib/agent/model-window";
 import * as providerRegistry from "@/lib/agent/provider-registry";
+import { packSnapshot } from "@/lib/agent/packed-snapshot";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService, AgentRunServiceError } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
 import { ModelWindowTooSmallError } from "@/lib/agent/window-errors";
 import { AGENT_TOOL_DEFINITIONS, type AgentToolContext, groundsUnderExecutionProfile } from "@/lib/agent/tools";
 import type {
+  AgentChosenContainers,
   AgentContextSnapshot,
   AgentRunActor,
   AgentRunEvent,
@@ -41,6 +43,7 @@ import type {
 } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import { ExecutionProfileError, QueryError, StudioProfileRefusal } from "@/lib/db/errors";
+import { CATALOG_READ_MAX_ROWS } from "@/lib/db/inventory-bounds";
 import { providerError } from "@libredb/provider-sdk/errors";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
@@ -48,6 +51,7 @@ import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
 import type { DatabaseProvider, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
+import { listedCapture } from "../helpers/captured-inventory";
 import { KEY_PATTERN_LABELS, SEARCH_INDEX_LABELS, TABLE_LABELS } from "../fixtures/provider-labels";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -273,6 +277,10 @@ interface BootOptions {
    * (`providerError("query", ...)`) with `REFUSED_LISTING` as its sentence; every other kind is listed (#3377).
    */
   readonly refusesListingOf?: string;
+  /** Kinds the provider double counts beside its tables, and how many of each. */
+  readonly alsoCounts?: Readonly<Record<string, number>>;
+  /** How long the provider double takes to describe its tables. A run ends only once every read it sent has answered. */
+  readonly describesAfterMs?: number;
 }
 
 /** The sentence the provider double refuses `BootOptions.refusesListingOf`'s listing with. */
@@ -295,7 +303,10 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
     getCapabilities: () => OBJECT_CAPABILITIES,
     queryReadOnly,
     listContainers: async () => [],
-    countObjects: async () => ({ table: { count: (await describes()).length } }),
+    countObjects: async () => ({
+      table: { count: (await describes()).length },
+      ...Object.fromEntries(Object.entries(options.alsoCounts ?? {}).map(([kind, count]) => [kind, { count }])),
+    }),
     listObjects: async (_container: readonly string[], kind: string) => {
       if (kind === options.refusesListingOf) throw providerError("query", { message: REFUSED_LISTING });
       // Every object the fixture describes is a table, so a kind a case declares beside it holds none.
@@ -303,14 +314,17 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
       return (await describes()).map((object) => ({ path: [object.name], name: object.name, kind: "table" }));
     },
     describeObject: async (path: readonly string[]) => ({ path, columns: [], indexes: [], foreignKeys: [] }),
-    describeObjects: async () => ({
-      details: (await describes()).map((object) => ({
-        path: [object.name],
-        columns: object.columns,
-        indexes: object.indexes,
-        foreignKeys: object.foreignKeys ?? [],
-      })),
-    }),
+    describeObjects: async () => {
+      if (options.describesAfterMs !== undefined) await Bun.sleep(options.describesAfterMs);
+      return {
+        details: (await describes()).map((object) => ({
+          path: [object.name],
+          columns: object.columns,
+          indexes: object.indexes,
+          foreignKeys: object.foreignKeys ?? [],
+        })),
+      };
+    },
   } as unknown as DatabaseProvider;
   // The provider carries the type of the connection it is acquired for, as a real one does: a case that runs on a
   // legacy engine hands the run a connection of that engine.
@@ -1667,8 +1681,7 @@ describe("planning mode runs no statement of the user's", () => {
           const { said, events } = await planOn({ refusesListingOf: "function" });
 
           expectToldOfTheUnreadPart(said);
-          const capture = events.find((event) => event.kind === "context-captured");
-          expect(capture?.kind === "context-captured" ? capture.snapshot?.unreadParts : undefined).toStrictEqual([
+          expect((await listedCapture(events))?.snapshot?.unreadParts).toStrictEqual([
             { read: "list", kind: "function", reason: REFUSED_LISTING },
           ]);
         });
@@ -1693,6 +1706,65 @@ describe("planning mode runs no statement of the user's", () => {
           });
         });
 
+        /** One more than there is room for beside the two tables, and no more than a whole inventory holds. */
+        const LEFT_OUT = { alsoCounts: { function: 9_999 } };
+        const LEFT_OUT_PREFACE =
+          "This inventory does not hold the whole database: its first note says what is missing. You were not given that part, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part it needs.";
+        const LEFT_OUT_NOTE =
+          "This inventory does not hold the whole database. Not in it: the 9,999 Function Libraries.";
+
+        test("a plan run is told in the server's voice that a part was left out, and the first note names it", async () => {
+          for (const workflow of [undefined, "operations"] as const) {
+            forgetHeldSnapshots();
+            // oxlint-disable-next-line no-await-in-loop -- one run at a time: the hold is shared.
+            const { said } = await planOn(LEFT_OUT, workflow);
+
+            expect(saidOutsideTheFence(said, LEFT_OUT_PREFACE)).toBe(true);
+            expect(saidOnlyInsideTheFence(said, LEFT_OUT_NOTE)).toBe(true);
+            expect(said.some((message) => message.includes("This inventory is partial"))).toBe(false);
+          }
+        });
+
+        test("a run on a held inventory that left a part out is told the same, and its reuse entry records it", async () => {
+          await planOn(LEFT_OUT);
+          const { said, events } = await planOn({});
+
+          expect(said.some((message) => message.includes("by an earlier run on this connection"))).toBe(true);
+          expect(saidOutsideTheFence(said, LEFT_OUT_PREFACE)).toBe(true);
+          const reused = events.find((event) => event.kind === "context-reused");
+          expect(reused?.kind === "context-reused" ? reused.leftOut : undefined).toStrictEqual({
+            containers: [
+              {
+                kinds: [
+                  { label: "Table", labelPlural: "Tables", count: 2, held: 2 },
+                  { label: "Function Library", labelPlural: "Function Libraries", count: 9_999, held: 0 },
+                ],
+              },
+            ],
+          });
+        });
+
+        test("a reading its time cut short is recorded with its run and not held, so the next plan run reads again", async () => {
+          const short = await planOn({
+            alsoCounts: { function: 0 },
+            describesAfterMs: 500,
+            spentMs: AGENT_WORKFLOW_BUDGETS.investigation.runDeadlineMs - 400,
+          });
+          const captured = await listedCapture(short.events);
+          expect(captured?.snapshot?.leftOut).toMatchObject({ containers: [], columnsOf: 2 });
+          expect(captured?.snapshot?.leftOut?.endedAfterMs).toBeDefined();
+          // Every name is there, so no object is said to be missing.
+          expect(short.said.some((message) => message.includes("The columns of 2 of its tables were not read"))).toBe(
+            true,
+          );
+          expect(short.said.some((message) => message.includes(LEFT_OUT_PREFACE))).toBe(false);
+
+          const { said, events } = await planOn({});
+          expect(events.some((event) => event.kind === "context-reused")).toBe(false);
+          expect((await listedCapture(events))?.snapshot?.leftOut).toBeUndefined();
+          expect(said.some((message) => message.includes("were not read"))).toBe(false);
+        });
+
         test("a plan run with a whole inventory is told neither, and a reuse of it records no unread part", async () => {
           const first = await planOn({});
           const { said, events } = await planOn({});
@@ -1700,10 +1772,11 @@ describe("planning mode runs no statement of the user's", () => {
           for (const run of [first.said, said]) {
             expect(run.some((message) => message.includes("This inventory is partial"))).toBe(false);
             expect(run.some((message) => message.includes("were not read"))).toBe(false);
+            expect(run.some((message) => message.includes("does not hold the whole database"))).toBe(false);
           }
           const reused = events.find((event) => event.kind === "context-reused");
           expect(reused).toBeDefined();
-          expect(reused !== undefined && "unread" in reused).toBe(false);
+          expect(reused !== undefined && ("unread" in reused || "leftOut" in reused)).toBe(false);
         });
       });
 
@@ -5847,6 +5920,11 @@ describe("the run reads its schema context through the catalog tool", () => {
       resources: b.resources,
     });
 
+    // Its record holds the inventory packed, and not the list a release up to 2.7.0 wrote.
+    const entry = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "context-captured");
+    expect(entry).not.toHaveProperty("snapshot");
+    expect(entry?.packedSnapshot?.objects.count).toBe(entry?.tableCount ?? 0);
+
     // Server-composed, every one of them: nothing here takes a statement from a
     // model, and each went through the package's read-only statement session, as any tool call does, with no
     // provider acquired.
@@ -5923,6 +6001,56 @@ describe("the run reads its schema context through the catalog tool", () => {
     const refused = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "context-unavailable");
     expect(refused?.reasonCode).toBe("CATALOG_READ_REFUSED");
     expect(refused?.charged?.statements).toBe(1);
+    expect(refused).not.toHaveProperty("tooLarge");
+  });
+
+  test("a capture that was refused for its size records that it was", async () => {
+    const rows = Array.from({ length: CATALOG_READ_MAX_ROWS + 1 }, () => ({ id: 1 }));
+    const b = boot(freshDataDir(), {
+      answer: async (sql: string) =>
+        sql.includes("information_schema.columns") ? queryResult({ rows, rowCount: rows.length }) : queryResult(),
+    });
+    const run = await startRun(b);
+    const script = scriptedModel(answersProse("understood"), answersProse("understood"));
+
+    await runInvestigation(run.runId, {
+      service: b.service,
+      model: await modelOver(script.fetch),
+      resources: b.resources,
+    });
+
+    const refused = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "context-unavailable");
+    expect(refused).toMatchObject({ reasonCode: "CATALOG_READ_REFUSED", tooLarge: true });
+  });
+
+  test("a limited question whose capture was refused is told what it covers, and no other question is", async () => {
+    const first = async (chosen?: AgentChosenContainers): Promise<string> => {
+      const b = boot(freshDataDir(), {
+        answer: async (sql: string) => {
+          if (sql.includes("information_schema.columns")) throw new QueryError("permission denied for schema public");
+          return queryResult();
+        },
+      });
+      const run = await b.service.start({
+        mode: "agent",
+        actor: ACTOR,
+        connectionId: "conn_1",
+        objective: OBJECTIVE,
+        ...(chosen === undefined ? {} : { chosen }),
+      });
+      const script = scriptedModel(answersProse("understood"), answersProse("understood"));
+      await runInvestigation(run.runId, {
+        service: b.service,
+        model: await modelOver(script.fetch),
+        resources: b.resources,
+      });
+      return promptText(script.turns[0]!);
+    };
+
+    expect(await first({ containers: [["erp"], ["ods"]], others: [["public"]] })).toContain(
+      "\nThe person limited this question to erp and ods. A query that reads another part is not sent. Write every table name in full. The other parts were not read. If you do not find the answer, say that you looked only in this part and that another one can hold it.",
+    );
+    expect(await first()).not.toContain("limited this question");
   });
 
   test("the packed inventory reaches the model fenced, carrying the fingerprint a claim can cite", async () => {
@@ -6088,7 +6216,7 @@ describe("the run reads its schema context through the catalog tool", () => {
         resources: b.resources,
       });
 
-      const captured = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "context-captured");
+      const captured = await listedCapture(await eventsOf(b.store, run.runId));
       expect(captured?.snapshot?.unreadCatalogParts?.map(({ part }) => part)).toEqual(["indexes"]);
       expect(script.turns[0]?.transcript).toContain("The indexes of this database were not read: ");
       // A Plan run's preface says it too, and never that a table may be missing: every one was read.
@@ -7762,6 +7890,8 @@ describe("the schema block and the two tools over the captured inventory (#3885)
       readonly window?: number;
       readonly earlier?: readonly AgentRunEvent[];
       readonly snapshot?: AgentContextSnapshot;
+      /** What the capture's entry holds in place of the listed inventory. */
+      readonly recorded?: Partial<Extract<AgentRunEvent, { kind: "context-captured" }>>;
       readonly password?: string;
       readonly objective?: string;
       readonly thread?: AgentThreadContext;
@@ -7784,7 +7914,8 @@ describe("the schema block and the two tools over the captured inventory (#3885)
       atMs: 1,
       fingerprint: snapshot.fingerprint,
       tableCount: snapshot.objects.length,
-      snapshot,
+      // As a release up to 2.7.0 recorded it, unless the case records what a later one does.
+      ...(options.recorded ?? { snapshot }),
     };
     for (const event of [captured, ...(options.earlier ?? [])]) await first.store.appendEvent(run.runId, event);
     return async (...turns: readonly ScriptedTurn[]) => {
@@ -7819,6 +7950,38 @@ describe("the schema block and the two tools over the captured inventory (#3885)
   const toolsOf = (turn: Turn | undefined): readonly string[] =>
     ((turn?.body.tools ?? []) as { function: { name: string } }[]).map((entry) => entry.function.name);
   const done = [answersProse("Done."), answersProse("Done."), answersProse("Done.")];
+
+  /** Every message of every request of a drive, which is all the model was sent. */
+  const sentBy = (script: { readonly turns: readonly Turn[] }) => script.turns.map((turn) => turn.body);
+
+  test("a run is continued from its packed inventory without a read, and sent what a listed one sends, to the byte", async () => {
+    for (const mode of ["agent", "planning"] as const) {
+      const listed = await (await recordedRun({ mode }))(...done);
+      const packed = await (
+        await recordedRun({ mode, recorded: { packedSnapshot: await packSnapshot(SNAPSHOT) } })
+      )(...done);
+
+      expect(packed.b.queryReadOnly.mock.calls).toEqual(listed.b.queryReadOnly.mock.calls);
+      expect(packed.events.filter((event) => event.kind === "context-captured")).toHaveLength(1);
+      expect(JSON.stringify(sentBy(packed.script))).toBe(JSON.stringify(sentBy(listed.script)));
+      expect(blockOf(packed.script.turns[0])).toContain("1,173 tables. ");
+    }
+  });
+
+  test("a run whose packed inventory cannot be trusted reads the schema again", async () => {
+    const packed = await packSnapshot(SNAPSHOT);
+    const { count, deflated } = packed.objects;
+    for (const recorded of [
+      { tableCount: count - 1, packedSnapshot: packed },
+      { fingerprint: "ctx_another", packedSnapshot: packed },
+      { packedSnapshot: { ...packed, objects: { count, deflated: deflated.slice(0, 1_000) } } },
+    ]) {
+      const { b, events } = await (await recordedRun({ recorded }))(...done);
+
+      expect(b.queryReadOnly).toHaveBeenCalledTimes(CONTEXT_READS);
+      expect(events.filter((event) => event.kind === "context-captured")).toHaveLength(2);
+    }
+  });
 
   test("a ledger of release 2.5.0 is continued from its own inventory, and its old catalog read is restated", async () => {
     const drive = await recordedRun({

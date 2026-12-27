@@ -751,6 +751,11 @@ export interface AgentInventoryObject {
    * the walk derives this from them and copies none of them (E13).
    */
   readonly partlyReadable?: true;
+  /**
+   * Its kind may have columns and no description of it was kept, so the empty `columns`, `indexes` and `foreignKeys`
+   * say nothing about it. Absent on an object that was described and has none.
+   */
+  readonly columnsUnread?: true;
 }
 
 /**
@@ -800,12 +805,68 @@ export interface AgentUnreadPartRead {
   readonly read: "containers" | "count" | "list" | "describeMany";
   /** The declared kind id the read was of: `list` and `describeMany` only. */
   readonly kind?: string;
+  /** How many objects of the folder were described before its description failed. Absent where none was. */
+  readonly described?: number;
   /**
    * Studio's answer of the failure: the package's sentence through core's scrub where the engine's record grants it
    * its own words, and Studio's sentence naming the code where it does not; on one line and cut as
    * `AgentUnlistedParent.reason` is.
    */
   readonly reason: string;
+}
+
+/** One kind of a container a walk left something out of (`AgentLeftOutContainer`), by its declared words. */
+export interface AgentLeftOutKind {
+  /** "Table" and "Tables". */
+  readonly label: string;
+  readonly labelPlural: string;
+  /** How many the container has. Absent where the engine gave no count and the walk did not get to list them. */
+  readonly count?: number;
+  /** The count is a floor, because the provider counted from a bounded read. */
+  readonly atLeast?: true;
+  /** How many of them the inventory holds: none, a part, or all of a kind that stands beside one that was left out. */
+  readonly held: number;
+}
+
+/** A container a walk reached and did not read whole, with every kind it holds. */
+export interface AgentLeftOutContainer {
+  /** Its dotted path. Absent where the engine has no container level. */
+  readonly container?: string;
+  readonly kinds: readonly AgentLeftOutKind[];
+}
+
+/** Containers of one level a walk only counted, by the level's own words: "Schema" and "Schemas". */
+export interface AgentLeftOutCount {
+  readonly count: number;
+  readonly label: string;
+  readonly labelPlural: string;
+}
+
+/**
+ * What a walk left out because an inventory holds no more (`src/lib/db/inventory-bounds.ts`) or because its time ended.
+ * Names, numbers and declared words only, never a sentence of a provider.
+ */
+export interface AgentInventoryLeftOut {
+  /** The time the walk was granted, present where it ended before the walk did. */
+  readonly endedAfterMs?: number;
+  /** The words of the containers' level. Absent where the engine has none, and `containers` then holds one at most. */
+  readonly level?: { readonly label: string; readonly labelPlural: string };
+  /**
+   * The first `AGENT_LEFT_OUT_NAMED_MAX` containers that were reached and whose names are not all in the inventory:
+   * those that miss relations, then those that miss only other kinds, each group in reading order.
+   */
+  readonly containers: readonly AgentLeftOutContainer[];
+  /** How many more of them there are of which the inventory holds nothing. */
+  readonly notNamed?: number;
+  /** How many more of them there are of which it holds a part. */
+  readonly notNamedInPart?: number;
+  /** The containers the walk never came to, by level: those it did not count and those whose children it did not list. */
+  readonly notReached?: readonly AgentLeftOutCount[];
+  /**
+   * How many objects of the inventory stand by name only (`AgentInventoryObject.columnsUnread`) because the bound or the
+   * time left no room for their columns. Those of a failed description are an unread part and not counted here.
+   */
+  readonly columnsOf?: number;
 }
 
 /**
@@ -905,12 +966,9 @@ export type AgentColumnValuesUnread = "READ_REFUSED" | "RESULT_UNAVAILABLE" | "P
 /**
  * The inventory itself: what was read, what the kinds MEAN, and whether it is all of it.
  *
- * `truncated` is the field that stops an absence being read as an absence in the database.
- * The bulk inventory route bounds both the number of listings it issues and the number of
- * objects it returns, and a saturated slice handed over as a complete inventory makes its
- * reader treat a missing table as one that does not exist. It carries the same shape the
- * route reports (`src/lib/api/object-route.ts`), so there is one incompleteness shape in
- * the product rather than two.
+ * `leftOut`, `truncated` and the unread fields stop an absence being read as an absence in the
+ * database: a part of a schema handed over as the whole makes its reader treat a missing table
+ * as one that does not exist.
  */
 export interface AgentInventory {
   readonly objects: readonly AgentInventoryObject[];
@@ -923,12 +981,22 @@ export interface AgentInventory {
    * such an entry rather than trusting it, and it must be able to parse it to decide that.
    */
   readonly kinds?: readonly AgentInventoryKind[];
-  /** Present only where a bound actually bit. Absent is a claim of completeness. */
+  /**
+   * The first bound a provider package reported on a description of its own. A record of a release up to 2.7.0 also
+   * says here where the walk itself stopped, which is `leftOut` now.
+   */
   readonly truncated?: { readonly limit: number; readonly reason: string };
+  /** What the walk left out. Absent where it read everything it was to read. */
+  readonly leftOut?: AgentInventoryLeftOut;
+  /**
+   * The chosen containers the reading was limited to (`AgentChosenContainers.containers`). Then a name it does not hold
+   * may exist in another one. Absent where the reading was of everything.
+   */
+  readonly onlyIn?: readonly (readonly string[])[];
   /**
    * The containers a scoped walk did not read (`ProviderCapabilities.agentWalkScope`), counted and named by the
    * deepest container level's own words, beside the dotted paths of the ones it did read: a read that lists no
-   * object names no container through its entries. Absent means every container was read.
+   * object names no container through its entries. Absent means the scope left no container out.
    */
   readonly unreadContainers?: {
     readonly count: number;
@@ -937,7 +1005,7 @@ export interface AgentInventory {
     readonly read: readonly string[];
     /**
      * Each parent the walk could not list and that the scope reads nothing below, in walk order, the first
-     * `UNLISTED_PARENTS_NAMED_MAX` (tools.ts) it met. Its children were never listed, so none of them is in `count`,
+     * `UNLISTED_PARENTS_NAMED_MAX` (inventory-walk.ts) it met. Its children were never listed, so none of them is in `count`,
      * which is 0 where they are all the walk left out. Absent where every listing answered.
      */
     readonly unlistedParents?: readonly AgentUnlistedParent[];
@@ -949,7 +1017,7 @@ export interface AgentInventory {
   };
   /**
    * The reads of the walk its provider package refused or failed, in walk order, the first `UNREAD_PARTS_NAMED_MAX`
-   * (tools.ts) it met: what each would have answered is not among the objects, and that absence is no absence in the
+   * (inventory-walk.ts) it met: what each would have answered is not among the objects, and that absence is no absence in the
    * database. Absent where every read answered.
    */
   readonly unreadParts?: readonly AgentUnreadPart[];
@@ -1007,6 +1075,19 @@ export interface AgentContextSnapshot extends AgentInventory {
    */
   readonly readVia?: "composed-catalog" | "provider-inventory";
 }
+
+/** The objects of an inventory in one text: a JSON line for each, deflated without a header, in base64. */
+export interface AgentPackedObjects {
+  readonly count: number;
+  readonly deflated: string;
+}
+
+/**
+ * A snapshot as a run's record and the process hold keep it: everything about the reading as it is, and its objects
+ * packed, because a schema of 5,000 wide tables is over 30 MB as JSON and every step of a run reads its record again
+ * (`packed-snapshot.ts`).
+ */
+export type AgentPackedSnapshot = Omit<AgentContextSnapshot, "objects"> & { readonly objects: AgentPackedObjects };
 
 /**
  * Why a curated reading that sends no statement was refused. Each is decided INSIDE
@@ -1079,15 +1160,9 @@ export type AgentToolRefusal =
        * Whether this server ANSWERED the failure — and therefore whether it consumed one of the
        * three repair attempts. `true` means it did not.
        *
-       * Here because the answer is not derivable by a reader of the ledger, and the gauge it
-       * explains is on screen. Whether the inventory that answers a `no such column` is in hand is
-       * decided by `heldSnapshots`, a process-wide map of sixteen with insertion-order eviction: a
-       * burst of traffic on other connections can evict this connection's reading between one
-       * statement and the next. So two runs with the same objective, the same connection and the
-       * same failing statement can spend a different number of attempts, and nothing the run can
-       * observe says why. A `used / 3` sitting still through three failures, or moving through
-       * three that look identical to the previous run's, is otherwise inferable only from cache
-       * pressure nobody records.
+       * Here because the gauge it explains is on screen, and a reader of the ledger could only
+       * derive it by unpacking the run's inventory and looking the column up again. A `used / 3`
+       * sitting still through three failures is otherwise unexplained.
        *
        * Optional, like `elapsedMs` and for the same reason: every refusal written before this
        * field existed carries none, and absent means unrecorded rather than `false`.
@@ -1381,8 +1456,16 @@ export type AgentRunEvent =
        * warns about drift. The reuse path therefore RE-DERIVES both from `snapshot`
        * and refuses the entry if either disagrees, so the duplication is a checked
        * invariant instead of a second source of truth.
+       *
+       * Releases up to 2.7.0 wrote it and it is still read. A later release writes `packedSnapshot` in its place.
        */
       readonly snapshot?: AgentContextSnapshot;
+      /**
+       * The same inventory with its objects packed, written by every release after 2.7.0. A field of its own, so that a
+       * release up to 2.7.0 finds an entry without `snapshot`, which it already reads as "read the schema again",
+       * instead of a `snapshot` whose objects are no list.
+       */
+      readonly packedSnapshot?: AgentPackedSnapshot;
       /**
        * What this engine called the rows of that inventory when they were READ
        * (#414). Two plain strings, so the entry stays as inert as everything else
@@ -1473,6 +1556,10 @@ export type AgentRunEvent =
        * part.
        */
       readonly unread?: AgentInventoryGaps;
+      /** What that reading left out (`AgentInventory.leftOut`), for the same reason. */
+      readonly leftOut?: AgentInventoryLeftOut;
+      /** What that reading was limited to (`AgentInventory.onlyIn`), for the same reason. */
+      readonly onlyIn?: AgentInventory["onlyIn"];
       /**
        * What this engine calls the rows of that inventory, from the same source the
        * capture entry takes it from (#414) and optional for the same reason.
@@ -1522,6 +1609,11 @@ export type AgentRunEvent =
       readonly detail: string;
       /** Present only when the row budget is what refused it. */
       readonly rowBudget?: AgentContextRowBudget;
+      /**
+       * The reading was refused for its size, in rows or in bytes, so a question about a smaller part can be read. Absent
+       * on every other refusal, and on one that an earlier release recorded.
+       */
+      readonly tooLarge?: true;
       /**
        * The execution profile's own deny code, present only when the profile is what
        * refused the capture. `reasonCode` stays `CATALOG_READ_REFUSED` for it, as it was
@@ -2166,6 +2258,23 @@ export interface AgentThreadContext {
 export type AgentThreadHeader = Omit<AgentThreadContext, "threadId"> & { readonly threadId?: string };
 
 /**
+ * What a question was limited to, as the listing before the run answered it.
+ *
+ * A browser is told `containers` alone (`readerRecord`): the panel has no use for the others, and a large server has
+ * thousands of them.
+ */
+export interface AgentChosenContainers {
+  /** The chosen containers, each path 1 to the engine's depth long. */
+  readonly containers: readonly (readonly string[])[];
+  /** The containers listed beside them and not chosen. Absent where no listing was read. */
+  readonly others?: readonly (readonly string[])[];
+  /** How many more there are than `others` names. */
+  readonly othersNotNamed?: number;
+  /** The container the session is in, as deep as a listing marked one. */
+  readonly session?: readonly string[];
+}
+
+/**
  * One run, whole. Everything a restarted process needs to continue, and nothing
  * a restarted process could not read: no client, no credential, no result set.
  */
@@ -2305,6 +2414,8 @@ export interface AgentRunRecord {
   readonly connectionIdentity?: string;
   /** The database a run on a server-level connection reads, fixed when it opens (#1530). */
   readonly catalog?: string;
+  /** What the person limited the question to; absent, it is about everything the connection reads. */
+  readonly chosen?: AgentChosenContainers;
   /** The user's own question, in their words. */
   readonly objective: string;
   /** What the person attached to the question, as it was when it was sent (#3890); absent where nothing was. */
@@ -2342,6 +2453,8 @@ export interface AgentConversationStep {
   readonly answered: boolean | null;
   /** The connection the step was opened on; single-connection by thread induction. */
   readonly connectionId: string;
+  /** Its database where the connection reaches a whole server, absent on a step an earlier Studio recorded. */
+  readonly catalog?: string;
   readonly createdAtMs: number;
   /** When the step finished, not when it was opened. */
   readonly updatedAtMs: number;

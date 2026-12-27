@@ -11,6 +11,7 @@ import { DatabaseError, ExecutionProfileError } from "@/lib/db/errors";
 import { logger } from "@/lib/logger";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import type { AgentContextCharge } from "./context-snapshot";
+import { CATALOG_READ_LIMITS } from "./execution-policy";
 import type { AgentColumnValuesReading } from "./languages/pack";
 import { engineServerDialect } from "./package-dialect";
 import { type AgentToolContext, readStatementForGrounding } from "./tools";
@@ -68,7 +69,7 @@ async function readValues(
     const outcome = await readStatementForGrounding(
       context,
       { sql: reading.compose(COLUMN_VALUES_MOST), label: "column values" },
-      "catalog",
+      CATALOG_READ_LIMITS,
     );
     if (outcome.kind !== "completed") return unread(context, "READ_REFUSED", outcome.kind);
     const { correlationId } = outcome.artifact;

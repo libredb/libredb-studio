@@ -158,6 +158,11 @@ export function ownMcpFileAccessSentence(engineLabel: string): string {
   return `${engineLabel} opens only with full file access, which Studio grants an admin alone, so your tokens cannot read this connection. Untick Expose to MCP clients in this connection's AI access.`;
 }
 
+/** The same, for an administrator whom only the server's setting denies that access. */
+export function ownMcpAdministratorFileAccessSentence(engineLabel: string): string {
+  return `${engineLabel} opens only with full file access, which this server gives an administrator only when its operator sets LIBREDB_ADMIN_FILE_ACCESS=full, so your tokens cannot read this connection. Untick Expose to MCP clients in this connection's AI access until then.`;
+}
+
 /** Why list_connections cannot list a user's own ticked connection: it alone does not fit one result. */
 export function ownMcpTooLargeSentence(connectionId: string): string {
   return `The connection ${connectionId} cannot be listed within the 32 KiB result limit on its own. Shorten its name, environment or database in the connection dialog, or untick Expose to MCP clients in its AI access.`;

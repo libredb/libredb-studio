@@ -67,3 +67,17 @@ export function rankingQuestions(name: "gitlab" | "ofbiz"): readonly RankingQues
 export function smallSchema(...lines: readonly string[]): AgentContextSnapshot {
   return snapshotOf(lines.map((line) => tableOf(line.replaceAll("; ", "\t"))));
 }
+
+/** The tables of a schema as they stand in another container, given by its levels, with their foreign keys inside it. */
+export function placedIn(
+  schema: AgentContextSnapshot,
+  ...container: readonly string[]
+): readonly AgentInventoryObject[] {
+  const moved = (name: string): readonly string[] => [...container, name.replace(/^public\./, "")];
+  return schema.objects.map((table) => ({
+    ...table,
+    name: moved(table.name).join("."),
+    path: moved(table.name),
+    foreignKeys: table.foreignKeys?.map((key) => ({ ...key, referencedTable: moved(key.referencedTable).join(".") })),
+  }));
+}

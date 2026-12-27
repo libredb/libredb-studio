@@ -105,6 +105,61 @@ describe("control 3.45: data-dir reserved storage paths", () => {
     expect(isReservedStoragePath("/var/lib/libredb/storage.db-shm")).toBe(true);
   });
 
+  test("isReservedStoragePath matches the agent's ledger and its sidecars, where the operator put it and by default", () => {
+    const saved = process.env.WORKFLOW_LOCAL_DATA_DIR;
+    const dir = fs.mkdtempSync(path.join(tmpdir(), "libredb-ledger-path-"));
+    try {
+      for (const configured of [dir, undefined]) {
+        if (configured === undefined) delete process.env.WORKFLOW_LOCAL_DATA_DIR;
+        else process.env.WORKFLOW_LOCAL_DATA_DIR = configured;
+        const ledger = path.join(configured ?? path.resolve(".workflow-data"), "world.db");
+        for (const file of [ledger, `${ledger}-wal`, `${ledger}-shm`]) expect(isReservedStoragePath(file)).toBe(true);
+      }
+      process.env.WORKFLOW_LOCAL_DATA_DIR = dir;
+      expect(isReservedStoragePath(path.join(dir, "other.db"))).toBe(false);
+      // Another name of the ledger's own file, by its identity.
+      fs.writeFileSync(path.join(dir, "world.db"), "");
+      fs.linkSync(path.join(dir, "world.db"), path.join(dir, "linked.db"));
+      expect(isReservedStoragePath(path.join(dir, "linked.db"))).toBe(true);
+    } finally {
+      if (saved === undefined) delete process.env.WORKFLOW_LOCAL_DATA_DIR;
+      else process.env.WORKFLOW_LOCAL_DATA_DIR = saved;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a ledger directory that is a file refuses no other file", () => {
+    const saved = process.env.WORKFLOW_LOCAL_DATA_DIR;
+    const dir = fs.mkdtempSync(path.join(tmpdir(), "libredb-ledger-file-"));
+    try {
+      const file = path.join(dir, "not-a-directory");
+      fs.writeFileSync(file, "");
+      process.env.WORKFLOW_LOCAL_DATA_DIR = file;
+      expect(isReservedStoragePath(path.join(dir, "user.db"))).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.WORKFLOW_LOCAL_DATA_DIR;
+      else process.env.WORKFLOW_LOCAL_DATA_DIR = saved;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a ledger directory the server may not search refuses no other file, and any other error reading it is raised", () => {
+    const real = fs.statSync;
+    const ledger = path.join(path.resolve(process.env.WORKFLOW_LOCAL_DATA_DIR?.trim() || ".workflow-data"), "world.db");
+    let code = "EACCES";
+    const stat = spyOn(fs, "statSync").mockImplementation(((file: fs.PathLike, options?: fs.StatSyncOptions) => {
+      if (file === ledger) throw Object.assign(new Error(code), { code });
+      return real(file, options);
+    }) as typeof fs.statSync);
+    try {
+      expect(isReservedStoragePath(path.join(tmpdir(), "user.db"))).toBe(false);
+      code = "EIO";
+      expect(() => isReservedStoragePath(path.join(tmpdir(), "user.db"))).toThrow("EIO");
+    } finally {
+      stat.mockRestore();
+    }
+  });
+
   test("isReservedStoragePath does not match an unrelated path", () => {
     process.env.STORAGE_SQLITE_PATH = "/var/lib/libredb/storage.db";
     expect(isReservedStoragePath("/var/lib/libredb/other.db")).toBe(false);

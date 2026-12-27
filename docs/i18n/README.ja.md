@@ -59,7 +59,7 @@ Studioでできることを領域ごとにすべてまとめたものは [docs/F
 ## クイックスタート
 
 ```bash
-docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 http://localhost:3000 を開き、初回起動時にターミナルに表示されるパスワードで `admin@libredb.org` としてログインします。
@@ -74,7 +74,7 @@ Dockerがなくても、Node.js 24以降があれば `npx @libredb/studio` で�
 
 | チャネル | コマンド |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx（Node.js 24以降） | `npx @libredb/studio` |
 | Homebrew（6.0.13以降） | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |
