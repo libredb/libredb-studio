@@ -34,7 +34,7 @@ Three settings hold the agent off whatever else is set, and the switch for users
 
 The agent runs only in the standalone app.
 The npm package's library surface carries no agent, and `tests/unit/agent-package-boundary.test.ts` holds that.
-In the app, the browser loads the panel and asks only `GET /api/agent/config`, `GET /api/agent/window` and the conversation it had open until the user sends a question.
+In the app, the browser loads the panel and asks only `GET /api/agent/config`, `GET /api/agent/window` and the conversation it had open until the user sends a question or opens the dialog that schemas are chosen in.
 The ledger, the run service, the tools and the model adapter are server-only, and the panel imports nothing from them but types.
 
 `GET /api/agent/config` is the diagnosis.
@@ -425,6 +425,7 @@ Each workflow has one frozen row in `AGENT_WORKFLOW_BUDGETS` (`src/lib/agent/exe
 
 Every statement in every workflow runs one at a time and is held to 10 seconds, 200 rows and 256 KiB.
 The catalog statements that build a run's schema inventory are held to 50,000 rows and 16 MiB each instead, because their answer goes to the server and not to the model (`src/lib/db/inventory-bounds.ts`).
+Where no answer about the tables stays within them, the run goes on without a schema and its record says that it was too large; a question about fewer [chosen schemas](#a-question-about-chosen-schemas) can still be read.
 The policy of such a read is the workflow's own under the name `<version>.catalog`.
 Where an engine's provider wires no interrupt, the time bound is checked when the statement returns, and a result past it is refused rather than served.
 A read that would pass a bound is refused, never truncated, so a cited result is always the whole result; [the model may be shown a part of it](#what-the-model-sees-of-a-result).
@@ -587,6 +588,8 @@ Every route needs a signed-in session.
 | --- | --- | --- |
 | `/api/agent/config` | GET | Whether the agent runs here, and why not. Not rate limited. |
 | `/api/agent/window` | GET | The configured model and its context window. Not rate limited; the answer is kept for 5 seconds. |
+| `/api/agent/containers` | POST | The schemas or databases [a question can be limited to](#a-question-about-chosen-schemas), as the agent's own user is listed them. Starts no run. |
+| `/api/agent/containers/counts` | POST | How many tables and views some of them hold. Starts no run. |
 | `/api/agent/conversations` | GET | The caller's conversations with the state of each, from the moment the first question is asked, newest first: all of them, those about one database, or those about every other one. |
 | `/api/agent/conversations/<conversationId>` | GET | One conversation with its turns. The id is the id of its first run. |
 | `/api/agent/runs` | GET | The finished conversations of the caller, newest first, from the history index alone and without the state of each: for a script that wants only what has ended. The panel reads `/api/agent/conversations`. |

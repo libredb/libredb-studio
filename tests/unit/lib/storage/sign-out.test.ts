@@ -9,6 +9,7 @@ import { mockGlobalFetch, restoreGlobalFetch } from "../../../helpers/mock-fetch
 import { registerWorkspaceSync, releaseAccountWorkspace } from "@/lib/storage/sign-out";
 import {
   AGENT_ASKED_KEY,
+  AGENT_CONTAINERS_KEY_PREFIX,
   AGENT_CONVERSATION_KEY_PREFIX,
   AGENT_DRAFT_KEY_PREFIX,
   AGENT_PERMISSION_KEY_PREFIX,
@@ -332,6 +333,8 @@ describe("releaseAccountWorkspace", () => {
     window.sessionStorage.setItem(AGENT_ASKED_KEY, "arun_1");
     const permission = `${AGENT_PERMISSION_KEY_PREFIX}c1`;
     localStorage.setItem(permission, "{}");
+    const containers = `${AGENT_CONTAINERS_KEY_PREFIX}c1`;
+    localStorage.setItem(containers, "{}");
     const [conversation, draft] = [`${AGENT_CONVERSATION_KEY_PREFIX}c1`, `${AGENT_DRAFT_KEY_PREFIX}arun_1`];
     localStorage.setItem(conversation, "{}");
     window.sessionStorage.setItem(draft, "{}");
@@ -345,7 +348,7 @@ describe("releaseAccountWorkspace", () => {
     expect(localStorage.getItem(AGENT_THREAD_KEY)).toBeNull();
     expect(window.sessionStorage.getItem(AGENT_ASKED_KEY)).toBeNull();
     expect([localStorage.getItem(conversation), window.sessionStorage.getItem(draft)]).toEqual([null, null]);
-    expect(localStorage.getItem(permission)).toBeNull();
+    expect([localStorage.getItem(permission), localStorage.getItem(containers)]).toEqual([null, null]);
     expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
   });
 

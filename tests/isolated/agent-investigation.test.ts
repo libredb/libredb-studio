@@ -43,6 +43,7 @@ import type {
 } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import { ExecutionProfileError, QueryError, StudioProfileRefusal } from "@/lib/db/errors";
+import { CATALOG_READ_MAX_ROWS } from "@/lib/db/inventory-bounds";
 import { providerError } from "@libredb/provider-sdk/errors";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
@@ -6000,6 +6001,26 @@ describe("the run reads its schema context through the catalog tool", () => {
     const refused = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "context-unavailable");
     expect(refused?.reasonCode).toBe("CATALOG_READ_REFUSED");
     expect(refused?.charged?.statements).toBe(1);
+    expect(refused).not.toHaveProperty("tooLarge");
+  });
+
+  test("a capture that was refused for its size records that it was", async () => {
+    const rows = Array.from({ length: CATALOG_READ_MAX_ROWS + 1 }, () => ({ id: 1 }));
+    const b = boot(freshDataDir(), {
+      answer: async (sql: string) =>
+        sql.includes("information_schema.columns") ? queryResult({ rows, rowCount: rows.length }) : queryResult(),
+    });
+    const run = await startRun(b);
+    const script = scriptedModel(answersProse("understood"), answersProse("understood"));
+
+    await runInvestigation(run.runId, {
+      service: b.service,
+      model: await modelOver(script.fetch),
+      resources: b.resources,
+    });
+
+    const refused = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "context-unavailable");
+    expect(refused).toMatchObject({ reasonCode: "CATALOG_READ_REFUSED", tooLarge: true });
   });
 
   test("a limited question whose capture was refused is told what it covers, and no other question is", async () => {

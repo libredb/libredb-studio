@@ -5,11 +5,13 @@
 import { AGENT_MAX_ATTACHED_CHARACTERS, type AgentAttachment } from "@/lib/agent/attachments";
 import { AGENT_MAX_OBJECTIVE_LENGTH } from "@/lib/agent/execution-policy";
 import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
+import type { AgentContainerCounts, AgentContainerListing } from "@/lib/agent/container-lists";
 import type { AgentConversationItem, AgentConversationTurn, AgentConversationView } from "@/lib/agent/conversations";
 import type { AgentPermission } from "@/lib/agent/types";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { appFetch } from "@/lib/config/base-path";
 import { isRecord } from "@/lib/is-record";
+import type { ContainerChoice } from "./chosen-containers";
 import { describeFailure, refusedWithStatus } from "./failure-copy";
 import { parseLedgerLine } from "./timeline";
 import type { AgentFailureCause, AgentTurnFailure } from "./turn-types";
@@ -86,6 +88,7 @@ function refusalOf(status: number, body: unknown): AgentTurnFailure {
     return failureOfCause(streams ? "model-cannot-read" : "model-cannot-stream");
   }
   if (refused === "engine-unsupported" || refused === "read-roots-required") return failureOfCause(refused);
+  if (refused === "containers-not-listed") return failureOfCause(refused, sentence);
   return failureOfCause("refused", sentence ?? refusedWithStatus(status));
 }
 
@@ -183,12 +186,17 @@ export interface AskedQuestion {
   readonly attachments: readonly AgentAttachment[];
 }
 
+/** A question with what it is limited to, which the store knows for every way of asking. */
+export interface SentQuestion extends AskedQuestion {
+  readonly containers: ContainerChoice;
+}
+
 /**
  * Sends a question and answers with the id of its run. Without `conversationId` it starts a conversation. Only a
  * question that may read data asks for `columnValues`.
  */
 export async function askQuestion(
-  { question, permission, attachments }: AskedQuestion,
+  { question, permission, attachments, containers }: SentQuestion,
   place: ConversationPlace,
   conversationId: string | null,
   columnValues: AgentColumnValuesRequest | null,
@@ -200,8 +208,8 @@ export async function askQuestion(
       permission,
       objective: question,
       ...(attachments.length === 0 ? {} : { attachments }),
-      connectionId: place.connectionId,
-      ...(place.catalog === undefined ? {} : { catalog: place.catalog }),
+      ...(containers === null ? {} : { containers }),
+      ...place,
       ...(conversationId === null ? {} : { conversationId }),
       ...(permission === "read-data" && columnValues !== null ? { columnValues } : {}),
     }),
@@ -214,6 +222,40 @@ export async function askQuestion(
   const runId = isRecord(answer.value) ? answer.value.runId : undefined;
   return typeof runId === "string" ? { value: runId } : { refusal: failureOfCause("internal") };
 }
+
+/** Asks one of the two routes of the lists about `place`, and answers the list it holds under `name`. */
+async function listOf<Item>(
+  path: string,
+  name: string,
+  body: ConversationPlace & Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<Answer<readonly Item[]>> {
+  const answer = await answered(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if ("refusal" in answer) return answer;
+  const list = isRecord(answer.value) ? answer.value[name] : undefined;
+  return Array.isArray(list) ? { value: list as Item[] } : { refusal: failureOfCause("internal") };
+}
+
+/** What a question on `place` can be limited to: below each of `parents`, or the top level for null. */
+export const listContainers = (
+  place: ConversationPlace,
+  parents: readonly (readonly string[])[] | null,
+  signal: AbortSignal,
+): Promise<Answer<readonly AgentContainerListing[]>> =>
+  listOf("/api/agent/containers", "listings", { ...place, ...(parents === null ? {} : { parents }) }, signal);
+
+/** How many tables and views each of `containers` holds. */
+export const countContainers = (
+  place: ConversationPlace,
+  containers: readonly (readonly string[])[],
+  signal: AbortSignal,
+): Promise<Answer<readonly AgentContainerCounts[]>> =>
+  listOf("/api/agent/containers/counts", "counts", { ...place, containers }, signal);
 
 /** Asks for the answer to stop, and says why that was refused, or null. */
 export async function askToStop(runId: string): Promise<AgentTurnFailure | null> {

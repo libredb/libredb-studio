@@ -74,6 +74,7 @@ export function useAgentShell({
   );
   const asks = target !== null && target.engine !== null && resolved !== null && resolved.id !== null;
   const place = asks ? open : null;
+  const containerLevels = target?.engine?.agentContainers?.levels.length ?? 0;
   const readingOf = useCallback(
     (id: string): TurnReading => {
       const engine = engineOf(engineCatalog, connectionOfId(connections, id)?.type);
@@ -81,6 +82,7 @@ export function useAgentShell({
       const words = engine.agentRail?.readings;
       return {
         ...(words === undefined ? {} : { words }),
+        ...(engine.agentContainers === null ? {} : { levels: engine.agentContainers.levels }),
         // A language declared as data has no reader of the tables its queries name.
         ...(railLanguageOf(engine)?.module === "sql" ? { tablesOf: readStatementTables } : {}),
       };
@@ -95,8 +97,8 @@ export function useAgentShell({
   }, [sendsColumnValues, readMasking]);
   const conversation = useConversation(
     useMemo(
-      () => ({ person, place: open, asks, saveOwnConnections, columnValues, readingOf }),
-      [person, open, asks, saveOwnConnections, columnValues, readingOf],
+      () => ({ person, place: open, asks, saveOwnConnections, columnValues, containerLevels, readingOf }),
+      [person, open, asks, saveOwnConnections, columnValues, containerLevels, readingOf],
     ),
   );
   const nameOf = useCallback((id: string) => connectionOfId(connections, id)?.name ?? null, [connections]);

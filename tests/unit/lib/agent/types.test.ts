@@ -167,6 +167,7 @@ const EVENTS: Record<AgentRunEvent["kind"], AgentRunEvent> = {
     reasonCode: "CATALOG_READ_REFUSED",
     detail: "This run's schema inventory was refused.",
     rowBudget: { projected: 536, allowed: 200 },
+    tooLarge: true,
     // A refusal is not a free capture: the read was admitted and charged before it was
     // answered, and on this shape the engine had already produced the rows (B13).
     charged: { statements: 1, elapsedMs: 18 },

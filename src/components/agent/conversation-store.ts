@@ -7,11 +7,15 @@
  */
 import type { AgentConversationView } from "@/lib/agent/conversations";
 import { AGENT_MAX_ATTACHMENTS, type AgentAttachment } from "@/lib/agent/attachments";
+import type { AgentContainerCounts, AgentContainerListing } from "@/lib/agent/container-lists";
 import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import type { AgentPermission } from "@/lib/agent/types";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
+import { AGENT_CONTAINERS_KEY_PREFIX } from "@/lib/storage/local-storage";
 import type { StorageFlushResult } from "@/hooks/use-storage-sync";
+import type { ContainerChoice } from "./chosen-containers";
 import {
+  ChosenContainers,
   ChosenPermissions,
   type Draft,
   draftKey,
@@ -23,13 +27,16 @@ import {
 } from "./conversation-memory";
 import { askedTurn, type ConversationShown, HeldTurn, NOTHING_SHOWN } from "./conversation-turns";
 import {
+  type Answer,
   type AskedQuestion,
   askQuestion,
   askToStop,
   type ConversationPlace,
+  countContainers,
   entriesOf,
   failureOfCause,
   isTooLong,
+  listContainers,
   nowNamed,
   readConversation,
   samePlace,
@@ -50,6 +57,8 @@ export interface ConversationSettings {
   readonly saveOwnConnections: () => Promise<StorageFlushResult>;
   /** What a question on `place` asks for of the values of columns, null for none. Read as each question is sent. */
   readonly columnValues: () => AgentColumnValuesRequest | null;
+  /** How many levels of schemas or databases a question on `place` can be limited by, 0 where by none. */
+  readonly containerLevels: number;
   readonly readingOf: (connectionId: string) => TurnReading;
 }
 
@@ -75,6 +84,7 @@ export class ConversationStore {
   private readonly listeners = new Listeners();
   private readonly drafts = new Drafts();
   private readonly permissions = new ChosenPermissions();
+  private readonly chosen = new ChosenContainers();
 
   constructor(
     private settings: ConversationSettings,
@@ -88,11 +98,18 @@ export class ConversationStore {
   /** The panel's shell is on the page. Answers what ends it. */
   readonly mount = (): (() => void) => {
     this.mounted = true;
+    window.addEventListener("storage", this.onOtherTab);
     this.openRemembered();
     return () => {
       this.mounted = false;
+      window.removeEventListener("storage", this.onOtherTab);
       this.visit.abort();
     };
+  };
+
+  /** Another tab changed the choice, or cleared the store, and a question sends what stands there now. */
+  private readonly onOtherTab = ({ key }: StorageEvent): void => {
+    if (key === null || key.startsWith(AGENT_CONTAINERS_KEY_PREFIX)) this.drafts.tell();
   };
 
   /** Takes what the shell says now, and moves to another database's conversation where it is another one. */
@@ -285,12 +302,13 @@ export class ConversationStore {
     // The box belongs to the conversation on the screen, also where that one could not be read.
     const key = draftKey(this.shown.id, place);
     const { signal } = this.visit;
+    // The server's activity has no schemas.
+    const containers = asked.permission === "server-activity" ? null : this.containers();
+    const sent = { ...asked, question, containers };
     this.change({ sending: true, trouble: null });
-    if (isOwnConnectionId(place.connectionId)) {
-      const saved = await this.settings.saveOwnConnections();
-      if (!saved.ok) return this.refuse(failureOfCause("not-saved", saved.error), signal);
-    }
-    const answer = await askQuestion({ ...asked, question }, place, conversationId, columnValues());
+    const unsaved = await this.saveFirst(place);
+    if (unsaved !== null) return this.refuse(unsaved, signal);
+    const answer = await askQuestion(sent, place, conversationId, columnValues());
     if ("refusal" in answer) return this.refused(answer.refusal, conversationId, signal);
 
     const runId = answer.value;
@@ -310,12 +328,19 @@ export class ConversationStore {
     const nowMs = Date.now();
     if (conversationId === null) this.turns = [];
     const unread = conversationId !== null && this.turns.length === 0;
-    this.turns.push(askedTurn({ ...asked, question }, runId, conversationId === null, nowMs));
+    this.turns.push(askedTurn(sent, runId, conversationId === null, nowMs));
     this.continues = id;
     this.draw({ id, place, sending: false });
     if (unread) void this.bringEarlier(id, runId, signal);
     else void this.follow(runId, signal);
     return true;
+  }
+
+  /** Saves a person's own connection, which the server opens from its own copy, or answers why it could not. */
+  private async saveFirst(place: ConversationPlace): Promise<AgentTurnFailure | null> {
+    if (!isOwnConnectionId(place.connectionId)) return null;
+    const saved = await this.settings.saveOwnConnections();
+    return saved.ok ? null : failureOfCause("not-saved", saved.error);
   }
 
   /** Reads what a conversation that could not be read holds beside its new question, whose answer is followed. */
@@ -454,6 +479,48 @@ export class ConversationStore {
     this.permissions.write(person, place.connectionId, permission);
     this.drafts.tell();
   };
+
+  /** What the questions on the open database are limited to, null for no limit. */
+  readonly containers = (): ContainerChoice => {
+    const { person, place, containerLevels } = this.settings;
+    if (place === null) return null;
+    const choice = this.chosen.read(person, place);
+    // Another engine may stand behind the connection since the choice was made.
+    return choice?.every(({ length }) => length <= containerLevels) ? choice : null;
+  };
+
+  readonly chooseContainers = (choice: ContainerChoice): void => {
+    const { person, place } = this.settings;
+    if (place === null) return;
+    this.chosen.write(person, place, choice);
+    // The refusal was about the choice before this one.
+    if (this.shown.trouble?.cause === "containers-not-listed") this.change({ trouble: null });
+    else this.drafts.tell();
+  };
+
+  /** What a question on the open database can be limited to: below each of `parents`, or the top level for null. */
+  readonly listContainers = (
+    parents: readonly (readonly string[])[] | null,
+    signal: AbortSignal,
+  ): Promise<Answer<readonly AgentContainerListing[]>> =>
+    this.readHere((place) => listContainers(place, parents, signal), signal);
+
+  readonly countContainers = (
+    containers: readonly (readonly string[])[],
+    signal: AbortSignal,
+  ): Promise<Answer<readonly AgentContainerCounts[]>> =>
+    this.readHere((place) => countContainers(place, containers, signal), signal);
+
+  private async readHere<Value>(
+    read: (place: ConversationPlace) => Promise<Answer<Value>>,
+    signal: AbortSignal,
+  ): Promise<Answer<Value>> {
+    const { place } = this.settings;
+    if (place === null) throw new Error("no database is open whose schemas could be listed");
+    const unsaved = await this.saveFirst(place);
+    signal.throwIfAborted();
+    return unsaved === null ? read(place) : { refusal: unsaved };
+  }
 
   /** Puts a question into the box, unless the person has written another one there. */
   readonly offer = (question: Partial<Draft>): void => {

@@ -1610,6 +1610,11 @@ export type AgentRunEvent =
       /** Present only when the row budget is what refused it. */
       readonly rowBudget?: AgentContextRowBudget;
       /**
+       * The reading was refused for its size, in rows or in bytes, so a question about a smaller part can be read. Absent
+       * on every other refusal, and on one that an earlier release recorded.
+       */
+      readonly tooLarge?: true;
+      /**
        * The execution profile's own deny code, present only when the profile is what
        * refused the capture. `reasonCode` stays `CATALOG_READ_REFUSED` for it, as it was
        * written before this field existed, and `detail` carries the code's advice; this is

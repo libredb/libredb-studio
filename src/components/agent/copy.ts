@@ -6,12 +6,13 @@
  * a database or a provider package said is never written here: the components show it as a quotation.
  */
 import { AGENT_MAX_ATTACHMENTS } from "@/lib/agent/attachments";
+import type { AgentContainerCounts } from "@/lib/agent/container-lists";
 import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
 import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import { waitedSeconds } from "@/lib/db/errors";
 import { type ModelWindow, windowSentence } from "@/lib/agent/context/window/model-window";
 import { isHeldInPart, leavesNamesOut, leftOutCounts } from "@/lib/agent/inventory-objects";
-import type { AgentLeftOutCount, AgentLeftOutKind, AgentPermission } from "@/lib/agent/types";
+import type { AgentInventoryLeftOut, AgentLeftOutCount, AgentLeftOutKind, AgentPermission } from "@/lib/agent/types";
 import { PERMISSIONS } from "./permission-labels";
 import { isFailedQuery } from "./turn-steps";
 import type {
@@ -62,6 +63,7 @@ export const BUTTONS = Object.freeze({
   closePanel: "Close the agent",
   showOlder: "Show older",
   readAgain: "Read the rows again",
+  done: "Done",
 });
 
 /** Names for somebody who does not see the panel, and what its box and its status say to them. */
@@ -69,6 +71,7 @@ export const NAMES = Object.freeze({
   panel: "Agent",
   conversation: "Conversation",
   permission: "What the agent may do",
+  containers: "What the agent is asked about",
   attached: "Attached to your question",
   enterSends: "Enter sends. Shift and Enter add a line.",
   buttonSends: "The Send button sends.",
@@ -93,9 +96,10 @@ export const SUGGESTIONS = Object.freeze({
   health: "Is anything wrong with this server?",
 });
 
-/** The name of the menu while a question is answered: that one keeps what it was asked with. */
+/** The name of a menu while a question is answered: that one keeps what it was asked with. */
+export const lockedWhileAnswered = (name: string): string => `${name}. You can change it when this answer is done.`;
 export const permissionLocked = (permission: AgentPermission): string =>
-  `${PERMISSIONS[permission].name}. You can change it when this answer is done.`;
+  lockedWhileAnswered(PERMISSIONS[permission].name);
 
 export function sendName(permission: AgentPermission): string {
   const { name } = PERMISSIONS[permission];
@@ -313,7 +317,7 @@ export const OPEN_NAMES: Readonly<Record<AgentQueryEffect, string>> = {
 export const REFUSED_BY_ENGINE_CHECK = "The check of this database refuses the query:";
 
 /** A name the model wrote or the database holds, which can hold a comma, a whole sentence or a character nobody sees. */
-const nameTheModelWrote = (name: string): string =>
+export const nameTheModelWrote = (name: string): string =>
   nameForPrompt(name).replace(/\p{Cf}/gu, (hidden) => `\\u{${hidden.codePointAt(0)?.toString(16)}}`);
 
 /** "5,200 tables", in the engine's own word for them. */
@@ -325,18 +329,32 @@ const kindCount = ({ count, atLeast, label, labelPlural }: AgentLeftOutKind): st
 const levelCount = ({ count, label, labelPlural }: AgentLeftOutCount, more: boolean): string =>
   counted(count, `${more ? "more " : ""}${label.toLowerCase()}`, `${more ? "more " : ""}${labelPlural.toLowerCase()}`);
 
+type LimitedReading = Extract<AgentTurnFact, { kind: "schema-left-out" | "schema-too-large" }>;
+
+const didNotFit = ({ onlyIn }: LimitedReading): string =>
+  `${onlyIn === undefined ? "This database" : "What this question covers"} did not fit into one reading, so the model did not get`;
+
+/**
+ * What a person can do about it, in the engine's own word: nothing where nothing can be chosen, and nothing after a
+ * question that covered one schema alone, which cannot cover fewer. All of an upper level, as a database, covers what
+ * it holds. `canChoose` is whether the button for it stands under the box.
+ */
+function chooseUnderTheBox({ levels, onlyIn }: LimitedReading, canChoose: boolean): string {
+  const deepest = levels.at(-1);
+  if (deepest === undefined || !canChoose) return "";
+  if (onlyIn?.length === 1 && onlyIn[0].length === levels.length) return "";
+  const noun = deepest.labelPlural.toLowerCase();
+  return ` Choose ${onlyIn === undefined ? `the ${noun} you need` : `fewer ${noun}`} under the question box.`;
+}
+
 /**
  * What the model did not get of a database: at most three names, how many more there are, and the columns. One sentence
  * for a database that is too large and one whose reading took too long, because one reading can be both.
  */
-function leftOutSentence({
-  leftOut,
-  noun,
-  inPart: isPart,
-}: Extract<AgentTurnFact, { kind: "schema-left-out" }>): string {
+function leftOutSentence(fact: Extract<AgentTurnFact, { kind: "schema-left-out" }>, canChoose: boolean): string {
+  const { leftOut, noun } = fact;
   const { containers, level, columnsOf } = leftOut;
-  const read = isPart === true ? "What this question covers" : "This database";
-  const start = `${read} did not fit into one reading, so the model did not get`;
+  const start = didNotFit(fact);
   if (level === undefined && leavesNamesOut(leftOut)) return `${start} all of it.`;
   const names = containers
     .slice(0, 3)
@@ -352,8 +370,101 @@ function leftOutSentence({
     ...(inPart === undefined ? [] : [`part of ${figure(inPart.count)} more`]),
     ...whole.filter((count) => !isSame(count)).map((count) => levelCount(count, isNamed)),
     ...(columnsOf === undefined ? [] : [`the columns of ${counted(columnsOf, noun.singular, noun.plural)}`]),
-  ])}.`;
+  ])}.${chooseUnderTheBox(fact, canChoose)}`;
 }
+
+/** A level of an engine's containers in its own words: "Schema", "Schemas". */
+interface LevelWords {
+  readonly label: string;
+  readonly labelPlural: string;
+}
+
+/** At most three names, and how many more there are. */
+export const threeNames = (names: readonly string[]): string =>
+  `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${figure(names.length - 3)} more` : ""}`;
+export const wholeOf = (name: string): string => `all of ${name}`;
+export const onlyIn = (names: string, above: string): string => `${names} in ${above}`;
+
+/** What stands under a question that was limited. */
+export const onlyThese = (names: string): string => `Only ${names}`;
+/** Of an attached object the question does not cover, and the button that lets it cover the schema it is in. */
+export const outsideTheChoice = (name: string, container: string): string =>
+  `${name} is in ${container}, which your question does not cover.`;
+export const alsoCover = (container: string): string => `Add ${container}`;
+
+/** What a question that is not limited covers. */
+export const everythingOf = ({ labelPlural }: LevelWords, reads: "all" | "default"): string =>
+  reads === "all" ? `All ${labelPlural.toLowerCase()}` : `Default ${labelPlural.toLowerCase()} only`;
+export const choiceOf = ({ label, labelPlural }: LevelWords, count: number, names: string): string =>
+  `${count === 1 ? label : labelPlural}: ${names}`;
+
+/** The texts of the dialog that schemas are chosen in, in the engine's own words for its levels, outermost first. */
+export interface ChooserWords {
+  readonly title: string;
+  readonly about: string;
+  readonly search: string;
+  readonly isDefault: string;
+  readonly notFound: string;
+  readonly noMatch: string;
+  /** Of the list at a level: that it is being read, that it could not be, and that nothing is in it. */
+  readonly reading: (level: number) => string;
+  readonly failed: (level: number) => string;
+  readonly empty: (level: number) => string;
+  /** The name of the button that shows what is in `name`. */
+  readonly below: (name: string) => string;
+  readonly holds: (count: number) => string;
+  readonly chosen: (count: number) => string;
+  readonly shown: (drawn: number, total: number) => string;
+  readonly full: (most: number) => string;
+  /** Of those the answer had no room to name. */
+  readonly notListed: (count: number) => string;
+  readonly lookIn: (count: number) => string;
+  readonly lookingIn: (count: number) => string;
+  readonly unreadable: (count: number) => string;
+}
+
+export function chooserWords(levels: readonly LevelWords[]): ChooserWords {
+  const words = levels.map(({ label, labelPlural }) => [label.toLowerCase(), labelPlural.toLowerCase()] as const);
+  const [upper, upperPlural] = words[0];
+  const [deepest, deepestPlural] = words[words.length - 1];
+  return {
+    title: `${levels[levels.length - 1].labelPlural} to ask about`,
+    about:
+      "From the next question on, the agent is given only the tables of what you choose. What it may read at all is decided by the database.",
+    search: `Search ${listed(words.map(([, plural]) => plural))}`,
+    isDefault: "default",
+    notFound: "not found",
+    noMatch: "No name here has this text.",
+    reading: (level) => `Reading the ${words[level][1]}.`,
+    failed: (level) => `The ${words[level][1]} could not be listed.`,
+    empty: (level) => `The agent sees no ${words[level][1]} here.`,
+    below: (name) => `${levels[levels.length - 1].labelPlural} in ${name}`,
+    holds: (count) => counted(count, deepest, deepestPlural),
+    chosen: (count) => `${figure(count)} chosen`,
+    shown: (drawn, total) => `${figure(drawn)} of ${figure(total)} are shown. Search to find the others.`,
+    notListed: (count) =>
+      count === 1
+        ? "1 more was not listed, so a search does not find it."
+        : `${figure(count)} more were not listed, so a search does not find them.`,
+    full: (most) => `You can choose at most ${figure(most)}.`,
+    lookIn: (count) => `Look in ${counted(count, `more ${upper}`, `more ${upperPlural}`)}`,
+    lookingIn: (count) => `Looking in ${counted(count, `more ${upper}`, `more ${upperPlural}`)}.`,
+    unreadable: (count) => `${counted(count, upper, upperPlural)} could not be read.`,
+  };
+}
+
+/** "1,000 tables, 40 views", null where nothing of it was counted. An empty one says so in its first kind. */
+export function containerHolds(counts: AgentContainerCounts): string | null {
+  if ("failure" in counts) return null;
+  const known = counts.kinds.filter(({ count }) => count !== undefined);
+  const some = known.filter(({ count }) => count !== 0);
+  return known.length === 0 ? null : (some.length === 0 ? known.slice(0, 1) : some).map(kindCount).join(", ");
+}
+
+/** Whether a number is missing. One without a kind has nothing to count. */
+export const isUncounted = (counts: AgentContainerCounts): boolean =>
+  "failure" in counts || counts.kinds.some(({ count }) => count === undefined);
+export const SOME_UNCOUNTED = "Some were not counted.";
 
 export const replaced = (tab: string): string => `Replaced in ${tab}. Undo brings the old text back.`;
 export const alreadyThere = (tab: string): string => `${tab} already has this text.`;
@@ -365,7 +476,8 @@ export const TOO_MANY_ATTACHED = `A question can carry ${AGENT_MAX_ATTACHMENTS} 
 
 export const REPLY_CUT = "The answer was cut at the model's limit.";
 
-export function factSentence(fact: AgentTurnFact): string {
+/** `canChoose` is whether the button the schemas are chosen with stands under the question box. */
+export function factSentence(fact: AgentTurnFact, canChoose = false): string {
   switch (fact.kind) {
     case "no-query":
       return "No query was run for this answer.";
@@ -384,7 +496,9 @@ export function factSentence(fact: AgentTurnFact): string {
     case "schema-incomplete":
       return `Studio could not read ${fact.part} of this database.`;
     case "schema-left-out":
-      return leftOutSentence(fact);
+      return leftOutSentence(fact, canChoose);
+    case "schema-too-large":
+      return `${didNotFit(fact)} its schema.${chooseUnderTheBox(fact, canChoose)}`;
     case "names-compared":
       return "Not run. Names were compared with the schema.";
     case "not-checked":

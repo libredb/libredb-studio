@@ -2,7 +2,7 @@
 import type { AgentConversationTurn } from "@/lib/agent/conversations";
 import type { AgentAttachment } from "@/lib/agent/attachments";
 import type { AgentTurn, AgentTurnFailure } from "./turn-types";
-import type { AskedQuestion, ConversationPlace } from "./conversation-wire";
+import type { ConversationPlace, SentQuestion } from "./conversation-wire";
 import { foldTurn, type TurnReading } from "./fold-turn";
 import { servedEntries, type TurnEntry } from "./turn-notes";
 
@@ -144,13 +144,24 @@ export class HeldTurn {
 
 /** A question the server just took, which has nothing recorded yet. */
 export const askedTurn = (
-  { question, attachments, permission }: AskedQuestion,
+  { question, attachments, permission, containers }: SentQuestion,
   runId: string,
   first: boolean,
   askedAtMs: number,
 ): HeldTurn =>
   new HeldTurn(
-    { runId, question, attachments, permission, askedAtMs, state: "working", events: [], notes: [], answerText: null },
+    {
+      ...(containers === null ? {} : { containers }),
+      runId,
+      question,
+      attachments,
+      permission,
+      askedAtMs,
+      state: "working",
+      events: [],
+      notes: [],
+      answerText: null,
+    },
     first,
     askedAtMs,
   );

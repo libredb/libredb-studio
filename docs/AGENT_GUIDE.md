@@ -77,6 +77,35 @@ With **Only suggests queries** the model is also sent the estimates the database
 
 Where the agent cannot read a database, the menu says so and the agent can still write a query that you run.
 
+## Which schemas a question covers
+
+![The dialog the schemas are chosen in: the database Sales is open with its schemas and their numbers of tables, and erp and ods are ticked](../public/screenshots/agent-schemas.png)
+
+On an engine with schemas, databases or keyspaces, a second button under the box says what your next question is about.
+At first it says **All schemas**, in the engine's own word.
+The button is there where Studio can tell which tables a query names, because it holds the agent to your choice by that.
+On an engine where the agent reads only the schema your connection opens on, it says **Default schemas only**; choose a schema there to ask about another one.
+
+Press it to choose.
+The dialog lists what the agent's user can see, with the number of tables in each.
+Where a database holds schemas, tick the database for all of it, or open it and tick single schemas.
+**Search** finds a name, and offers to look into the databases that are not open yet.
+You can choose at most 100.
+**All schemas** takes the choice away again.
+
+- From the next question on, the agent is given the tables of what you chose and no others.
+  A query that names a table of another schema is not sent, as far as Studio can tell ([how it does](./AGENT.md#a-question-about-chosen-schemas)).
+  With **Only suggests queries**, the query it writes can still name one, and a line under it says so.
+- Under each question that was limited stands what it covered, for example **Only erp, ods**.
+- Your browser remembers the choice for each connection, and for each database of a connection that reaches a whole server.
+  It also counts when you go on with an older conversation about that database.
+- A table you attach from a schema you did not choose is named above the box, with a button that adds its schema.
+- If a chosen schema is gone, your question stays in the box and **Choose again** opens the dialog.
+
+The choice is not a permission.
+What the agent may read at all is decided by the rights of its user in the database.
+**Reads server activity** is about the whole server, so the button is not there with it.
+
 ## What an answer holds
 
 ![The agent's panel with a question, the answer in text, a card with five of the 200 rows it read and the opened line of its steps; the grid beside it holds all 200 rows](../public/screenshots/agent-answer.png)
@@ -113,7 +142,8 @@ A sentence that limits an answer always stands under it and is never folded.
 | *The answer names a result that this conversation does not have.* | A claim cites something that was never read, so do not rely on it. |
 | *The answer was cut at the model's limit.* | The text ends where the model had to stop. |
 | *Studio could not read ... of this database.* | The model did not know that part of the schema. |
-| *This database did not fit into one reading, so the model did not get accounting, audit and 25 more.* | The model knew only the part that was read, and the open database is read first. The line under the answer says what is missing. |
+| *This database did not fit into one reading, so the model did not get accounting, audit and 25 more. Choose the schemas you need under the question box.* | The model knew only the part that was read, and the open database is read first. The line under the answer says what is missing, and [a question about fewer schemas](#which-schemas-a-question-covers) gets more of them. |
+| *This database did not fit into one reading, so the model did not get its schema. Choose the schemas you need under the question box.* | The database is so large that nothing of its schema could be read, and the model knew no table. [A question about fewer schemas](#which-schemas-a-question-covers) can be read. |
 
 ### A query the agent suggests
 
@@ -151,9 +181,9 @@ Each connection has its own open conversation, and so has each database of a con
 **New** starts another one; when you open another connection or database, the panel shows the conversation of that one, and the rows of an answer under the editor close.
 On a connection that reaches a whole server, the panel names the database beside the connection.
 After a reload the same conversation is there, also while an answer is being written.
-Your browser remembers which conversation was open, the permission of each connection and the text you have not sent, and signing out forgets all three.
+Your browser remembers which conversation was open, the permission of each connection, the schemas you chose and the text you have not sent, and signing out forgets all of it.
 
-![The list of conversations in the panel, each with its first question, its connection, its number of questions and its time, under a box to find one](../public/screenshots/agent-history.png)
+![The list of conversations in the panel, under a box to find one: first those about the open database, each with its first question, its number of questions and its time, then one about another database, with the name of its connection](../public/screenshots/agent-history.png)
 
 **History** lists the conversations about the open database first, then those about **Other databases**, each newest first.
 Opening one about another database opens that connection and database too, so the panel and the editor stay on the same one.

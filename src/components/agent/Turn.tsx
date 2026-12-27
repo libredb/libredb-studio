@@ -2,12 +2,14 @@ import { memo, useEffect, useId, useMemo, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import type { MaskingConfig } from "@/lib/data-masking";
 import { AnswerText } from "./AnswerText";
+import { choiceNames } from "./chosen-containers";
 import {
   BUTTONS,
   EARLIER_NOT_SENT,
   EARLIER_OTHER_DATABASE,
   EARLIER_SHORTENED,
   EARLIER_UNREAD,
+  onlyThese,
   withAttachments,
 } from "./copy";
 import type { EarlierQuestions, ShownTurn } from "./conversation-turns";
@@ -86,6 +88,7 @@ export const Turn = memo(function Turn({
   host,
   reconnecting,
   actions,
+  canChoose,
   fix,
   details,
   onCorrect,
@@ -101,6 +104,8 @@ export const Turn = memo(function Turn({
   readonly host: TurnHost;
   readonly reconnecting: boolean;
   readonly actions: AgentActions;
+  /** Whether the button the schemas are chosen with stands under the box. */
+  readonly canChoose: boolean;
   readonly fix?: string;
   readonly details?: string;
   /** Present on the last answer, which is the one a correction is about. */
@@ -110,7 +115,7 @@ export const Turn = memo(function Turn({
 }) {
   const heading = useId();
   const { turn, earlier, endedHere, attached } = shown;
-  const { question, attachments, text, queries, facts, failure, state } = turn;
+  const { question, attachments, containers, text, queries, facts, failure, state } = turn;
   const opened = useMemo(
     () =>
       turn.opened === null || earlierStatement === null ? turn.opened : { ...turn.opened, statement: earlierStatement },
@@ -135,6 +140,9 @@ export const Turn = memo(function Turn({
           </h3>
           {attachments.length > 0 && (
             <p className="break-words text-xs text-fg-secondary">{withAttachments(attachments)}</p>
+          )}
+          {containers !== null && (
+            <p className="break-words text-xs text-fg-secondary">{onlyThese(choiceNames(containers))}</p>
           )}
         </div>
         {failure !== null && (
@@ -178,6 +186,7 @@ export const Turn = memo(function Turn({
         ))}
         <FactLines
           facts={opened === null ? facts : facts.filter((fact) => !isAboutRows(fact))}
+          canChoose={canChoose}
           also={WITHOUT_EARLIER[earlier]}
         />
         {onCorrect !== undefined && (

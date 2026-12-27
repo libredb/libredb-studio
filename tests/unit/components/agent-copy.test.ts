@@ -357,29 +357,23 @@ describe("rows and queries", () => {
   test("what was left out of the schema is said by at most three names and a number", () => {
     const SCHEMAS = { label: "Schema", labelPlural: "Schemas" };
     const DATABASES = { label: "Database", labelPlural: "Databases" };
-    const say = (leftOut: AgentInventoryLeftOut): string =>
-      copy.factSentence({ kind: "schema-left-out", leftOut, noun: TABLES });
+    const say = (leftOut: AgentInventoryLeftOut, levels = [DATABASES, SCHEMAS], canChoose = true): string =>
+      copy.factSentence({ kind: "schema-left-out", leftOut, noun: TABLES, levels }, canChoose);
     const schema = (container: string, held = 0) => ({
       container,
       kinds: [{ label: "Table", labelPlural: "Tables", count: 6_000, held }],
     });
+    const CHOOSE = " Choose the schemas you need under the question box.";
     const START = "This database did not fit into one reading, so the model did not get";
-
-    expect(
-      copy.factSentence({
-        kind: "schema-left-out",
-        leftOut: { level: SCHEMAS, containers: [schema("crm")] },
-        noun: TABLES,
-        inPart: true,
-      }),
-    ).toBe("What this question covers did not fit into one reading, so the model did not get crm.");
 
     const two = [schema("Accounting.dbo"), schema("Accounting.audit")];
     expect(say({ level: SCHEMAS, containers: two, notReached: [{ count: 25, ...SCHEMAS }] })).toBe(
-      `${START} Accounting.dbo, Accounting.audit and 25 more.`,
+      `${START} Accounting.dbo, Accounting.audit and 25 more.${CHOOSE}`,
     );
-    expect(say({ level: SCHEMAS, containers: two })).toBe(`${START} Accounting.dbo and Accounting.audit.`);
-    expect(say({ level: SCHEMAS, containers: [schema("Sales.erp", 5_000)] })).toBe(`${START} part of Sales.erp.`);
+    expect(say({ level: SCHEMAS, containers: two })).toBe(`${START} Accounting.dbo and Accounting.audit.${CHOOSE}`);
+    expect(say({ level: SCHEMAS, containers: [schema("Sales.erp", 5_000)] })).toBe(
+      `${START} part of Sales.erp.${CHOOSE}`,
+    );
     const eight = [...["a, b", "c", "d", "e", "f"].map((name) => schema(name)), schema("g", 1), schema("h", 1)];
     expect(
       say({
@@ -391,7 +385,9 @@ describe("rows and queries", () => {
         notReached: [{ count: 3, ...DATABASES }],
         columnsOf: 2_200,
       }),
-    ).toBe(`${START} "a, b", c, d, 12 more, part of 5 more, 3 more databases and the columns of 2,200 tables.`);
+    ).toBe(
+      `${START} "a, b", c, d, 12 more, part of 5 more, 3 more databases and the columns of 2,200 tables.${CHOOSE}`,
+    );
     expect(
       say({
         endedAfterMs: 10_000,
@@ -402,16 +398,85 @@ describe("rows and queries", () => {
           { count: 1, ...DATABASES },
         ],
       }),
-    ).toBe(`${START} 12 schemas and 1 database.`);
-    expect(say({ level: SCHEMAS, containers: [], columnsOf: 1 })).toBe(`${START} the columns of 1 table.`);
-    expect(say({ containers: [], columnsOf: 2 })).toBe(`${START} the columns of 2 tables.`);
+    ).toBe(`${START} 12 schemas and 1 database.${CHOOSE}`);
+    expect(say({ level: SCHEMAS, containers: [], columnsOf: 1 })).toBe(`${START} the columns of 1 table.${CHOOSE}`);
+    expect(say({ containers: [], columnsOf: 2 }, [])).toBe(`${START} the columns of 2 tables.`);
+    // Nothing can be chosen where the engine cannot be limited, and where the button is not drawn.
+    expect(say({ level: SCHEMAS, containers: two }, [])).toBe(`${START} Accounting.dbo and Accounting.audit.`);
+    expect(say({ level: SCHEMAS, containers: two }, [SCHEMAS], false)).toBe(
+      `${START} Accounting.dbo and Accounting.audit.`,
+    );
     // An engine without containers has no name for what is missing.
     expect(say({ containers: [{ kinds: schema("", 5_000).kinds }], columnsOf: 2 })).toBe(`${START} all of it.`);
+  });
+
+  test("after a limited question the advice is to choose fewer, where it covers more than one", () => {
+    const SCHEMAS = { label: "Schema", labelPlural: "Schemas" };
+    const kinds = [{ label: "Table", labelPlural: "Tables", count: 6_000, held: 0 }];
+    const DATABASES = { label: "Database", labelPlural: "Databases" };
+    const say = (onlyIn: string[][], leftOut: Partial<AgentInventoryLeftOut>, levels = [SCHEMAS]): string =>
+      copy.factSentence(
+        {
+          kind: "schema-left-out",
+          leftOut: { level: levels.at(-1), containers: [], ...leftOut },
+          noun: TABLES,
+          levels,
+          onlyIn,
+        },
+        true,
+      );
+    const TWO = [DATABASES, SCHEMAS];
+    const START = "What this question covers did not fit into one reading, so the model did not get";
+    const crm = { containers: [{ container: "crm", kinds }] };
+    const FEWER = " Choose fewer schemas under the question box.";
+
+    expect(say([["crm"]], crm)).toBe(`${START} crm.`);
+    expect(say([["crm"]], { columnsOf: 9 })).toBe(`${START} the columns of 9 tables.`);
+    expect(say([["Sales", "erp"]], { containers: [{ container: "Sales.erp", kinds }] }, TWO)).toBe(
+      `${START} Sales.erp.`,
+    );
+    expect(say([["erp"], ["crm"]], crm)).toBe(`${START} crm.${FEWER}`);
+    expect(say([["erp"], ["crm"]], { columnsOf: 9 })).toBe(`${START} the columns of 9 tables.${FEWER}`);
+    // All of one database, whatever of it was left out.
+    expect(say([["Sales"]], { containers: [{ container: "Sales.erp", kinds }] }, TWO)).toBe(
+      `${START} Sales.erp.${FEWER}`,
+    );
+    expect(say([["Sales"]], { notReached: [{ count: 12, ...SCHEMAS }] }, TWO)).toBe(`${START} 12 schemas.${FEWER}`);
+    expect(say([["Sales"]], { notReached: [{ count: 1, ...DATABASES }] }, TWO)).toBe(`${START} 1 database.${FEWER}`);
+    expect(say([["Sales"]], { columnsOf: 9 }, TWO)).toBe(`${START} the columns of 9 tables.${FEWER}`);
+    expect(say([["a"], ["b"]], crm, [{ label: "Keyspace", labelPlural: "Keyspaces" }])).toEndWith(
+      " Choose fewer keyspaces under the question box.",
+    );
+  });
+
+  test("the dialog says what a choice limits and what it does not", () => {
+    expect(copy.chooserWords([{ label: "Schema", labelPlural: "Schemas" }]).about).toBe(
+      "From the next question on, the agent is given only the tables of what you choose. What it may read at all is decided by the database.",
+    );
+  });
+
+  test("a schema whose reading was refused for its size says so, and what to do about it", () => {
+    const SCHEMA = { label: "Schema", labelPlural: "Schemas" };
+    const DATABASE = { label: "Database", labelPlural: "Databases" };
+    const say = (levels: (typeof SCHEMA)[], onlyIn?: string[][], canChoose = true): string =>
+      copy.factSentence({ kind: "schema-too-large", levels, onlyIn }, canChoose);
+    const all = "This database did not fit into one reading, so the model did not get its schema.";
+    const part = "What this question covers did not fit into one reading, so the model did not get its schema.";
+
+    expect(say([SCHEMA])).toBe(`${all} Choose the schemas you need under the question box.`);
+    expect(say([])).toBe(all);
+    expect(say([SCHEMA], undefined, false)).toBe(all);
+    expect(say([SCHEMA], [["erp"], ["ods"]])).toBe(`${part} Choose fewer schemas under the question box.`);
+    expect(say([SCHEMA], [["erp"]])).toBe(part);
+    expect(say([DATABASE, SCHEMA], [["Sales", "erp"]])).toBe(part);
+    // All of one database, which holds schemas.
+    expect(say([DATABASE, SCHEMA], [["Sales"]])).toBe(`${part} Choose fewer schemas under the question box.`);
   });
 });
 
 /** Total: a new reason does not compile until it has a row here. */
 const FAILURES: Record<AgentFailureCause, readonly [string, failures.AgentFailureAction | null]> = {
+  "containers-not-listed": ["What you chose to ask about is no longer in the database.", "choose-again"],
   "model-not-set-up": ["No model is set up on this server.", "details"],
   "agent-off": [
     "The agent is switched off. Your conversations are kept. Ask an administrator, or check again later.",
@@ -552,6 +617,7 @@ describe("a question that was not answered", () => {
       "check-again": "Check again",
       "suggest-only": 'Use "Only suggests queries"',
       "sign-in": "Sign in",
+      "choose-again": "Choose again",
     });
     expect(failures.KEPT_BELOW).toBe("What it read so far is kept below.");
     expect(failures.ASK_ADMINISTRATOR).toBe("An administrator can check the model settings.");

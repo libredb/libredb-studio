@@ -10,16 +10,19 @@ import { type ConversationSettings, ConversationStore } from "@/components/agent
 import type { ConversationPlace } from "@/components/agent/conversation-wire";
 import { placeName } from "@/components/agent/copy";
 import { EditorDesk } from "@/components/agent/editor-desk";
+import type { TurnReading } from "@/components/agent/fold-turn";
 import { ResultRows } from "@/components/agent/result-rows";
 import { wholeTab } from "../../helpers/attached-tab";
 import { answerLanguage } from "@/lib/agent/answer-language";
 import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
 import { ApiErrorCode } from "@/lib/api/error-codes";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import {
   AgentConversationServer,
   closing,
   DRIVER,
   ended,
+  event,
   json,
   type Json,
   ran,
@@ -57,14 +60,20 @@ afterEach(() => {
 });
 
 type Props = Partial<Parameters<typeof AgentPanel>[0]>;
-async function panel(first: Props = {}, place: ConversationPlace | null = SHOP, person: string | null = "ada") {
+type Levels = TurnReading["levels"];
+async function panel(
+  { levels, ...first }: Props & { readonly levels?: Levels } = {},
+  place: ConversationPlace | null = SHOP,
+  person: string | null = "ada",
+) {
   const settings = (at: ConversationPlace | null, who = person): ConversationSettings => ({
     person: who,
     place: at,
     asks: first.place !== null,
     saveOwnConnections: async () => ({ ok: true }),
     columnValues: () => null,
-    readingOf: () => ({}),
+    containerLevels: 1,
+    readingOf: () => ({ levels }),
   });
   const store = new ConversationStore(settings(place), 1);
   close = store.mount();
@@ -805,6 +814,205 @@ describe("the window of the model", () => {
     expect(view.getByTestId("agent-panel").textContent).not.toContain("tokens");
     await ask(view, "Who?");
     expect(server.questions).toHaveLength(1);
+  });
+});
+
+describe("the schemas a question covers", () => {
+  const SCHEMAS = { levels: [{ label: "Schema", labelPlural: "Schemas" }], reads: "all" } as const;
+  const on = (agentContainers: ClientEngine["agentContainers"], base = engine) => ({
+    target: { name: "shop_db", engine: base && { ...base, agentContainers }, refusals: [] },
+  });
+  const chooser = (view: Panel) => view.queryByTestId("agent-containers");
+  const table = (...address: string[]) => ({ kind: "object" as const, address, objectKind: "table" });
+  const lists = (...names: string[]) =>
+    server.instead.set("POST /api/agent/containers", () =>
+      json({ listings: [{ parent: [], containers: names.map((name) => ({ path: [name] })) }] }),
+    );
+
+  test("the button is not there on an engine without a level, nor for the server's activity", async () => {
+    const reading = engine as ClientEngine;
+    const activity: ClientEngine = {
+      ...reading,
+      grants: { ...reading.grants, agentExecution: false },
+    };
+    const view = await panel(on(SCHEMAS));
+    expect(chooser(view)?.textContent).toBe("All schemas");
+    await view.again(on(null));
+    expect(chooser(view)).toBeNull();
+    await view.again(on(SCHEMAS, activity));
+    expect(shownPermission(view)).toBe("Reads server activity");
+    expect(chooser(view)).toBeNull();
+    await choose(view, SUGGESTS);
+    expect(chooser(view)?.textContent).toBe("All schemas");
+  });
+
+  test("a chosen schema goes with the question, is said under it, and takes the table out of the first screen", async () => {
+    lists("crm", "erp");
+    const view = await panel(on(SCHEMAS));
+    expect(view.getByTestId("agent-first-open").textContent).toContain("Show the newest rows in orders");
+    fireEvent.click(chooser(view) as HTMLElement);
+    await act(async () => {
+      fireEvent.click(await view.findByRole("checkbox", { name: "erp" }));
+    });
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Done" }));
+    });
+    expect(view.getByTestId("agent-first-open").textContent).not.toContain("Show the newest rows");
+    await press(view, "What is in this database?");
+    expect(server.questions).toMatchObject([{ containers: [["erp"]] }]);
+    expect(view.getByRole("article").textContent).toContain("Only erp");
+  });
+
+  test("while a question is answered the button says what that one covers", async () => {
+    const view = await panel(on(SCHEMAS));
+    await ask(view, "Who?");
+    act(() => view.store.chooseContainers([["erp"]]));
+    expect([chooser(view)?.textContent, chooser(view)?.getAttribute("aria-disabled")]).toEqual(["All schemas", "true"]);
+    await answer("arun_1", "Acme.");
+    await waitFor(() => expect(chooser(view)?.textContent).toBe("Schema: erp"));
+    expect(view.getByRole("article").textContent).not.toContain("Only");
+  });
+
+  test("an open dialog closes for good when a question is taken elsewhere on the page", async () => {
+    lists("erp");
+    const view = await panel(on(SCHEMAS));
+    fireEvent.click(chooser(view) as HTMLElement);
+    await view.findByRole("dialog");
+    await act(async () => void (await view.store.send({ question: "Who?", permission: "read-data", attachments: [] })));
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    await answer("arun_1", "Acme.");
+    await waitFor(() => expect(view.getByTestId("agent-send")).toBeTruthy());
+    expect(view.queryByRole("dialog")).toBeNull();
+  });
+
+  test("an attached table outside the choice is named, and is covered by a press", async () => {
+    const view = await panel(on(SCHEMAS));
+    act(() => void view.store.attach(table("crm", "customer")));
+    expect(view.queryByText(/does not cover/)).toBeNull();
+    act(() => view.store.chooseContainers([["erp"]]));
+    expect(view.getByText("crm.customer is in crm, which your question does not cover.")).toBeTruthy();
+    expect(view.store.containers()).toEqual([["erp"]]);
+    await press(view, "Add crm");
+    expect(view.store.containers()).toEqual([["erp"], ["crm"]]);
+    expect(view.queryByText(/does not cover/)).toBeNull();
+    expect(document.activeElement).toBe(view.box());
+  });
+
+  test("a character that is not seen is written out in the line of an attached table", async () => {
+    const view = await panel(on(SCHEMAS));
+    act(() => {
+      view.store.attach(table("e\u200brp", "cust\u200bomer"));
+      view.store.chooseContainers([["erp"]]);
+    });
+    const written = String.raw`e\u{200b}rp`;
+    expect(view.getByText(/does not cover/).textContent).toBe(
+      String.raw`"${written}.cust\u{200b}omer" is in "${written}", which your question does not cover.`,
+    );
+    expect(view.getByRole("button", { name: /^Add / }).textContent).toBe(`Add "${written}"`);
+  });
+
+  test("an attached table of another database is named, and no press could cover it", async () => {
+    const view = await panel(on(SCHEMAS), { ...SHOP, catalog: "eu" });
+    act(() => {
+      view.store.attach(table("us", "erp", "orders"));
+      view.store.chooseContainers([["erp"]]);
+    });
+    expect(view.getByText("us.erp.orders is in us, which your question does not cover.")).toBeTruthy();
+    expect(view.queryByRole("button", { name: /^Add / })).toBeNull();
+  });
+
+  test("it is not offered past the most that can be chosen, nor said without the button or during an answer", async () => {
+    const view = await panel(on(SCHEMAS));
+    act(() => {
+      view.store.attach(table("crm", "customer"));
+      view.store.chooseContainers(Array.from({ length: 100 }, (_, at) => [`s${at}`]));
+    });
+    expect(view.getByText(/does not cover/)).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Add crm" })).toBeNull();
+    await view.again(on(null));
+    expect(view.queryByText(/does not cover/)).toBeNull();
+    await view.again(on(SCHEMAS));
+    await act(async () => void (await view.store.send({ question: "Who?", permission: "read-data", attachments: [] })));
+    act(() => void view.store.attach(table("crm", "customer")));
+    expect(view.queryByText(/does not cover/)).toBeNull();
+  });
+
+  test("a schema that is gone is refused in the server's words, and Choose again opens the dialog", async () => {
+    lists("ods");
+    const view = await panel(on(SCHEMAS));
+    act(() => view.store.chooseContainers([["erp"]]));
+    const error = "This connection sees no schema named erp.";
+    server.instead.set("POST /api/agent/runs", () => json({ error, refused: "containers-not-listed" }, 400));
+    await ask(view, "Who?");
+    expect((await view.findByRole("alert")).textContent).toBe(error);
+    expect(view.box().value).toBe("Who?");
+    await press(view, "Choose again");
+    expect(view.getByRole("checkbox", { name: "erp" }).closest("li")?.textContent).toBe("erpnot found");
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Done" }));
+    });
+    await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+    await press(view, "Choose again");
+    expect(view.getByRole("dialog")).toBeTruthy();
+  });
+
+  test("what to choose under the box is said only where the button stands", async () => {
+    const tooLarge = event({
+      kind: "context-unavailable",
+      reasonCode: "CATALOG_READ_REFUSED",
+      detail: "",
+      tooLarge: true,
+    });
+    const ADVICE = "Choose the schemas you need under the question box.";
+    const said = (view: Panel) => view.getByRole("article").textContent;
+    server.keep("Who called?", [DRIVER, tooLarge, closing("Birch."), ended()], CRM);
+    const view = await panel({ ...on(SCHEMAS), levels: SCHEMAS.levels });
+    await ask(view, "Who?");
+    await act(async () => server.record("arun_2", DRIVER, tooLarge, closing("Acme."), ended()));
+    await waitFor(() => expect(said(view)).toContain(ADVICE));
+
+    const reading = engine as ClientEngine;
+    await view.again(on(SCHEMAS, { ...reading, grants: { ...reading.grants, agentExecution: false } }));
+    expect(shownPermission(view)).toBe("Reads server activity");
+    expect(said(view)).toContain("did not get its schema.");
+    expect(said(view)).not.toContain("under the question box");
+    await view.again(on(SCHEMAS));
+    expect(said(view)).toContain(ADVICE);
+
+    // A conversation about another database, which can only be read here.
+    await press(view, "History");
+    const item = await view.findByRole("button", { name: /^Who called/ });
+    await act(async () => fireEvent.click(item));
+    await view.findByText("Birch.");
+    expect(chooser(view)).toBeNull();
+    expect(said(view)).toContain("did not get its schema.");
+    expect(said(view)).not.toContain("under the question box");
+  });
+
+  test("a database that is named a moment later leaves the box its focus, and an open dialog reads its lists", async () => {
+    lists("erp");
+    const view = await panel(on(SCHEMAS));
+    act(() => view.box().focus());
+    await view.again(on(SCHEMAS), { ...SHOP, catalog: "eu" });
+    expect(document.activeElement).toBe(view.box());
+    fireEvent.click(chooser(view) as HTMLElement);
+    await view.findByRole("checkbox", { name: "erp" });
+    lists("ods");
+    await view.again(on(SCHEMAS), { ...SHOP, catalog: "us" });
+    expect(await view.findByRole("checkbox", { name: "ods" })).toBeTruthy();
+    expect(view.queryByRole("checkbox", { name: "erp" })).toBeNull();
+  });
+
+  test("the dialog stands over the sheet, and Escape closes it alone", async () => {
+    lists("erp");
+    const onOpenChange = mock((_: boolean) => {});
+    const view = await panel({ ...on(SCHEMAS), sheet: { open: true, onOpenChange } });
+    fireEvent.click(chooser(view) as HTMLElement);
+    const field = await view.findByRole("textbox", { name: "Search schemas" });
+    fireEvent.keyDown(field, { key: "Escape" });
+    await waitFor(() => expect(view.queryByRole("textbox", { name: "Search schemas" })).toBeNull());
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(view.box()).toBeTruthy();
   });
 });
 

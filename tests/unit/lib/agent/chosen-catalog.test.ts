@@ -367,6 +367,7 @@ describe("a statement that fails", () => {
     expect(capture).toMatchObject({ kind: "unavailable", reasonCode: "CATALOG_READ_REFUSED" });
     if (capture.kind !== "unavailable") throw new Error("unreachable");
     expect(capture.detail).toContain("no erp");
+    expect(capture).not.toHaveProperty("tooLarge");
     expect(capture.detail).not.toContain("fewer");
     expect(order(sent)).toEqual(["columns erp", "columns ods"]);
   });
@@ -393,6 +394,7 @@ describe("a reading refused for its size", () => {
       expect(capture.detail).toEndWith(helps);
       expect(capture.modelText).toContain(helps);
       expect(capture.rowBudget).toEqual({ projected: 50_001, allowed: 50_000 });
+      expect(capture.tooLarge).toBe(true);
     },
   );
 
@@ -404,5 +406,6 @@ describe("a reading refused for its size", () => {
 
     if (capture.kind !== "unavailable") throw new Error("expected no snapshot");
     expect(capture.detail).not.toContain("fewer");
+    expect(capture.tooLarge).toBe(true);
   });
 });

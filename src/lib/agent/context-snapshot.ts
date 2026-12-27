@@ -215,6 +215,8 @@ export type AgentContextCapture =
        * from that refusal's own sentence (`rowBudgetIn`).
        */
       readonly rowBudget?: AgentContextRowBudget;
+      /** Whether the reading was refused for its size (`RefusedCatalogReading.tooLarge`). */
+      readonly tooLarge?: true;
       /**
        * What the refused reading cost anyway (B13). A read the engine rejected was
        * admitted, charged and only then answered, so the spend is real even where the
@@ -440,21 +442,27 @@ function withheldInventorySentence(type: string): string {
 }
 
 /**
- * An unavailable capture. `refusal` carries a profile refusal for the drive to act on, and the error kind of the
- * failure that refused the read, which alone decides whether `rowBudgetIn` reads a pair from `detail`.
+ * An unavailable capture. `refusal` carries a profile refusal for the drive to act on, whether the reading was too
+ * large, and the error kind of the failure that refused the read, which alone decides whether `rowBudgetIn` reads a
+ * pair from `detail`.
  */
 function unavailable(
   reasonCode: AgentContextUnavailableCode,
   detail: string,
-  refusal: { readonly profileRefusal?: AgentContextProfileRefusal; readonly errorKind?: ErrorKind } = {},
+  refusal: {
+    readonly profileRefusal?: AgentContextProfileRefusal;
+    readonly errorKind?: ErrorKind;
+    readonly tooLarge?: true;
+  } = {},
 ): AgentContextCapture {
   const rowBudget = rowBudgetIn(refusal.errorKind, detail);
-  const { profileRefusal } = refusal;
+  const { profileRefusal, tooLarge } = refusal;
   return {
     kind: "unavailable",
     reasonCode,
     detail,
     ...(rowBudget === undefined ? {} : { rowBudget }),
+    ...(tooLarge === undefined ? {} : { tooLarge }),
     ...(profileRefusal === undefined ? {} : { profileRefusal }),
     modelText: `${detail}\n${FALLBACK_ADVICE}`,
   };

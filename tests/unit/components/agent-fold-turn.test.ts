@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describeFailure } from "@/components/agent/failure-copy";
+import type { ContainerChoice } from "@/components/agent/chosen-containers";
 import { foldTurn, type TurnReading } from "@/components/agent/fold-turn";
 import { parseLedgerLine } from "@/components/agent/timeline";
 import { isNoteLine, servedEntries, type TurnEntry } from "@/components/agent/turn-notes";
@@ -92,7 +93,12 @@ const foldConversationTurn = (turn: AgentConversationTurn, reading: TurnReading 
 
 const fold = (
   entries: readonly TurnEntry[],
-  over: { permission?: AgentPermission | null; state?: "working" | "failed" | "stopped"; stateReason?: string } = {},
+  over: {
+    permission?: AgentPermission | null;
+    state?: "working" | "failed" | "stopped";
+    stateReason?: string;
+    containers?: ContainerChoice;
+  } = {},
   reading: TurnReading = { tablesOf: readStatementTables },
 ) =>
   foldTurn(
@@ -424,8 +430,12 @@ describe("what the server knows and the text does not say", () => {
       event({ kind: "context-captured", fingerprint: "ctx", tableCount: 8, snapshot }),
       event({ kind: "context-reused", fingerprint: "ctx", tableCount: 8, ageMs: 5, leftOut }),
     ]) {
-      const turn = fold([driver, reading, ending]);
-      expect(turn.facts).toEqual([{ kind: "schema-left-out", leftOut, noun: { singular: "table", plural: "tables" } }]);
+      const levels = [leftOut.level];
+      const turn = fold([driver, reading, ending], {}, { levels });
+      const noun = { singular: "table", plural: "tables" };
+      expect(turn.facts).toEqual([{ kind: "schema-left-out", leftOut, noun, levels }]);
+      // An engine whose levels are not known, or that cannot be limited.
+      expect(fold([driver, reading, ending]).facts).toEqual([{ kind: "schema-left-out", leftOut, noun, levels: [] }]);
       expect(turn.steps).toEqual([
         { kind: "schema", objectCount: 8 },
         { kind: "schema-read-in-part", container: "Sales.erp", held: { ...table, held: 5_000 } },
@@ -494,6 +504,25 @@ describe("what the server knows and the text does not say", () => {
     expect(turn.facts).toEqual([{ kind: "schema-incomplete", part: "the schema" }]);
     expect(turn.steps).toEqual([{ kind: "schema-unread" }]);
     expect(JSON.stringify(turn)).not.toContain("ORA-1");
+  });
+
+  test("a schema whose reading was refused for its size is a fact of its own, with what the question covered", () => {
+    const none = event({
+      kind: "context-unavailable",
+      reasonCode: "CATALOG_READ_REFUSED",
+      detail: "refused <raw>",
+      tooLarge: true,
+    });
+    const levels = [{ label: "Schema", labelPlural: "Schemas" }];
+    const entries = [driver, none, finished({ answerText: "Yes.", answerFacts: [] })];
+    const turn = fold(entries, {}, { levels });
+    expect(turn.facts).toEqual([{ kind: "schema-too-large", levels }]);
+    expect(turn.steps).toEqual([{ kind: "schema-unread" }]);
+    expect(fold(entries, { containers: [["erp"]] }, { levels }).facts).toEqual([
+      { kind: "schema-too-large", levels, onlyIn: [["erp"]] },
+    ]);
+    // An engine whose levels are not known, or that has none.
+    expect(fold(entries).facts).toEqual([{ kind: "schema-too-large", levels: [] }]);
   });
 
   test("the noun comes from the capture", () => {
@@ -695,7 +724,13 @@ describe("queries nobody ran", () => {
       onlyIn: [["crm"], ["erp"]],
     });
     expect(fold([driver, reused, finished({ answerText: "Yes.", answerFacts: [] })]).facts).toEqual([
-      { kind: "schema-left-out", leftOut, noun: { singular: "table", plural: "tables" }, inPart: true },
+      {
+        kind: "schema-left-out",
+        leftOut,
+        noun: { singular: "table", plural: "tables" },
+        levels: [],
+        onlyIn: [["crm"], ["erp"]],
+      },
     ]);
   });
 

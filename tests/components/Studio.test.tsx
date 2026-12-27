@@ -3896,6 +3896,31 @@ describe("Studio", () => {
     expect(conversation().draft().text).toBe("unsent");
   });
 
+  test("the schemas chosen on one connection stay with it while another one is open", async () => {
+    mockAgentConfig(true);
+    // Its engine has two levels, so a choice there is a schema in a database.
+    const other = { ...managedConn, id: "m2", seedId: "other", name: "Other", type: "mssql" as const };
+    const opened = (activeConnection: typeof managedConn | typeof other) => {
+      connMgrOverride = { activeConnection, connections: [managedConn, other] };
+    };
+    const conversation = () => capturedAgentPanelProps.conversation as ConversationStore;
+    opened(managedConn);
+    const view = render(<Studio />);
+    await view.findByTestId("agent-panel");
+    act(() => conversation().chooseContainers([["erp"]]));
+    expect(conversation().containers()).toEqual([["erp"]]);
+    opened(other);
+    view.rerender(<Studio />);
+    await waitFor(() => expect(capturedAgentPanelProps.place).toEqual({ connectionId: "seed:other" }));
+    expect(conversation().containers()).toBeNull();
+    act(() => conversation().chooseContainers([["Sales", "erp"]]));
+    expect(conversation().containers()).toEqual([["Sales", "erp"]]);
+    opened(managedConn);
+    view.rerender(<Studio />);
+    await waitFor(() => expect(capturedAgentPanelProps.place).toEqual({ connectionId: "seed:sales" }));
+    expect(conversation().containers()).toEqual([["erp"]]);
+  });
+
   // A connection of the user's own is opened by the server from the copy it stores (#3632).
   test("a user's own connection is asked about by its own: id while the server offers it, else with what keeps it off", async () => {
     mockAgentConfig(true);

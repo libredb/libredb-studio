@@ -443,6 +443,12 @@ export function isCountSampled(count: KindCount): count is { readonly count: num
   return "sampledFrom" in count && count.sampledFrom !== undefined;
 }
 
+/** The number a count answered and whether it is a floor, or nothing where the engine gave no number. */
+export function countedObjects(count: KindCount | undefined): { readonly count?: number; readonly atLeast?: true } {
+  if (count === undefined || isCountUnavailable(count)) return {};
+  return { count: count.count, ...(isCountSampled(count) ? { atLeast: true } : {}) };
+}
+
 /**
  * Whether THIS KIND's count and listing are one read, so a refused count is a refused listing
  * (#1089 3.4, 4.7).

@@ -18,6 +18,7 @@ interface KeptQuestion {
   readonly runId: string;
   readonly question: string;
   readonly attachments: readonly unknown[];
+  readonly containers?: unknown;
   readonly permission: string | null;
   readonly askedAtMs: number;
   readonly lines: Json[];
@@ -73,6 +74,7 @@ export class AgentConversationServer {
       askedAtMs?: number;
       permission?: string;
       attachments?: readonly unknown[];
+      containers?: unknown;
     } = {},
   ): string {
     this.asked += 1;
@@ -90,6 +92,7 @@ export class AgentConversationServer {
       runId,
       question,
       attachments: over.attachments ?? [],
+      ...(over.containers === undefined ? {} : { containers: over.containers }),
       permission: over.permission ?? "read-data",
       askedAtMs: over.askedAtMs ?? 1_000,
       lines: [{ kind: "run-opened", atMs: 1_000, runId, mode: "agent", thread: { threadId: id, steps, text: "" } }],
@@ -166,6 +169,7 @@ export class AgentConversationServer {
       askedAtMs,
       permission,
       attachments: body.attachments as readonly unknown[] | undefined,
+      containers: body.containers,
     });
     return json({ runId, permission }, 202);
   }

@@ -30,6 +30,8 @@ export interface RefusedCatalogReading {
   readonly reasonCode: AgentContextUnavailableCode;
   readonly detail: string;
   readonly errorKind?: ErrorKind;
+  /** Present where what was read was past a limit on its size, so that a smaller part of it can be read. */
+  readonly tooLarge?: true;
 }
 
 export interface CatalogReading {
@@ -122,14 +124,16 @@ function leftAfter(limits: AgentResultLimits, rows: readonly CatalogRow[]): Agen
 }
 
 /**
- * The refusal of a whole reading, with what helps where it was too large. Said only where the engine has a level a
- * question can be limited by, in that level's word.
+ * The refusal of a whole reading, and whether it was too large. What helps then is said only where the engine has a
+ * level a question can be limited by, in that level's word.
  */
 function refusedWhole({ reason: _reason, ...refused }: FailedRead, context: AgentToolContext): RefusedCatalogReading {
+  if (!TOO_LARGE.has(refused.errorKind)) return refused;
   const level = context.capabilities.containerLevels?.[containerDepth(context.capabilities) - 1];
-  if (level === undefined || !TOO_LARGE.has(refused.errorKind)) return refused;
+  if (level === undefined) return { ...refused, tooLarge: true };
   return {
     ...refused,
+    tooLarge: true,
     detail: `${refused.detail}\nA question limited to fewer or smaller ${level.labelPlural} can be read.`,
   };
 }

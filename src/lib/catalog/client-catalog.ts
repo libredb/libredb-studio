@@ -174,10 +174,19 @@ export interface ClientSqlText {
   readonly explainReading: EngineRecord["explainReading"];
 }
 
+/** What a question to the agent can be limited to on an engine, by the words of the engine's own levels. */
+export interface ClientAgentContainers {
+  /** The levels, the outer one first. Of a connection that reaches a whole server, those below its database. */
+  readonly levels: readonly { readonly label: string; readonly labelPlural: string }[];
+  /** What a question without a choice covers: every container, or only the one the connection opens on. */
+  readonly reads: "all" | "default";
+}
+
 /**
  * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants, its SQL
  * text where a register row reviewed its grammar, its agent rail's words, its declared relatives, its declared
- * presentation and whether its package declares a catalog capture and a reading of its columns' values.
+ * presentation, whether its package declares a catalog capture and a reading of its columns' values, and what a question to
+ * the agent can be limited to.
  */
 export interface ClientEngine {
   readonly id: string;
@@ -209,6 +218,12 @@ export interface ClientEngine {
    * access panel draws the setting only where it does.
    */
   readonly declaredColumnValues: boolean;
+  /**
+   * What a question can be limited to, as the route that takes a choice reads it (`questionLimitOf` in
+   * src/lib/db/question-limit.ts): null where the engine has no level of containers, where its record says that an
+   * agent's session lists nothing, and where Studio cannot tell which tables a request names.
+   */
+  readonly agentContainers: ClientAgentContainers | null;
   /**
    * Null where the engine is granted no statement language or a module language, whose words are Studio's code.
    * The published library's catalog (`LIBRARY_CATALOG` in src/workspace/library-catalog.ts) serves null for every

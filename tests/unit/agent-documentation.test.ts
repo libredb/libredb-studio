@@ -146,15 +146,20 @@ describe("the guide says what the panel says", () => {
     factSentence({ kind: "unknown-result" }),
     factSentence({ kind: "reply-cut" }),
     factSentence({ kind: "schema-incomplete", part: "..." }),
-    factSentence({
-      kind: "schema-left-out",
-      leftOut: {
-        level: { label: "Schema", labelPlural: "Schemas" },
-        containers: ["accounting", "audit"].map((container) => ({ container, kinds: [] })),
-        notNamed: 25,
+    factSentence(
+      {
+        kind: "schema-left-out",
+        leftOut: {
+          level: { label: "Schema", labelPlural: "Schemas" },
+          containers: ["accounting", "audit"].map((container) => ({ container, kinds: [] })),
+          notNamed: 25,
+        },
+        noun: { singular: "table", plural: "tables" },
+        levels: [{ label: "Schema", labelPlural: "Schemas" }],
       },
-      noun: { singular: "table", plural: "tables" },
-    }),
+      true,
+    ),
+    factSentence({ kind: "schema-too-large", levels: [{ label: "Schema", labelPlural: "Schemas" }] }, true),
   ])("the fact: %s", (sentence) => {
     expect(AGENT_GUIDE).toContain(`| *${sentence}* |`);
   });
