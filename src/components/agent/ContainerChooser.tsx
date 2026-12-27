@@ -213,17 +213,13 @@ function Chooser({
           ),
         )}
       </ul>
-      <div
-        role="status"
-        data-testid="agent-containers-status"
-        className="h-10 overflow-y-auto text-xs text-fg-secondary"
-      >
+      <output data-testid="agent-containers-status" className="block h-10 overflow-y-auto text-xs text-fg-secondary">
         {says.map((sentence) => (
-          <p key={sentence} className="break-words">
+          <span key={sentence} className="block break-words">
             {sentence}
-          </p>
+          </span>
         ))}
-      </div>
+      </output>
       <div className="flex items-center justify-between gap-2">
         <span className="min-w-0 truncate text-xs text-fg-secondary" title={label}>
           {label}

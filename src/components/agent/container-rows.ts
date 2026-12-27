@@ -7,7 +7,7 @@ import { belowOf, type ContainerList, type ReadContainers } from "./container-li
 type Path = readonly string[];
 
 /** At most so many rows are drawn. */
-export const CONTAINER_ROWS_MAX = 100;
+const CONTAINER_ROWS_MAX = 100;
 
 export type ContainerRow =
   | {

@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import type { ContainerChoice } from "@/components/agent/chosen-containers";
 import { ContainerChooser } from "@/components/agent/ContainerChooser";
-import type { ContainerReads } from "@/components/agent/container-lists";
+import { ContainerLists, type ContainerReads } from "@/components/agent/container-lists";
 import { failureOfCause } from "@/components/agent/conversation-wire";
 import type { AgentContainerCounts, AgentContainerListing } from "@/lib/agent/container-lists";
 import type { ClientAgentContainers } from "@/lib/catalog/client-catalog";
@@ -487,6 +487,23 @@ describe("the dialog", () => {
     expect(document.activeElement).toBe(view.button());
     await view.open();
     expect(view.reads.listContainers).toHaveBeenCalledTimes(2);
+  });
+
+  test("a reading that closing cut off is over, and one that breaks by itself is not hidden", async () => {
+    const reads = (listContainers: ContainerReads["listContainers"]) =>
+      new ContainerLists({ listContainers, countContainers: mock() }, null);
+    const cut = reads(
+      (_, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason));
+        }),
+    );
+    const close = cut.open();
+    const reading = cut.readTop();
+    close();
+    expect(await reading).toBeUndefined();
+    expect(cut.snapshot().top.state).toBe("reading");
+    await expect(reads(() => Promise.reject(new Error("broken"))).readTop()).rejects.toThrow("broken");
   });
 
   test("is worked with the keys alone, from the search field on", async () => {
