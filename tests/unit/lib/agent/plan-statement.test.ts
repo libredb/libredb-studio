@@ -479,11 +479,21 @@ describe("a drafted statement is validated before anything offers it", () => {
     const unknown = (from: string, held: AgentInventory = inventory) =>
       validatePlanStatement(`SELECT * FROM ${from}`, held, "sql").identifiers;
 
-    expect(unknown('"odd.name", public."odd.name", shop.public."ODD.name"')).toEqual({
+    expect(unknown('"odd.name", public."odd.name", shop.public."ODD.name", `shop.public.odd.name`')).toEqual({
       kind: "checked",
       unknownTables: [],
     });
     expect(unknown('name, "other.name"')).toEqual({ kind: "checked", unknownTables: ["name", "other.name"] });
+    // Some engines take a whole address in one pair of quotes.
+    const deep: AgentInventory = {
+      ...INVENTORY,
+      objects: [{ ...table, name: "main.public.film", path: ["main", "public", "film"] }],
+    };
+    expect(unknown("`main.public.film`, `public.film`, `shop.main.public.film`", deep)).toEqual({
+      kind: "checked",
+      unknownTables: [],
+    });
+    expect(unknown("`main.other.film`", deep)).toEqual({ kind: "checked", unknownTables: ["main.other.film"] });
     // Without its path the inventory cannot say where the name begins, so no reading of it is reported as missing.
     const pathless: AgentInventory = { ...INVENTORY, objects: [{ ...table, name: "public.odd.name" }] };
     expect(unknown('"odd.name", name', pathless)).toEqual({ kind: "checked", unknownTables: [] });

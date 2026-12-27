@@ -50,7 +50,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
 import { addressSegments } from "./inventory-address";
 import { addressableObjects } from "./inventory-objects";
 import { readStatementNames } from "./statement-tables";
-import type { AgentInventory, AgentInventoryObject } from "./types";
+import type { AgentInventory } from "./types";
 
 // ============================================================================
 // Validation
@@ -151,17 +151,6 @@ export interface PlanStatementValidation {
 }
 
 /**
- * The names an inventory entry has without what qualifies it, lower-cased.
- *
- * An entry with a path has one, its last segment. One without has only its composed name, which does not say whether a
- * dot in it separates two names or belongs to one, so each reading of it counts.
- */
-const leavesOf = (table: AgentInventoryObject): readonly string[] => {
-  const segments = addressSegments(table);
-  return (table.path === undefined ? addressKeys(segments) : segments.slice(-1)).map((leaf) => leaf.toLowerCase());
-};
-
-/**
  * The tables this statement names that the captured inventory does not hold AS SOMETHING A
  * STATEMENT CAN NAME.
  *
@@ -174,7 +163,7 @@ const leavesOf = (table: AgentInventoryObject): readonly string[] => {
  * the #414 class stated in an affirmative. A function CALL never reaches here:
  * `readStatementNames` drops a name followed by an open parenthesis in a table position.
  *
- * Matching is on the whole name OR on its last part, and the leniency is deliberate
+ * Matching is on the whole name OR on its last part, a part in quotes keeping its dots, and the leniency is deliberate
  * and bounded: the engines qualify their inventories differently - one records
  * `public.film` and another records `film` - so a strict comparison would report every
  * statement's tables on the second as unknown, which is a false alarm on every run of one of
@@ -184,11 +173,22 @@ const leavesOf = (table: AgentInventoryObject): readonly string[] => {
  * model invented, not adjudicating schema resolution, which only the engine can do.
  */
 function unknownTables(sql: string, inventory: AgentInventory): readonly string[] {
-  const named = addressableObjects(inventory);
-  const whole = new Set(named.map((table) => table.name.toLowerCase()));
-  const leaves = new Set(named.flatMap(leavesOf));
+  const addresses = addressableObjects(inventory).map((table) =>
+    addressSegments(table).map((segment) => segment.toLowerCase()),
+  );
+  const whole = new Set(addresses.map((address) => address.join(".")));
+  // Every suffix of an address and not its last segment alone: some engines take `shop.film` in one pair of quotes, and
+  // an entry without a path does not say whether a dot in its name separates two.
+  const suffixes = new Set(addresses.flatMap((address) => addressKeys(address)));
+  const deepest = addresses.reduce((depth, address) => Math.max(depth, address.join(".").split(".").length), 1);
+  const isHeld = (parts: readonly string[]): boolean => {
+    const name = parts.map((part) => part.toLowerCase());
+    if (suffixes.has(name[name.length - 1])) return true;
+    // The same quotes may also hold more than the inventory lists, as the project before `shop.film`.
+    return addressKeys(name.join(".").split(".").slice(-deepest)).some((key) => whole.has(key));
+  };
   return readStatementNames(sql)
-    .filter((parts) => !whole.has(parts.join(".").toLowerCase()) && !leaves.has(parts[parts.length - 1].toLowerCase()))
+    .filter((parts) => !isHeld(parts))
     .map((parts) => parts.join("."));
 }
 

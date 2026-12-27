@@ -158,7 +158,7 @@ describe("every table of a FROM clause is read", () => {
       ["SELECT * FROM hr.a JOIN hr.fn(b, c) f ON true, hr.d", ["hr.a", "hr.d"]],
       ["SELECT * FROM t, TABLE(f(1)) g, u", ["t", "u"]],
       ["SELECT * FROM t, UNNEST(t.ids, t.names) g, u", ["t", "u"]],
-      ["SELECT * FROM dual, hr.a", ["hr.a"]],
+      ["SELECT * FROM dual, unnest, hr.a", ["hr.a"]],
     ]);
   });
 
@@ -196,6 +196,7 @@ describe("every table of a FROM clause is read", () => {
       ["SELECT * FROM hr.a JOIN hr.b ON b.id IS NOT DISTINCT FROM a.id, hr.c", ["hr.a", "hr.b", "hr.c"]],
       ["SELECT * FROM hr.a JOIN hr.b ON b.format = a.limit AND b.id = 1, hr.c", ["hr.a", "hr.b", "hr.c"]],
       ["SELECT * FROM hr.a JOIN hr.b ON b . /* its */ start = a.id, hr.c", ["hr.a", "hr.b", "hr.c"]],
+      ["UPDATE hr.a JOIN hr.b ON true, hr.c SET x = 1, y = 2", ["hr.a", "hr.b", "hr.c"]],
       ["UPDATE hr.a SET x = 1 FROM hr.b, hr.c WHERE true", ["hr.a", "hr.b", "hr.c"]],
     ]);
   });
@@ -206,7 +207,7 @@ describe("every table of a FROM clause is read", () => {
       ["SELECT * FROM hr.a OUTER APPLY (SELECT 1 FROM hr.dept) d", ["hr.a", "hr.dept"]],
       ["SELECT * FROM hr.a CROSS APPLY hr.b", ["hr.a", "hr.b"]],
       ["SELECT * FROM hr.a OUTER APPLY hr.b", ["hr.a", "hr.b"]],
-      ["SELECT * FROM hr.a apply WHERE apply.id = 1", ["hr.a"]],
+      ["SELECT apply amount FROM hr.a", ["hr.a"]],
     ]);
   });
 
@@ -227,7 +228,7 @@ describe("every table of a FROM clause is read", () => {
       ["SELECT * FROM hr.a WHERE EXISTS (SELECT 1 FROM hr.b, hr.c) ORDER BY x, y", ["hr.a", "hr.b", "hr.c"]],
       ["SELECT * FROM (FROM hr.a, hr.b UNION ALL FROM hr.c) s, hr.d", ["hr.a", "hr.b", "hr.c", "hr.d"]],
       ["SELECT * FROM (TABLE hr.a) s, hr.b", ["hr.a", "hr.b"]],
-      ["SELECT * FROM (TABLE(f(1)) g JOIN hr.a ON true) s, hr.b", ["hr.a", "hr.b"]],
+      ["SELECT * FROM (TABLE(f(1)) g, hr.a) s, hr.b", ["hr.a", "hr.b"]],
       [
         "SELECT * FROM (WITH one AS (SELECT 1), two AS (SELECT 2 FROM hr.a) SELECT * FROM two) s, hr.b",
         ["hr.a", "hr.b"],
@@ -241,6 +242,7 @@ describe("every table of a FROM clause is read", () => {
     expectTables([
       ["SELECT * FROM settings s, format f", ["settings", "format"]],
       ["SELECT * FROM window, option", ["window", "option"]],
+      ["SELECT * FROM (hr.a JOIN show s ON true, film)", ["hr.a", "show", "film"]],
       ['SELECT * FROM orders AS "limit", users', ["orders", "users"]],
       ["SELECT * FROM orders AS start, users", ["orders", "users"]],
       ["SELECT * FROM orders format, users", ["orders", "users"]],
@@ -291,9 +293,10 @@ describe("a name that is no table is not read as one", () => {
     const clauses = [
       "WHERE a, b",
       "PREWHERE a, b",
-      "GROUP BY a, b",
+      "GROUP a, b",
       "HAVING a, b",
-      "ORDER BY a, b",
+      "ORDER a, b",
+      "BY a, b",
       "LIMIT a, b",
       "OFFSET a, b",
       "FETCH a, b",
@@ -347,8 +350,9 @@ describe("a name that is no table is not read as one", () => {
       ["SELECT NTH_VALUE(a, 2) FROM FIRST OVER (ORDER BY b), c FROM film", ["film"]],
       ["SELECT NTH_VALUE(a, 2) FROM LAST IGNORE NULLS OVER w, c FROM film", ["film"]],
       ["SELECT * FROM first, last", ["first", "last"]],
-      ["SELECT * FROM (PIVOT film ON year, month USING SUM(x)) p", []],
     ]);
+    const queries = ["PIVOT film ON a, b", "UNPIVOT film ON a, b", "DESCRIBE film", "SHOW tables", "SUMMARIZE film"];
+    expectTables(queries.map((query) => [`SELECT * FROM (${query}) q, actor`, ["actor"]]));
   });
 
   test("a hint that is for a join joins nothing", () => {
@@ -361,6 +365,8 @@ describe("a name that is no table is not read as one", () => {
       ["SELECT * FROM #recent r\nJOIN hr.dept d ON true", ["hr.dept"]],
       ["SELECT * FROM #recent r\nLEFT JOIN hr.dept d ON true", ["hr.dept"]],
     ]);
+    const words = "WHERE GROUP HAVING ORDER UNION SET ON INNER LEFT RIGHT FULL CROSS NATURAL".split(" ");
+    expectTables(words.map((word) => [`SELECT * FROM #recent r\n${word} x`, []]));
   });
 
   test("only a name of one part is taken away by a definition of the statement", () => {
