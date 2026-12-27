@@ -3,8 +3,8 @@ import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
 import { inventoryGaps, leavesNamesOut, leftOutCounts, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
 import type {
   AgentArtifactReference,
-  AgentInventoryGaps,
   AgentInventory,
+  AgentInventoryGaps,
   AgentInventoryLeftOut,
   AgentLeftOutKind,
   AgentRunEvent,

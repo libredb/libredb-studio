@@ -392,7 +392,7 @@ export function factSentence(fact: AgentTurnFact): string {
     case "not-run":
       return "Not run.";
     case "outside-names":
-      return `It names ${listed(fact.names.map(nameTheModelWrote))}, which this question did not cover.`;
+      return `It names ${shortList(fact.names.map(nameTheModelWrote))}, which this question did not cover.`;
     case "unknown-names":
       return `${fact.inPart === true ? "Not in the part of the schema that was read" : "Not found in your schema"}: ${fact.names.map(nameTheModelWrote).join(", ")}.`;
   }

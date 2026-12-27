@@ -3624,12 +3624,6 @@ export async function readCatalogForGrounding(
   return outcome;
 }
 
-/**
- * One bounded read the model drafted, in the run's language. The statement guard is what bounds it.
- *
- * The input is unknown because it is re-validated here against the definition the run was offered, whose argument
- * the language names (`sql`, `statement` or `command`).
- */
 /** The refusal of a statement that names, among `names`, a table the question does not cover, or null. */
 function outsideRefusal(
   { chosen, capabilities }: AgentToolContext,
@@ -3647,19 +3641,26 @@ function outsideRefusal(
 }
 
 /**
- * The tables a statement names, by its language's own reader. Of a declared language those are the names its inventory
- * does not list, each one text that is read at its dots. A language without a reader is not judged.
+ * The tables a statement names. SQL, whose adapter admits nothing itself (`admit`), is read by its own reader. Of a
+ * declared language they are the names its inventory does not list, each one text that is read at its dots; one that
+ * states no inventory check is not judged.
  */
 function namesOf(
-  { statementNames, planDraftIdentifiers }: AgentLanguageServerAdapter,
+  { admit, planDraftIdentifiers }: AgentLanguageServerAdapter,
   statement: string,
   snapshot: AgentContextSnapshot | null,
 ): readonly (readonly string[])[] {
-  if (statementNames !== undefined) return statementNames(statement);
+  if (admit === null) return readStatementNames(statement);
   const identifiers = planDraftIdentifiers?.(statement, snapshot);
   return identifiers?.kind === "checked" ? identifiers.unknownTables.map((name) => [name]) : [];
 }
 
+/**
+ * One bounded read the model drafted, in the run's language. The statement guard is what bounds it.
+ *
+ * The input is unknown because it is re-validated here against the definition the run was offered, whose argument
+ * the language names (`sql`, `statement` or `command`).
+ */
 export async function runReadQueryTool(
   context: AgentToolContext,
   input: unknown,

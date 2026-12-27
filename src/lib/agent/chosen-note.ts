@@ -5,6 +5,7 @@
  * model has to do about it is Studio's own sentence and names nothing (`limitedSentence` in investigation.ts).
  */
 import { AGENT_LEFT_OUT_NAMED_MAX } from "@/lib/db/inventory-bounds";
+import { listed } from "./statement-containers";
 import type { AgentChosenContainers } from "./types";
 
 type Path = readonly string[];
@@ -14,10 +15,6 @@ interface Level {
 }
 
 const formatCount = (count: number): string => count.toLocaleString("en-US");
-
-/** `parts` as a list in a sentence. */
-const listed = (parts: readonly string[]): string =>
-  parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 
 /** The paths of each level that has some, outermost first, with that level's words. */
 function byLevel(paths: readonly Path[], levels: readonly Level[]) {

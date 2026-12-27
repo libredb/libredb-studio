@@ -114,7 +114,7 @@ const reads = (sql: string, id: string) => callsTool("run_read_query", { sql }, 
 const kindOf = <Kind extends AgentRunEvent["kind"]>(events: readonly AgentRunEvent[], kind: Kind) =>
   events.filter((event): event is Extract<AgentRunEvent, { kind: Kind }> => event.kind === kind);
 const systemOf = (turn: Awaited<ReturnType<typeof drive>>["sent"][number] | undefined) =>
-  (turn?.body.messages as readonly { role: string; content: unknown }[]).find(({ role }) => role === "system");
+  ((turn?.body.messages ?? []) as readonly { role: string; content: unknown }[]).find(({ role }) => role === "system");
 
 const NOTE = 'This question is limited to the Schema "erp". Not part of it: "crm" and "public".';
 
@@ -193,13 +193,6 @@ describe("a limited question that only suggests", () => {
     expect(kindOf(outcome.events, "plan-statement-drafted")[0]).toMatchObject({
       identifiers: { kind: "checked", unknownTables: [], outside: ["crm.customer"] },
     });
-  });
-
-  test("about the server is told the same with five names at most", async () => {
-    const others = Array.from({ length: 7 }, (_, at) => [`s${at}`]);
-    const run = await plan({ workflowType: "operations", chosen: { containers: [["erp"]], others } });
-    const [turn] = (await drive(run, answersProse("Look at erp.invoice."), answersProse("Look at erp.invoice."))).sent;
-    expect(promptText(turn!)).toContain('Not part of it: "s0", "s1", "s2", "s3", "s4" and 2 more Schemas.');
   });
 
   test("takes the reading of the same schemas over, and never that of others", async () => {

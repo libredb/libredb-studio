@@ -87,6 +87,9 @@ Each request of a run holds these parts, with any permission and on any engine; 
    An answer can quote rows too.
    `LIBREDB_AGENT_THREAD_CONTEXT=false` turns this off, and so does a stored value of it that Studio does not know.
 4. The schema inventory: the names of the objects and, for as many as fit, their column names, column types, keys and what the keys refer to, fenced, at most 20% of the model's context window and 24,000 tokens ([What the model sees of a schema](./AGENT.md#what-the-model-sees-of-a-schema)).
+   A question limited to [chosen schemas](./AGENT.md#a-question-about-chosen-schemas) is sent the objects of those only.
+   It is also sent the names of at most 30 of the other schemas or databases, so that the model can say which one an answer needs, and the number of the rest.
+   They are the names the agent's own database user is listed, where the connection has one, and otherwise the connection's own.
    A question about server activity is sent object and index names only, at most 6,000 characters (`OPERATIONS_INVENTORY_MAX_CHARS`).
    The server reads it before the first turn through the connection's provider; no row of a user table is read for it.
    A column type goes as the provider package writes it, so where that lists the labels of an enumeration, they are in it.

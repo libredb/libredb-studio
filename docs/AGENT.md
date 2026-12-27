@@ -323,6 +323,30 @@ A plan an earlier Studio opened keeps `agent-planning.1`, which asks for a state
 The permission is written on the run, and a run of an earlier Studio has none.
 A request without a permission is refused, and so is one the engine cannot give.
 
+### A question about chosen schemas
+
+A request can limit its question to some schemas or databases with `containers`, whatever the engine calls them.
+Without it a question is about everything the connection reaches, as before.
+The choice is not a permission: what the agent may read is still decided by the rights of its database user.
+It says what the question is about, so that the schema fits and an answer about one schema does not come from another one.
+
+- **The names** must be ones the agent's own user sees, and an unknown one is refused before the run exists.
+- **The schema** is read for the chosen ones only.
+  Where it is read with catalog statements, up to five schemas are read one by one, each kind of statement within the limits of one, and a schema that does not fit is left out by name while the others are read.
+  More than five are taken out of the rows of the whole database.
+- **The model** reads in the first note of the schema what the question is limited to and what else there is, and Studio's own sentence before it says to write every table name in full.
+  An earlier question of the conversation keeps a line that says what it was limited to.
+- **A query** that names a table of a schema that was listed and not chosen is not sent, and neither is `EXPLAIN` of it.
+  A name without its schema is refused too where the database would look for it in a schema the question does not cover, and the refusal shows how to write it in full.
+  A suggested query is not refused: the panel lists such a name as one the question did not cover.
+
+Studio judges a query by the names it reads in it (`src/lib/agent/statement-containers.ts`).
+It does so for SQL, and for another language where its package names what a request uses that the schema does not hold.
+A request in any other language is limited only by the schema the model sees and by the sentence before it.
+A name Studio does not know, such as a system catalog, is sent, and a view or a function of a chosen schema can read tables of another one.
+`profile_table` and `describe_tables` answer for the tables of the chosen schemas only.
+A question about server activity cannot be limited, because the server's readings are about all of it.
+
 ### What a person attaches to a question
 
 A question can carry up to four `attachments` (`src/lib/agent/attachments.ts`), each a copy taken when it was attached:
@@ -344,6 +368,7 @@ The browser decides from the stored attachment whether the answer's one query ca
 
 Each attachment is its own message in the request: one line that says where it comes from, such as "Attached by the person: Query 1, lines 4 to 9.", and the text in the untrusted fence.
 A table that an attached statement names, or that is attached itself, counts as named in the question when the tables are chosen.
+Where the question is limited to [chosen schemas](#a-question-about-chosen-schemas) and an attached table is in none of them, its line says so, and the table is still attached.
 The attachments are stored on the run and shown with the question; an older Studio reads such a run without them.
 
 ### An answer in text
@@ -452,7 +477,7 @@ A question on another connection or database is refused, and another person's co
 
 When a question starts, also after one that was stopped or whose process died, the server reads the earlier ones from the ledgers of their runs and sends them to the model as what happened, oldest first (`src/lib/agent/context/history.ts`):
 
-1. The question, after what the person attached to it.
+1. The question, after what the person attached to it and, where it was limited to [chosen schemas](#a-question-about-chosen-schemas), a line with at most ten of their names.
 2. Each query the answer rests on, as a real `run_read_query` call: the ones the answer names, or the last two.
    For an answer in text these are the result it opens with and the last two.
 3. A digest as the answer to that call, fenced: `r3: 200 rows, columns name, department, title, amount. amount: 83290 to 136004.`

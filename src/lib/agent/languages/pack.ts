@@ -118,12 +118,6 @@ export interface AgentLanguageServerAdapter {
    * checks, and for every declared language whose form states no check.
    */
   readonly planDraftIdentifiers?: (text: string, inventory: AgentInventory | null) => PlanStatementIdentifiers;
-  /**
-   * The tables a statement of this language names, each by its parts, for a question that covers only some schemas.
-   * Stated for SQL. A declared language's names are those `planDraftIdentifiers` answers, and a language with neither is
-   * not judged.
-   */
-  readonly statementNames?: (text: string) => readonly (readonly string[])[];
 }
 
 /**

@@ -3282,7 +3282,10 @@ export async function runInvestigation(
     let room: number | undefined;
     let calibration = INITIAL_CALIBRATION;
     const blockOf = rememberedSchemaBlock();
-    /** The first note of the schema where the question covers only a part of the database, in the forms a note has. */
+    /**
+     * The first note of the schema where the question covers only a part of the database, in the forms a note has. A
+     * question about server activity is never limited: the route takes no choice with that permission.
+     */
     const { chosen } = record;
     const limitedTo =
       chosen === undefined
@@ -3601,9 +3604,8 @@ export async function runInvestigation(
         preface.push({ text: planningOperationsContextNote(engine.noun) });
         preface.push({
           text: packOperationsInventory(packed, runAuthor(context), {
-            preface: prefaceOf(planningSnapshotPreface(packed, readBy, engine.noun)),
+            preface: planningSnapshotPreface(packed, readBy, engine.noun),
             noun: engine.noun,
-            ...(limitedTo === undefined ? {} : { limitedTo: limitedTo[1] }),
           }),
         });
       } else {
@@ -3708,9 +3710,8 @@ export async function runInvestigation(
           preface.push({ text: operationsContextNote(engine.noun) });
           preface.push({
             text: packOperationsInventory(snapshot, runAuthor(context), {
-              preface: prefaceOf(snapshotHandoverText(snapshot.fingerprint)),
+              preface: snapshotHandoverText(snapshot.fingerprint),
               noun: engine.noun,
-              ...(limitedTo === undefined ? {} : { limitedTo: limitedTo[1] }),
             }),
           });
           return;

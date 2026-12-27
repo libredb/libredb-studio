@@ -130,7 +130,7 @@ const ROWS: Server["rows"] = {
   relations: [key("erp", "invoice", ["crm", "invoice"]), key("ods", "invoice", ["erp", "invoice"])],
   indexes: SCHEMAS.map((schema) => index(schema, "invoice")),
 };
-const only = (...names: readonly string[]): AgentChosenContainers => ({ containers: names.map((name) => [name]) });
+const limitedTo = (...names: readonly string[]): AgentChosenContainers => ({ containers: names.map((name) => [name]) });
 
 async function snapshotOf(context: AgentToolContext): Promise<AgentContextSnapshot> {
   const capture = await captureContextSnapshot(context);
@@ -142,7 +142,7 @@ const order = (sent: readonly Sent[]): readonly string[] => sent.map(({ part, sc
 
 describe("few schemas are read one by one", () => {
   test("each kind of each, the session's own first, and nothing else is asked for", async () => {
-    const { context, sent } = runOn({ rows: ROWS }, { ...only("ods", "erp"), session: ["erp"] });
+    const { context, sent } = runOn({ rows: ROWS }, { ...limitedTo("ods", "erp"), session: ["erp"] });
 
     const snapshot = await snapshotOf(context);
 
@@ -165,7 +165,7 @@ describe("few schemas are read one by one", () => {
   });
 
   test("no rows of a statement stay held once it was read", async () => {
-    const { run, context } = runOn({ rows: ROWS }, only("erp", "ods"));
+    const { run, context } = runOn({ rows: ROWS }, limitedTo("erp", "ods"));
 
     await snapshotOf(context);
 
@@ -196,8 +196,8 @@ describe("as many as cost a third of the run's statements", () => {
     ["operations", 2],
   ] as const)("%s reads %d one by one, and one more out of the whole database", async (workflow, most) => {
     expect(Math.floor(AGENT_WORKFLOW_BUDGETS[workflow].policy.budgets.maxStatementsPerRun / 3 / 3)).toBe(most);
-    const few = runOn({ rows, workflow }, only(...names.slice(0, most)));
-    const many = runOn({ rows, workflow }, only(...names.slice(0, most + 1)));
+    const few = runOn({ rows, workflow }, limitedTo(...names.slice(0, most)));
+    const many = runOn({ rows, workflow }, limitedTo(...names.slice(0, most + 1)));
 
     expect(await snapshotOf(few.context)).toMatchObject({ onlyIn: names.slice(0, most).map((name) => [name]) });
     expect(few.sent).toHaveLength(most * 3);
@@ -209,10 +209,16 @@ describe("as many as cost a third of the run's statements", () => {
   });
 
   test("a table with a dot in its name stands in its schema, and a schema with one is that schema", async () => {
-    const dotted = [table("s1", "a.b"), table("s2", "s1.x"), table("my.app", "t"), table("other", "my.app.t")];
+    const dotted = [
+      table("s1", "a.b"),
+      table("s2", "s1.x"),
+      table("my.app", "t"),
+      table("other", "my.app.t"),
+      table("s10", "y"),
+    ];
     const { context } = runOn(
       { rows: { columns: dotted, relations: [], indexes: [] } },
-      only("s1", "my.app", "s3", "s4", "s5", "s6"),
+      limitedTo("s1", "my.app", "s3", "s4", "s5", "s6"),
     );
 
     expect(namesOf(await snapshotOf(context))).toEqual(["my.app.t", "s1.a.b"]);
@@ -229,7 +235,7 @@ describe("the schemas share the limits of one reading", () => {
     }));
 
   test("each statement may answer what the ones before it left, in rows and in bytes, for each kind anew", async () => {
-    const { context, sent } = runOn({ rows: ROWS }, only("erp", "ods"));
+    const { context, sent } = runOn({ rows: ROWS }, limitedTo("erp", "ods"));
 
     await snapshotOf(context);
 
@@ -252,7 +258,7 @@ describe("the schemas share the limits of one reading", () => {
       relations: [],
       indexes: [index("ods", "invoice")],
     };
-    const { context, sent } = runOn({ rows }, { ...only("big", "erp", "ods"), session: ["erp"] });
+    const { context, sent } = runOn({ rows }, { ...limitedTo("big", "erp", "ods"), session: ["erp"] });
 
     const snapshot = await snapshotOf(context);
 
@@ -284,7 +290,7 @@ describe("the schemas share the limits of one reading", () => {
       relations: [],
       indexes: [],
     };
-    const { context, sent } = runOn({ rows }, only("big", "erp", "empty"));
+    const { context, sent } = runOn({ rows }, limitedTo("big", "erp", "empty"));
 
     const snapshot = await snapshotOf(context);
 
@@ -305,7 +311,7 @@ describe("a statement that fails", () => {
       sent.part === part && sent.schema === schema ? new QueryError("permission denied", "postgres") : undefined;
 
   test("for the tables of one schema costs that schema, which is named with the reason", async () => {
-    const { context, sent } = runOn({ rows: ROWS, failure: failing("columns", "erp") }, only("erp", "ods"));
+    const { context, sent } = runOn({ rows: ROWS, failure: failing("columns", "erp") }, limitedTo("erp", "ods"));
 
     const snapshot = await snapshotOf(context);
 
@@ -318,7 +324,10 @@ describe("a statement that fails", () => {
   });
 
   test("for the indexes of one schema costs the indexes of all, and no more of them are asked for", async () => {
-    const { context, sent } = runOn({ rows: ROWS, failure: failing("indexes", "ods") }, only("erp", "ods", "public"));
+    const { context, sent } = runOn(
+      { rows: ROWS, failure: failing("indexes", "ods") },
+      limitedTo("erp", "ods", "public"),
+    );
 
     const snapshot = await snapshotOf(context);
 
@@ -330,7 +339,7 @@ describe("a statement that fails", () => {
   });
 
   test("for the keys of one schema drops the keys that were read of another", async () => {
-    const { context } = runOn({ rows: ROWS, failure: failing("relations", "ods") }, only("erp", "ods"));
+    const { context } = runOn({ rows: ROWS, failure: failing("relations", "ods") }, limitedTo("erp", "ods"));
 
     const snapshot = await snapshotOf(context);
 
@@ -340,7 +349,7 @@ describe("a statement that fails", () => {
 
   test("for the tables of every schema leaves no inventory, with the first reason", async () => {
     const failure = ({ schema }: Sent): Error => new QueryError(`no ${schema}`, "postgres");
-    const { context, sent } = runOn({ rows: ROWS, failure }, only("erp", "ods"));
+    const { context, sent } = runOn({ rows: ROWS, failure }, limitedTo("erp", "ods"));
 
     const capture = await captureContextSnapshot(context);
 
@@ -363,7 +372,7 @@ describe("a reading refused for its size", () => {
   };
   const helps = "A question limited to fewer or smaller Schemas can be read.";
 
-  test.each([["everything", undefined] as const, ["one schema", only("erp")] as const])(
+  test.each([["everything", undefined] as const, ["one schema", limitedTo("erp")] as const])(
     "%s: says what helps, in the engine's word",
     async (_name, chosen) => {
       const capture = await captureContextSnapshot(runOn({ rows: tooMany }, chosen).context);

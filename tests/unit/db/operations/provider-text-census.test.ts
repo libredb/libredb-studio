@@ -692,7 +692,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${agent("runtime.ts")}: recordDriveFailure: logger.error(recordingError)`]: "the run ledger's own failure",
   [`${agent("tools.ts")}: readCatalogForGrounding: outcome.refusal.message`]:
     "a refusal the funnel already scrubbed, read only to decide a catalog retry",
-  [`${agent("context-snapshot.ts")}: unreadPartReason: outcome.refusal.message`]:
+  [`${agent("catalog-reading.ts")}: unreadReason: outcome.refusal.message`]:
     "a refusal the funnel already scrubbed, kept as the reason of an unread catalog part, which scrubSnapshotSentences scrubs before a prompt",
   [`${agent("tools.ts")}: runReadQueryTool: refusal.message`]: "the language reader's own refusal, Studio's",
   [`${agent("plan-draft-request-check.ts")}: planDraftRequestReader: refusal.message`]:

@@ -118,7 +118,7 @@ export function outsideChosen(
 const written = (path: Path): string => nameForPrompt(path.join("."));
 
 /** `parts` as a list in a sentence. */
-const listed = (parts: readonly string[]): string =>
+export const listed = (parts: readonly string[]): string =>
   parts.length === 1 ? (parts[0] as string) : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 
 /** What a question covers in a sentence of Studio's own, at most ten names and the rest counted. */
