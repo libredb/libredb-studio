@@ -138,7 +138,8 @@ export function composeConnection(connection: ConnectionSource): ComposedConnect
  * An engine's projected connection form with each fact the declaration may leave out composed at its none: the
  * dialog's labels, hints, placeholders and choices, none where the dialog keeps its own word or the engine
  * takes no field that needs one; the dialog's field conditions (`shownWhen`) and absent values, none where the dialog
- * draws every field; the dialog's order, none where it keeps the engine's own; the Host URI schemes, none where the
+ * draws every field; the dialog's order, none where it keeps the engine's own; the field the dialog offers to fill from
+ * the server's own list (`containerField`), null where it offers no list; the Host URI schemes, none where the
  * Host box accepts no URI; the host reading, null where the host is a bare host name; the import, null where the
  * dialog offers none; the field rules, none where the dialog
  * checks no field, each with its required sentence, its format and its length range, null where a blank field passes

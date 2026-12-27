@@ -228,11 +228,10 @@ export const BUCKETS: Record<Exclude<RateLimitBucket, "settings" | "anon">, Conf
   // handleObjectRequest in object-route.ts and so carry no bucket literal of their own. Counted
   // from the route directories under src/app/api/db/objects/ and not from a grep, which is the
   // whole reason this second paragraph exists: those eleven carry no literal to find. All eleven
-  // directories exist; this passage used to say seven did, because the count moved ahead of the
-  // last routes landing, and a reader who counts today gets eleven. db/keys/scan is the twelfth and
-  // db/sql-writing the thirteenth: neither is an object route, but each hands its request to
-  // handleObjectRequest all the same, so grep -rl 'handleObjectRequest(' src/app/api/ answers
-  // thirteen files.
+  // directories exist. db/keys/scan is the twelfth and db/sql-writing the thirteenth: neither is an
+  // object route, but each hands its request to handleObjectRequest all the same. So
+  // grep -rl 'handleObjectRequest(' src/app/api/ answers fourteen files, these thirteen and
+  // db/objects/upload, which handleObjectRequest charges to the upload bucket below and not to this one.
   // And by calling consumeRateLimit("query", ...) with no bucket literal at all, which is what
   // POST /api/mcp does: it verifies a bearer token instead of a session, so it cannot use
   // guardRoute, and it charges one slot per authenticated POST before reading the body, keyed on

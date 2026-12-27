@@ -220,14 +220,14 @@ async function releaseTunnelOfUnopenedProvider(
  * `POST /api/db/test-connection` and the VS Code extension's `connection/test` share, and the listing of a typed
  * connection's names (`POST /api/db/connection-containers`), each inside `withOneShotSession`
  * (src/lib/api/one-shot-session.ts), through the one-shot open (`openEngineOnce`) where the engine's record offers a
- * tunnel. Before #457 it connected to the raw database host, so a tunnelled connection could never
- * be tested and therefore never be saved at all (the dialog gates its only save button on a
+ * tunnel. Before #457 Test Connection connected to the raw database host, so a tunnelled connection
+ * could never be tested and therefore never be saved at all (the dialog gates its only save button on a
  * passing test).
  *
- * The tunnel is deliberately NOT pooled, unlike a cached session's (`openCachedSession`). That caller
- * caches nothing, so nothing would ever evict a pooled tunnel: `removeProvider` and the
+ * The tunnel is deliberately NOT pooled, unlike a cached session's (`openCachedSession`). These callers
+ * cache nothing, so nothing would ever evict a pooled tunnel: `removeProvider` and the
  * idle sweep close the tunnel of a CACHED session, and the connection dialog mints a
- * fresh id for every unsaved build - so each test click would strand an SSH client and
+ * fresh id for every unsaved build - so each test or list click would strand an SSH client and
  * a listening local server for the life of the process. Ownership sits with this scope
  * instead, which is why `run` is a callback rather than a returned endpoint: the close
  * cannot be forgotten.
