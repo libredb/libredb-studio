@@ -36,6 +36,7 @@ import { AgentRunService } from "@/lib/agent/run-service";
 import * as realRunStore from "@/lib/agent/run-store";
 import * as realRuntime from "@/lib/agent/runtime";
 import type { AgentChosenContainers } from "@/lib/agent/types";
+import * as realObjectTree from "@/lib/api/object-tree";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
@@ -71,6 +72,17 @@ const ownBudget = realOpenContext.packageConnectBudget;
 mock.module("@/lib/provider-host/open-context", () => ({
   ...realOpenContext,
   packageConnectBudget: (engine: Parameters<typeof ownBudget>[0]) => connectBudget ?? ownBudget(engine),
+}));
+
+/** What a defect of Studio's own raises in place of the next listing, null for none. */
+let listingDefect: Error | null = null;
+const ownListing = realObjectTree.containerListing;
+mock.module("@/lib/api/object-tree", () => ({
+  ...realObjectTree,
+  containerListing: (...args: Parameters<typeof ownListing>) => {
+    if (listingDefect !== null) throw listingDefect;
+    return ownListing(...args);
+  },
 }));
 
 const { clearProviderCache } = await import("@/lib/db/factory");
@@ -271,6 +283,7 @@ beforeEach(() => {
   configureAgentModel();
   clearRateLimitState();
   connectBudget = null;
+  listingDefect = null;
   admitModel.mockClear();
   resolveConnection.mockClear();
   world = localWorldAt(ledgerFolder("agent-within-"));
@@ -492,6 +505,20 @@ describe("a listing that cannot be read", () => {
       },
       { status: 504, error: "did not" },
     ],
+    [
+      "the listing fails without a kind",
+      () => serve(ONE, SHOP, () => Promise.reject(new Error("the listing broke"))),
+      { status: 500, error: "the listing broke" },
+    ],
+    [
+      "the agent's user cannot be used on the connection",
+      () => {
+        serve(ONE, SHOP);
+        const url = "acme://db.local/shop";
+        resolved = connectionOf(ONE, { connectionString: url, agentUser: READER, agentPassword: randomUUID() });
+      },
+      { status: 500, error: "an agent credential" },
+    ],
   ];
 
   test.each(failures)("%s: a question that reads data is refused with it", async (_, fail, { status, error }) => {
@@ -528,6 +555,23 @@ describe("a listing that cannot be read", () => {
       warned.mockRestore();
     }
   });
+
+  test.each(["read-data", "suggest-only"])(
+    "a defect of Studio's own opens no run, asked with %s",
+    async (permission) => {
+      serve(ONE, SHOP);
+      listingDefect = new TypeError("no such member");
+      const quiet = (["warn", "error"] as const).map((level) =>
+        spyOn(logger, level).mockImplementation(() => undefined),
+      );
+      try {
+        expect((await ask({ containers: [["erp"]], permission })).status).toBe(500);
+        expect(admitModel).not.toHaveBeenCalled();
+      } finally {
+        for (const spy of quiet) spy.mockRestore();
+      }
+    },
+  );
 
   test.each(["read-data", "suggest-only"])("a client that left opens no run, asked with %s", async (permission) => {
     const left = new AbortController();

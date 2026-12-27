@@ -20,7 +20,7 @@ import type { PackageAnswers } from "@/lib/api/package-errors";
 import { raisedByTreeRead, type RaisedBy, recordingRaised, type TreeTarget } from "@/lib/api/session-target";
 import { dedupePaths, sessionDefaultContainer } from "@/lib/db/container-walk";
 import { errorCode, errorKind } from "@/lib/db/error-record";
-import { DatabaseConfigError } from "@/lib/db/errors";
+import { DatabaseConfigError, ExecutionProfileError, isDatabaseError } from "@/lib/db/errors";
 import {
   AGENT_CHOSEN_CONTAINER_NAME_MAX_CHARACTERS,
   AGENT_CHOSEN_CONTAINERS_MAX,
@@ -139,7 +139,7 @@ interface ChosenContainersRequest {
  * the same way. One that only suggests a query is answered without a schema too, so it goes on with the choice as it
  * was sent, and the run's own reading says why it has no schema.
  *
- * @throws The failure of the listing, for a question that reads data.
+ * @throws The failure of the listing, for a question that reads data, and a defect of Studio's own for either.
  * @throws {QueryCancelledError} When the client left, for either.
  */
 export async function admitChosenContainers(
@@ -150,7 +150,9 @@ export async function admitChosenContainers(
   try {
     listed = await listBeside(request);
   } catch (error) {
-    if (permission !== "suggest-only" || caller.aborted) throw error;
+    // A failure of neither the connection nor the package is a defect of Studio, and is not passed over.
+    const isTheirs = isDatabaseError(error) || error instanceof ExecutionProfileError || answers.logged(error);
+    if (permission !== "suggest-only" || caller.aborted || !isTheirs) throw error;
     logger.warn("The containers a question was limited to could not be checked", {
       route: answers.route,
       connectionId: connection.id,
