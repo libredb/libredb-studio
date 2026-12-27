@@ -8409,6 +8409,20 @@ describe("the text of a stored result (#3886)", () => {
     expect(twice.shown).toEqual({ from: 1, rows: 1 });
   });
 
+  test("one that holds nothing says what a limited question covered, and not where an earlier question read it", async () => {
+    const nothing = async () => queryResult({ rows: [], fields: ["id"], rowCount: 0 });
+    const h = harness({ handover, answersInText: true, chosen: { containers: [["erp"]] } }, nothing);
+    const outcome = await runReadQueryTool(h.context, { sql: "SELECT id FROM erp.invoice" });
+    if (outcome.kind !== "completed") throw new Error("expected completed");
+    const readBy = (runId: string) =>
+      readResultTool(h.context, found(runId, outcome.artifact.correlationId), { result: "r4" }).text;
+    const looked = "say that you looked only in erp and that another part of the database can hold it.";
+    expect(outcome.modelText).toContain(looked);
+    expect(readBy("run-1")).toContain(looked);
+    expect(readBy("run-0")).toContain("select the distinct values");
+    expect(readBy("run-0")).not.toContain("looked only in");
+  });
+
   test("a reading whose rows are gone names its tool, because it drafted no statement", () => {
     const h = harness();
     expect(readResultTool(h.context, found("run-1", "corr_gone"), { result: "r4" }).text).toBe(

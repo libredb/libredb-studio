@@ -2670,7 +2670,7 @@ export async function runAuditedAgentCall(
   // How to cite the result is said in the server's own voice before the fence (#350). This is the moment the name
   // changes hands, and it is where the model needs the form: the live runs that failed were HOLDING the id and still
   // never produced the object, so naming an id is demonstrably not the same as saying how to cite it. The name is the
-  // server's own, so nothing untrusted is spliced into this sentence.
+  // server's own, and the chosen schemas it can name are escaped, so nothing untrusted is spliced into it as it is.
   const note = resultNote(context, handover, artifact, result);
   // A catalog read's rows go to the server alone, so they are not rendered into a text of up to 16 MiB nobody reads.
   if (forServer) return { kind: "completed", artifact, modelText: note };
