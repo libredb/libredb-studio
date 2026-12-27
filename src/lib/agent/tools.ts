@@ -136,7 +136,7 @@ import {
 } from "@/lib/db/operations/statement-guard";
 import type { ReadOnlyStatementBudget, ReadOnlyStatementMode } from "@/lib/db/types";
 import type { RunReadAllowance } from "@/lib/db/read-allowance";
-import { enumerableKinds } from "@/lib/db/object-kinds";
+import { containerDepth, enumerableKinds } from "@/lib/db/object-kinds";
 import {
   type AgentStatementArgument,
   AgentManifestError,
@@ -174,8 +174,15 @@ import {
   SCHEMA_TOOL_DEFINITIONS,
   searchSchemaInput,
 } from "./schema-tools";
-import { type ProfileTargetResolution, type ResolvedProfileTarget, resolveProfileTarget } from "./inventory-address";
+import {
+  addressSegments,
+  type ProfileTargetResolution,
+  type ResolvedProfileTarget,
+  resolveProfileTarget,
+} from "./inventory-address";
 import { addressableObjects, holdsEveryName } from "./inventory-objects";
+import { coveredTable, outsideChosen, outsideSentence, uncoveredSentence } from "./statement-containers";
+import { readStatementNames } from "./statement-tables";
 import { AgentSchemaReadTimeout, type PartFailure, unlistedReason, walkObjectInventory } from "./inventory-walk";
 import type { AgentChosenContainers, AgentInventory } from "./types";
 import { composeCatalogRead, composeEstimatingExplain, composeStatisticsAvailabilityProbe } from "./composed-sql";
@@ -199,6 +206,7 @@ import { engineServerDialect } from "./package-dialect";
 import type {
   AgentDeclaredReadOperation,
   AgentFamilyOperationIds,
+  AgentLanguageServerAdapter,
   AgentOfferedTool,
   AgentPlanReading,
   AgentRecommendationCard,
@@ -635,6 +643,11 @@ export type AgentToolUnavailableCode =
    * only that its read had the wrong shape. SQL has no such reader and never meets it.
    */
   | "STATEMENT_NOT_ADMITTED"
+  /**
+   * The statement names a table the question does not cover (`outsideChosen` in statement-containers.ts), and the
+   * detail says which. Its own code, because the statement is a read and another read of the same kind is what to write.
+   */
+  | "STATEMENT_OUTSIDE_CHOSEN"
   /**
    * A provider package's inventory check found, from the inventory the run read, that the admitted request would answer
    * nothing (an unknown collection, a case-variant spelling), and its sentence is the detail, fenced as the provider's
@@ -3617,6 +3630,36 @@ export async function readCatalogForGrounding(
  * The input is unknown because it is re-validated here against the definition the run was offered, whose argument
  * the language names (`sql`, `statement` or `command`).
  */
+/** The refusal of a statement that names, among `names`, a table the question does not cover, or null. */
+function outsideRefusal(
+  { chosen, capabilities }: AgentToolContext,
+  names: () => readonly (readonly string[])[],
+  snapshot: AgentContextSnapshot | null,
+): AgentToolUnavailable | null {
+  if (chosen === undefined) return null;
+  const outside = outsideChosen(names(), chosen, containerDepth(capabilities));
+  if (outside === null) return null;
+  const addresses = snapshot === null ? [] : addressableObjects(snapshot).map(addressSegments);
+  const sentence = outsideSentence(outside, chosen, capabilities.containerLevels ?? [], (name) =>
+    coveredTable(name, addresses)?.join("."),
+  );
+  return unavailable("STATEMENT_OUTSIDE_CHOSEN", sentence);
+}
+
+/**
+ * The tables a statement names, by its language's own reader. Of a declared language those are the names its inventory
+ * does not list, each one text that is read at its dots. A language without a reader is not judged.
+ */
+function namesOf(
+  { statementNames, planDraftIdentifiers }: AgentLanguageServerAdapter,
+  statement: string,
+  snapshot: AgentContextSnapshot | null,
+): readonly (readonly string[])[] {
+  if (statementNames !== undefined) return statementNames(statement);
+  const identifiers = planDraftIdentifiers?.(statement, snapshot);
+  return identifiers?.kind === "checked" ? identifiers.unknownTables.map((name) => [name]) : [];
+}
+
 export async function runReadQueryTool(
   context: AgentToolContext,
   input: unknown,
@@ -3637,6 +3680,8 @@ export async function runReadQueryTool(
   // shape advice (no `admit`), which the golden snapshot holds.
   const refusal = server.admit?.(statement) ?? null;
   if (refusal !== null) return unavailable("STATEMENT_NOT_ADMITTED", refusal.message);
+  const uncovered = outsideRefusal(context, () => namesOf(server, statement, snapshot), snapshot);
+  if (uncovered !== null) return uncovered;
   // After the reader, so a malformed command meets the reader's sentence first; before the pipeline, because what it
   // catches the engine would answer with an empty result rather than an error. Studio's own sentence (the check failed)
   // is told as Studio's; the package's is its provider's text, scrubbed of the connection's secrets and fenced.
@@ -4143,10 +4188,13 @@ export async function inspectPlanTool(
 ): Promise<AgentToolOutcome> {
   const parsed = parseToolInput(REFERENCE_STATEMENT_DEFINITIONS.inspect_plan.inputSchema, input);
   if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
+  const { sql } = parsed.value;
+  const uncovered = outsideRefusal(context, () => readStatementNames(sql), snapshot);
+  if (uncovered !== null) return uncovered;
   const type = context.connection.type;
   let plan: AgentEstimatingExplain;
   try {
-    plan = composeEstimatingExplain(type, parsed.value.sql);
+    plan = composeEstimatingExplain(type, sql);
   } catch (error) {
     return composedSqlOutcome(error);
   }
@@ -4274,6 +4322,10 @@ export interface AgentProfilePlan {
 export type AgentProfilePlanOutcome =
   { readonly kind: "planned"; readonly plan: AgentProfilePlan } | AgentToolUnavailable;
 
+/** What is said of a name that stands in a schema or database the question does not cover, where it does. */
+const uncoveredName = ({ chosen, capabilities }: AgentToolContext, name: readonly string[]): string | undefined =>
+  chosen === undefined ? undefined : uncoveredSentence(name, chosen, containerDepth(capabilities));
+
 /** Resolves against `snapshot`, the inventory of the run, and composes, and reaches nothing. */
 export function planTableProfile(
   context: AgentToolContext,
@@ -4332,6 +4384,9 @@ export function planTableProfile(
       This only asks the second question once the first has failed — would this table have
       resolved unqualified? — and, when it would, says so and gives the name to use.
     */
+    const { schema, table } = parsed.value;
+    const uncovered = uncoveredName(context, schema === undefined ? [table] : [schema, table]);
+    if (snapshot !== null && uncovered !== undefined) return unavailable("TABLE_NOT_INVENTORIED", uncovered);
     const unqualified =
       profilableNames === null ? null : inventoriedTable(profilableNames, undefined, parsed.value.table);
     if (snapshot !== null && unqualified !== null) {
@@ -4459,7 +4514,12 @@ export function schemaToolAnswer(
 ): ({ readonly kind: "answered" } & SchemaToolAnswer) | AgentToolUnavailable {
   if (context.mode !== "agent") return unavailable("MODE_HAS_NO_TOOLS");
   if (inventory === null) throw new Error(`agent tool layer: ${name} was called in a run that captured no inventory`);
-  const options = { share, relayedBy: runAuthor(context), noun: inventoryNoun(context.labels) };
+  const options = {
+    share,
+    relayedBy: runAuthor(context),
+    noun: inventoryNoun(context.labels),
+    uncovered: (asked: string) => uncoveredName(context, [asked]),
+  };
   if (name === "search_schema") {
     const parsed = parseToolInput(searchSchemaInput, input);
     if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);

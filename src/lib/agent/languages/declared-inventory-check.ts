@@ -47,7 +47,7 @@ export interface DeclaredInventoryCheck {
 /**
  * Studio's deep-frozen view of `inventory` an inventory check is handed: its addressable objects, each its name, its
  * path or null, its kind or null and its columns' names and types, and whether it is complete, which it is only where
- * none of `truncated`, `leftOut`, `unreadContainers` and `unreadParts` is stated.
+ * none of `onlyIn`, `truncated`, `leftOut`, `unreadContainers` and `unreadParts` is stated.
  */
 function inventoryCheckView(inventory: AgentInventory): InventoryCheckInventory {
   const objects = addressableObjects(inventory).map((object): InventoryCheckObject =>
@@ -60,6 +60,7 @@ function inventoryCheckView(inventory: AgentInventory): InventoryCheckInventory 
   );
   return Object.freeze({
     complete:
+      inventory.onlyIn === undefined &&
       inventory.truncated === undefined &&
       inventory.leftOut === undefined &&
       inventory.unreadContainers === undefined &&

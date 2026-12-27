@@ -31,12 +31,19 @@ function plannedFacts(
 ): readonly AgentTurnFact[] {
   switch (identifiers.kind) {
     case "checked":
-      return identifiers.unknownTables.length === 0
-        ? [{ kind: "names-compared" }]
-        : [
-            { kind: "names-compared" },
-            { kind: "unknown-names", names: identifiers.unknownTables, ...(schemaInPart ? { inPart: true } : {}) },
-          ];
+      return [
+        { kind: "names-compared" },
+        ...(identifiers.outside === undefined ? [] : [{ kind: "outside-names", names: identifiers.outside } as const]),
+        ...(identifiers.unknownTables.length === 0
+          ? []
+          : [
+              {
+                kind: "unknown-names",
+                names: identifiers.unknownTables,
+                ...(schemaInPart ? { inPart: true as const } : {}),
+              } as const,
+            ]),
+      ];
     case "no-inventory":
       return notRun(effect);
     case "not-applicable":

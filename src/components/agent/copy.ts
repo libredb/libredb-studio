@@ -11,7 +11,7 @@ import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import { waitedSeconds } from "@/lib/db/errors";
 import { type ModelWindow, windowSentence } from "@/lib/agent/context/window/model-window";
 import { isHeldInPart, leavesNamesOut, leftOutCounts } from "@/lib/agent/inventory-objects";
-import type { AgentInventoryLeftOut, AgentLeftOutCount, AgentLeftOutKind, AgentPermission } from "@/lib/agent/types";
+import type { AgentLeftOutCount, AgentLeftOutKind, AgentPermission } from "@/lib/agent/types";
 import { PERMISSIONS } from "./permission-labels";
 import { isFailedQuery } from "./turn-steps";
 import type {
@@ -329,9 +329,14 @@ const levelCount = ({ count, label, labelPlural }: AgentLeftOutCount, more: bool
  * What the model did not get of a database: at most three names, how many more there are, and the columns. One sentence
  * for a database that is too large and one whose reading took too long, because one reading can be both.
  */
-function leftOutSentence(leftOut: AgentInventoryLeftOut, noun: AgentInventoryNoun): string {
+function leftOutSentence({
+  leftOut,
+  noun,
+  inPart: isPart,
+}: Extract<AgentTurnFact, { kind: "schema-left-out" }>): string {
   const { containers, level, columnsOf } = leftOut;
-  const start = "This database did not fit into one reading, so the model did not get";
+  const read = isPart === true ? "What this question covers" : "This database";
+  const start = `${read} did not fit into one reading, so the model did not get`;
   if (level === undefined && leavesNamesOut(leftOut)) return `${start} all of it.`;
   const names = containers
     .slice(0, 3)
@@ -379,13 +384,15 @@ export function factSentence(fact: AgentTurnFact): string {
     case "schema-incomplete":
       return `Studio could not read ${fact.part} of this database.`;
     case "schema-left-out":
-      return leftOutSentence(fact.leftOut, fact.noun);
+      return leftOutSentence(fact);
     case "names-compared":
       return "Not run. Names were compared with the schema.";
     case "not-checked":
       return "Not run. Studio cannot check this query.";
     case "not-run":
       return "Not run.";
+    case "outside-names":
+      return `It names ${listed(fact.names.map(nameTheModelWrote))}, which this question did not cover.`;
     case "unknown-names":
       return `${fact.inPart === true ? "Not in the part of the schema that was read" : "Not found in your schema"}: ${fact.names.map(nameTheModelWrote).join(", ")}.`;
   }

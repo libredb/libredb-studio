@@ -65,11 +65,19 @@ export type AgentTurnFact =
   | { readonly kind: "reply-cut" }
   | { readonly kind: "schema-incomplete"; readonly part: string }
   /** The database is larger than one reading holds, or its reading took too long, or both. */
-  | { readonly kind: "schema-left-out"; readonly leftOut: AgentInventoryLeftOut; readonly noun: AgentInventoryNoun }
+  /** `inPart` where the question covers a part of the database, which then is what did not fit. */
+  | {
+      readonly kind: "schema-left-out";
+      readonly leftOut: AgentInventoryLeftOut;
+      readonly noun: AgentInventoryNoun;
+      readonly inPart?: true;
+    }
   | { readonly kind: "names-compared" }
   | { readonly kind: "not-checked" }
   | { readonly kind: "not-run" }
   /** `inPart` where the names were compared with an inventory that does not hold every name. */
+  /** Names a suggested query uses that the question did not cover. */
+  | { readonly kind: "outside-names"; readonly names: readonly string[] }
   | { readonly kind: "unknown-names"; readonly names: readonly string[]; readonly inPart?: true };
 
 /** One line of the fold under an answer. */

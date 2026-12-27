@@ -99,7 +99,7 @@ import { closedTurn, earlierResultsRule, filingRule, type ReadForm } from "./con
 import type { RankedQuestion } from "./context/rank";
 import { rememberedSchemaBlock } from "./context/schema-block";
 import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
-import { inventoryGaps, leavesNamesOut, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
+import { holdsAllItCovers, inventoryGaps, leavesNamesOut, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { windowRange } from "./context/window/ranges";
 import { agentModelTurnTimeoutMs, isThreadContextEnabled } from "./config";
 import { tuningProvenance } from "./model-tuning";
@@ -262,6 +262,7 @@ import {
   oneLineForPrompt,
   quoteIdentifierForPrompt,
 } from "@/lib/ai/untrusted-content";
+import { containerDepth } from "@/lib/db/object-kinds";
 import { pathKey } from "@/lib/db/object-path";
 import { isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { scrubProviderText } from "@/lib/db/operations/provider-text";
@@ -2019,17 +2020,24 @@ const partialInventorySentence = (snapshot: AgentContextSnapshot): string | unde
  *
  * "Read" and not "listed below", because a large inventory is packed to a bound and counts what it leaves out.
  */
-const unreadCatalogPartsSentence = (parts: readonly AgentUnreadCatalogPart[], noun: AgentInventoryNoun): string => {
+const unreadCatalogPartsSentence = (
+  snapshot: AgentContextSnapshot,
+  parts: readonly AgentUnreadCatalogPart[],
+  noun: AgentInventoryNoun,
+): string => {
   const names = parts.map(({ part }) => UNREAD_CATALOG_PART_NAMES[part]).join(" and ");
-  return `Every ${noun.singular} was read. ${names.charAt(0).toUpperCase()}${names.slice(1)} were not read: the inventory's notes say why. Do not say that this database has none, and where the objective needs them, say that they were not read.`;
+  const which = snapshot.onlyIn === undefined ? "" : " that the question covers";
+  const all = holdsAllItCovers(snapshot) ? `Every ${noun.singular}${which} was read. ` : "";
+  return `${all}${names.charAt(0).toUpperCase()}${names.slice(1)} were not read: the inventory's notes say why. Do not say that this database has none, and where the objective needs them, say that they were not read.`;
 };
 
 /**
  * What a Plan run is told, in the server's voice, of an inventory that does not hold every name of the database. Those it
- * lacks are database content and stand in the inventory's first note, inside the fence.
+ * lacks are database content and stand in a note of the inventory, inside the fence: the first one, unless a note of what
+ * the question covers comes before it.
  */
-const LEFT_OUT_SENTENCE =
-  "This inventory does not hold the whole database: its first note says what is missing. You were not given that part, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part it needs.";
+const leftOutSentence = ({ onlyIn }: AgentContextSnapshot): string =>
+  `This inventory does not hold ${onlyIn === undefined ? "the whole database: its first note" : "all that the question covers: a note at its top"} says what is missing. You were not given that part, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part it needs.`;
 
 /** Which of the four sentences this snapshot has earned, and what it says of a partial reading. */
 const planningSnapshotPreface = (
@@ -2038,15 +2046,13 @@ const planningSnapshotPreface = (
   noun: AgentInventoryNoun,
 ): string => {
   const preface = PLANNING_SNAPSHOT_PREFACE[readBy][snapshot.readVia ?? "composed-catalog"](noun);
-  // Only a composed reading leaves a catalog part unread, and it leaves no listing unread.
-  const partial =
-    snapshot.unreadCatalogParts === undefined
-      ? partialInventorySentence(snapshot)
-      : unreadCatalogPartsSentence(snapshot.unreadCatalogParts, noun);
+  // Of a question about everything a composed reading leaves no table unread. Of chosen schemas it can leave out one.
+  const { unreadCatalogParts, ...objects } = snapshot;
   return [
     preface,
-    snapshot.leftOut !== undefined && leavesNamesOut(snapshot.leftOut) ? LEFT_OUT_SENTENCE : undefined,
-    partial,
+    snapshot.leftOut !== undefined && leavesNamesOut(snapshot.leftOut) ? leftOutSentence(snapshot) : undefined,
+    partialInventorySentence(objects),
+    unreadCatalogParts === undefined ? undefined : unreadCatalogPartsSentence(snapshot, unreadCatalogParts, noun),
   ]
     .filter((sentence) => sentence !== undefined)
     .join(" ");
@@ -3524,6 +3530,7 @@ export async function runInvestigation(
           noun: engine.noun,
           ...(unread.named.length === 0 && unread.notNamed === 0 ? {} : { unread }),
           ...(held.snapshot.leftOut === undefined ? {} : { leftOut: held.snapshot.leftOut }),
+          ...(held.snapshot.onlyIn === undefined ? {} : { onlyIn: held.snapshot.onlyIn }),
         });
       }
 
@@ -4104,6 +4111,9 @@ export async function runInvestigation(
           planDraftRequestReader(engineRecord.statementLanguageRow, adapter?.admit, (sentence) =>
             scrubProviderText(runTextScrub(context), sentence),
           ),
+          context.chosen === undefined
+            ? undefined
+            : { chosen: context.chosen, depth: containerDepth(context.capabilities) },
         ),
       });
     };

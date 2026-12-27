@@ -568,6 +568,37 @@ describe("a drafted statement is validated before anything offers it", () => {
     expect(validatePlanStatement("SELECT * FROM anything", null, "sql").identifiers).toEqual({ kind: "no-inventory" });
   });
 
+  test("a name the question did not cover is told apart from an unknown one", () => {
+    const covered = { chosen: { containers: [["public"]], others: [["crm"]], session: ["public"] }, depth: 1 };
+    const identifiersOf = (sql: string, of: typeof covered | undefined = covered) =>
+      validatePlanStatement(sql, INVENTORY, "sql", undefined, undefined, of).identifiers;
+    const sql = "SELECT * FROM film JOIN crm.customer c ON true JOIN payments p ON true";
+
+    expect(identifiersOf(sql)).toEqual({ kind: "checked", unknownTables: ["payments"], outside: ["crm.customer"] });
+    // One that has the name of a covered table is outside all the same.
+    expect(identifiersOf("SELECT * FROM crm.film")).toEqual({
+      kind: "checked",
+      unknownTables: [],
+      outside: ["crm.film"],
+    });
+    expect(identifiersOf("SELECT * FROM film")).toEqual({ kind: "checked", unknownTables: [] });
+    const all = validatePlanStatement(sql, INVENTORY, "sql").identifiers;
+    expect(all).toEqual({ kind: "checked", unknownTables: ["crm.customer", "payments"] });
+    expect(validatePlanStatement(sql, null, "sql", undefined, undefined, covered).identifiers).toEqual({
+      kind: "no-inventory",
+    });
+  });
+
+  test("so is one that the language's own reader names", () => {
+    const covered = { chosen: { containers: [["shop"]], others: [["crm"]] }, depth: 1 };
+    const names = () => ({ kind: "checked", unknownTables: ["crm.customer", "gone"] }) as const;
+    expect(validatePlanStatement("find", INVENTORY, "json", names, undefined, covered).identifiers).toEqual({
+      kind: "checked",
+      unknownTables: ["gone"],
+      outside: ["crm.customer"],
+    });
+  });
+
   /*
     The owner's decision: a write is MARKED, never blocked. The classification is the
     shared guard in `src/lib/db/operations/statement-guard.ts` and not a second SQL

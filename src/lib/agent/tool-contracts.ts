@@ -300,6 +300,8 @@ export const UNAVAILABLE_TEXT: Readonly<Record<AgentToolUnavailableCode, string>
     "That chart type does not fit the columns named: a pie takes exactly one y column, and a scatter needs a numeric x as well as a numeric y. Choose a type that fits the columns, or present the answer as a table.",
   STATEMENT_NOT_ADMITTED:
     "This statement was refused before anything was sent, for the reason in parentheses; write a read inside the read-only subset.",
+  STATEMENT_OUTSIDE_CHOSEN:
+    "Nothing was sent, because of a name in this query, for the reason in parentheses. Read only what this question covers and write every name in full, or say in your answer which other part of the database it needs.",
   INVENTORY_CHECK_REFUSED:
     "This request was refused before anything was sent: the engine's check of it against the inventory this run read found the mistake its provider describes below. Correct the request and send it again.",
   /*

@@ -339,6 +339,12 @@ describe("rows and queries", () => {
     expect(say({ kind: "unknown-names", names: ["payments"], inPart: true })).toBe(
       "Not in the part of the schema that was read: payments.",
     );
+    expect(say({ kind: "outside-names", names: ["crm.customer"] })).toBe(
+      "It names crm.customer, which this question did not cover.",
+    );
+    expect(say({ kind: "outside-names", names: ["crm.customer", "hr.a, b"] })).toBe(
+      'It names crm.customer and "hr.a, b", which this question did not cover.',
+    );
     expect(say({ kind: "query-failed", count: 1 })).toBe("The query failed, so this answer read no rows.");
     expect(say({ kind: "query-failed", count: 3 })).toBe("All 3 queries failed, so this answer read no rows.");
     expect(say({ kind: "schema-incomplete", part: "the indexes" })).toBe(
@@ -358,6 +364,15 @@ describe("rows and queries", () => {
       kinds: [{ label: "Table", labelPlural: "Tables", count: 6_000, held }],
     });
     const START = "This database did not fit into one reading, so the model did not get";
+
+    expect(
+      copy.factSentence({
+        kind: "schema-left-out",
+        leftOut: { level: SCHEMAS, containers: [schema("crm")] },
+        noun: TABLES,
+        inPart: true,
+      }),
+    ).toBe("What this question covers did not fit into one reading, so the model did not get crm.");
 
     const two = [schema("Accounting.dbo"), schema("Accounting.audit")];
     expect(say({ level: SCHEMAS, containers: two, notReached: [{ count: 25, ...SCHEMAS }] })).toBe(

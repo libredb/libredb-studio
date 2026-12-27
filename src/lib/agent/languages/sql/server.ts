@@ -2,6 +2,7 @@
  * What the server does for a SQL statement (#1821). It reaches `node:crypto` through `repair-ledger.ts`.
  */
 import { fingerprintStatement } from "../../repair-ledger";
+import { readStatementNames } from "../../statement-tables";
 import { AGENT_ANSWER_CONTRACT, UNAVAILABLE_TEXT } from "../../tool-contracts";
 import type { AgentRunWorkflowType } from "../../types";
 import type { AgentLanguageGrounding, AgentModuleServerPack } from "../pack";
@@ -124,6 +125,7 @@ export const SQL_SERVER_PACK = Object.freeze({
   adapter: Object.freeze({
     readOperation: "sql.query.read",
     canonicalize: canonicalText,
+    statementNames: readStatementNames,
     fingerprint: fingerprintStatement,
     rowCapAdvice: SQL_ROW_CAP_ADVICE,
     admit: null,

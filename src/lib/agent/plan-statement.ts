@@ -49,8 +49,9 @@ import { addressKeys } from "@/lib/db/object-address";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { addressSegments } from "./inventory-address";
 import { addressableObjects } from "./inventory-objects";
+import { outsideNames } from "./statement-containers";
 import { readStatementNames } from "./statement-tables";
-import type { AgentInventory } from "./types";
+import type { AgentChosenContainers, AgentInventory } from "./types";
 
 // ============================================================================
 // Validation
@@ -74,7 +75,15 @@ import type { AgentInventory } from "./types";
  * #414 can carry it.
  */
 export type PlanStatementIdentifiers =
-  | { readonly kind: "checked"; readonly unknownTables: readonly string[] }
+  | {
+      readonly kind: "checked";
+      readonly unknownTables: readonly string[];
+      /**
+       * Those the statement names in a schema or database the question did not cover. They are in no inventory of it and
+       * are not in `unknownTables`. Absent where there is none.
+       */
+      readonly outside?: readonly string[];
+    }
   | { readonly kind: "no-inventory" }
   | { readonly kind: "not-applicable" };
 
@@ -192,6 +201,26 @@ function unknownTables(sql: string, inventory: AgentInventory): readonly string[
     .map((parts) => parts.join("."));
 }
 
+/** What a question was limited to, on an engine with `depth` levels of containers. */
+export interface PlanCovered {
+  readonly chosen: AgentChosenContainers;
+  readonly depth: number;
+}
+
+/** `identifiers` with the names a limited question does not cover taken out of the unknown ones and told apart. */
+function withOutside(
+  identifiers: PlanStatementIdentifiers,
+  namesOf: (unknown: readonly string[]) => readonly (readonly string[])[],
+  covered: PlanCovered | undefined,
+): PlanStatementIdentifiers {
+  if (identifiers.kind !== "checked" || covered === undefined) return identifiers;
+  const { unknownTables: unknown } = identifiers;
+  const outside = outsideNames(namesOf(unknown), covered.chosen, covered.depth).map((name) => name.join("."));
+  return outside.length === 0
+    ? identifiers
+    : { kind: "checked", unknownTables: unknown.filter((name) => !outside.includes(name)), outside };
+}
+
 /**
  * Everything the server can say about a drafted statement without running it.
  *
@@ -217,6 +246,8 @@ function unknownTables(sql: string, inventory: AgentInventory): readonly string[
  * it hands the draft, as written, to the check the engine's provider package states, once,
  * and records its answer as `requestCheck`. A SQL draft is never handed to it, and with no
  * reader the validation is what it was.
+ *
+ * `covered` is what the question was limited to, where it was: a name outside it is told as that and not as unknown.
  */
 export function validatePlanStatement(
   sql: string,
@@ -224,6 +255,7 @@ export function validatePlanStatement(
   language: ProviderCapabilities["queryLanguage"],
   draftIdentifiers?: (text: string, inventory: AgentInventory | null) => PlanStatementIdentifiers,
   requestReader?: PlanDraftRequestReader,
+  covered?: PlanCovered,
 ): PlanStatementValidation {
   if (draftIdentifiers !== undefined) {
     // The run's statement language reads its own drafts' names (`planDraftIdentifiers` in `languages/pack.ts`).
@@ -231,7 +263,7 @@ export function validatePlanStatement(
     return {
       readOnly: false,
       guardApplicable: false,
-      identifiers: draftIdentifiers(sql, inventory),
+      identifiers: withOutside(draftIdentifiers(sql, inventory), (unknown) => unknown.map((name) => [name]), covered),
       ...(requestReader === undefined ? {} : { requestCheck: requestReader(sql) }),
     };
   }
@@ -252,6 +284,12 @@ export function validatePlanStatement(
     guardApplicable: true,
     ...(violation === null ? {} : { guardViolation: violation }),
     identifiers:
-      inventory === null ? { kind: "no-inventory" } : { kind: "checked", unknownTables: unknownTables(sql, inventory) },
+      inventory === null
+        ? { kind: "no-inventory" }
+        : withOutside(
+            { kind: "checked", unknownTables: unknownTables(sql, inventory) },
+            () => readStatementNames(sql),
+            covered,
+          ),
   };
 }

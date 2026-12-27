@@ -163,10 +163,20 @@ export function holdsEveryName(inventory: AgentInventory): boolean {
   const { unreadCatalogParts: _parts, ...objects } = inventory;
   const { named, notNamed } = inventoryGaps(objects);
   return (
+    inventory.onlyIn === undefined &&
     inventory.truncated === undefined &&
     (inventory.leftOut === undefined || !leavesNamesOut(inventory.leftOut)) &&
     inventory.unreadContainers === undefined &&
     named.length === 0 &&
     notNamed === 0
   );
+}
+
+/**
+ * Whether the reading left nothing out of what the question covers (`AgentInventory.onlyIn`), or of the database where
+ * it covers everything.
+ */
+export function holdsAllItCovers(inventory: AgentInventory): boolean {
+  const { onlyIn: _covered, ...rest } = inventory;
+  return holdsEveryName(rest);
 }

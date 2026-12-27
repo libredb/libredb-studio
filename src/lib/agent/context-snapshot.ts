@@ -1413,8 +1413,9 @@ function unreadPartNote(inventory: AgentInventory, part: AgentUnreadPart): strin
  * "This database reported no tables" there answered that a device with no register map held nothing.
  */
 function emptyInventorySentence(inventory: AgentInventory, noun: AgentInventoryNoun): string {
+  const where = inventory.onlyIn === undefined ? "" : " in the part that the question covers";
   return unlistedInventoryReason(inventory) === undefined && inventory.leftOut === undefined
-    ? `This database reported no ${noun.plural}.`
+    ? `This database reported no ${noun.plural}${where}.`
     : `Nothing was listed, so this inventory says nothing about which ${noun.plural} the database holds.`;
 }
 

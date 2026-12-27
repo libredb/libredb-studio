@@ -8,7 +8,7 @@ import type { AgentColumnValues } from "@libredb/provider-sdk/agent";
 import { fenceUntrustedContent, oneLineForPrompt } from "@/lib/ai/untrusted-content";
 import { addressSegments } from "../inventory-address";
 import type { AgentInventoryNoun } from "../inventory-noun";
-import { holdsEveryName } from "../inventory-objects";
+import { holdsAllItCovers, holdsEveryName } from "../inventory-objects";
 import type { AgentContextSnapshot, AgentInventoryObject } from "../types";
 import { tokenWeight, weightWithin } from "./estimate";
 import { questionWords, rankTables, splitWords } from "./rank";
@@ -36,6 +36,8 @@ export interface SchemaToolOptions {
   readonly noun: AgentInventoryNoun;
   /** The values of columns this drive read. Only `describe_tables` shows them, beside the types. */
   readonly values?: AgentColumnValues;
+  /** The sentence for a name that stands in a part of the database the question does not cover, where it is one. */
+  readonly uncovered?: (name: string) => string | undefined;
 }
 
 export interface SchemaToolAnswer {
@@ -144,11 +146,7 @@ function nothingFound(
     .slice(0, LARGEST_FAMILIES);
   const held = countOf(snapshot, snapshot.objects, noun);
   const unread = snapshot.objects.filter((table) => table.columnsUnread === true).length;
-  const start = `No ${noun.singular} name and no column name matches these words. ${
-    holdsEveryName(snapshot)
-      ? `This database holds ${held}.`
-      : `This inventory holds ${held}. It is not complete, so a ${noun.singular} that is not in it may still exist.`
-  }${
+  const start = `No ${noun.singular} name and no column name matches these words. ${heldSentence(snapshot, held, noun)}${
     unread === 0
       ? ""
       : ` The columns of ${unread.toLocaleString("en-US")} of them were not read, so a word of those finds nothing.`
@@ -178,6 +176,19 @@ function nothingFound(
         ]),
     end,
   ];
+}
+
+/** What an inventory holds, for a search that found nothing in it, and where else a table may be. */
+function heldSentence(snapshot: AgentContextSnapshot, held: string, noun: AgentInventoryNoun): string {
+  if (holdsEveryName(snapshot)) return `This database holds ${held}.`;
+  const isLimited = snapshot.onlyIn !== undefined;
+  const others = "The other parts were not searched.";
+  if (isLimited && holdsAllItCovers(snapshot)) {
+    return `The part of the database that this question covers holds ${held}. ${others}`;
+  }
+  const of = isLimited ? " of the part of the database that this question covers" : "";
+  const incomplete = `This inventory holds ${held}${of}. It is not complete, so a ${noun.singular} that is not in it may still exist.`;
+  return isLimited ? `${incomplete} ${others}` : incomplete;
 }
 
 /** Up to 20 tables that match the words by name or by column, best first, each with the names of its columns. */
@@ -303,10 +314,14 @@ export function describeTables(
       return { lines: [line], places: 1, tables: [resolved.object], described: 1 };
     }
     if (resolved.kind === "ambiguous") return linesOfAll(name, resolved.candidates);
+    const uncovered = options.uncovered?.(name);
+    if (uncovered !== undefined) return { lines: [{ text: uncovered }], places: 1, tables: [], described: 0 };
     const near = nearest(name, NEAR_NAMES).map(names.shown);
     const absence = complete
       ? `There is no ${noun.singular} called ${repeated(name)}.`
-      : `No ${noun.singular} called ${repeated(name)} is in this inventory, which is not complete, so it may still exist.`;
+      : holdsAllItCovers(snapshot)
+        ? `No ${noun.singular} called ${repeated(name)} is among those that this question covers. The other parts were not read, so it may still exist.`
+        : `No ${noun.singular} called ${repeated(name)} is in this inventory, which is not complete, so it may still exist.`;
     const next =
       near.length === 0 ? "No name is like it. Find one with search_schema." : `The nearest names: ${near.join(", ")}.`;
     return { lines: [{ text: `${absence} ${next}` }], places: 1, tables: [], described: 0 };

@@ -29,7 +29,7 @@ import { languageServer } from "@/lib/agent/languages/server";
 import { validatePlanStatement } from "@/lib/agent/plan-statement";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { UNAVAILABLE_TEXT } from "@/lib/agent/tool-contracts";
-import { runReadQueryTool } from "@/lib/agent/tools";
+import { type AgentToolContext, runReadQueryTool } from "@/lib/agent/tools";
 import type { AgentContextSnapshot, AgentInventoryKind, AgentInventoryObject } from "@/lib/agent/types";
 import { UNTRUSTED_PROVIDER_TEXT_BEGIN, UNTRUSTED_PROVIDER_TEXT_END } from "@/lib/ai/untrusted-content";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";
@@ -235,6 +235,35 @@ describe("a declared language's inventory check", () => {
     expect(scrubbed).toMatchObject({ kind: "unavailable", reasonCode: "INVENTORY_CHECK_REFUSED" });
     expect(JSON.stringify(scrubbed)).not.toContain(connection.password);
     expect(signed.executes).toEqual([]);
+  });
+
+  test("a request naming what the question does not cover is refused in Studio's words, before the check's own problem", async () => {
+    const { context } = run();
+    const calls = hooks((text, inventory) =>
+      text === "get foreign"
+        ? { kind: "checked", notListed: ["crm.customers"], problem: "There is no collection crm.customers." }
+        : plantedCheck(text, inventory),
+    );
+    const limited: AgentToolContext = {
+      ...context,
+      capabilities: {
+        ...context.capabilities,
+        containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
+      },
+      chosen: { containers: [["shop"]], others: [["crm"]], session: ["shop"] },
+    };
+
+    expect(await runReadQueryTool(limited, { statement: "get foreign" }, ORDERS)).toMatchObject({
+      reasonCode: "STATEMENT_OUTSIDE_CHOSEN",
+      detail: "crm.customers is in the database crm. This question covers only shop, so the query was not sent.",
+    });
+    // One in the covered database that the check finds missing is the check's own to refuse.
+    expect(await runReadQueryTool(limited, { statement: "get orderz" }, ORDERS)).toMatchObject({
+      reasonCode: "INVENTORY_CHECK_REFUSED",
+    });
+    expect(calls.executes).toHaveLength(0);
+    expect(await runReadQueryTool(limited, { statement: "get orders" }, ORDERS)).toMatchObject({ kind: "completed" });
+    expect(calls.executes).toHaveLength(1);
   });
 
   test("a throwing inventory check refuses the request in Studio's sentence, and nothing is sent", async () => {

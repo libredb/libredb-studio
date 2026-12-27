@@ -154,3 +154,31 @@ export function outsideSentence(
   }
   return said.join(" ");
 }
+
+/** What is said of a name asked for that stands in a listed container the question does not cover, where it does. */
+export function uncoveredSentence(name: Path, chosen: AgentChosenContainers, depth: number): string | undefined {
+  const outside = outsideChosen([name], chosen, depth)?.names[0];
+  return outside?.kind === "outside"
+    ? `${written(name)} is in ${written(outside.path)}, which this question does not cover.`
+    : undefined;
+}
+
+/** The names among `names` that stand in a listed container the question does not cover, as the statement wrote them. */
+export const outsideNames = (names: readonly Path[], chosen: AgentChosenContainers, depth: number): readonly Path[] =>
+  (outsideChosen(names, chosen, depth)?.names ?? []).flatMap((outside) =>
+    outside.kind === "outside" ? [outside.name] : [],
+  );
+
+/**
+ * The covered table a name that is to be written in full can mean, as one of `addresses`: one that starts and ends as
+ * the name does, with whatever the name leaves out between them.
+ */
+export function coveredTable(name: Path, addresses: readonly Path[]): Path | undefined {
+  const parts = folded(name);
+  const front = parts.includes("") ? parts.slice(0, parts.indexOf("")) : [];
+  const end = parts.slice(parts.lastIndexOf("") + 1);
+  return addresses.find((address) => {
+    const key = folded(address);
+    return isWithin(key, front) && isWithin(key.slice(-end.length), end);
+  });
+}

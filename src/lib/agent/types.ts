@@ -1558,6 +1558,8 @@ export type AgentRunEvent =
       readonly unread?: AgentInventoryGaps;
       /** What that reading left out (`AgentInventory.leftOut`), for the same reason. */
       readonly leftOut?: AgentInventoryLeftOut;
+      /** What that reading was limited to (`AgentInventory.onlyIn`), for the same reason. */
+      readonly onlyIn?: AgentInventory["onlyIn"];
       /**
        * What this engine calls the rows of that inventory, from the same source the
        * capture entry takes it from (#414) and optional for the same reason.
