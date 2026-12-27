@@ -503,7 +503,10 @@ The routes and the panel read the ledger, not process memory, so a run started b
 The container image sets it to `/app/data/workflow`, `docker-compose.yml` restates it, and the npx launcher uses `~/.libredb-studio/workflow-data`.
 The Linux packages, Homebrew, the snap, the Windows packages and the desktop app use `workflow-data` in the directory of `STORAGE_SQLITE_PATH`, with PostgreSQL storage too.
 With OIDC sign-in a run and the history belong to the identity provider's subject, not to the display name ([OIDC.md](./OIDC.md#session-identity)).
-The run history lists each user's 50 newest finished conversations; older ones leave the listing, not the ledger.
+A run history listing holds at most 50 conversations, the user's newest; older ones leave the listing, not the ledger.
+A line of the history index names the connection and, where the connection reaches a whole server, the database (`catalog`).
+A listing of one database, or of every other one, is filtered before that bound, so newer conversations about another database never hide the ones asked for.
+A line an earlier Studio wrote names no database, so on a connection that reaches a whole server its conversation is listed among the others until a further question is asked in it.
 A question is written to the user's history index when it is asked and again when it ends, so `GET /api/agent/conversations` shows one that is still being answered.
 The state of a question without an end comes from its own ledger: `working` while a drive holds an unexpired claim on it, or for 60 seconds after it was opened or resumed when none has claimed it yet, `stopped` when Stop was asked for or it is paused, and otherwise `failed`, because Studio stopped while the answer was being written.
 
@@ -538,7 +541,7 @@ Every route needs a signed-in session.
 | --- | --- | --- |
 | `/api/agent/config` | GET | Whether the agent runs here, and why not. Not rate limited. |
 | `/api/agent/window` | GET | The configured model and its context window. Not rate limited; the answer is kept for 5 seconds. |
-| `/api/agent/conversations` | GET | The caller's conversations with the state of each, from the moment the first question is asked, newest first. |
+| `/api/agent/conversations` | GET | The caller's conversations with the state of each, from the moment the first question is asked, newest first: all of them, those about one database, or those about every other one. |
 | `/api/agent/conversations/<conversationId>` | GET | One conversation with its turns. The id is the id of its first run. |
 | `/api/agent/runs` | GET | The finished conversations of the caller, newest first, from the history index alone and without the state of each: for a script that wants only what has ended. The panel reads `/api/agent/conversations`. |
 | `/api/agent/runs` | POST | Opens a run and drives it. |
