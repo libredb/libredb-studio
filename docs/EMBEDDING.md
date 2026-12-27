@@ -162,6 +162,7 @@ A refused input is thrown as an `Error` whose message is a plain sentence and wh
 It asks the model on every call and has no session and no rate limit of its own, so its route belongs behind your own session and limits, or any caller spends your model's quota.
 `createDatabaseProvider` answers an uncached provider and opens no SSH tunnel; `withOneShotTunnel(connection, run)` opens the connection's tunnel for one call.
 `readStatementVerdict(connection, statement)` answers `onStatementVerdict`, and `writeObjectRequest` and `writeEngineSql` answer the optional `onObjectsFetch` methods of the same names.
+Hand `readStatementVerdict` the whole connection your server opens, with its `readOnly` and its engine's own fields: a field you leave out reads as one the connection does not set, so an engine whose field allows its writes answers `refuse` for each of them.
 `isProviderPackageOpenFailure(error)` tells a connect refused by the package's own open from one refused by Studio.
 The first open admits the carried packages; `admitBundledProviders()` admits them on an explicit call and answers which packages it admitted and which it refused.
 `removeProvider`, `clearProviderCache` and `getProviderCacheStats` act on the provider cache, and `createLLMProvider`, `getDefaultProvider` and `resetDefaultProvider` build the AI model clients.
