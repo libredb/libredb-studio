@@ -336,6 +336,8 @@ describe("a name that is no table is not read as one", () => {
     expectTables([
       ["SELECT * FROM film f SETTINGS a = 1, b = 2", ["film"]],
       ["FROM film |> SELECT a, b", ["film"]],
+      // Some clients end a statement with a slash on a line of its own, and nothing is divided there.
+      ["SELECT * FROM film\n/\n", ["film"]],
     ]);
   });
 

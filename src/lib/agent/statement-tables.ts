@@ -179,8 +179,9 @@ function isTable(sql: string, name: { readonly parts: readonly string[]; readonl
   // `generate_series(1, 10)` in a FROM position is a function call, and there is no
   // such table to be missing from an inventory.
   if (sql[next] === "(") return isTarget;
-  // `|>` hands the table to the next step of the query.
-  return !OPERATOR.test(sql.charAt(next)) || sql.startsWith("|>", next);
+  if (!OPERATOR.test(sql.charAt(next))) return true;
+  // `|>` hands the table to the next step of the query, and a slash with nothing behind it ends the statement.
+  return sql.startsWith("|>", next) || skipTrivia(sql, next + 1) === sql.length;
 }
 
 /**
