@@ -104,6 +104,18 @@ function skipTrivia(sql: string, index: number): number {
   return i;
 }
 
+/** The word that comes next, past whitespace and comments. */
+function readNextWord(sql: string, index: number): ReturnType<typeof readSqlWord> {
+  return readSqlWord(sql, skipTrivia(sql, index));
+}
+
+/** Where the `EXISTS` of `IF EXISTS` or `IF NOT EXISTS` ends, for the `IF` that ends at `end`, or `null` without one. */
+function readExistenceTest(sql: string, end: number): number | null {
+  const next = readNextWord(sql, end);
+  const exists = next?.text === "NOT" ? readNextWord(sql, next.end) : next;
+  return exists?.text === "EXISTS" ? exists.end : null;
+}
+
 /** One dot-separated part of a name: a bare word, or a quoted identifier. */
 function readNamePart(sql: string, index: number): { readonly text: string; readonly end: number } | null {
   const span = readSqlSpan(sql, index, DEFAULT_SQL_GRAMMAR);
@@ -235,6 +247,11 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
       i = word.end;
       continue;
     }
+    const afterTest = expects === "target" && word?.text === "IF" ? readExistenceTest(sql, word.end) : null;
+    if (afterTest !== null) {
+      i = afterTest;
+      continue;
+    }
     // Whatever stands where a table is expected takes its place, a name or not.
     level.expects = null;
 
@@ -243,7 +260,7 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
         expects === "relation-or-query" &&
         word !== null &&
         BEGINS_A_QUERY.has(word.text) &&
-        readSqlWord(sql, skipTrivia(sql, word.end)) !== null;
+        readNextWord(sql, word.end) !== null;
       if (beginsAQuery || (word !== null && NEVER_A_NAME.has(word.text))) {
         if (expects === "relation-or-query") level.inFrom = false;
       } else {

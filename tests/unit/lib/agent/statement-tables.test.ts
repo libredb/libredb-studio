@@ -396,6 +396,17 @@ describe("a word beside a keyword is no table", () => {
       ["UPDATE film SET x = 1", ["film"]],
     ]);
   });
+
+  test("IF EXISTS and IF NOT EXISTS stand between the keyword and its table", () => {
+    expectTables([
+      ["CREATE TABLE IF NOT EXISTS film (id int)", ["film"]],
+      ["DROP TABLE IF EXISTS hr.film", ["hr.film"]],
+      ["DROP TABLE if /* it */ exists film", ["film"]],
+      ["UPDATE if SET x = 1", ["if"]],
+      ["INSERT INTO if (a) VALUES (1)", ["if"]],
+      ["SELECT * FROM if", ["if"]],
+    ]);
+  });
 });
 
 test("a statement of 200,000 characters is read in linear time", () => {
