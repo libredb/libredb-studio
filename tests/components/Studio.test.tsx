@@ -3866,7 +3866,8 @@ describe("Studio", () => {
     await findByTestId("agent-panel");
 
     expect(capturedAgentPanelProps.place).toEqual({ connectionId: "seed:sales", catalog: "eu" });
-    expect(agentTargetName()).toBe("Sales");
+    expect(capturedAgentPanelProps.open).toEqual({ connectionId: "seed:sales", catalog: "eu" });
+    expect(agentTargetName()).toBe("Sales, database eu");
     expect(agentRefusals()).toEqual([]);
     expect((capturedAgentPanelProps.nameOf as (id: string) => string | null)("seed:sales")).toBe("Sales");
     expect((capturedAgentPanelProps.nameOf as (id: string) => string | null)("seed:gone")).toBeNull();
@@ -3913,6 +3914,9 @@ describe("Studio", () => {
     await render(<Studio />).findByTestId("agent-panel");
     expect(capturedAgentPanelProps.place).toBeNull();
     expect(agentRefusals()).toHaveLength(1);
+    // Its conversation can still be read there, and nothing else in Studio leads to the agent.
+    expect(capturedAgentPanelProps.open).toEqual({ connectionId: "own:c1" });
+    expect(capturedCommandPaletteProps.onAskAgent).toBeUndefined();
   });
 
   // The person's rule `nickname`, with masking switched on or off.
@@ -3969,6 +3973,8 @@ describe("Studio", () => {
     connMgrOverride = { activeConnection: edited, connections: [edited], servedSeeds };
     await render(<Studio />).findByTestId("agent-panel");
     expect(capturedAgentPanelProps.place).toBeNull();
+    // The server's id names another database than the open one.
+    expect(capturedAgentPanelProps.open).toBeNull();
     expect(agentRefusals()[0]).toContain("The server does not have Sample");
   });
 
@@ -3989,25 +3995,105 @@ describe("Studio", () => {
     expect(capturedAgentPanelProps.place).toBeNull();
   });
 
+  const openPlace = (place: unknown) => {
+    const answers: (string | null)[] = [];
+    act(() => {
+      answers.push((capturedAgentPanelProps.openPlace as (place: unknown) => string | null)(place));
+    });
+    return answers[0];
+  };
+  const leftMoved = () =>
+    [mockSetActiveCatalog, mockSetActiveConnection, mockStorageSetActiveCatalog].some(
+      ({ mock }) => mock.calls.length > 0,
+    );
+  const WHOLE_SERVER = { catalogSessions: true, containerLevels: [{ id: "catalog" }, { id: "schema" }] };
+
   test("a conversation's connection becomes the open one, in the conversation's database", async () => {
     mockAgentConfig(true);
+    capabilitiesOverride = WHOLE_SERVER;
     connMgrOverride = { activeConnection: managedConn, connections: [managedConn, pgConn] };
     await render(<Studio />).findByTestId("agent-panel");
-    const switchTo = (place: unknown) =>
-      act(() => (capturedAgentPanelProps.onSwitchTo as (place: unknown) => void)(place));
-
-    switchTo({ connectionId: "own:gone" });
-    // Nothing to switch to, so the panel offers no button for it: the open connection, and no database.
-    switchTo({ connectionId: "seed:sales" });
-    expect(mockSetActiveCatalog).not.toHaveBeenCalled();
-    expect(mockSetActiveConnection).not.toHaveBeenCalled();
-    switchTo({ connectionId: "own:c1", catalog: "eu" });
+    const order: string[] = [];
+    mockStorageSetActiveCatalog.mockImplementationOnce(() => void order.push("remembered"));
+    mockSetActiveConnection.mockImplementationOnce(() => {
+      order.push("opened");
+      return true;
+    });
+    expect(openPlace({ connectionId: "own:c1", catalog: "eu" })).toBeNull();
     expect(mockStorageSetActiveCatalog).toHaveBeenCalledWith("c1", "eu");
     expect(mockSetActiveConnection).toHaveBeenCalledWith(pgConn);
+    // The connection reads the database it opens with from there.
+    expect(order).toEqual(["remembered", "opened"]);
     mockSetActiveConnection.mockClear();
-    switchTo({ connectionId: "seed:sales", catalog: "us" });
-    expect(mockSetActiveCatalog).toHaveBeenCalledWith("us");
+    mockStorageSetActiveCatalog.mockClear();
+    mockMarkActiveUsed.mockClear();
+    expect(openPlace({ connectionId: "seed:sales", catalog: "us" })).toBeNull();
+    expect(mockSetActiveCatalog.mock.calls).toEqual([["us"]]);
+    // A connection that waits for its first use reads its databases now.
+    expect(mockMarkActiveUsed).toHaveBeenCalledTimes(1);
     expect(mockSetActiveConnection).not.toHaveBeenCalled();
+  });
+
+  test("a transaction and rows that are not applied keep the open database, with the reason", async () => {
+    mockAgentConfig(true);
+    capabilitiesOverride = WHOLE_SERVER;
+    connMgrOverride = { activeConnection: managedConn, connections: [managedConn, pgConn], activeCatalog: "eu" };
+    editingOverride = { pendingChanges: [{ rowIndex: 0 }] };
+    const { findByTestId, rerender } = render(<Studio />);
+    await findByTestId("agent-panel");
+    const elsewhere = [{ connectionId: "own:c1" }, { connectionId: "seed:sales", catalog: "us" }];
+    const rows =
+      "Rows you changed on Sales, database eu are not applied yet. Apply or discard them, then open this conversation.";
+    expect(elsewhere.map(openPlace)).toEqual([rows, rows]);
+    txnOverride = { transactionActive: true };
+    rerender(<Studio />);
+    const transaction =
+      "A transaction is open on Sales, database eu. Commit or roll it back, then open this conversation.";
+    expect(elsewhere.map(openPlace)).toEqual([transaction, transaction]);
+    // One that cannot be opened ends neither, so it can be read.
+    expect(openPlace({ connectionId: "own:gone" })).toBeNull();
+    expect(leftMoved()).toBe(false);
+  });
+
+  test("a conversation that no connection here opens moves nothing", async () => {
+    mockAgentConfig(true);
+    const own = { ...pgConn, id: "acme", type: "acme-db" };
+    const edited = { ...seedCopy, database: "somewhere-else" };
+    connMgrOverride = {
+      activeConnection: managedConn,
+      connections: [managedConn, edited, own],
+      servedSeeds: { loaded: true, seeds: [servedSeed] },
+    };
+    await render(<Studio />).findByTestId("agent-panel");
+    for (const place of [
+      { connectionId: "own:gone" },
+      // A copy that reaches another database under the server's id.
+      { connectionId: "seed:sample" },
+      { connectionId: "own:acme" },
+      // The open connection: a conversation that names no database, and one of when it reached a whole server.
+      { connectionId: "seed:sales" },
+      { connectionId: "seed:sales", catalog: "eu" },
+    ])
+      expect(openPlace(place)).toBeNull();
+    expect(leftMoved()).toBe(false);
+  });
+
+  test("of two connections that open the database the open one stays, else the server's own is taken", async () => {
+    mockAgentConfig(true);
+    capabilitiesOverride = WHOLE_SERVER;
+    const managed = { ...servedSeed, id: "managed", managed: true };
+    const both = { connections: [pgConn, seedCopy, managed], servedSeeds: { loaded: true, seeds: [servedSeed] } };
+    connMgrOverride = { activeConnection: seedCopy, ...both };
+    const { findByTestId, unmount } = render(<Studio />);
+    await findByTestId("agent-panel");
+    openPlace({ connectionId: "seed:sample", catalog: "eu" });
+    expect(mockSetActiveConnection).not.toHaveBeenCalled();
+    expect(mockSetActiveCatalog).toHaveBeenCalledWith("eu");
+    unmount();
+    connMgrOverride = { activeConnection: pgConn, ...both };
+    await render(<Studio />).findByTestId("agent-panel");
+    openPlace({ connectionId: "seed:sample" });
+    expect(mockSetActiveConnection.mock.calls).toEqual([[managed]] as never);
   });
 
   test("signing in again comes back to this page", async () => {
@@ -4459,6 +4545,22 @@ describe("Studio", () => {
       rerender(<Studio />);
     });
 
+    expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
+  });
+
+  test.each([
+    ["another connection", { activeConnection: { ...managedConn, id: "seed:other" } }],
+    ["another database of the open connection", { activeConnection: managedConn, activeCatalog: "us" }],
+  ])("%s takes it away, though its first tab has the same id", async (_, next) => {
+    mockAgentArtifactFetch(200, ARTIFACT_BODY);
+    connMgrOverride = { activeConnection: managedConn, activeCatalog: "eu", connections: [managedConn] };
+    const { findByTestId, rerender } = render(<Studio />);
+    await findByTestId("agent-panel");
+    await showAgentRows();
+    expect(capturedBottomPanelProps.agentArtifact).not.toBeNull();
+
+    connMgrOverride = { ...connMgrOverride, ...next };
+    await act(async () => rerender(<Studio />));
     expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
   });
 

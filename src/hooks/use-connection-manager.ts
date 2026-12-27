@@ -307,7 +307,7 @@ export function useConnectionManager(storageReady = false) {
     `loadObjects` is the one call that is allowed past the guard.
   */
   const readSchema = useCallback(
-    async (conn: DatabaseConnection, chosenCatalog?: string) => {
+    async (conn: DatabaseConnection, chosenCatalog?: string, openCatalog?: string) => {
       /** Whether this read is still the one on screen. Every write below asks first. */
       const isCurrent = reads.begin();
       heldIdRef.current = null;
@@ -350,7 +350,7 @@ export function useConnectionManager(storageReady = false) {
         }
 
         // A server-level connection reads one database (#1530): the chosen one, else the remembered
-        // one while the server still lists it, else the first.
+        // one while the server still lists it, else the first. A choice it does not list leaves the open one open.
         let scoped: ScopedContainers | undefined;
         if (declaresCatalogSessions(capabilities)) {
           const containersRes = await appFetch(...init("/api/db/objects/containers"));
@@ -359,8 +359,8 @@ export function useConnectionManager(storageReady = false) {
             throw new Error(body.error || "Failed to list the server's databases");
           }
           const listed = ((await containersRes.json()) as Container[]).map((container) => container.name);
-          const wanted = chosenCatalog ?? storage.getActiveCatalog(conn.id) ?? undefined;
-          const chosen = wanted !== undefined && listed.includes(wanted) ? wanted : listed[0];
+          const wanted = [chosenCatalog ?? storage.getActiveCatalog(conn.id), openCatalog];
+          const chosen = wanted.find((name) => typeof name === "string" && listed.includes(name)) ?? listed[0];
           if (!isCurrent()) return;
           owner = readOwner(conn, engineCatalog, chosen);
           setCatalogState({
@@ -611,20 +611,20 @@ export function useConnectionManager(storageReady = false) {
     if (heldIdRef.current === conn.id) void fetchSchema(conn);
   }, [visibleActive, markUsed, fetchSchema]);
 
+  // Only the active connection's (#1530): a database chosen for the one before it is not this one's.
+  const activeCatalog =
+    catalogState !== null && catalogState.connectionId === visibleActive?.id ? catalogState.active : undefined;
+
   /** Makes `catalog` the active database (#1530), remembered for this connection, and reads it. */
   const setActiveCatalog = useCallback(
     (catalog: string) => {
       const conn = visibleActive;
       if (conn === null) return;
       storage.setActiveCatalog(conn.id, catalog);
-      void readSchema(conn, catalog);
+      void readSchema(conn, catalog, activeCatalog);
     },
-    [visibleActive, readSchema],
+    [visibleActive, readSchema, activeCatalog],
   );
-
-  // Only the active connection's (#1530): a database chosen for the one before it is not this one's.
-  const activeCatalog =
-    catalogState !== null && catalogState.connectionId === visibleActive?.id ? catalogState.active : undefined;
 
   /**
    * Whether the last read that ended was a read of what is open now: of its active database, or one that ended before

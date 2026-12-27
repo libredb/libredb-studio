@@ -80,7 +80,9 @@ export function QueryCard({
             <Quoted>{refusal}</Quoted>
           </div>
         )}
-        {effect === "change" && opens && <p className="text-xs text-fg-secondary">{changeBody(connection)}</p>}
+        {effect === "change" && opens && onOpenInTab !== undefined && (
+          <p className="text-xs text-fg-secondary">{changeBody(connection)}</p>
+        )}
         <QueryButtons
           statement={statement}
           effect={effect}

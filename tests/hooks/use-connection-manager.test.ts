@@ -4258,6 +4258,19 @@ describe("useConnectionManager on a server-level connection (#1530)", () => {
     expect(storage.getActiveCatalog(SERVER.id)).toBe("shop");
   });
 
+  test("a database the server no longer lists is not opened, and the open one stays", async () => {
+    const bodies: { containers?: string[][] }[] = [];
+    mockGlobalFetch(routes(databases("analytics", "shop"), bodies));
+    storage.setActiveCatalog(SERVER.id, "shop");
+    const { result } = renderHook(() => useConnectionManager(true));
+    await readSchema(result);
+    const reads = bodies.length;
+    act(() => result.current.setActiveCatalog("dropped_since"));
+    await waitFor(() => expect(bodies).toHaveLength(reads + 1));
+    expect(result.current.activeCatalog).toBe("shop");
+    expect(storage.getActiveCatalog(SERVER.id)).toBe("shop");
+  });
+
   test("a new active database drops the previous one's objects while it is read, and a reload keeps them (#3811)", async () => {
     let gate: Promise<void> = Promise.resolve();
     const inventory = inventoryRoute(OBJECTS);

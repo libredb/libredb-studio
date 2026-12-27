@@ -24,7 +24,7 @@ import { ConversationList } from "./ConversationList";
 import type { ConversationStore } from "./conversation-store";
 import { type AskedQuestion, type ConversationPlace, failureOfCause, nowNamed, samePlace } from "./conversation-wire";
 import {
-  aboutConnection,
+  aboutClosed,
   askedAt,
   boxPlaceholder,
   BUTTONS,
@@ -38,7 +38,7 @@ import {
   namesNoDatabase,
   NO_CONNECTION,
   PERSON_UNREAD,
-  switchTo,
+  placeName,
   TOO_MANY_ATTACHED,
 } from "./copy";
 import { FirstOpen } from "./FirstOpen";
@@ -93,6 +93,7 @@ export const AgentPanel = memo(function AgentPanel({
   conversation,
   rows,
   target,
+  open,
   place,
   table,
   host,
@@ -101,7 +102,7 @@ export const AgentPanel = memo(function AgentPanel({
   columnValues,
   sheet,
   isPersonUnread,
-  onSwitchTo,
+  openPlace,
   onSignIn,
   onAttach,
   ref,
@@ -110,6 +111,8 @@ export const AgentPanel = memo(function AgentPanel({
   readonly rows: ResultRows;
   /** The open connection, null while there is none. */
   readonly target: AgentTarget | null;
+  /** The database that is open beside the panel, null while there is none that the server knows. */
+  readonly open: ConversationPlace | null;
   /** Where the next question goes, null where nothing can be asked. */
   readonly place: ConversationPlace | null;
   /** A table to suggest a question about. */
@@ -123,7 +126,8 @@ export const AgentPanel = memo(function AgentPanel({
   readonly sheet?: AgentSheet;
   /** It could not be read who is signed in, so nothing can be sent on this page. */
   readonly isPersonUnread: boolean;
-  readonly onSwitchTo: (place: ConversationPlace) => void;
+  /** Opens the database of a conversation, or answers why the open one has to stay. */
+  readonly openPlace: (place: ConversationPlace) => string | null;
   readonly onSignIn: () => void;
   /** Attaches what the editor of `host` offers. */
   readonly onAttach?: () => void;
@@ -163,9 +167,9 @@ export const AgentPanel = memo(function AgentPanel({
     () => (engine === null || target === null ? [] : permissionChoices(engine, target.name)),
     [engine, target],
   );
-  const isElsewhere = shown.id !== null && !samePlace(shown.place, place);
-  // Recorded before its connection named one, so there is no database to switch to.
-  const isUnnamed = isElsewhere && nowNamed(shown.place, place);
+  const isElsewhere = shown.id !== null && !samePlace(shown.place, open);
+  // Recorded before its connection named one, so there is no database to open for it.
+  const isUnnamed = isElsewhere && nowNamed(shown.place, open);
   const isAsking = place !== null && target !== null && !isElsewhere;
   const working = last?.turn.state === "working";
   // While a question is answered the menu says what that one may do, and is changed for the next one after it.
@@ -173,6 +177,7 @@ export const AgentPanel = memo(function AgentPanel({
   const permission = working ? permissionInForce(choices, asked, chosen) : permissionInForce(choices, chosen, asked);
   const canSend = isKnown && !shown.sending && !shown.opening && !window.tooSmall;
   const connection = shown.place === null ? null : nameOf(shown.place.connectionId);
+  const about = connection === null ? null : placeName(connection, shown.place?.catalog);
   const isUnread = shown.id !== null && !shown.opening && last === undefined;
 
   /** Sends a question that is not in the box, which it gets back when the server does not take it. */
@@ -203,7 +208,11 @@ export const AgentPanel = memo(function AgentPanel({
     return null;
   });
   useImperativeHandle(ref, () => ({ ask: askFrom }), [askFrom]);
-  const hostHere = useMemo(() => (isAsking ? host : { ...host, editor: undefined }), [host, isAsking]);
+  // A query of a conversation about another database has no way to the editor, where it would run on the open one.
+  const hostHere = useMemo(
+    () => (isElsewhere ? { masking: host.masking, onShowRows: host.onShowRows } : host),
+    [host, isElsewhere],
+  );
   const suggestOnly = useStableCallback(() => {
     if (last !== undefined && shown.trouble === null) {
       conversation.offer({ text: last.turn.question, attachments: last.attached });
@@ -271,9 +280,10 @@ export const AgentPanel = memo(function AgentPanel({
     return (
       <PanelFrame about={HISTORY.title} buttons={buttons} sheet={sheet} onEscape={closeList}>
         <ConversationList
+          open={open === null || target === null ? null : { place: open, name: target.name }}
           nameOf={nameOf}
           onOpen={async (id, signal) => {
-            const failure = await conversation.open(id, signal);
+            const failure = await conversation.open(id, openPlace, signal);
             if (failure === null) {
               setListed(false);
               setTimeout(focusBox);
@@ -290,10 +300,10 @@ export const AgentPanel = memo(function AgentPanel({
   const day = lastAskedAtMs === null ? HISTORY.today : dayName(lastAskedAtMs, nowMs);
 
   return (
-    <PanelFrame about={(isElsewhere ? connection : target?.name) ?? null} buttons={buttons} sheet={sheet}>
+    <PanelFrame about={(isElsewhere ? about : target?.name) ?? null} buttons={buttons} sheet={sheet}>
       <Conversation
         shown={shown}
-        connection={connection ?? ITS_CONNECTION}
+        connection={about ?? ITS_CONNECTION}
         model={model}
         rows={rows}
         host={hostHere}
@@ -349,21 +359,12 @@ export const AgentPanel = memo(function AgentPanel({
             connection === null
               ? CONNECTION_GONE
               : isUnnamed
-                ? namesNoDatabase(connection, place?.catalog)
-                : aboutConnection(connection, shown.place?.catalog)
+                ? namesNoDatabase(connection, open?.catalog)
+                : aboutClosed(placeName(connection, shown.place?.catalog))
           }
-        >
-          {connection !== null && !isUnnamed && (
-            <LineButton
-              label={switchTo(connection, shown.place?.catalog)}
-              onPress={() => {
-                conversation.keepForItsPlace();
-                if (shown.place !== null) onSwitchTo(shown.place);
-              }}
-            />
-          )}
-        </Line>
+        />
       )}
+      {!isElsewhere && last !== undefined && refusals.map((sentence) => <Line key={sentence} says={sentence} />)}
       {isAsking && day !== HISTORY.today && (
         <Line says={continuesDay(day)}>
           <LineButton label={BUTTONS.startNew} onPress={startNew} />
