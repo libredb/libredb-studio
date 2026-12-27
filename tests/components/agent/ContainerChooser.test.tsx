@@ -211,7 +211,7 @@ describe("one level", () => {
   test("a character that is not seen is written out in the row and in the line above the box", async () => {
     const view = chooser({ lists: () => [listing([], "e\u200brp")] });
     await view.open();
-    const name = view.rows()[1].slice(2).replace("1 table", "");
+    const name = view.rows()[1].slice(2).replaceAll("1 table", "");
     expect(name).toContain("200b");
     await view.press(name);
     expect(view.button().textContent).toBe(`Schema: ${name}`);
