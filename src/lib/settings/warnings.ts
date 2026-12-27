@@ -134,7 +134,10 @@ function keyInDataDirectory(): boolean {
 
 /** Whether the store is a file in the data directory, as it is unless a setting of its own names another place. */
 function storeInDataDirectory(): boolean {
-  return storeFile()?.startsWith(path.join(storageLocation().dataDirectory, path.sep)) ?? false;
+  // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why. Without it
+  // a build on Windows copies the whole checkout into the payload.
+  const directory = path.join(/* turbopackIgnore: true */ storageLocation().dataDirectory, path.sep);
+  return storeFile()?.startsWith(directory) ?? false;
 }
 
 /** Whether the store, or the key that opens it, lies in a data directory declared not to outlive the container. */
