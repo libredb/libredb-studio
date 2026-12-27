@@ -119,7 +119,7 @@ export function ConnectionEnginePicker({
       {chosen !== undefined && (
         <div
           ref={rowRef}
-          className="flex items-center gap-2 px-3 py-2 rounded-lg border bg-brand-solid/10 border-brand-tint/50"
+          className="flex items-center gap-2 px-3 py-2 scroll-mt-4 rounded-lg border bg-brand-solid/10 border-brand-tint/50"
         >
           <chosen.icon className={cn("w-3.5 h-3.5 shrink-0", chosen.color)} />
           <span
