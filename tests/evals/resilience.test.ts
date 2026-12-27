@@ -148,9 +148,8 @@ describe("a failed statement is told what the table actually holds", () => {
     run. Naming it is the same move that was worth nineteen cells at the tool layer today, on the
     busiest path there is.
 
-    Driven rather than unit-tested, and that is forced rather than chosen:
-    `holdSnapshotForConnection` verifies a snapshot's fingerprint before keeping it, so no test
-    can hold a fabricated inventory. Only a real capture will do, which is what a drive does.
+    Driven rather than unit-tested, because what matters is that the drive hands its own capture
+    on with the call that sends the statement.
   */
   test("the columns that exist are named, from the run's own captured inventory", async () => {
     const run = await open({
@@ -280,16 +279,11 @@ describe("a failed statement is told what the table actually holds", () => {
       The other half of the same decision, and the half a reader of the ledger could not see.
 
       Whether the inventory is in hand decides what a `no such column` COSTS: answered from our own
-      snapshot it consumes none of the three attempts, unanswered it consumes one. But the hold is
-      `heldSnapshots`, a process-wide map of sixteen with insertion-order eviction, so traffic on
-      other connections can move the same run from the free path to the charged one between one
-      statement and the next. Two runs with the same objective, the same connection and the same
-      failing statement can then spend a different number of attempts, and the gauge on screen
-      reads `used / 3` either way with nothing beside it saying which happened.
+      snapshot it consumes none of the three attempts, unanswered it consumes one. The gauge on
+      screen reads `used / 3` either way, so the entry says which happened.
 
-      Driven rather than unit-tested for the same reason as its neighbours: `holdSnapshotForConnection`
-      verifies a snapshot's fingerprint before keeping it, so only a real capture puts a real
-      inventory in hand.
+      Driven rather than unit-tested for the same reason as its neighbours: only a drive hands its
+      own capture on with the call.
     */
     const run = await open({
       answer: async () => {

@@ -1,8 +1,8 @@
 /**
  * A ledger entry as the run's stream route and its report route send it to the browser (#3878, #3882).
  *
- * A capture's entry carries the whole inventory so a resumed run can reason over it without reading a catalog again,
- * its objects packed since the release after 2.7.0, and the inventory of a schema of 1,173 tables is over a megabyte. No surface of the browser reads an object of it:
+ * A capture's entry carries the whole inventory, packed by every release after 2.7.0, so a resumed run can reason over
+ * it without reading a catalog again. No surface of the browser reads an object of it:
  * the timeline reads what the kinds are, which parts were not read and whether anything was listed. So both routes send
  * the number of the objects (`InventoryReading.objectCount`) and an empty list in their place; the ledger is
  * unchanged.
