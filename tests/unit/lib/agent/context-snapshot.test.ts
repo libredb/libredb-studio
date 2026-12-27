@@ -14,10 +14,11 @@ import {
 } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { packSnapshot } from "@/lib/agent/packed-snapshot";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { assertPersistableState } from "@/lib/agent/state-guard";
 import type { AgentEngineSessions, AgentToolContext } from "@/lib/agent/tools";
-import type { AgentContextSnapshot, AgentRunEvent } from "@/lib/agent/types";
+import type { AgentContextSnapshot, AgentInventoryObject, AgentRunEvent } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import {
   ConnectionError,
@@ -50,6 +51,7 @@ import type {
 } from "@/lib/db/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { SAMPLED_MARKER } from "../../../fixtures/sampled-schema";
+import { rankingSchema } from "../../../helpers/schema-ranking";
 import type { ColumnSchema, DatabaseConnection, ForeignKeySchema, IndexSchema, QueryResult } from "@/lib/types";
 import {
   type EngineRecord,
@@ -807,6 +809,31 @@ describe("captureContextSnapshot — the fingerprint", () => {
       if (capture.kind !== "captured") throw new Error("expected a snapshot");
       expect(capture.snapshot.fingerprint).not.toBe(base.fingerprint);
     }
+  });
+
+  /**
+   * Values the code of 2.7.0 gave. A record keeps the fingerprint its inventory had, so a way of hashing that changed one
+   * would make every run of an earlier release read its schema again.
+   */
+  test("is the value an earlier release gave", async () => {
+    expect((await captured("postgres")).fingerprint).toBe("ctx_4e66754d2faf109d8d8220e1cf14e8da");
+    expect(fingerprintInventory(rankingSchema("gitlab"))).toBe("ctx_03eb21d0561621dac3e8add1c649f4cc");
+    expect(fingerprintInventory(rankingSchema("ofbiz"))).toBe("ctx_943011236eb6fa4d4ceba510e7db907d");
+    expect(fingerprintInventory({ objects: [] })).toBe("ctx_4f53cda18c2baa0c0354bb5f9a3ecbe5");
+    const everyField: AgentInventoryObject = {
+      name: 'a "b"\n\u{1F600}\uD83D',
+      label: "b",
+      path: ["a", "b"],
+      kind: "view",
+      columns: [{ name: "id", type: "integer", nullable: true, isPrimary: true }],
+      indexes: { unavailable: "not read" },
+      foreignKeys: [{ columnName: "id", referencedTable: "c", referencedColumn: "id" }],
+      rowCount: 4,
+      partlyReadable: true,
+    };
+    expect(fingerprintInventory({ objects: [everyField, { ...everyField, kind: undefined, indexes: [] }] })).toBe(
+      "ctx_f603532562810027c4988d04efacfada",
+    );
   });
 
   test("does not change when only the reading time does", async () => {
@@ -1569,8 +1596,8 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
 
     if (capture.kind !== "captured") throw new Error("unreachable");
     const identity = connectionIdentity(h.context.connection, []);
-    holdSnapshotForConnection(capture.snapshot, identity);
-    expect(heldSnapshotForConnection(identity)).toEqual(capture.snapshot);
+    holdSnapshotForConnection(await packSnapshot(capture.snapshot), identity);
+    expect((await heldSnapshotForConnection(identity))?.snapshot).toEqual(capture.snapshot);
     assertPersistableState(capture.snapshot);
   });
 
@@ -2047,6 +2074,9 @@ describe("captureContextSnapshot — the object surface that says what each entr
 
   test("each entry carries the kind it was listed under, and the columns the other reading held", async () => {
     const snapshot = await inventoryOf(objectHarness());
+
+    // The value the code of 2.7.0 gave this walked inventory.
+    expect(snapshot.fingerprint).toBe("ctx_2688bd2073c680a47ffbfca2cc3f5bfe");
 
     expect(snapshot.objects.map((object) => [object.name, object.kind])).toEqual([
       ["public.order_summary", "view"],
@@ -3601,25 +3631,66 @@ describe("reusableSnapshot — the refresh that reads nothing", () => {
   test("answers from the run's own ledger, with no database anywhere near it", async () => {
     const snapshot = await captured("postgres");
 
-    expect(reusableSnapshot([captureEvent(snapshot)], "conn-1")).toEqual(snapshot);
+    expect(await reusableSnapshot([captureEvent(snapshot)], "conn-1")).toEqual({
+      snapshot,
+      packed: await packSnapshot(snapshot),
+    });
   });
 
   test("a run that captured nothing has nothing to reuse", async () => {
-    expect(reusableSnapshot([], "conn-1")).toBeNull();
-    expect(reusableSnapshot([{ kind: "run-started", atMs: 1, mode: "agent" }], "conn-1")).toBeNull();
+    expect(await reusableSnapshot([], "conn-1")).toBeNull();
+    expect(await reusableSnapshot([{ kind: "run-started", atMs: 1, mode: "agent" }], "conn-1")).toBeNull();
   });
 
   test("an entry recording only the summary is not enough", async () => {
     const snapshot = await captured("postgres");
     const summaryOnly = { kind: "context-captured", atMs: 5, fingerprint: snapshot.fingerprint, tableCount: 2 };
 
-    expect(reusableSnapshot([summaryOnly as AgentRunEvent], "conn-1")).toBeNull();
+    expect(await reusableSnapshot([summaryOnly as AgentRunEvent], "conn-1")).toBeNull();
+  });
+
+  /** The entry of the release after 2.7.0: the objects packed, under a field of its own. */
+  const packedEvent = async (
+    snapshot: AgentContextSnapshot,
+    overrides: Record<string, unknown> = {},
+  ): Promise<AgentRunEvent> =>
+    captureEvent(snapshot, { snapshot: undefined, packedSnapshot: await packSnapshot(snapshot), ...overrides });
+
+  test("an entry with its objects packed answers the same, and hands its packed form on", async () => {
+    const snapshot = await captured("postgres");
+    const event = await packedEvent(snapshot);
+
+    const kept = await reusableSnapshot([event], "conn-1");
+
+    expect(kept?.snapshot).toEqual(snapshot);
+    expect(event.kind === "context-captured" && kept?.packed === event.packedSnapshot).toBe(true);
+  });
+
+  test("a packed entry is refused for the same reasons, and where its text is damaged", async () => {
+    const snapshot = await captured("postgres");
+    const packed = await packSnapshot(snapshot);
+    const damaged = { ...packed.objects, deflated: packed.objects.deflated.slice(0, 40) };
+    const otherObjects = { ...snapshot, objects: snapshot.objects.map((table) => ({ ...table, columns: [] })) };
+    // JSON, and no object of an inventory.
+    const noObjects = await packSnapshot({ ...snapshot, objects: [1, 2] as never });
+
+    expect(await reusableSnapshot([await packedEvent(snapshot)], "conn-other")).toBeNull();
+    for (const overrides of [
+      { fingerprint: "ctx_something_else" },
+      { tableCount: 99 },
+      { packedSnapshot: { ...packed, objects: damaged } },
+      { packedSnapshot: { ...packed, objects: { ...packed.objects, deflated: "" } } },
+      { packedSnapshot: await packSnapshot(otherObjects) },
+      { packedSnapshot: noObjects },
+    ]) {
+      expect(await reusableSnapshot([await packedEvent(snapshot, overrides)], "conn-1")).toBeNull();
+    }
   });
 
   test("an inventory read from another connection is never reused", async () => {
     const snapshot = await captured("postgres");
 
-    expect(reusableSnapshot([captureEvent(snapshot)], "conn-other")).toBeNull();
+    expect(await reusableSnapshot([captureEvent(snapshot)], "conn-other")).toBeNull();
   });
 
   /**
@@ -3630,8 +3701,10 @@ describe("reusableSnapshot — the refresh that reads nothing", () => {
   test("an entry whose summary disagrees with its inventory is refused", async () => {
     const snapshot = await captured("postgres");
 
-    expect(reusableSnapshot([captureEvent(snapshot, { fingerprint: "ctx_something_else" })], "conn-1")).toBeNull();
-    expect(reusableSnapshot([captureEvent(snapshot, { tableCount: 99 })], "conn-1")).toBeNull();
+    expect(
+      await reusableSnapshot([captureEvent(snapshot, { fingerprint: "ctx_something_else" })], "conn-1"),
+    ).toBeNull();
+    expect(await reusableSnapshot([captureEvent(snapshot, { tableCount: 99 })], "conn-1")).toBeNull();
   });
 
   test("an inventory edited after it was recorded no longer fingerprints as itself", async () => {
@@ -3641,7 +3714,9 @@ describe("reusableSnapshot — the refresh that reads nothing", () => {
       objects: snapshot.objects.map((table) => ({ ...table, columns: [] })),
     };
 
-    expect(reusableSnapshot([captureEvent(tampered, { fingerprint: snapshot.fingerprint })], "conn-1")).toBeNull();
+    expect(
+      await reusableSnapshot([captureEvent(tampered, { fingerprint: snapshot.fingerprint })], "conn-1"),
+    ).toBeNull();
   });
 
   /**
@@ -3654,16 +3729,20 @@ describe("reusableSnapshot — the refresh that reads nothing", () => {
     const snapshot = await captured("postgres");
     const summaryOnly = { kind: "context-captured", atMs: 9, fingerprint: snapshot.fingerprint, tableCount: 2 };
 
-    expect(reusableSnapshot([captureEvent(snapshot), summaryOnly as AgentRunEvent], "conn-1")).toBeNull();
-    expect(reusableSnapshot([captureEvent(snapshot), captureEvent(snapshot, { tableCount: 99 })], "conn-1")).toBeNull();
-    expect(reusableSnapshot([captureEvent(snapshot), captureEvent(snapshot)], "conn-other")).toBeNull();
+    expect(await reusableSnapshot([captureEvent(snapshot), summaryOnly as AgentRunEvent], "conn-1")).toBeNull();
+    expect(
+      await reusableSnapshot([captureEvent(snapshot), captureEvent(snapshot, { tableCount: 99 })], "conn-1"),
+    ).toBeNull();
+    expect(await reusableSnapshot([captureEvent(snapshot), captureEvent(snapshot)], "conn-other")).toBeNull();
   });
 
   test("the run's latest capture is the one reused", async () => {
     const first = await captured("postgres");
     const second: AgentContextSnapshot = { ...first, fingerprint: first.fingerprint, capturedAtMs: 9_999 };
 
-    expect(reusableSnapshot([captureEvent(first), captureEvent(second)], "conn-1")?.capturedAtMs).toBe(9_999);
+    expect((await reusableSnapshot([captureEvent(first), captureEvent(second)], "conn-1"))?.snapshot.capturedAtMs).toBe(
+      9_999,
+    );
   });
 });
 
@@ -3683,18 +3762,18 @@ describe("the inventories a process holds", () => {
 
   test("what was held for a connection is what comes back", async () => {
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection(snapshot, "identity-1");
+    holdSnapshotForConnection(await packSnapshot(snapshot), "identity-1");
 
-    expect(heldSnapshotForConnection("identity-1")).toEqual(snapshot);
+    expect((await heldSnapshotForConnection("identity-1"))?.snapshot).toEqual(snapshot);
   });
 
   test("a process that has read nothing for a connection holds nothing", async () => {
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection(snapshot, "identity-1");
+    holdSnapshotForConnection(await packSnapshot(snapshot), "identity-1");
 
     // Not "no inventory anywhere": one is held, for another database entirely, and
     // that is exactly the answer a run on this connection must not be given.
-    expect(heldSnapshotForConnection("identity-other")).toBeNull();
+    expect(await heldSnapshotForConnection("identity-other")).toBeNull();
   });
 
   test("an inventory that does not fingerprint as itself is not held", async () => {
@@ -3704,17 +3783,17 @@ describe("the inventories a process holds", () => {
       objects: snapshot.objects.map((table) => ({ ...table, columns: [] })),
     };
 
-    holdSnapshotForConnection(tampered, "identity-1");
+    holdSnapshotForConnection(await packSnapshot(tampered), "identity-1");
 
-    expect(heldSnapshotForConnection("identity-1")).toBeNull();
+    expect(await heldSnapshotForConnection("identity-1")).toBeNull();
   });
 
   test("the newest reading of a connection replaces the one before it", async () => {
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection(snapshot, "identity-1");
-    holdSnapshotForConnection({ ...snapshot, capturedAtMs: 9_999 }, "identity-1");
+    holdSnapshotForConnection(await packSnapshot(snapshot), "identity-1");
+    holdSnapshotForConnection(await packSnapshot({ ...snapshot, capturedAtMs: 9_999 }), "identity-1");
 
-    expect(heldSnapshotForConnection("identity-1")?.capturedAtMs).toBe(9_999);
+    expect((await heldSnapshotForConnection("identity-1"))?.snapshot.capturedAtMs).toBe(9_999);
   });
 
   /**
@@ -3727,10 +3806,10 @@ describe("the inventories a process holds", () => {
    */
   test("an older reading never replaces a newer one", async () => {
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection({ ...snapshot, capturedAtMs: 9_999 }, "identity-1");
-    holdSnapshotForConnection({ ...snapshot, capturedAtMs: 1 }, "identity-1");
+    holdSnapshotForConnection(await packSnapshot({ ...snapshot, capturedAtMs: 9_999 }), "identity-1");
+    holdSnapshotForConnection(await packSnapshot({ ...snapshot, capturedAtMs: 1 }), "identity-1");
 
-    expect(heldSnapshotForConnection("identity-1")?.capturedAtMs).toBe(9_999);
+    expect((await heldSnapshotForConnection("identity-1"))?.snapshot.capturedAtMs).toBe(9_999);
   });
 
   /**
@@ -3742,15 +3821,15 @@ describe("the inventories a process holds", () => {
    */
   test("re-holding an older reading still refreshes the connection's place in the bound", async () => {
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection({ ...snapshot, capturedAtMs: 9_999 }, "identity-kept");
+    holdSnapshotForConnection(await packSnapshot({ ...snapshot, capturedAtMs: 9_999 }), "identity-kept");
 
     for (let index = 0; index < 17; index += 1) {
-      holdSnapshotForConnection(snapshot, `identity-${index}`);
-      holdSnapshotForConnection({ ...snapshot, capturedAtMs: 1 }, "identity-kept");
+      holdSnapshotForConnection(await packSnapshot(snapshot), `identity-${index}`);
+      holdSnapshotForConnection(await packSnapshot({ ...snapshot, capturedAtMs: 1 }), "identity-kept");
     }
 
-    expect(heldSnapshotForConnection("identity-kept")?.capturedAtMs).toBe(9_999);
-    expect(heldSnapshotForConnection("identity-0")).toBeNull();
+    expect((await heldSnapshotForConnection("identity-kept"))?.snapshot.capturedAtMs).toBe(9_999);
+    expect(await heldSnapshotForConnection("identity-0")).toBeNull();
   });
 
   /**
@@ -3761,21 +3840,21 @@ describe("the inventories a process holds", () => {
   test("holding many connections evicts the least recently held, not the newest", async () => {
     const snapshot = await captured("postgres");
     for (let index = 0; index < 17; index += 1) {
-      holdSnapshotForConnection(snapshot, `identity-${index}`);
+      holdSnapshotForConnection(await packSnapshot(snapshot), `identity-${index}`);
       // Re-held on every pass, so it stays the most recent and outlives 16 others.
-      holdSnapshotForConnection(snapshot, "identity-kept");
+      holdSnapshotForConnection(await packSnapshot(snapshot), "identity-kept");
     }
 
-    expect(heldSnapshotForConnection("identity-0")).toBeNull();
-    expect(heldSnapshotForConnection("identity-16")).not.toBeNull();
-    expect(heldSnapshotForConnection("identity-kept")).not.toBeNull();
+    expect(await heldSnapshotForConnection("identity-0")).toBeNull();
+    expect(await heldSnapshotForConnection("identity-16")).not.toBeNull();
+    expect(await heldSnapshotForConnection("identity-kept")).not.toBeNull();
   });
 
   test("forgetting empties the hold, which is what a restart does to it", async () => {
-    holdSnapshotForConnection(await captured("postgres"), "identity-1");
+    holdSnapshotForConnection(await packSnapshot(await captured("postgres")), "identity-1");
     forgetHeldSnapshots();
 
-    expect(heldSnapshotForConnection("identity-1")).toBeNull();
+    expect(await heldSnapshotForConnection("identity-1")).toBeNull();
   });
 });
 
@@ -4014,10 +4093,10 @@ describe("the identity a held inventory is filed under", () => {
     const fields = publishedAgentIdentityFields("bigquery");
     const at = (location: string) =>
       connectionIdentity({ ...CONNECTION, type: "bigquery", location } as DatabaseConnection, fields);
-    holdSnapshotForConnection(snapshot, at("EU"));
+    holdSnapshotForConnection(await packSnapshot(snapshot), at("EU"));
 
-    expect(heldSnapshotForConnection(at("US"))).toBeNull();
-    expect(heldSnapshotForConnection(at("EU"))).toEqual(snapshot);
+    expect(await heldSnapshotForConnection(at("US"))).toBeNull();
+    expect((await heldSnapshotForConnection(at("EU")))?.snapshot).toEqual(snapshot);
   });
 
   test("a rotated Snowflake key or passphrase is the SAME identity, on the password rule", () => {
@@ -4029,19 +4108,19 @@ describe("the identity a held inventory is filed under", () => {
   test("a reading held under one role is not served under another", async () => {
     forgetHeldSnapshots();
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection(snapshot, repointed({ role: "A" }));
+    holdSnapshotForConnection(await packSnapshot(snapshot), repointed({ role: "A" }));
 
-    expect(heldSnapshotForConnection(repointed({ role: "B" }))).toBeNull();
-    expect(heldSnapshotForConnection(repointed({ role: "A" }))).toEqual(snapshot);
+    expect(await heldSnapshotForConnection(repointed({ role: "B" }))).toBeNull();
+    expect((await heldSnapshotForConnection(repointed({ role: "A" })))?.snapshot).toEqual(snapshot);
   });
 
   test("a re-pointed connection is not served the previous reading", async () => {
     forgetHeldSnapshots();
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection(snapshot, connectionIdentity(CONNECTION, []));
+    holdSnapshotForConnection(await packSnapshot(snapshot), connectionIdentity(CONNECTION, []));
 
-    expect(heldSnapshotForConnection(repointed({ database: "staging" }))).toBeNull();
-    expect(heldSnapshotForConnection(connectionIdentity(CONNECTION, []))).toEqual(snapshot);
+    expect(await heldSnapshotForConnection(repointed({ database: "staging" }))).toBeNull();
+    expect((await heldSnapshotForConnection(connectionIdentity(CONNECTION, [])))?.snapshot).toEqual(snapshot);
   });
 });
 

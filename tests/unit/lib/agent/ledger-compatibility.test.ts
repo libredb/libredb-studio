@@ -265,7 +265,7 @@ describe("a capture that did not read the foreign keys or the indexes", () => {
 
     const view = await new AgentRunStore({ world }).read(opened.runId);
 
-    expect(reusableSnapshot(view?.record.events ?? [], "conn_1")).toEqual(snapshot);
+    expect((await reusableSnapshot(view?.record.events ?? [], "conn_1"))?.snapshot).toEqual(snapshot);
   });
 });
 

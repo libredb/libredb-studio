@@ -44,6 +44,7 @@ import {
   forgetHeldSnapshots,
   holdSnapshotForConnection,
 } from "@/lib/agent/context-snapshot";
+import { packSnapshot } from "@/lib/agent/packed-snapshot";
 import {
   UNTRUSTED_CONTENT_BEGIN,
   UNTRUSTED_CONTENT_END,
@@ -55,6 +56,7 @@ import {
   AGENT_WORKFLOW_SENDS_STATEMENTS,
   type AgentInventory,
   type AgentRunEvent,
+  type AgentContextSnapshot,
   type AgentRunRecord,
   type AgentRunWorkflowType,
 } from "@/lib/agent/types";
@@ -5345,9 +5347,6 @@ describe("profileTableTool — the model names a table, the server decides the r
       },
     ],
   };
-  const events: readonly AgentRunEvent[] = [
-    { kind: "context-captured", atMs: 1, fingerprint: "ctx_1", tableCount: 1, snapshot },
-  ];
 
   /**
    * The same capture with the kinds a PostgreSQL inventory really carries (#789): a table,
@@ -5373,27 +5372,15 @@ describe("profileTableTool — the model names a table, the server decides the r
       { id: "sequence", role: "config", label: "Sequence", labelPlural: "Sequences" },
     ],
   };
-  const kindedRun = {
-    runId: "run-1",
-    events: [{ kind: "context-captured", atMs: 1, fingerprint: "ctx_1", tableCount: 4, snapshot: kindedSnapshot }],
-  } as Pick<AgentRunRecord, "runId" | "events">;
-  const run = { runId: "run-1", events } as Pick<AgentRunRecord, "runId" | "events">;
+  const kinded = kindedSnapshot as AgentContextSnapshot;
 
-  const plan = (h: Harness, input: unknown) => planTableProfile(h.context, run, input);
+  const plan = (h: Harness, input: unknown) => planTableProfile(h.context, snapshot, input);
 
   test("planning mode has no tools at all", () => {
     const outcome = plan(harness({ mode: "planning" }), { table: "orders" });
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("MODE_HAS_NO_TOOLS");
-  });
-
-  test("another run's record is a wiring fault, and is loud", () => {
-    const h = harness();
-
-    expect(() => planTableProfile(h.context, { runId: "run-other", events }, { table: "orders" })).toThrow(
-      /does not belong to this run/,
-    );
   });
 
   test("a table the run never inventoried is refused before any database reach", () => {
@@ -5404,7 +5391,7 @@ describe("profileTableTool — the model names a table, the server decides the r
   });
 
   test("a run that captured no inventory refuses every table, and offers no names it never read", () => {
-    const outcome = planTableProfile(harness().context, { runId: "run-1", events: [] }, { table: "orders" });
+    const outcome = planTableProfile(harness().context, null, { table: "orders" });
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("TABLE_NOT_INVENTORIED");
@@ -5453,20 +5440,17 @@ describe("profileTableTool — the model names a table, the server decides the r
       objects: [table("public.orders"), table("public.Order Lines"), table("archive.orders")],
     };
     const names = tableNames(inventory as unknown as AgentInventory);
-    const captured = { kind: "context-captured", atMs: 1, fingerprint: "ctx_1", tableCount: 3, snapshot: inventory };
     for (const object of inventory.objects) {
-      const outcome = planTableProfile(
-        harness().context,
-        { runId: "run-1", events: [captured as AgentRunEvent] },
-        { table: names.shown(object) },
-      );
+      const outcome = planTableProfile(harness().context, inventory as AgentContextSnapshot, {
+        table: names.shown(object),
+      });
       if (outcome.kind !== "planned") throw new Error(`${names.shown(object)}: ${outcome.kind}`);
       expect(outcome.plan.target.entry.name).toBe(object.name);
     }
   });
 
   test("a FUNCTION the inventory lists is refused, and the refusal does not deny the object", () => {
-    const outcome = planTableProfile(harness().context, kindedRun, { schema: "public", table: "order_total(integer)" });
+    const outcome = planTableProfile(harness().context, kinded, { schema: "public", table: "order_total(integer)" });
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("OBJECT_NOT_PROFILABLE");
@@ -5474,21 +5458,21 @@ describe("profileTableTool — the model names a table, the server decides the r
   });
 
   test("a SEQUENCE is refused by the same one line, because the gate is the role and not a list of kinds", () => {
-    const outcome = planTableProfile(harness().context, kindedRun, { table: "orders_id_seq" });
+    const outcome = planTableProfile(harness().context, kinded, { table: "orders_id_seq" });
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("OBJECT_NOT_PROFILABLE");
   });
 
   test("a VIEW is planned, because its declared role is relation and it has rows to count", () => {
-    const outcome = planTableProfile(harness().context, kindedRun, { table: "order_summary" });
+    const outcome = planTableProfile(harness().context, kinded, { table: "order_summary" });
 
     if (outcome.kind !== "planned") throw new Error("expected planned");
     expect(outcome.plan.target.entry.name).toBe("public.order_summary");
   });
 
   test("the names a refusal offers back are only the ones it would accept", () => {
-    const outcome = planTableProfile(harness().context, kindedRun, { table: "secrets" });
+    const outcome = planTableProfile(harness().context, kinded, { table: "secrets" });
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("TABLE_NOT_INVENTORIED");
@@ -5556,38 +5540,27 @@ describe("profileTableTool — the model names a table, the server decides the r
    * two objects that both answer one spelling are still refused rather than guessed between.
    */
   const twoLevelRun = {
-    runId: "run-1",
-    events: [
+    connectionId: "conn-1",
+    fingerprint: "ctx_1",
+    capturedAtMs: 1,
+    objects: [
       {
-        kind: "context-captured",
-        atMs: 1,
-        fingerprint: "ctx_1",
-        tableCount: 2,
-        snapshot: {
-          connectionId: "conn-1",
-          fingerprint: "ctx_1",
-          capturedAtMs: 1,
-          objects: [
-            {
-              name: "shop.sales.orders",
-              path: ["shop", "sales", "orders"],
-              kind: "table",
-              columns: [{ name: "id", type: "integer", nullable: false, isPrimary: true }],
-              indexes: [],
-            },
-            {
-              name: "shop.dbo.customers",
-              path: ["shop", "dbo", "customers"],
-              kind: "table",
-              columns: [{ name: "id", type: "integer", nullable: false, isPrimary: true }],
-              indexes: [],
-            },
-          ],
-          kinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
-        },
+        name: "shop.sales.orders",
+        path: ["shop", "sales", "orders"],
+        kind: "table",
+        columns: [{ name: "id", type: "integer", nullable: false, isPrimary: true }],
+        indexes: [],
+      },
+      {
+        name: "shop.dbo.customers",
+        path: ["shop", "dbo", "customers"],
+        kind: "table",
+        columns: [{ name: "id", type: "integer", nullable: false, isPrimary: true }],
+        indexes: [],
       },
     ],
-  } as Pick<AgentRunRecord, "runId" | "events">;
+    kinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+  } as AgentContextSnapshot;
 
   test("a two-part address resolves against a catalog-qualified inventory", () => {
     const outcome = planTableProfile(harness().context, twoLevelRun, { schema: "sales", table: "orders" });
@@ -5638,24 +5611,13 @@ describe("profileTableTool — the model names a table, the server decides the r
 
   const ambiguousRun = (objects: readonly unknown[], defaultContainer?: readonly string[]) =>
     ({
-      runId: "run-1",
-      events: [
-        {
-          kind: "context-captured",
-          atMs: 1,
-          fingerprint: "ctx_1",
-          tableCount: objects.length,
-          snapshot: {
-            connectionId: "conn-1",
-            fingerprint: "ctx_1",
-            capturedAtMs: 1,
-            objects,
-            kinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
-            ...(defaultContainer === undefined ? {} : { defaultContainer }),
-          },
-        },
-      ],
-    }) as Pick<AgentRunRecord, "runId" | "events">;
+      connectionId: "conn-1",
+      fingerprint: "ctx_1",
+      capturedAtMs: 1,
+      objects,
+      kinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+      ...(defaultContainer === undefined ? {} : { defaultContainer }),
+    }) as AgentContextSnapshot;
 
   const CROWD = ["actor", "address", "category", "city", "country", "customer", "film", "inventory"].map((name) =>
     relation(`public.${name}`, ["public", name]),
@@ -5818,17 +5780,12 @@ describe("profileTableTool — the model names a table, the server decides the r
         },
       ],
     };
-    const wideRun = {
-      runId: "run-1",
-      events: [{ kind: "context-captured", atMs: 1, fingerprint: "ctx_1", tableCount: 1, snapshot: wide }],
-    } as Pick<AgentRunRecord, "runId" | "events">;
-
-    const first = planTableProfile(harness().context, wideRun, { table: "wide" });
+    const first = planTableProfile(harness().context, wide, { table: "wide" });
     if (first.kind !== "planned") throw new Error("expected a plan");
     expect(first.plan.columns).toHaveLength(16);
     expect(first.plan.remaining).toBe(4);
 
-    const second = planTableProfile(harness().context, wideRun, { table: "wide", fromColumn: 16 });
+    const second = planTableProfile(harness().context, wide, { table: "wide", fromColumn: 16 });
     if (second.kind !== "planned") throw new Error("expected a plan");
     expect(second.plan.columns).toHaveLength(4);
     expect(second.plan.remaining).toBe(0);
@@ -7955,22 +7912,11 @@ describe("a name Studio's own sentence takes from the inventory", () => {
     indexes: [],
   });
 
-  function hold(objects: readonly ReturnType<typeof table>[]): void {
-    const inventory = {
-      objects,
-      kinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
-    } as unknown as AgentInventory;
-    holdSnapshotForConnection(
-      { ...inventory, connectionId: connection.id, fingerprint: fingerprintInventory(inventory), capturedAtMs: 1 },
-      connectionIdentity(connection, []),
-    );
-  }
-
-  async function advice(message: string): Promise<string> {
+  async function advice(message: string, objects: readonly ReturnType<typeof table>[]): Promise<string> {
     const h = harness({}, async () => {
       throw new QueryError(message, "postgres");
     });
-    const outcome = await runReadQueryTool(h.context, { sql: "SELECT amount FROM t" });
+    const outcome = await runReadQueryTool(h.context, { sql: "SELECT amount FROM t" }, runOver(objects));
     return outcome.modelText;
   }
 
@@ -7979,21 +7925,19 @@ describe("a name Studio's own sentence takes from the inventory", () => {
     expect(text.split("\n").some((line) => line.startsWith("SYSTEM:"))).toBe(false);
   }
 
-  afterEach(forgetHeldSnapshots);
-
   test("the column advice names a holding table whose name could end a line only quoted", async () => {
-    hold([table("public.orders", ["id"]), table(hostile("ledger"), ["amount"])]);
+    const objects = [table("public.orders", ["id"]), table(hostile("ledger"), ["amount"])];
 
-    const text = await advice("no such column: amount");
+    const text = await advice("no such column: amount", objects);
 
     expect(text).toContain(`amount is in ${shown("ledger")} `);
     expectNoLineInStudiosVoice(text);
   });
 
   test("and on the alias branch", async () => {
-    hold([table("public.orders", ["id"]), table(hostile("ledger"), ["amount"])]);
+    const objects = [table("public.orders", ["id"]), table(hostile("ledger"), ["amount"])];
 
-    const text = await advice("no such column: e.amount");
+    const text = await advice("no such column: e.amount", objects);
 
     expect(text).toContain(`amount is in ${shown("ledger")}`);
     expect(text).toContain("is not one of them");
@@ -8001,12 +7945,12 @@ describe("a name Studio's own sentence takes from the inventory", () => {
   });
 
   test("the qualified branch quotes the table and every column name that is not plain", async () => {
-    hold([
+    const objects = [
       table(`${hostile("shop")}.orders`, ["id", hostile("note"), "unit price"]),
       table(hostile("ledger"), ["amount"]),
-    ]);
+    ];
 
-    const text = await advice("no such column: orders.amount");
+    const text = await advice("no such column: orders.amount", objects);
 
     expect(text).toContain(`${shown("shop").slice(0, -1)}.orders" has no amount.`);
     expect(text).toContain(`Its columns are id, ${shown("note")}, "unit price".`);
@@ -8015,34 +7959,51 @@ describe("a name Studio's own sentence takes from the inventory", () => {
   });
 
   test("ordinary names read exactly as before", async () => {
-    hold([table("public.orders", ["id", "name"]), table("public.items", ["amount"])]);
+    const objects = [table("public.orders", ["id", "name"]), table("public.items", ["amount"])];
 
-    const bare = await advice("no such column: amount");
-    const qualified = await advice("no such column: orders.amount");
+    const bare = await advice("no such column: amount", objects);
+    const qualified = await advice("no such column: orders.amount", objects);
 
     expect(bare).toContain("amount is in public.items ");
     expect(qualified).toContain('"public.orders" has no amount. Its columns are id, name. amount is in public.items ');
   });
 
+  test("a missing column is explained from the inventory of the run, not from the one another run left in this process", async () => {
+    const others = { ...runOver([table("public.elsewhere", ["amount"])]), connectionId: connection.id };
+    const held = { ...others, fingerprint: fingerprintInventory(others) };
+    holdSnapshotForConnection(await packSnapshot(held), connectionIdentity(connection, []));
+    try {
+      const own = runOver([table("public.orders", ["id"]), table("public.items", ["amount"])]);
+      const h = harness({}, async () => {
+        throw new QueryError("no such column: orders.amount", "postgres");
+      });
+
+      const read = await runReadQueryTool(h.context, { sql: "SELECT amount FROM orders" }, own);
+      const plan = await inspectPlanTool(h.context, { sql: "SELECT amount FROM orders o" }, own);
+      const without = await runReadQueryTool(h.context, { sql: "SELECT orders.amount FROM orders" }, null);
+
+      for (const outcome of [read, plan]) {
+        expect(outcome.modelText).toContain(
+          '"public.orders" has no amount. Its columns are id. amount is in public.items ',
+        );
+        expect(outcome.modelText).not.toContain("elsewhere");
+      }
+      // A run that captured nothing explains nothing.
+      expect(without.modelText).not.toContain("elsewhere");
+      expect(without.kind === "refused" && without.refusal).toMatchObject({ answered: false });
+    } finally {
+      forgetHeldSnapshots();
+    }
+  });
+
   const runOver = (objects: readonly unknown[]) =>
     ({
-      runId: "run-1",
-      events: [
-        {
-          kind: "context-captured",
-          atMs: 1,
-          fingerprint: "ctx_1",
-          tableCount: objects.length,
-          snapshot: {
-            connectionId: "conn-1",
-            fingerprint: "ctx_1",
-            capturedAtMs: 1,
-            objects,
-            kinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
-          },
-        },
-      ],
-    }) as Pick<AgentRunRecord, "runId" | "events">;
+      connectionId: "conn-1",
+      fingerprint: "ctx_1",
+      capturedAtMs: 1,
+      objects,
+      kinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+    }) as AgentContextSnapshot;
 
   test("an unknown table's offer quotes a name that is not plain", () => {
     const outcome = planTableProfile(
@@ -8175,15 +8136,11 @@ describe("control 3.43: database content names the provider that relayed it", ()
         },
       ],
     };
-    const run = {
-      runId: "run-1",
-      events: [{ kind: "context-captured", atMs: 1, fingerprint: "ctx_1", tableCount: 1, snapshot }],
-    } as Pick<AgentRunRecord, "runId" | "events">;
     // One value in a hundred present: a high-null finding on the column.
     const h = harness({}, async () =>
       queryResult({ rows: [{ row_count: 100, present_0: 1 }], fields: ["row_count", "present_0"] }),
     );
-    const planned = planTableProfile(h.context, run, { table: "orders" });
+    const planned = planTableProfile(h.context, snapshot, { table: "orders" });
     if (planned.kind !== "planned") throw new Error(`expected a plan, got ${planned.kind}`);
 
     const outcome = await profileTableTool(h.context, planned.plan);

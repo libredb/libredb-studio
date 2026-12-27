@@ -4,6 +4,7 @@
  */
 import { type AgentToolContext, inspectPlanTool, planTableProfile, profileTableTool } from "../../tools";
 import { profileSelectorSchema } from "../../tool-contracts";
+import type { AgentContextSnapshot } from "../../types";
 import type { AgentModuleLanguagePack } from "../pack";
 import { SQL_CLIENT_PACK } from "./client";
 import { planStatementSchema } from "./definitions";
@@ -17,7 +18,8 @@ export const SQL_PACK = Object.freeze({
     arms: Object.freeze({
       inspect_plan: Object.freeze({
         inputSchema: planStatementSchema,
-        run: (context: AgentToolContext, input: unknown) => inspectPlanTool(context, input as { sql: string }),
+        run: (context: AgentToolContext, input: unknown, snapshot?: AgentContextSnapshot | null) =>
+          inspectPlanTool(context, input as { sql: string }, snapshot),
       }),
       profile_table: Object.freeze({
         inputSchema: profileSelectorSchema,

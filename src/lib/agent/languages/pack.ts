@@ -336,15 +336,15 @@ export interface ProfileArmPlan {
 }
 
 /**
- * A profile arm: the selector its planning step parses, the planning step that resolves and composes and reaches
- * nothing, and the read of what it planned. `run` is only ever handed the plan its own `plan` produced, which is what
+ * A profile arm: the selector its planning step parses, the planning step that resolves a name against the run's
+ * inventory and composes and reaches nothing, and the read of what it planned. `run` is only ever handed the plan its own `plan` produced, which is what
  * lets each language's plan carry what that language's read needs.
  */
 export interface ProfileArm<Plan extends ProfileArmPlan = ProfileArmPlan> {
   readonly inputSchema: z.ZodType<unknown>;
   plan(
     context: AgentToolContext,
-    run: Pick<AgentRunRecord, "runId" | "events">,
+    inventory: AgentContextSnapshot | null,
     input: unknown,
   ): { readonly kind: "planned"; readonly plan: Plan } | (AgentToolOutcome & { readonly kind: "unavailable" });
   run(context: AgentToolContext, plan: Plan): Promise<AgentTableProfileOutcome>;

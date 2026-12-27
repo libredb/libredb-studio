@@ -19,6 +19,7 @@ import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import { AGENT_RUN_READ_ALLOWANCE, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { runInvestigation } from "@/lib/agent/investigation";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
+import { packSnapshot } from "@/lib/agent/packed-snapshot";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
@@ -619,7 +620,7 @@ describe("control 3.43: the run read allowance", () => {
             snapshot,
           });
         } else {
-          holdSnapshotForConnection(snapshot, connectionIdentity(credentialed, []));
+          holdSnapshotForConnection(await packSnapshot(snapshot), connectionIdentity(credentialed, []));
         }
         const script = scriptedModel(answersProse("No plan."), answersProse("No plan."));
         await runInvestigation(run.runId, {

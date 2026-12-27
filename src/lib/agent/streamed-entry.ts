@@ -2,7 +2,7 @@
  * A ledger entry as the run's stream route and its report route send it to the browser (#3878, #3882).
  *
  * A capture's entry carries the whole inventory so a resumed run can reason over it without reading a catalog again,
- * and the inventory of a schema of 1,173 tables is over a megabyte. No surface of the browser reads an object of it:
+ * its objects packed since the release after 2.7.0, and the inventory of a schema of 1,173 tables is over a megabyte. No surface of the browser reads an object of it:
  * the timeline reads what the kinds are, which parts were not read and whether anything was listed. So both routes send
  * the number of the objects (`InventoryReading.objectCount`) and an empty list in their place; the ledger is
  * unchanged.
@@ -17,24 +17,34 @@ import type { AgentFollowedEntry } from "./run-follow";
 import type { AgentLedgerEntry } from "./run-store";
 import type { AgentContextSnapshot, AgentRunEvent, AgentRunRecord } from "./types";
 
+/** A reading as the browser is sent it: with an empty list, and how many objects it lists. */
+const countedReading = (
+  snapshot: Omit<AgentContextSnapshot, "objects">,
+  objectCount: number,
+): AgentContextSnapshot & InventoryReading => ({ ...snapshot, objects: [], objectCount });
+
 /**
- * `event` as the browser is sent it: itself, except a capture that carries its inventory.
+ * `event` as the browser is sent it: itself, except a capture that carries its inventory. One whose objects are packed
+ * is sent as the same reading with its objects listed is, `snapshot` in the place of `packedSnapshot`.
  *
  * The inventory of a release before the object model lists tables and holds no objects. It says nothing of parts that
  * were not read, so all a reader learns of it is the count, which the event itself carries.
  */
 export function streamedEvent(event: AgentRunEvent): AgentRunEvent {
-  if (event.kind !== "context-captured" || event.snapshot === undefined) return event;
-  if (!("objects" in event.snapshot)) {
+  if (event.kind !== "context-captured") return event;
+  const { snapshot, packedSnapshot } = event;
+  if (packedSnapshot !== undefined) {
+    const sent = countedReading(packedSnapshot, packedSnapshot.objects.count);
+    return Object.fromEntries(
+      Object.entries(event).map(([key, value]) => (key === "packedSnapshot" ? ["snapshot", sent] : [key, value])),
+    ) as unknown as AgentRunEvent;
+  }
+  if (snapshot === undefined) return event;
+  if (!("objects" in snapshot)) {
     const { snapshot: _, ...counted } = event;
     return counted;
   }
-  const snapshot: AgentContextSnapshot & InventoryReading = {
-    ...event.snapshot,
-    objects: [],
-    objectCount: event.snapshot.objects.length,
-  };
-  return { ...event, snapshot };
+  return { ...event, snapshot: countedReading(snapshot, snapshot.objects.length) };
 }
 
 /** `entry` as the stream sends it. */
