@@ -2,9 +2,9 @@
  * What a person limits their questions to: the schemas, databases or keyspaces they chose, as paths, or null for no
  * limit. An upper one stands for everything below it, so none of those is in the choice beside it.
  */
-import type { AgentAttachment } from "@/lib/agent/attachments";
+import { type AgentAttachment, containerOf, isOutsideLimit } from "@/lib/agent/attachments";
 import type { ClientAgentContainers } from "@/lib/catalog/client-catalog";
-import { objectPathLabel, pathKey } from "@/lib/db/object-path";
+import { isWithin, objectPathLabel, pathKey } from "@/lib/db/object-path";
 import type { ConversationPlace } from "./conversation-wire";
 import { choiceOf, everythingOf, nameTheModelWrote, onlyIn, threeNames, wholeOf } from "./copy";
 
@@ -14,8 +14,7 @@ export type ContainerChoice = readonly Path[] | null;
 const isSame = (one: Path, other: Path): boolean => pathKey(one) === pathKey(other);
 
 /** Whether `path` lies in `above`, and is not it. */
-export const isBelow = (path: Path, above: Path): boolean =>
-  path.length > above.length && isSame(path.slice(0, above.length), above);
+export const isBelow = (path: Path, above: Path): boolean => path.length > above.length && isWithin(path, above);
 
 export const isChosen = (choice: ContainerChoice, path: Path): boolean =>
   choice?.some((chosen) => isSame(chosen, path)) ?? false;
@@ -26,7 +25,7 @@ export const isCovered = (choice: ContainerChoice, path: Path): boolean =>
 
 /** The choice after a press on `path`: it goes in, in the place of everything below it, or it goes out. */
 export function toggled(choice: ContainerChoice, path: Path): ContainerChoice {
-  const others = (choice ?? []).filter((chosen) => !isSame(chosen, path) && !isBelow(chosen, path));
+  const others = (choice ?? []).filter((chosen) => !isWithin(chosen, path));
   if (!isChosen(choice, path)) return [...others, path];
   return others.length === 0 ? null : others;
 }
@@ -52,24 +51,15 @@ export function choiceLabel(choice: ContainerChoice, { levels, reads }: ClientAg
   return choiceOf(levels[deepest - 1], choice.length, choiceNames(choice));
 }
 
-/** An object's address without the database that it begins with on a connection that reaches a whole server. */
-const nameIn = (address: Path, { catalog }: ConversationPlace): Path =>
-  catalog === undefined ? address : address.slice(1);
-
-/**
- * The container an object of the tree stands in, at most `depth` parts long: one can stand on an upper level, and one
- * of a table, such as an index, has the table before its own name.
- */
-export const containerOf = (address: Path, place: ConversationPlace, depth: number): Path =>
-  nameIn(address, place).slice(0, -1).slice(0, depth);
-
-/** An attached object that a choice does not cover, and the container that would cover it. */
+/** An attached object that a choice does not cover. */
 export interface OutsideObject {
   readonly name: Path;
-  readonly container: Path;
+  readonly standsIn: Path;
+  /** What covers it once it is chosen. Null for an object of another database than the open one. */
+  readonly container: Path | null;
 }
 
-/** The attached objects outside the choice, the first one of each container. */
+/** The attached objects outside the choice, by the rule the model is told by: the first one of each container. */
 export function outsideChoice(
   choice: ContainerChoice,
   attached: readonly AgentAttachment[],
@@ -77,13 +67,16 @@ export function outsideChoice(
   depth: number,
 ): readonly OutsideObject[] {
   if (choice === null) return [];
-  const found = new Map<string, OutsideObject>();
+  const database = place.catalog ?? null;
+  const found: OutsideObject[] = [];
   for (const attachment of attached) {
-    if (attachment.kind !== "object") continue;
-    const container = containerOf(attachment.address, place, depth);
-    if (container.length === 0 || isChosen(choice, container) || isCovered(choice, container)) continue;
-    const key = pathKey(container);
-    if (!found.has(key)) found.set(key, { name: nameIn(attachment.address, place), container });
+    if (attachment.kind !== "object" || !isOutsideLimit(attachment, choice, database, depth)) continue;
+    const { address } = attachment;
+    const container = containerOf(address, database, depth);
+    const standsIn = container ?? address.slice(0, 1);
+    if (found.some((other) => (other.container === null) === (container === null) && isSame(other.standsIn, standsIn)))
+      continue;
+    found.push({ name: container === null || database === null ? address : address.slice(1), standsIn, container });
   }
-  return [...found.values()];
+  return found;
 }

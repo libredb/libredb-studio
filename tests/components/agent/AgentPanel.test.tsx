@@ -891,6 +891,16 @@ describe("the schemas a question covers", () => {
     expect(document.activeElement).toBe(view.box());
   });
 
+  test("an attached table of another database is named, and no press could cover it", async () => {
+    const view = await panel(on(SCHEMAS), { ...SHOP, catalog: "eu" });
+    act(() => {
+      view.store.attach(table("us", "erp", "orders"));
+      view.store.chooseContainers([["erp"]]);
+    });
+    expect(view.getByText("us.erp.orders is in us, which your question does not cover.")).toBeTruthy();
+    expect(view.queryByRole("button", { name: /^Add / })).toBeNull();
+  });
+
   test("it is not offered past the most that can be chosen, nor said without the button or during an answer", async () => {
     const view = await panel(on(SCHEMAS));
     act(() => {

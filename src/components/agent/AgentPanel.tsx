@@ -19,7 +19,7 @@ import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request
 import { type AgentEntry, entryDecision } from "@/lib/agent/entry-points";
 import type { ClientAgentContainers } from "@/lib/catalog/client-catalog";
 import { AGENT_CHOSEN_CONTAINERS_MAX } from "@/lib/db/inventory-bounds";
-import { objectPathLabel } from "@/lib/db/object-path";
+import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import type { AgentTarget } from "./agent-target";
 import { type ContainerChoice, outsideChoice, toggled } from "./chosen-containers";
 import { Composer } from "./Composer";
@@ -104,12 +104,12 @@ function Ask({
   return (
     <>
       {limits !== null &&
-        outside.map(({ name, container }) => {
-          const above = nameTheModelWrote(objectPathLabel(container));
-          const wider = toggled(limits.choice, container);
+        outside.map(({ name, standsIn, container }) => {
+          const above = nameTheModelWrote(objectPathLabel(standsIn));
+          const wider = container === null ? null : toggled(limits.choice, container);
           return (
-            <Line key={above} says={outsideTheChoice(nameTheModelWrote(objectPathLabel(name)), above)}>
-              {(wider?.length ?? 0) <= AGENT_CHOSEN_CONTAINERS_MAX && (
+            <Line key={pathKey(name)} says={outsideTheChoice(nameTheModelWrote(objectPathLabel(name)), above)}>
+              {wider !== null && wider.length <= AGENT_CHOSEN_CONTAINERS_MAX && (
                 <LineButton
                   label={alsoCover(above)}
                   onPress={() => {

@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import {
   choiceLabel,
   choiceNames,
-  containerOf,
   type ContainerChoice,
   isChosen,
   isCovered,
@@ -109,29 +108,32 @@ describe("the words of a choice", () => {
   });
 });
 
-describe("where an object of the tree stands", () => {
+describe("the attached objects a choice leaves out", () => {
   const SHOP = { connectionId: "seed:shop" };
   const SERVER = { ...SHOP, catalog: "shop" };
-  test.each([
-    [["crm", "customer"], SHOP, 1, ["crm"]],
-    [["Sales", "crm", "customer"], SHOP, 2, ["Sales", "crm"]],
-    // On the upper level, beside the schemas.
-    [["Sales", "customer"], SHOP, 2, ["Sales"]],
-    [["crm", "customer", "pk"], SHOP, 1, ["crm"]],
-    [["customer"], SHOP, 1, []],
-    [["shop", "crm", "customer"], SERVER, 1, ["crm"]],
-  ])("%j on %j, %d deep", (address, place, depth, container) => {
-    expect(containerOf(address, place, depth)).toEqual(container);
-  });
-
   const table = (...address: string[]) => ({ kind: "object" as const, address, objectKind: "table" });
-  test("the attached ones a choice leaves out, each container once", () => {
+
+  test("each container once, by the object's name in it", () => {
     const attached = [table("crm", "customer"), table("erp", "orders"), table("crm", "lead"), table("loose")];
-    expect(outsideChoice([["erp"]], attached, SHOP, 1)).toEqual([{ name: ["crm", "customer"], container: ["crm"] }]);
+    const crm = { name: ["crm", "customer"], standsIn: ["crm"], container: ["crm"] };
+    expect(outsideChoice([["erp"]], attached, SHOP, 1)).toEqual([crm]);
     expect(outsideChoice(null, attached, SHOP, 1)).toEqual([]);
     expect(outsideChoice([["Sales"]], [table("Sales", "crm", "customer")], SHOP, 2)).toEqual([]);
-    expect(outsideChoice([["erp"]], [table("shop", "crm", "customer")], SERVER, 1)).toEqual([
-      { name: ["crm", "customer"], container: ["crm"] },
+    expect(outsideChoice([["erp"]], [table("shop", "crm", "customer")], SERVER, 1)).toEqual([crm]);
+  });
+
+  test("one that stands above a chosen schema is not outside, as the model is told", () => {
+    expect(outsideChoice([["Sales", "erp"]], [table("Sales", "on_login")], SHOP, 2)).toEqual([]);
+    expect(outsideChoice([["Sales", "erp"]], [table("Crm", "on_login")], SHOP, 2)).toEqual([
+      { name: ["Crm", "on_login"], standsIn: ["Crm"], container: ["Crm"] },
+    ]);
+  });
+
+  test("one of another database than the open one has no container to add", () => {
+    const attached = [table("crm", "public", "customer"), table("crm", "erp", "lead"), table("shop", "crm", "lead")];
+    expect(outsideChoice([["erp"]], attached, SERVER, 1)).toEqual([
+      { name: ["crm", "public", "customer"], standsIn: ["crm"], container: null },
+      { name: ["crm", "lead"], standsIn: ["crm"], container: ["crm"] },
     ]);
   });
 });

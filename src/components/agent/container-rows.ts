@@ -1,7 +1,7 @@
 /** The rows of the dialog a person chooses schemas in: which stand there, in which order, for a search and a choice. */
 import type { AgentListedContainer } from "@/lib/agent/container-lists";
-import { objectPathLabel, pathKey } from "@/lib/db/object-path";
-import { type ContainerChoice, isBelow, isChosen } from "./chosen-containers";
+import { isWithin, objectPathLabel, pathKey } from "@/lib/db/object-path";
+import { type ContainerChoice, isBelow } from "./chosen-containers";
 import { belowOf, type ContainerList, type ReadContainers } from "./container-lists";
 
 type Path = readonly string[];
@@ -53,8 +53,7 @@ export function containerRows({ read, depth, first, search, pressed }: Container
   const text = search.trim().toLowerCase();
   // An upper name is a part of every name below it, so one that holds the text shows all of them.
   const holdsText = (path: Path): boolean => objectPathLabel(path).toLowerCase().includes(text);
-  const stoodChosen = (path: Path): boolean =>
-    isChosen(first, path) || (first ?? []).some((chosen) => isBelow(chosen, path));
+  const stoodChosen = (path: Path): boolean => (first ?? []).some((chosen) => isWithin(chosen, path));
   const rank = ({ path, isDefault }: AgentListedContainer): number =>
     stoodChosen(path) ? 0 : isDefault === true ? 1 : 2;
   const inOrder = (containers: readonly AgentListedContainer[]) =>
