@@ -10,6 +10,7 @@ import { type ConversationSettings, ConversationStore } from "@/components/agent
 import type { ConversationPlace } from "@/components/agent/conversation-wire";
 import { placeName } from "@/components/agent/copy";
 import { EditorDesk } from "@/components/agent/editor-desk";
+import type { TurnReading } from "@/components/agent/fold-turn";
 import { ResultRows } from "@/components/agent/result-rows";
 import { wholeTab } from "../../helpers/attached-tab";
 import { answerLanguage } from "@/lib/agent/answer-language";
@@ -21,6 +22,7 @@ import {
   closing,
   DRIVER,
   ended,
+  event,
   json,
   type Json,
   ran,
@@ -58,7 +60,12 @@ afterEach(() => {
 });
 
 type Props = Partial<Parameters<typeof AgentPanel>[0]>;
-async function panel(first: Props = {}, place: ConversationPlace | null = SHOP, person: string | null = "ada") {
+type Levels = TurnReading["levels"];
+async function panel(
+  { levels, ...first }: Props & { readonly levels?: Levels } = {},
+  place: ConversationPlace | null = SHOP,
+  person: string | null = "ada",
+) {
   const settings = (at: ConversationPlace | null, who = person): ConversationSettings => ({
     person: who,
     place: at,
@@ -66,7 +73,7 @@ async function panel(first: Props = {}, place: ConversationPlace | null = SHOP, 
     saveOwnConnections: async () => ({ ok: true }),
     columnValues: () => null,
     containerLevels: 1,
-    readingOf: () => ({}),
+    readingOf: () => ({ levels }),
   });
   const store = new ConversationStore(settings(place), 1);
   close = store.mount();
@@ -934,6 +941,39 @@ describe("the schemas a question covers", () => {
     await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
     await press(view, "Choose again");
     expect(view.getByRole("dialog")).toBeTruthy();
+  });
+
+  test("what to choose under the box is said only where the button stands", async () => {
+    const tooLarge = event({
+      kind: "context-unavailable",
+      reasonCode: "CATALOG_READ_REFUSED",
+      detail: "",
+      tooLarge: true,
+    });
+    const ADVICE = "Choose the schemas you need under the question box.";
+    const said = (view: Panel) => view.getByRole("article").textContent;
+    server.keep("Who called?", [DRIVER, tooLarge, closing("Birch."), ended()], CRM);
+    const view = await panel({ ...on(SCHEMAS), levels: SCHEMAS.levels });
+    await ask(view, "Who?");
+    await act(async () => server.record("arun_2", DRIVER, tooLarge, closing("Acme."), ended()));
+    await waitFor(() => expect(said(view)).toContain(ADVICE));
+
+    const reading = engine as ClientEngine;
+    await view.again(on(SCHEMAS, { ...reading, grants: { ...reading.grants, agentExecution: false } }));
+    expect(shownPermission(view)).toBe("Reads server activity");
+    expect(said(view)).toContain("did not get its schema.");
+    expect(said(view)).not.toContain("under the question box");
+    await view.again(on(SCHEMAS));
+    expect(said(view)).toContain(ADVICE);
+
+    // A conversation about another database, which can only be read here.
+    await press(view, "History");
+    const item = await view.findByRole("button", { name: /^Who called/ });
+    await act(async () => fireEvent.click(item));
+    await view.findByText("Birch.");
+    expect(chooser(view)).toBeNull();
+    expect(said(view)).toContain("did not get its schema.");
+    expect(said(view)).not.toContain("under the question box");
   });
 
   test("a database that is named a moment later leaves the box its focus, and an open dialog reads its lists", async () => {

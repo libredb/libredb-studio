@@ -430,8 +430,12 @@ describe("what the server knows and the text does not say", () => {
       event({ kind: "context-captured", fingerprint: "ctx", tableCount: 8, snapshot }),
       event({ kind: "context-reused", fingerprint: "ctx", tableCount: 8, ageMs: 5, leftOut }),
     ]) {
-      const turn = fold([driver, reading, ending]);
-      expect(turn.facts).toEqual([{ kind: "schema-left-out", leftOut, noun: { singular: "table", plural: "tables" } }]);
+      const levels = [leftOut.level];
+      const turn = fold([driver, reading, ending], {}, { levels });
+      const noun = { singular: "table", plural: "tables" };
+      expect(turn.facts).toEqual([{ kind: "schema-left-out", leftOut, noun, levels }]);
+      // An engine whose levels are not known, or that cannot be limited.
+      expect(fold([driver, reading, ending]).facts).toEqual([{ kind: "schema-left-out", leftOut, noun, levels: [] }]);
       expect(turn.steps).toEqual([
         { kind: "schema", objectCount: 8 },
         { kind: "schema-read-in-part", container: "Sales.erp", held: { ...table, held: 5_000 } },
@@ -724,6 +728,7 @@ describe("queries nobody ran", () => {
         kind: "schema-left-out",
         leftOut,
         noun: { singular: "table", plural: "tables" },
+        levels: [],
         onlyIn: [["crm"], ["erp"]],
       },
     ]);

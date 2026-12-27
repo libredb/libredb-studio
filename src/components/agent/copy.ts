@@ -329,43 +329,32 @@ const kindCount = ({ count, atLeast, label, labelPlural }: AgentLeftOutKind): st
 const levelCount = ({ count, label, labelPlural }: AgentLeftOutCount, more: boolean): string =>
   counted(count, `${more ? "more " : ""}${label.toLowerCase()}`, `${more ? "more " : ""}${labelPlural.toLowerCase()}`);
 
-type LimitedTo = readonly (readonly string[])[];
+type LimitedReading = Extract<AgentTurnFact, { kind: "schema-left-out" | "schema-too-large" }>;
 
-const didNotFit = (onlyIn: LimitedTo | undefined): string =>
+const didNotFit = ({ onlyIn }: LimitedReading): string =>
   `${onlyIn === undefined ? "This database" : "What this question covers"} did not fit into one reading, so the model did not get`;
 
 /**
- * What a person can do about it, in the engine's own word. A question that covers one schema alone cannot cover fewer,
- * and an engine without a level has nothing to choose.
+ * What a person can do about it, in the engine's own word: nothing where nothing can be chosen, and nothing after a
+ * question that covered one schema alone, which cannot cover fewer. All of an upper level, as a database, covers what
+ * it holds. `canChoose` is whether the button for it stands under the box.
  */
-function chooseUnderTheBox(level: LevelWords | undefined, onlyIn: LimitedTo | undefined, coversMore: boolean): string {
-  if (level === undefined || (onlyIn !== undefined && !coversMore)) return "";
-  const noun = level.labelPlural.toLowerCase();
+function chooseUnderTheBox({ levels, onlyIn }: LimitedReading, canChoose: boolean): string {
+  const deepest = levels.at(-1);
+  if (deepest === undefined || !canChoose) return "";
+  if (onlyIn?.length === 1 && onlyIn[0].length === levels.length) return "";
+  const noun = deepest.labelPlural.toLowerCase();
   return ` Choose ${onlyIn === undefined ? `the ${noun} you need` : `fewer ${noun}`} under the question box.`;
-}
-
-/**
- * Whether a limited question covers more than one schema, as far as its reading tells: more than one was chosen, or
- * what was left out lies in the chosen one and is not it.
- */
-function coversMoreThanOne(onlyIn: LimitedTo, { containers, notReached = [] }: AgentInventoryLeftOut): boolean {
-  if (onlyIn.length > 1) return true;
-  const chosen = onlyIn[0].join(".");
-  const count = notReached.reduce((sum, level) => sum + level.count, containers.length);
-  return count > 1 || containers.some(({ container }) => container !== chosen);
 }
 
 /**
  * What the model did not get of a database: at most three names, how many more there are, and the columns. One sentence
  * for a database that is too large and one whose reading took too long, because one reading can be both.
  */
-function leftOutSentence({
-  leftOut,
-  noun,
-  onlyIn: chosen,
-}: Extract<AgentTurnFact, { kind: "schema-left-out" }>): string {
+function leftOutSentence(fact: Extract<AgentTurnFact, { kind: "schema-left-out" }>, canChoose: boolean): string {
+  const { leftOut, noun } = fact;
   const { containers, level, columnsOf } = leftOut;
-  const start = didNotFit(chosen);
+  const start = didNotFit(fact);
   if (level === undefined && leavesNamesOut(leftOut)) return `${start} all of it.`;
   const names = containers
     .slice(0, 3)
@@ -381,13 +370,7 @@ function leftOutSentence({
     ...(inPart === undefined ? [] : [`part of ${figure(inPart.count)} more`]),
     ...whole.filter((count) => !isSame(count)).map((count) => levelCount(count, isNamed)),
     ...(columnsOf === undefined ? [] : [`the columns of ${counted(columnsOf, noun.singular, noun.plural)}`]),
-  ])}.${chooseUnderTheBox(level, chosen, chosen !== undefined && coversMoreThanOne(chosen, leftOut))}`;
-}
-
-/** Of a schema that was too large to be read at all. All of an upper one, as a database, covers what it holds. */
-function tooLargeSentence({ levels, onlyIn: chosen }: Extract<AgentTurnFact, { kind: "schema-too-large" }>): string {
-  const coversMore = chosen !== undefined && (chosen.length > 1 || chosen[0].length < levels.length);
-  return `${didNotFit(chosen)} its schema.${chooseUnderTheBox(levels.at(-1), chosen, coversMore)}`;
+  ])}.${chooseUnderTheBox(fact, canChoose)}`;
 }
 
 /** A level of an engine's containers in its own words: "Schema", "Schemas". */
@@ -494,7 +477,8 @@ export const TOO_MANY_ATTACHED = `A question can carry ${AGENT_MAX_ATTACHMENTS} 
 
 export const REPLY_CUT = "The answer was cut at the model's limit.";
 
-export function factSentence(fact: AgentTurnFact): string {
+/** `canChoose` is whether the button the schemas are chosen with stands under the question box. */
+export function factSentence(fact: AgentTurnFact, canChoose = false): string {
   switch (fact.kind) {
     case "no-query":
       return "No query was run for this answer.";
@@ -513,9 +497,9 @@ export function factSentence(fact: AgentTurnFact): string {
     case "schema-incomplete":
       return `Studio could not read ${fact.part} of this database.`;
     case "schema-left-out":
-      return leftOutSentence(fact);
+      return leftOutSentence(fact, canChoose);
     case "schema-too-large":
-      return tooLargeSentence(fact);
+      return `${didNotFit(fact)} its schema.${chooseUnderTheBox(fact, canChoose)}`;
     case "names-compared":
       return "Not run. Names were compared with the schema.";
     case "not-checked":

@@ -11,7 +11,7 @@ import type {
   AgentRunNote,
   AgentToolRefusal,
 } from "@/lib/agent/types";
-import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
+import type { ClientAgentContainers, ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
 import type { AgentTimelineItem } from "./timeline";
 import type {
   AgentTurnFact,
@@ -105,7 +105,11 @@ function leftOutSteps(leftOut: AgentInventoryLeftOut): readonly AgentTurnStep[] 
 }
 
 export class TurnSteps {
-  constructor(private readonly noun: AgentInventoryNoun) {}
+  /** `levels` are those a question can be limited by, the outer one first. */
+  constructor(
+    private readonly noun: AgentInventoryNoun,
+    private readonly levels: ClientAgentContainers["levels"],
+  ) {}
 
   readonly list: AgentTurnStep[] = [];
   /** What the last entry says the agent does. */
@@ -153,6 +157,7 @@ export class TurnSteps {
               kind: "schema-left-out",
               leftOut,
               noun: this.noun,
+              levels: this.levels,
               ...(onlyIn === undefined ? {} : { onlyIn }),
             } as const,
           ]),

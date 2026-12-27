@@ -67,18 +67,19 @@ export type AgentTurnFact =
   | { readonly kind: "reply-cut" }
   | { readonly kind: "schema-incomplete"; readonly part: string }
   /**
-   * The database is larger than one reading holds, or its reading took too long, or both. `onlyIn` is what the question
-   * was limited to, which then is what did not fit.
+   * The database is larger than one reading holds, or its reading took too long, or both. `levels` are those a question
+   * can be limited by, the outer one first and none where it cannot be, and `onlyIn` is what this one was limited to,
+   * which then is what did not fit.
    */
   | {
       readonly kind: "schema-left-out";
       readonly leftOut: AgentInventoryLeftOut;
       readonly noun: AgentInventoryNoun;
+      readonly levels: readonly Pick<AgentLeftOutCount, "label" | "labelPlural">[];
       readonly onlyIn?: AgentInventory["onlyIn"];
     }
   /**
-   * The reading was refused for its size, so the model got no schema. `levels` are those a question can be limited by,
-   * the outer one first, and `onlyIn` is what this one was limited to.
+   * The reading was refused for its size, so the model got no schema. `levels` and `onlyIn` as above.
    */
   | {
       readonly kind: "schema-too-large";

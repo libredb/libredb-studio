@@ -22,13 +22,16 @@ import type { AgentTurnFact, AgentTurnFailure } from "./turn-types";
  */
 export function FactLines({
   facts,
+  canChoose = false,
   also = null,
 }: {
   readonly facts: readonly AgentTurnFact[];
+  /** Whether the button the schemas are chosen with stands under the box, which a fact may send the person to. */
+  readonly canChoose?: boolean;
   /** One more, in Studio's own words, that is no fact of the turn's own record. */
   readonly also?: string | null;
 }) {
-  const sentences = [...facts.map(factSentence), ...(also === null ? [] : [also])];
+  const sentences = [...facts.map((fact) => factSentence(fact, canChoose)), ...(also === null ? [] : [also])];
   if (sentences.length === 0) return null;
   return (
     <ul className="space-y-1">

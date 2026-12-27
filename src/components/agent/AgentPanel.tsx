@@ -373,6 +373,7 @@ export const AgentPanel = memo(function AgentPanel({
         rows={rows}
         host={hostHere}
         actions={actions}
+        canChoose={containers !== null}
         fix={tooSmall ? undefined : answer?.fix}
         details={details}
         onCorrect={isAsking ? correct : undefined}

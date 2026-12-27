@@ -88,6 +88,7 @@ export const Turn = memo(function Turn({
   host,
   reconnecting,
   actions,
+  canChoose,
   fix,
   details,
   onCorrect,
@@ -103,6 +104,8 @@ export const Turn = memo(function Turn({
   readonly host: TurnHost;
   readonly reconnecting: boolean;
   readonly actions: AgentActions;
+  /** Whether the button the schemas are chosen with stands under the box. */
+  readonly canChoose: boolean;
   readonly fix?: string;
   readonly details?: string;
   /** Present on the last answer, which is the one a correction is about. */
@@ -183,6 +186,7 @@ export const Turn = memo(function Turn({
         ))}
         <FactLines
           facts={opened === null ? facts : facts.filter((fact) => !isAboutRows(fact))}
+          canChoose={canChoose}
           also={WITHOUT_EARLIER[earlier]}
         />
         {onCorrect !== undefined && (

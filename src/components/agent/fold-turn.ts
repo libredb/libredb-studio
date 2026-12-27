@@ -54,7 +54,7 @@ export interface TurnSource {
 export interface TurnReading {
   /** The words of the readings the engine's package declares. */
   readonly words?: ClientAgentReadingWords;
-  /** The levels a question can be limited by, the outer one first. Left out where the engine has none. */
+  /** The levels a question can be limited by, the outer one first. Left out where it cannot be. */
   readonly levels?: ClientAgentContainers["levels"];
   /** Reads the tables of a query. Left out where nothing reads the engine's language, and then no table is named. */
   readonly tablesOf?: (statement: string) => readonly string[];
@@ -111,7 +111,7 @@ const unreadSchema = (
 
 function gather(source: TurnSource, timeline: AgentRunTimeline, reading: TurnReading) {
   const { entries, askedAtMs } = source;
-  const steps = new TurnSteps(nounOf(timeline));
+  const steps = new TurnSteps(nounOf(timeline), reading.levels ?? []);
   const found: Gathered = {
     steps,
     queries: [],
