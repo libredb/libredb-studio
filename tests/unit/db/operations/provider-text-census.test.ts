@@ -481,7 +481,10 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [agent("tools.ts"), "runAuditedAgentCall", "withScrubbedWarnings"],
   [agent("tools.ts"), "runAuditedAgentCall", "fenceProviderText"],
   [agent("tools.ts"), "unreadPartRule", "scrubProviderText"],
-  [agent("tools.ts"), "walkObjectInventory", "providerSentence"],
+  [agent("inventory-walk.ts"), "walkObjectInventory", "providerSentence"],
+  [agent("inventory-walk.ts"), "count", "providerSentence"],
+  [agent("inventory-walk.ts"), "describe", "providerSentence"],
+  [agent("inventory-walk.ts"), "putInPlace", "providerSentence"],
   [agent("investigation.ts"), "describeSettled", "scrubProviderText"],
   [agent("context-snapshot.ts"), "scrubSnapshotSentences", "scrubProviderText"],
   [agent("investigation.ts"), "describeSettled", "fenceProviderText"],
@@ -618,7 +621,7 @@ const INVENTORY_SCAN_HANDED_ON =
 
 /** The reason a read of an inventory snapshot's provider sentence is no crossing of its own. */
 const SNAPSHOT_SENTENCE =
-  "a snapshot's provider sentence: walkObjectInventory read it under the record's grant of its words at the capture, scrubSnapshotSentences before a prompt";
+  "a snapshot's provider sentence: the walk (inventory-walk.ts) read it under the record's grant of its words at the capture, scrubSnapshotSentences before a prompt";
 
 /**
  * The reason the server engine catalog's refusal of a connection's type is no provider text: `servedEngineRefusal`
@@ -752,10 +755,10 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${childHandlers}: runTarget: error.message`]: "the run target rule's RangeError, Studio's",
   [`${childHandlers}: packageStatementOf: error.message`]:
     "Studio's own sentence for a package's declined request (PACKAGE_REQUEST_DECLINED_SENTENCE), read only off a GeneratorRefusedError",
-  [`${agent("tools.ts")}: walkObjectInventory: tree.countObjects`]:
-    "the grounding's counts, read through the host core's tree call, whose sentences walkObjectInventory reads under the record's grant of its words with providerSentence",
-  [`${agent("tools.ts")}: walkObjectInventory: tree.describeObjects`]:
-    "a batch read through the host core's tree call, whose sentences walkObjectInventory reads field by field under the record's grant of its words with providerSentence",
+  [`${agent("inventory-walk.ts")}: count: this.tree.countObjects`]:
+    "the grounding's counts, read through the host core's tree call, whose sentences the walk reads under the record's grant of its words with providerSentence",
+  [`${agent("inventory-walk.ts")}: describe: this.tree.describeObjects`]:
+    "a batch read through the host core's tree call, whose sentences the walk reads field by field (describe, putInPlace) under the record's grant of its words with providerSentence",
   [`${mcp("tools", "inspect-schema.ts")}: inspectTable: tree.describeObject`]:
     "a description of which inspectTable answers only the index sentence, through engineMessage, which scrubs it",
   [`${mcp("tools", "list-connections.ts")}: listed: refusal.message`]: ENGINE_CATALOG_REFUSAL,

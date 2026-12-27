@@ -383,9 +383,12 @@ describe("a declared language's inventory check", () => {
     expect(frozen.map((value) => Object.isFrozen(value))).toEqual([true, true, true, true, true]);
     expect(Object.isFrozen(handed.objects[0]?.columns[0])).toBe(true);
 
-    // A truncated listing, unread containers and an unread part each make the inventory incomplete.
+    // A truncated listing, a part that was left out, unread containers and an unread part each make the inventory incomplete.
     const extras: Partial<AgentContextSnapshot>[] = [
       { truncated: { limit: 1, reason: "capped" } },
+      {
+        leftOut: { containers: [{ kinds: [{ label: "Collection", labelPlural: "Collections", count: 9, held: 1 }] }] },
+      },
       { unreadContainers: { count: 1, label: "Database", labelPlural: "Databases", read: [] } },
       {
         unreadParts: [

@@ -1,8 +1,11 @@
 /** The steps of a turn, one from each recorded reading (#3891). Every entry changes the list by one rule below. */
-import { inventoryGaps, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
+import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
+import { inventoryGaps, leavesNamesOut, leftOutCounts, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
 import type {
   AgentArtifactReference,
   AgentInventoryGaps,
+  AgentInventoryLeftOut,
+  AgentLeftOutKind,
   AgentRunEvent,
   AgentRunNote,
   AgentToolRefusal,
@@ -71,7 +74,38 @@ function refusedAs(refusal: AgentToolRefusal, headline: string): Pick<ReadStep, 
   }
 }
 
+/** How many of the containers that were left out have a line of their own. */
+const LEFT_OUT_LINES = 5;
+
+const isHeldInPart = (kind: AgentLeftOutKind): kind is AgentLeftOutKind & { readonly count: number } =>
+  kind.held > 0 && kind.count !== undefined && kind.held < kind.count;
+
+/**
+ * What was left out. The first containers have a line for what was read of a kind and one for the kinds nothing was read
+ * of, and the others are counted. Then the columns, and the end of the time.
+ */
+function leftOutSteps(leftOut: AgentInventoryLeftOut): readonly AgentTurnStep[] {
+  const lines = leftOut.containers.slice(0, LEFT_OUT_LINES).flatMap(({ container = null, kinds }): AgentTurnStep[] => {
+    const none = kinds.filter(({ held }) => held === 0);
+    return [
+      ...kinds.filter(isHeldInPart).map((held) => ({ kind: "schema-read-in-part", container, held }) as const),
+      ...(none.length === 0 ? [] : [{ kind: "schema-left-out", container, kinds: none } as const]),
+    ];
+  });
+  const { whole, inPart } = leftOutCounts(leftOut, LEFT_OUT_LINES);
+  const { columnsOf, endedAfterMs } = leftOut;
+  return [
+    ...lines,
+    ...(whole.length === 0 ? [] : [{ kind: "schema-left-out-more", counts: whole, named: lines.length > 0 } as const]),
+    ...(inPart === undefined ? [] : [{ kind: "schema-more-in-part", count: inPart } as const]),
+    ...(columnsOf === undefined ? [] : [{ kind: "schema-columns-left-out", objectCount: columnsOf } as const]),
+    ...(endedAfterMs === undefined ? [] : [{ kind: "schema-reading-ended", afterMs: endedAfterMs } as const]),
+  ];
+}
+
 export class TurnSteps {
+  constructor(private readonly noun: AgentInventoryNoun) {}
+
   readonly list: AgentTurnStep[] = [];
   /** What the last entry says the agent does. */
   working: AgentWorkingStep = { kind: "window" };
@@ -79,6 +113,8 @@ export class TurnSteps {
   readonly rowsShown = new Map<string, number>();
   private gaps: readonly AgentTurnFact[] = [];
   private hasContext = false;
+  /** Whether the schema that was read left names out, so a name that is not in it may still exist. */
+  schemaInPart = false;
   /** How many tables the schema that was read has, null while none was. */
   private objectCount: number | null = null;
   private readonly drafts = new Map<string, string>();
@@ -98,11 +134,14 @@ export class TurnSteps {
     this.working = this.hasContext ? { kind: "waiting" } : { kind: "schema" };
   }
 
-  schema(objectCount: number, { named, notNamed }: AgentInventoryGaps): void {
+  schema(objectCount: number, { named, notNamed }: AgentInventoryGaps, leftOut?: AgentInventoryLeftOut): void {
     this.objectCount = objectCount;
+    this.schemaInPart = leftOut !== undefined && leavesNamesOut(leftOut);
     this.list.push({ kind: "schema", objectCount });
+    if (leftOut !== undefined) this.list.push(...leftOutSteps(leftOut));
     for (const { part, reason } of named) this.list.push({ kind: "schema-part-unread", part, reason });
     this.context([
+      ...(leftOut === undefined ? [] : [{ kind: "schema-left-out", leftOut, noun: this.noun } as const]),
       ...named.map(({ part }) => ({ kind: "schema-incomplete", part }) as const),
       ...(notNamed === 0
         ? []
@@ -117,7 +156,8 @@ export class TurnSteps {
       this.context([{ kind: "schema-incomplete", part: "the schema" }]);
       return;
     }
-    this.schema(tableCount, snapshot === undefined ? { named: [], notNamed: 0 } : inventoryGaps(snapshot));
+    const gaps = snapshot === undefined ? { named: [], notNamed: 0 } : inventoryGaps(snapshot);
+    this.schema(tableCount, gaps, snapshot?.leftOut);
     if (columnValues !== undefined && "unread" in columnValues) this.list.push({ kind: "column-values-unread" });
   }
 

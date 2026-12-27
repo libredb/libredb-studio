@@ -275,6 +275,10 @@ interface BootOptions {
    * (`providerError("query", ...)`) with `REFUSED_LISTING` as its sentence; every other kind is listed (#3377).
    */
   readonly refusesListingOf?: string;
+  /** Kinds the provider double counts beside its tables, and how many of each. */
+  readonly alsoCounts?: Readonly<Record<string, number>>;
+  /** How long the provider double takes to describe its tables. A run ends only once every read it sent has answered. */
+  readonly describesAfterMs?: number;
 }
 
 /** The sentence the provider double refuses `BootOptions.refusesListingOf`'s listing with. */
@@ -297,7 +301,10 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
     getCapabilities: () => OBJECT_CAPABILITIES,
     queryReadOnly,
     listContainers: async () => [],
-    countObjects: async () => ({ table: { count: (await describes()).length } }),
+    countObjects: async () => ({
+      table: { count: (await describes()).length },
+      ...Object.fromEntries(Object.entries(options.alsoCounts ?? {}).map(([kind, count]) => [kind, { count }])),
+    }),
     listObjects: async (_container: readonly string[], kind: string) => {
       if (kind === options.refusesListingOf) throw providerError("query", { message: REFUSED_LISTING });
       // Every object the fixture describes is a table, so a kind a case declares beside it holds none.
@@ -305,14 +312,17 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
       return (await describes()).map((object) => ({ path: [object.name], name: object.name, kind: "table" }));
     },
     describeObject: async (path: readonly string[]) => ({ path, columns: [], indexes: [], foreignKeys: [] }),
-    describeObjects: async () => ({
-      details: (await describes()).map((object) => ({
-        path: [object.name],
-        columns: object.columns,
-        indexes: object.indexes,
-        foreignKeys: object.foreignKeys ?? [],
-      })),
-    }),
+    describeObjects: async () => {
+      if (options.describesAfterMs !== undefined) await Bun.sleep(options.describesAfterMs);
+      return {
+        details: (await describes()).map((object) => ({
+          path: [object.name],
+          columns: object.columns,
+          indexes: object.indexes,
+          foreignKeys: object.foreignKeys ?? [],
+        })),
+      };
+    },
   } as unknown as DatabaseProvider;
   // The provider carries the type of the connection it is acquired for, as a real one does: a case that runs on a
   // legacy engine hands the run a connection of that engine.
@@ -1694,6 +1704,65 @@ describe("planning mode runs no statement of the user's", () => {
           });
         });
 
+        /** One more than there is room for beside the two tables, and no more than a whole inventory holds. */
+        const LEFT_OUT = { alsoCounts: { function: 9_999 } };
+        const LEFT_OUT_PREFACE =
+          "This inventory does not hold the whole database: its first note says what is missing. You were not given that part, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part it needs.";
+        const LEFT_OUT_NOTE =
+          "This inventory does not hold the whole database. Not in it: the 9,999 Function Libraries.";
+
+        test("a plan run is told in the server's voice that a part was left out, and the first note names it", async () => {
+          for (const workflow of [undefined, "operations"] as const) {
+            forgetHeldSnapshots();
+            // oxlint-disable-next-line no-await-in-loop -- one run at a time: the hold is shared.
+            const { said } = await planOn(LEFT_OUT, workflow);
+
+            expect(saidOutsideTheFence(said, LEFT_OUT_PREFACE)).toBe(true);
+            expect(saidOnlyInsideTheFence(said, LEFT_OUT_NOTE)).toBe(true);
+            expect(said.some((message) => message.includes("This inventory is partial"))).toBe(false);
+          }
+        });
+
+        test("a run on a held inventory that left a part out is told the same, and its reuse entry records it", async () => {
+          await planOn(LEFT_OUT);
+          const { said, events } = await planOn({});
+
+          expect(said.some((message) => message.includes("by an earlier run on this connection"))).toBe(true);
+          expect(saidOutsideTheFence(said, LEFT_OUT_PREFACE)).toBe(true);
+          const reused = events.find((event) => event.kind === "context-reused");
+          expect(reused?.kind === "context-reused" ? reused.leftOut : undefined).toStrictEqual({
+            containers: [
+              {
+                kinds: [
+                  { label: "Table", labelPlural: "Tables", count: 2, held: 2 },
+                  { label: "Function Library", labelPlural: "Function Libraries", count: 9_999, held: 0 },
+                ],
+              },
+            ],
+          });
+        });
+
+        test("a reading its time cut short is recorded with its run and not held, so the next plan run reads again", async () => {
+          const short = await planOn({
+            alsoCounts: { function: 0 },
+            describesAfterMs: 500,
+            spentMs: AGENT_WORKFLOW_BUDGETS.investigation.runDeadlineMs - 400,
+          });
+          const captured = await listedCapture(short.events);
+          expect(captured?.snapshot?.leftOut).toMatchObject({ containers: [], columnsOf: 2 });
+          expect(captured?.snapshot?.leftOut?.endedAfterMs).toBeDefined();
+          // Every name is there, so no object is said to be missing.
+          expect(short.said.some((message) => message.includes("The columns of 2 of its tables were not read"))).toBe(
+            true,
+          );
+          expect(short.said.some((message) => message.includes(LEFT_OUT_PREFACE))).toBe(false);
+
+          const { said, events } = await planOn({});
+          expect(events.some((event) => event.kind === "context-reused")).toBe(false);
+          expect((await listedCapture(events))?.snapshot?.leftOut).toBeUndefined();
+          expect(said.some((message) => message.includes("were not read"))).toBe(false);
+        });
+
         test("a plan run with a whole inventory is told neither, and a reuse of it records no unread part", async () => {
           const first = await planOn({});
           const { said, events } = await planOn({});
@@ -1701,10 +1770,11 @@ describe("planning mode runs no statement of the user's", () => {
           for (const run of [first.said, said]) {
             expect(run.some((message) => message.includes("This inventory is partial"))).toBe(false);
             expect(run.some((message) => message.includes("were not read"))).toBe(false);
+            expect(run.some((message) => message.includes("does not hold the whole database"))).toBe(false);
           }
           const reused = events.find((event) => event.kind === "context-reused");
           expect(reused).toBeDefined();
-          expect(reused !== undefined && "unread" in reused).toBe(false);
+          expect(reused !== undefined && ("unread" in reused || "leftOut" in reused)).toBe(false);
         });
       });
 

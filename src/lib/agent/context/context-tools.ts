@@ -8,7 +8,7 @@ import type { AgentColumnValues } from "@libredb/provider-sdk/agent";
 import { fenceUntrustedContent, oneLineForPrompt } from "@/lib/ai/untrusted-content";
 import { addressSegments } from "../inventory-address";
 import type { AgentInventoryNoun } from "../inventory-noun";
-import { inventoryGaps } from "../inventory-objects";
+import { holdsEveryName } from "../inventory-objects";
 import type { AgentContextSnapshot, AgentInventoryObject } from "../types";
 import { tokenWeight, weightWithin } from "./estimate";
 import { questionWords, rankTables, splitWords } from "./rank";
@@ -81,18 +81,6 @@ function pairsOf(text: string): ReadonlySet<string> {
 }
 
 /**
- * Whether the reading left something out that would be an object of this inventory. Then no absence here is one in the
- * database, and no count here is the database's. Unread keys or indexes leave no object out.
- */
-function isComplete(snapshot: AgentContextSnapshot): boolean {
-  const { unreadCatalogParts: _parts, ...objects } = snapshot;
-  const { named, notNamed } = inventoryGaps(objects);
-  return (
-    snapshot.truncated === undefined && snapshot.unreadContainers === undefined && named.length === 0 && notNamed === 0
-  );
-}
-
-/**
  * Finds the tables whose names share the most pairs of letters with a name, the nearest first. None where none shares
  * one. The names of the inventory are taken apart once, because one call can ask for many unknown names.
  */
@@ -155,10 +143,15 @@ function nothingFound(
     .toSorted((left, right) => right.tables.length - left.tables.length || (left.text < right.text ? -1 : 1))
     .slice(0, LARGEST_FAMILIES);
   const held = countOf(snapshot, snapshot.objects, noun);
+  const unread = snapshot.objects.filter((table) => table.columnsUnread === true).length;
   const start = `No ${noun.singular} name and no column name matches these words. ${
-    isComplete(snapshot)
+    holdsEveryName(snapshot)
       ? `This database holds ${held}.`
       : `This inventory holds ${held}. It is not complete, so a ${noun.singular} that is not in it may still exist.`
+  }${
+    unread === 0
+      ? ""
+      : ` The columns of ${unread.toLocaleString("en-US")} of them were not read, so a word of those finds nothing.`
   }`;
   const end = "Search again with the words the schema uses.";
   // Half of the room for each list, so long names in one of them never push the other out.
@@ -240,7 +233,7 @@ export function describeTables(
   const names = tableNames(snapshot);
   const lines = tableLines(snapshot, names, options.values);
   const nearest = nearestTables(snapshot);
-  const complete = isComplete(snapshot);
+  const complete = holdsEveryName(snapshot);
   const answer = answerOf("describe_tables", snapshot, options);
   const form = { types: true, indexes: true };
   const costOf = (line: string): number => tokenWeight(line) + LINE_END_WEIGHT;
@@ -248,10 +241,14 @@ export function describeTables(
   const leftOutStart = `Not answered here, because one answer holds at most ${SCHEMA_TOOL_MAX_TABLES} ${noun.plural} and ${options.share.toLocaleString("en-US")} tokens. Ask again for: `;
   // Kept free for the names that are left out, but never more than a quarter, so the descriptions keep the rest.
   const reserved = Math.min(tokenWeight(`${leftOutStart}${requested.map(repeated).join(", ")}.`), answer.weight / 4);
-  const space = answer.weight - reserved - LINE_END_WEIGHT;
+  // Names no tool: a run that may send no query gets this answer too.
+  const unreadNote = `The columns of a ${noun.singular} marked so were not read. A query for one row of it shows them.`;
+  const anyUnread = snapshot.objects.some((table) => table.columnsUnread === true);
+  const space = answer.weight - reserved - LINE_END_WEIGHT - (anyUnread ? costOf(unreadNote) : 0);
   const shown: Line[] = [];
   const leftOut: string[] = [];
   const described = new Set<string>();
+  let unreadShown = false;
   const found = new Set<AgentInventoryObject>();
   let left = space;
   let places = SCHEMA_TOOL_MAX_TABLES;
@@ -327,8 +324,12 @@ export function describeTables(
     left -= cost;
     places -= answered.places;
     shown.push(...answered.lines);
-    for (const table of answered.tables.slice(0, answered.described)) described.add(table.name);
+    for (const table of answered.tables.slice(0, answered.described)) {
+      described.add(table.name);
+      unreadShown ||= table.columnsUnread === true;
+    }
   }
+  if (unreadShown) shown.push({ text: unreadNote });
   if (leftOut.length > 0) shown.push({ text: listWithin(leftOutStart, leftOut, reserved + left) });
   let room = answer.weight - shown.reduce((sum, line) => sum + costOf(line.text), 0) - costOf(VALUES_NOTE);
   const texts = shown.map(({ text, whole }) => {

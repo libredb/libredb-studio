@@ -222,8 +222,11 @@ const mean = (values: readonly number[]): number => values.reduce((sum, value) =
 function wordScores(entries: readonly Entry[], words: ReadonlyMap<string, number>): Map<Entry, number> {
   const scores = new Map<Entry, number>(entries.map((entry) => [entry, 0]));
   const nameLength = mean(entries.map((entry) => entry.name.length));
+  // Of the tables whose columns were read, or the others would make each of them look wide and its columns count less.
   // Where no table has a column at all, no column matches either, so the length is never divided by.
-  const columnLength = mean(entries.map((entry) => entry.columns.length));
+  const columnLength = mean(
+    entries.filter((entry) => entry.table.columnsUnread !== true).map((entry) => entry.columns.length),
+  );
   for (const [word, weight] of words) {
     const holding = entries.filter((entry) => holds(entry, word));
     const rarity = Math.log(1 + (entries.length - holding.length + 0.5) / (holding.length + 0.5));

@@ -260,6 +260,8 @@ export const UNAVAILABLE_TEXT: Readonly<Record<AgentToolUnavailableCode, string>
     "That name is in this run's inventory, and not as something with rows to count, so nothing was profiled. Profile one of the objects the inventory lists under a kind that holds rows.",
   TABLE_QUALIFIER_UNKNOWN:
     "The table is in this run's inventory, but not under the schema you named — this run's inventory has no such schema, so nothing was profiled. Call profile_table again with the same table and NO schema field at all: the inventory's own name for it is what this tool matches. The schema field takes a database schema name, never an artifact id or a snapshot fingerprint.",
+  TABLE_COLUMNS_UNREAD:
+    "The columns of that table were not read, so there is nothing to compose a profile from. A query for one row of it shows them.",
   NO_COLUMNS_AT_OFFSET:
     "That column offset is past the end of the table, so there is nothing there to profile. Start from an earlier column, or profile a different table.",
   PROFILE_UNREADABLE:

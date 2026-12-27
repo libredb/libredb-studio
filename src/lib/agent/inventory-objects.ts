@@ -34,7 +34,10 @@ import type {
   AgentInventory,
   AgentInventoryGap,
   AgentInventoryGaps,
+  AgentInventoryLeftOut,
   AgentInventoryObject,
+  AgentLeftOutContainer,
+  AgentLeftOutCount,
   AgentUnreadCatalogPart,
   AgentUnreadPart,
 } from "./types";
@@ -121,4 +124,49 @@ export function inventoryGaps(inventory: AgentInventory): AgentInventoryGaps {
     named,
     notNamed: (inventory.unreadContainers?.unlistedParentsNotNamed?.count ?? 0) + (inventory.unreadPartsNotNamed ?? 0),
   };
+}
+
+/** Whether an inventory holds something of a container that was left out or read in part. */
+export const isHeldInPart = ({ kinds }: AgentLeftOutContainer): boolean => kinds.some(({ held }) => held > 0);
+
+/**
+ * The containers a reader of `leftOut` gives no name, where it names the first `named`. `whole` are those the inventory
+ * holds nothing of, by level: the ones that were reached and those of the same level that were not are one number.
+ * `inPart` are those it holds a part of.
+ */
+export function leftOutCounts(
+  { level, containers, notNamed = 0, notNamedInPart = 0, notReached = [] }: AgentInventoryLeftOut,
+  named: number,
+): { readonly whole: readonly AgentLeftOutCount[]; readonly inPart?: AgentLeftOutCount } {
+  if (level === undefined) return { whole: [] };
+  const others = containers.slice(named);
+  const othersInPart = others.filter(isHeldInPart).length;
+  const count = notReached
+    .filter(({ label }) => label === level.label)
+    .reduce((sum, at) => sum + at.count, notNamed + others.length - othersInPart);
+  const inPart = notNamedInPart + othersInPart;
+  return {
+    whole: [...(count === 0 ? [] : [{ count, ...level }]), ...notReached.filter(({ label }) => label !== level.label)],
+    ...(inPart === 0 ? {} : { inPart: { count: inPart, ...level } }),
+  };
+}
+
+/** Whether a walk left names out, and not only columns: then a name the inventory does not hold may still exist. */
+export const leavesNamesOut = ({ containers, notReached }: AgentInventoryLeftOut): boolean =>
+  containers.length > 0 || notReached !== undefined;
+
+/**
+ * Whether the reading left nothing out that would be an object of this inventory. Otherwise no absence here is one in
+ * the database, and no count here is the database's. Unread keys, indexes or columns leave no object out.
+ */
+export function holdsEveryName(inventory: AgentInventory): boolean {
+  const { unreadCatalogParts: _parts, ...objects } = inventory;
+  const { named, notNamed } = inventoryGaps(objects);
+  return (
+    inventory.truncated === undefined &&
+    (inventory.leftOut === undefined || !leavesNamesOut(inventory.leftOut)) &&
+    inventory.unreadContainers === undefined &&
+    named.length === 0 &&
+    notNamed === 0
+  );
 }

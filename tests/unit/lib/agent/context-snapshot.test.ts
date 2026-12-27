@@ -91,7 +91,9 @@ import {
   plantedOverlayRun,
   plantedSqlOverlay,
 } from "../../../helpers/planted-sql-overlay";
-import { AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
+import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
+import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
+import { leftOutNote } from "@/lib/agent/left-out-note";
 import { schemaMessageOf } from "../../../helpers/schema-message";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../../helpers/served-subjects";
@@ -2470,9 +2472,8 @@ describe("captureContextSnapshot — the object surface that says what each entr
 
   /**
    * A provider whose listing of its first kind is capped, and whose bulk read past the cap reports the cap as
-   * `truncated`, as the contract requires. This walk stops at the first truncated batch, so past the cap plan mode
-   * grounds that kind and nothing else: a stated limit, not one the declaration order can fix without reordering the
-   * tree. The provider is planted: its kinds, cap and columns are this file's, its sentences generated at run time.
+   * `truncated`, as the contract requires. That bound concerns the one folder, so the walk records it and goes on with
+   * the other kinds. The provider is planted: its kinds, cap and columns are this file's, its sentences generated at run time.
    */
   const CAPPED_KINDS: readonly ObjectKindSpec[] = [
     { id: "acmeitem", role: "relation", label: "Item", labelPlural: "Items", hasColumns: true },
@@ -2524,17 +2525,19 @@ describe("captureContextSnapshot — the object surface that says what each entr
     return { harness, sampledFrom, reason };
   }
 
-  test("past its listing cap: the walk grounds the first kind only and says why, in the provider's sentence", async () => {
+  test("past its listing cap: the walk says why in the provider's sentence and grounds the other kinds as well", async () => {
     const { harness, sampledFrom, reason } = cappedHarness(LISTING_CAP + 1);
 
     const snapshot = await inventoryOf(harness);
 
-    expect(snapshot.objects).toHaveLength(LISTING_CAP);
-    expect(new Set(snapshot.objects.map((object) => object.kind))).toEqual(new Set(["acmeitem"]));
+    const byKind = Object.groupBy(snapshot.objects, (object) => object.kind ?? "");
+    expect(byKind.acmeitem).toHaveLength(LISTING_CAP);
+    expect(byKind.acmegroup).toHaveLength(1);
+    expect(byKind.acmenode).toHaveLength(2);
     expect(snapshot.truncated).toEqual({ limit: LISTING_CAP, reason });
     expect(snapshot.kinds?.find((kind) => kind.id === "acmeitem")?.sampledFrom).toBe(sampledFrom);
-    // The walk stopped at the first kind's folder: the other kinds were counted but never listed.
-    expect(harness.listObjects.mock.calls.map((call) => call[1])).toEqual(["acmeitem"]);
+    expect(harness.listObjects.mock.calls.map((call) => call[1])).toEqual(["acmeitem", "acmegroup", "acmenode"]);
+    expect(snapshot.leftOut).toBeUndefined();
   });
 
   test("below its listing cap: the walk also grounds the other kinds, each object addressed by its name and shown by its label", async () => {
@@ -2557,7 +2560,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
 
   /**
    * A provider whose count of a kind is a floor (`sampledFrom`) while its bulk read cuts nothing, as a key-value store's
-   * capped prefix walk is (#1089 4.3, R12 CIC-3): the walk stops only at a batch the read marks truncated, so it goes on
+   * capped prefix walk is (#1089 4.3, R12 CIC-3): the walk goes on
    * to every other kind, and plan mode carries the floor note in the provider's sentence.
    */
   test("a kind counted as a floor whose bulk read cut nothing does not stop the walk, and its floor is packed", async () => {
@@ -2578,41 +2581,6 @@ describe("captureContextSnapshot — the object surface that says what each entr
     expect(schemaMessageOf(snapshot, "Which items are there?", RELAYED_BY)).toContain(
       `they were counted from ${sampledFrom}.`,
     );
-  });
-
-  test("more container and kind pairs than the read may issue is reported as truncated too", async () => {
-    const snapshot = await inventoryOf(
-      objectHarness({
-        containers: () =>
-          Array.from({ length: 1_200 }, (_unused, index) => ({ path: [`s_${index}`], name: `s_${index}`, level: 0 })),
-        counts: () => ({ table: { count: 1 }, view: { count: 0 }, function: { count: 0 } }),
-        objects: (container, kind) =>
-          kind === "table" ? [{ path: [...container, "orders"], name: "orders", kind }] : [],
-      }),
-    );
-
-    expect(snapshot.truncated).toEqual({ limit: 1_000, reason: "container and kind pair limit reached" });
-    expect(snapshot.objects.filter((object) => object.kind !== undefined)).toHaveLength(1_000);
-  });
-
-  test("more objects than the inventory may hold stops the listing at the object limit, and says so", async () => {
-    const snapshot = await inventoryOf(
-      objectHarness({
-        containers: () => [{ path: ["app"], name: "app", level: 0 }],
-        counts: () => ({ table: { count: 5_200 }, view: { count: 0 }, function: { count: 0 } }),
-        objects: (container, kind) =>
-          kind === "table"
-            ? Array.from({ length: 5_200 }, (_unused, index) => ({
-                path: [...container, `t_${index}`],
-                name: `t_${index}`,
-                kind,
-              }))
-            : [],
-      }),
-    );
-
-    expect(snapshot.truncated).toEqual({ limit: 5_000, reason: "inventory limit reached" });
-    expect(snapshot.objects.filter((object) => object.kind === "table")).toHaveLength(5_000);
   });
 
   /**
@@ -3454,6 +3422,17 @@ describe("packOperationsInventory", () => {
     expect(packed).toContain('"public.events": no indexes');
   });
 
+  test("a table that stands by name only never reads as one without indexes, and the mark is no part of the identity", () => {
+    const table = { name: "public.events", columns: [], indexes: [], foreignKeys: [] };
+    const held = { connectionId: "conn-1", capturedAtMs: 1_000, objects: [{ ...table, columnsUnread: true as const }] };
+    const fingerprint = fingerprintInventory(held);
+
+    expect(packOperationsInventory({ ...held, fingerprint }, RELAYED_BY)).toContain(
+      '"public.events": columns and indexes not read',
+    );
+    expect(fingerprint).toBe(fingerprintInventory({ objects: [table] }));
+  });
+
   test("a table whose indexes are unavailable states the refusal sentence", () => {
     const packed = packOperationsInventory(
       {
@@ -3830,6 +3809,24 @@ describe("the inventories a process holds", () => {
 
     expect((await heldSnapshotForConnection("identity-kept"))?.snapshot.capturedAtMs).toBe(9_999);
     expect(await heldSnapshotForConnection("identity-0")).toBeNull();
+  });
+
+  test("a reading its time cut short is not held, and the one before it stays and keeps its place", async () => {
+    const snapshot = await captured("postgres");
+    const short = {
+      ...snapshot,
+      capturedAtMs: 9_999,
+      leftOut: { endedAfterMs: 10_000, containers: [], columnsOf: 1 },
+    };
+    holdSnapshotForConnection(await packSnapshot(short), "identity-short");
+    expect(await heldSnapshotForConnection("identity-short")).toBeNull();
+
+    holdSnapshotForConnection(await packSnapshot(snapshot), "identity-kept");
+    for (let index = 0; index < 17; index += 1) {
+      holdSnapshotForConnection(await packSnapshot(snapshot), `identity-${index}`);
+      holdSnapshotForConnection(await packSnapshot(short), "identity-kept");
+    }
+    expect((await heldSnapshotForConnection("identity-kept"))?.snapshot).toEqual(snapshot);
   });
 
   /**
@@ -4414,7 +4411,13 @@ describe("the reads a walk could not make, as each packing tells them", () => {
     }
     for (const packed of packings(described)) {
       expect(packed).toContain(
-        `The columns and indexes of the Tables of the Database "shop" were not read: describing them failed with "slow". They are listed below by name only. ${CLOSING_ONE}`,
+        `The columns and indexes of the Tables of the Database "shop" were not read: describing them failed with "slow". This inventory holds them by name only. ${CLOSING_ONE}`,
+      );
+    }
+    const [slow] = described.unreadParts!;
+    for (const packed of packings({ ...described, unreadParts: [{ ...slow, described: 500 }] })) {
+      expect(packed).toContain(
+        `The columns and indexes of 500 of the Tables of the Database "shop" were read, and those of the others were not: describing them failed with "slow". This inventory holds the others by name only. ${CLOSING_ONE}`,
       );
     }
     // A part of an engine with no container level is named by its kind alone.
@@ -4510,5 +4513,234 @@ describe("the reads a walk could not make, as each packing tells them", () => {
     const small = schemaMessageOf(held, "which orders", RELAYED_BY, { window: AGENT_TESTED_WINDOW / 4 });
     expect(small).toContain("\norders: ");
     expect(small).toMatch(/\d more notes? about this reading (is|are) left out here, so do not read an absence below/);
+  });
+});
+
+/** The first note of every packing, in one form per number of names there is room for. */
+describe("what a walk left out, as each packing tells it", () => {
+  const tables = (count: number, held = 0) => ({ label: "Table", labelPlural: "Tables", count, held });
+  const views = (count: number, held = 0) => ({ label: "View", labelPlural: "Views", count, held });
+  const SCHEMAS = { label: "Schema", labelPlural: "Schemas" };
+  const DATABASES = { label: "Database", labelPlural: "Databases" };
+  const ABSENCE = "Do not read an absence below as an absence in the database.";
+  const snapshot = (
+    leftOut: NonNullable<AgentContextSnapshot["leftOut"]>,
+    inventory: Partial<AgentContextSnapshot> = {},
+  ): AgentContextSnapshot => ({
+    connectionId: "conn-1",
+    fingerprint: "ctx_" + "7".repeat(32),
+    capturedAtMs: 1_000,
+    objects: [{ path: ["Sales", "erp", "orders"], name: "Sales.erp.orders", kind: "table", columns: [], indexes: [] }],
+    kinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+    leftOut,
+    ...inventory,
+  });
+  const packings = (held: AgentContextSnapshot): readonly string[] => [
+    schemaMessageOf(held, "which orders", RELAYED_BY, { sampledFields: true }),
+    packOperationsInventory(held, RELAYED_BY),
+  ];
+  /** The line after the header, inside the fence. */
+  const firstNote = (packed: string): string => {
+    const lines = packed.split("\n");
+    return lines[lines.indexOf(UNTRUSTED_CONTENT_BEGIN) + 2];
+  };
+  const expectFirstNote = (held: AgentContextSnapshot, note: string): void => {
+    for (const packed of packings(held)) expect(firstNote(packed)).toBe(note);
+  };
+
+  test("the containers left out with what they hold, the ones only counted, and the part that was read", () => {
+    expectFirstNote(
+      snapshot({
+        level: SCHEMAS,
+        containers: [
+          { container: "Accounting.dbo", kinds: [tables(5_200), views(310)] },
+          { container: "Accounting.audit", kinds: [tables(40)] },
+          { container: "Sales.erp", kinds: [tables(6_000, 5_000)] },
+        ],
+        notNamed: 10,
+        notNamedInPart: 2,
+        notReached: [
+          { count: 2, ...SCHEMAS },
+          { count: 3, ...DATABASES },
+        ],
+        columnsOf: 2_200,
+      }),
+      `This inventory does not hold the whole database. Not in it: the Schema "Accounting.dbo" (5,200 Tables, 310 Views); the Schema "Accounting.audit" (40 Tables); 12 more Schemas; 3 more Databases. It holds 5,000 of the 6,000 Tables of the Schema "Sales.erp". 2 more Schemas are in it only in part. The columns of 2,200 of its tables were not read, and each of those says so: do not guess them. ${ABSENCE}`,
+    );
+  });
+
+  test("a kind left out of a container that was read, a floor, one of a kind, and a count nobody gave", () => {
+    expectFirstNote(
+      snapshot({
+        level: SCHEMAS,
+        containers: [
+          { container: "Sales.erp", kinds: [tables(20, 20), views(310)] },
+          { container: "Sales.crm", kinds: [{ ...tables(700, 500), atLeast: true }, views(1)] },
+          {
+            container: "Sales.ods",
+            kinds: [
+              { label: "Table", labelPlural: "Tables", held: 0 },
+              { ...views(9), atLeast: true },
+            ],
+          },
+          {
+            container: "Sales.old",
+            kinds: [tables(2, 2), { label: "Procedure", labelPlural: "Procedures", held: 0 }],
+          },
+        ],
+        notNamed: 1,
+      }),
+      `This inventory does not hold the whole database. Not in it: the 310 Views of the Schema "Sales.erp"; the 1 View of the Schema "Sales.crm"; the Schema "Sales.ods" (Tables that were not counted, at least 9 Views); the Procedures of the Schema "Sales.old", which were not counted; 1 more Schema. It holds 500 of at least 700 Tables of the Schema "Sales.crm". ${ABSENCE}`,
+    );
+  });
+
+  test("where the time ended that is the second sentence, and what was not reached is called that", () => {
+    expectFirstNote(
+      snapshot({
+        endedAfterMs: 10_000,
+        level: SCHEMAS,
+        containers: [{ container: "Sales.crm", kinds: [tables(700)] }],
+        notReached: [
+          { count: 12, ...SCHEMAS },
+          { count: 1, ...DATABASES },
+        ],
+      }),
+      `This inventory does not hold the whole database. Its reading ended after 10 seconds. Not in it: the Schema "Sales.crm" (700 Tables); 12 more Schemas, not reached; 1 more Database, not reached. ${ABSENCE}`,
+    );
+  });
+
+  test("where nothing but columns is missing, no name is said to be", () => {
+    const COLUMNS = "The columns of 1 of its tables were not read, and each of those says so: do not guess them.";
+    expectFirstNote(snapshot({ level: SCHEMAS, containers: [], columnsOf: 1 }), COLUMNS);
+    expectFirstNote(
+      snapshot({ endedAfterMs: 10_000, level: SCHEMAS, containers: [], columnsOf: 1 }),
+      `Its reading ended after 10 seconds. ${COLUMNS}`,
+    );
+  });
+
+  test("an engine without containers has none to name", () => {
+    expectFirstNote(
+      snapshot({
+        containers: [{ kinds: [{ label: "Collection", labelPlural: "Collections", count: 12_000, held: 10_000 }] }],
+      }),
+      `This inventory does not hold the whole database. It holds 10,000 of the 12,000 Collections. ${ABSENCE}`,
+    );
+  });
+
+  test("fewer are named where there is no room for thirty, and the others are still counted", () => {
+    const held = snapshot({
+      level: SCHEMAS,
+      containers: Array.from({ length: 30 }, (_unused, at) => ({
+        container: `Sales.department_${at}`,
+        kinds: [tables(9_000)],
+      })),
+      notNamed: 2,
+    });
+
+    expect(firstNote(schemaMessageOf(held, "which orders", RELAYED_BY))).toContain(
+      '"Sales.department_29" (9,000 Tables); 2 more Schemas.',
+    );
+    const five = '"Sales.department_4" (9,000 Tables); 27 more Schemas.';
+    const small = schemaMessageOf(held, "which orders", RELAYED_BY, { window: AGENT_TESTED_WINDOW / 4 });
+    expect(firstNote(small)).toContain(five);
+    expect(small).not.toContain("left out here");
+    const operations = packOperationsInventory(held, RELAYED_BY);
+    expect(firstNote(operations)).toContain(five);
+    expect(operations).toContain("Sales.erp.orders");
+  });
+
+  test("names too long for any of them leave the numbers", () => {
+    const held = snapshot({
+      level: SCHEMAS,
+      containers: Array.from({ length: 6 }, (_unused, at) => ({
+        container: `${at}`.repeat(3_000),
+        kinds: [tables(9_000, at === 0 ? 1 : 0)],
+      })),
+    });
+
+    expect(firstNote(schemaMessageOf(held, "which orders", RELAYED_BY, { window: AGENT_TESTED_WINDOW / 4 }))).toBe(
+      `This inventory does not hold the whole database. Not in it: 5 Schemas. 1 Schema is in it only in part. ${ABSENCE}`,
+    );
+  });
+
+  test("others are more than something only where something was named before them", () => {
+    const told = (leftOut: NonNullable<AgentContextSnapshot["leftOut"]>, named: number): string =>
+      leftOutNote(leftOut, named, TABLE_INVENTORY_NOUN);
+    const crm = { container: "Sales.crm", kinds: [tables(700)] };
+    const erp = { container: "Sales.erp", kinds: [tables(6_000, 5_000)] };
+
+    expect(told({ level: SCHEMAS, containers: [crm] }, 0)).toContain("Not in it: 1 Schema. Do not");
+    expect(
+      told({ level: SCHEMAS, endedAfterMs: 10_000, containers: [crm], notReached: [{ count: 12, ...SCHEMAS }] }, 0),
+    ).toContain("Not in it: 1 Schema; 12 Schemas, not reached. Do not");
+    expect(told({ level: SCHEMAS, containers: [erp], notNamed: 2, notNamedInPart: 1 }, 1)).toContain(
+      'Not in it: 2 Schemas. It holds 5,000 of the 6,000 Tables of the Schema "Sales.erp". 1 more Schema is in it only in part.',
+    );
+    expect(told({ level: SCHEMAS, containers: [crm], notNamedInPart: 1 }, 1)).toContain(
+      'Not in it: the Schema "Sales.crm" (700 Tables). 1 more Schema is in it only in part.',
+    );
+  });
+
+  test("the shortest form still says what an engine without containers misses", () => {
+    const collections = { label: "Collection", labelPlural: "Collections", count: 12_000, held: 10_000 };
+    expect(leftOutNote({ containers: [{ kinds: [collections, views(3)] }] }, 0, TABLE_INVENTORY_NOUN)).toBe(
+      `This inventory does not hold the whole database. Not in it: the 3 Views. It holds 10,000 of the 12,000 Collections. ${ABSENCE}`,
+    );
+  });
+
+  test("at the smallest window the names of thirty push out no note about the reading", () => {
+    const held = snapshot(
+      {
+        level: SCHEMAS,
+        containers: Array.from({ length: 30 }, (_unused, at) => ({
+          container: `SalesWarehouse.reporting_region_${at}`,
+          kinds: [tables(6_000)],
+        })),
+        notNamed: 40,
+      },
+      {
+        truncated: { limit: 5_000, reason: "the package caps a description" },
+        unreadParts: [1, 2, 3].map((at) => ({
+          read: "describeMany" as const,
+          kind: "table",
+          container: `Sales.s${at}`,
+          containerLabel: "Schema",
+          reason: "permission denied on catalog view for this user",
+        })),
+      },
+    );
+    const packed = schemaMessageOf(held, "which orders", RELAYED_BY, {
+      window: AGENT_MINIMUM_WINDOW,
+      relations: { engineDeclares: true },
+    });
+
+    expect(firstNote(packed)).toContain('"SalesWarehouse.reporting_region_4" (6,000 Tables); 65 more Schemas.');
+    expect(packed).toContain("the package caps a description");
+    expect(packed.split("permission denied on catalog view for this user")).toHaveLength(4);
+    expect(packed).not.toContain("left out here");
+  });
+
+  test("an empty inventory that left something out never says the database reported none", () => {
+    const held = snapshot(
+      { level: SCHEMAS, containers: [{ container: "Sales.crm", kinds: [tables(700)] }] },
+      { objects: [] },
+    );
+
+    for (const packed of packings(held)) {
+      expect(packed).not.toContain("reported no");
+      expect(packed).toContain("Nothing was listed, so this inventory says nothing about which tables");
+    }
+  });
+
+  test("the identity of the schema and the scrub of a provider's sentences leave it alone", () => {
+    const held = snapshot({ level: SCHEMAS, containers: [{ container: "Sales.crm", kinds: [tables(700)] }] });
+    const { leftOut, ...whole } = held;
+
+    expect(fingerprintInventory(held)).toBe(fingerprintInventory(whole));
+    const scrub = providerTextScrub(
+      { id: "c1", name: "c", type: "postgres", password: crypto.randomUUID(), createdAt: new Date(0) },
+      "profiled",
+    );
+    expect(scrubSnapshotSentences(held, scrub).leftOut).toEqual(leftOut);
   });
 });

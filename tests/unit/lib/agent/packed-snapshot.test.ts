@@ -10,6 +10,7 @@ const snapshotOf = (objects: readonly AgentInventoryObject[]): AgentContextSnaps
   objects,
   kinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
   truncated: { limit: 3, reason: "inventory limit reached" },
+  leftOut: { containers: [{ kinds: [{ label: "Table", labelPlural: "Tables", count: 9, held: 6 }] }] },
   unreadParts: [{ read: "count", reason: "permission denied" }],
   defaultContainer: ["public"],
   connectionId: "conn-1",
@@ -37,6 +38,7 @@ describe("a packed snapshot", () => {
         size: "8 kB",
       },
       { name: "keys:*", columns: [], indexes: { unavailable: "not read" }, partlyReadable: true },
+      { name: "crm.ledger", kind: "table", columns: [], indexes: [], columnsUnread: true },
     ]);
 
     const packed = await packSnapshot(snapshot);

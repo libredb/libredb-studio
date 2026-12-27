@@ -1109,6 +1109,34 @@ describe("foldLedgerEntries", () => {
         event: { kind: "context-reused", atMs: 3, fingerprint: "abcdef1234", tableCount: 1, ageMs: 0, ...extra },
       } as AgentLedgerEntry & { kind: "event" });
 
+    const LEFT_OUT = { containers: [{ kinds: [{ label: "Table", labelPlural: "Tables", count: 9, held: 1 }] }] };
+
+    test("an inventory that does not hold the whole database says so, beside a part that could not be read", () => {
+      const unread = { named: [{ part: "the Function Libraries", reason: FUNCTION_REASON }], notNamed: 0 };
+      const view = foldLedgerEntries([
+        captured({ leftOut: LEFT_OUT }),
+        reused({ leftOut: LEFT_OUT }),
+        reused({ leftOut: LEFT_OUT, unread }),
+        reused({ leftOut: { containers: [], columnsOf: 1 } }),
+      ]);
+
+      expect(view.items.map(({ headline }) => headline)).toEqual([
+        "Schema captured in part",
+        "Schema reused in part",
+        "Schema reused in part",
+        "Schema reused in part",
+      ]);
+      expect(view.items[3].detail).toBe(
+        "1 table, fingerprint abcdef12, read by an earlier run and under a minute old. It does not hold every column.",
+      );
+      expect(view.items[0].detail).toBe("1 table, fingerprint abcdef12. It does not hold the whole database.");
+      expect(view.items[0]).not.toHaveProperty("quoted");
+      expect(view.items[2].detail).toBe(
+        "1 table, fingerprint abcdef12, read by an earlier run and under a minute old. It does not hold the whole database. Not given to this run, because the server could not read it: the Function Libraries.",
+      );
+      expect(view.items[2].quoted).toBe(FUNCTION_REASON);
+    });
+
     test("a capture that left a part unread folds to its own headline, names the part and quotes the reason, outside Run setup", () => {
       const view = foldLedgerEntries([
         captured({
@@ -1188,6 +1216,7 @@ describe("foldLedgerEntries", () => {
         { kinds: unavailable },
         { kinds: unavailable, objects: [] },
         { unreadCatalogParts: [{ part: "indexes", reason: "refused" }] },
+        { leftOut: LEFT_OUT },
       ]) {
         const whole = captured(snapshot);
         const line = JSON.stringify(streamedLedgerEntry(whole));

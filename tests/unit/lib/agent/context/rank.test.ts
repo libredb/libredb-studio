@@ -129,6 +129,22 @@ describe("rankTables", () => {
     expect(order(schema, "invoice totals per month")).toEqual(["invoices", "audits", "zones"]);
   });
 
+  test("tables whose columns were not read do not make the others look wide", () => {
+    const { objects, ...schema } = smallSchema(
+      "audits; id int; invoice text; amount int; region text",
+      "ledgers; id int; code int; city text; note text",
+      ...Array.from({ length: 40 }, (_, at) => `zones_${at}`),
+    );
+    const unread = objects.map((table) =>
+      table.columns.length > 0 ? table : { ...table, columnsUnread: true as const },
+    );
+    // Three words in its columns outweigh one in a name, as they do where the two tables stand alone.
+    for (const held of [objects.slice(0, 2), unread]) {
+      const ranked = order({ ...schema, objects: held }, "invoice amount by region and ledger");
+      expect(ranked.slice(0, 2)).toEqual(["audits", "ledgers"]);
+    }
+  });
+
   test("a table that joins two good ones comes before one that no word and no key leads to", () => {
     const ranked = order(shop, "Which customer bought which product?");
     expect(ranked.indexOf("orders")).toBeLessThan(ranked.indexOf("warehouses"));

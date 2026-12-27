@@ -8,7 +8,7 @@
 import { type AgentAttachment, attachmentPlace } from "@/lib/agent/attachments";
 import { readTextSoFar } from "@/lib/agent/answer-markers";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
+import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 import { type AgentQuestionState, stateOfEnding } from "@/lib/agent/run-state";
 import type {
   AgentAnswerFact,
@@ -93,8 +93,10 @@ function takeNote(found: Gathered, note: AgentRunNote): void {
   }
 }
 
+const nounOf = ({ capture }: AgentRunTimeline): AgentInventoryNoun => capture?.noun ?? TABLE_INVENTORY_NOUN;
+
 function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, words?: ClientAgentReadingWords) {
-  const steps = new TurnSteps();
+  const steps = new TurnSteps(nounOf(timeline));
   const found: Gathered = {
     steps,
     queries: [],
@@ -141,7 +143,7 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
         steps.captured(event);
         break;
       case "context-reused":
-        steps.schema(event.tableCount, event.unread ?? { named: [], notNamed: 0 });
+        steps.schema(event.tableCount, event.unread ?? { named: [], notNamed: 0 }, event.leftOut);
         break;
       case "context-unavailable":
         steps.schemaUnread();
@@ -175,7 +177,7 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
         break;
       }
       case "plan-statement-drafted":
-        found.queries.push(plannedQuery(event));
+        found.queries.push(plannedQuery(event, steps.schemaInPart));
         break;
       case "answer-composed":
         found.answer = event;
@@ -403,6 +405,6 @@ export function foldTurn(asked: TurnSource, { words, tablesOf }: TurnReading = {
     lastNewsAtMs: found.lastNewsAtMs,
     model: modelOf(found),
     earlierShortened: (ending?.contextUse?.earlierShortened ?? 0) > 0,
-    noun: timeline.capture?.noun ?? TABLE_INVENTORY_NOUN,
+    noun: nounOf(timeline),
   };
 }

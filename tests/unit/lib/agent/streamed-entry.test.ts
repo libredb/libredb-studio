@@ -33,6 +33,7 @@ describe("a capture as the browser is sent it", () => {
         { name: "public.items", columns: [], indexes: [] },
       ],
       kinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+      leftOut: { containers: [{ kinds: [{ label: "Table", labelPlural: "Tables", count: 9, held: 2 }] }] },
       unreadParts: [{ read: "count", reason: "permission denied" }],
       connectionId: "conn_1",
       fingerprint: "ctx_1",
@@ -56,5 +57,6 @@ describe("a capture as the browser is sent it", () => {
     expect(sent).toBe(JSON.stringify(streamedLedgerEntry(entry({ snapshot }))));
     expect(sent).toContain('"objects":[]');
     expect(sent).toContain('"objectCount":2');
+    expect(sent).toContain('"leftOut":{"containers":[');
   });
 });

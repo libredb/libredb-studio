@@ -751,6 +751,11 @@ export interface AgentInventoryObject {
    * the walk derives this from them and copies none of them (E13).
    */
   readonly partlyReadable?: true;
+  /**
+   * Its kind may have columns and no description of it was kept, so the empty `columns`, `indexes` and `foreignKeys`
+   * say nothing about it. Absent on an object that was described and has none.
+   */
+  readonly columnsUnread?: true;
 }
 
 /**
@@ -800,12 +805,68 @@ export interface AgentUnreadPartRead {
   readonly read: "containers" | "count" | "list" | "describeMany";
   /** The declared kind id the read was of: `list` and `describeMany` only. */
   readonly kind?: string;
+  /** How many objects of the folder were described before its description failed. Absent where none was. */
+  readonly described?: number;
   /**
    * Studio's answer of the failure: the package's sentence through core's scrub where the engine's record grants it
    * its own words, and Studio's sentence naming the code where it does not; on one line and cut as
    * `AgentUnlistedParent.reason` is.
    */
   readonly reason: string;
+}
+
+/** One kind of a container a walk left something out of (`AgentLeftOutContainer`), by its declared words. */
+export interface AgentLeftOutKind {
+  /** "Table" and "Tables". */
+  readonly label: string;
+  readonly labelPlural: string;
+  /** How many the container has. Absent where the engine gave no count and the walk did not get to list them. */
+  readonly count?: number;
+  /** The count is a floor, because the provider counted from a bounded read. */
+  readonly atLeast?: true;
+  /** How many of them the inventory holds: none, a part, or all of a kind that stands beside one that was left out. */
+  readonly held: number;
+}
+
+/** A container a walk reached and did not read whole, with every kind it holds. */
+export interface AgentLeftOutContainer {
+  /** Its dotted path. Absent where the engine has no container level. */
+  readonly container?: string;
+  readonly kinds: readonly AgentLeftOutKind[];
+}
+
+/** Containers of one level a walk only counted, by the level's own words: "Schema" and "Schemas". */
+export interface AgentLeftOutCount {
+  readonly count: number;
+  readonly label: string;
+  readonly labelPlural: string;
+}
+
+/**
+ * What a walk left out because an inventory holds no more (`src/lib/db/inventory-bounds.ts`) or because its time ended.
+ * Names, numbers and declared words only, never a sentence of a provider.
+ */
+export interface AgentInventoryLeftOut {
+  /** The time the walk was granted, present where it ended before the walk did. */
+  readonly endedAfterMs?: number;
+  /** The words of the containers' level. Absent where the engine has none, and `containers` then holds one at most. */
+  readonly level?: { readonly label: string; readonly labelPlural: string };
+  /**
+   * The first `AGENT_LEFT_OUT_NAMED_MAX` containers that were reached and whose names are not all in the inventory:
+   * those that miss relations, then those that miss only other kinds, each group in reading order.
+   */
+  readonly containers: readonly AgentLeftOutContainer[];
+  /** How many more of them there are of which the inventory holds nothing. */
+  readonly notNamed?: number;
+  /** How many more of them there are of which it holds a part. */
+  readonly notNamedInPart?: number;
+  /** The containers the walk never came to, by level: those it did not count and those whose children it did not list. */
+  readonly notReached?: readonly AgentLeftOutCount[];
+  /**
+   * How many objects of the inventory stand by name only (`AgentInventoryObject.columnsUnread`) because the bound or the
+   * time left no room for their columns. Those of a failed description are an unread part and not counted here.
+   */
+  readonly columnsOf?: number;
 }
 
 /**
@@ -905,12 +966,9 @@ export type AgentColumnValuesUnread = "READ_REFUSED" | "RESULT_UNAVAILABLE" | "P
 /**
  * The inventory itself: what was read, what the kinds MEAN, and whether it is all of it.
  *
- * `truncated` is the field that stops an absence being read as an absence in the database.
- * The bulk inventory route bounds both the number of listings it issues and the number of
- * objects it returns, and a saturated slice handed over as a complete inventory makes its
- * reader treat a missing table as one that does not exist. It carries the same shape the
- * route reports (`src/lib/api/object-route.ts`), so there is one incompleteness shape in
- * the product rather than two.
+ * `leftOut`, `truncated` and the unread fields stop an absence being read as an absence in the
+ * database: a part of a schema handed over as the whole makes its reader treat a missing table
+ * as one that does not exist.
  */
 export interface AgentInventory {
   readonly objects: readonly AgentInventoryObject[];
@@ -923,12 +981,17 @@ export interface AgentInventory {
    * such an entry rather than trusting it, and it must be able to parse it to decide that.
    */
   readonly kinds?: readonly AgentInventoryKind[];
-  /** Present only where a bound actually bit. Absent is a claim of completeness. */
+  /**
+   * The first bound a provider package reported on a description of its own. A record of a release up to 2.7.0 also
+   * says here where the walk itself stopped, which is `leftOut` now.
+   */
   readonly truncated?: { readonly limit: number; readonly reason: string };
+  /** What the walk left out. Absent where it read everything it was to read. */
+  readonly leftOut?: AgentInventoryLeftOut;
   /**
    * The containers a scoped walk did not read (`ProviderCapabilities.agentWalkScope`), counted and named by the
    * deepest container level's own words, beside the dotted paths of the ones it did read: a read that lists no
-   * object names no container through its entries. Absent means every container was read.
+   * object names no container through its entries. Absent means the scope left no container out.
    */
   readonly unreadContainers?: {
     readonly count: number;
@@ -937,7 +1000,7 @@ export interface AgentInventory {
     readonly read: readonly string[];
     /**
      * Each parent the walk could not list and that the scope reads nothing below, in walk order, the first
-     * `UNLISTED_PARENTS_NAMED_MAX` (tools.ts) it met. Its children were never listed, so none of them is in `count`,
+     * `UNLISTED_PARENTS_NAMED_MAX` (inventory-walk.ts) it met. Its children were never listed, so none of them is in `count`,
      * which is 0 where they are all the walk left out. Absent where every listing answered.
      */
     readonly unlistedParents?: readonly AgentUnlistedParent[];
@@ -949,7 +1012,7 @@ export interface AgentInventory {
   };
   /**
    * The reads of the walk its provider package refused or failed, in walk order, the first `UNREAD_PARTS_NAMED_MAX`
-   * (tools.ts) it met: what each would have answered is not among the objects, and that absence is no absence in the
+   * (inventory-walk.ts) it met: what each would have answered is not among the objects, and that absence is no absence in the
    * database. Absent where every read answered.
    */
   readonly unreadParts?: readonly AgentUnreadPart[];
@@ -1488,6 +1551,8 @@ export type AgentRunEvent =
        * part.
        */
       readonly unread?: AgentInventoryGaps;
+      /** What that reading left out (`AgentInventory.leftOut`), for the same reason. */
+      readonly leftOut?: AgentInventoryLeftOut;
       /**
        * What this engine calls the rows of that inventory, from the same source the
        * capture entry takes it from (#414) and optional for the same reason.

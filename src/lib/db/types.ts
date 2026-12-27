@@ -2254,7 +2254,7 @@ export interface DatabaseProvider {
    * such a provider lists no container, and a reader of that empty answer could not tell "holds nothing" from
    * "was asked nothing". The tree's top-level `containers` listing answers its reason
    * as the containers answer's `needsConfiguration`, which the
-   * agent's grounding walk reads first (`walkObjectInventory` in `src/lib/agent/tools.ts`), marking every kind
+   * agent's grounding walk reads first (`walkObjectInventory` in `src/lib/agent/inventory-walk.ts`), marking every kind
    * unavailable with this sentence and saying nothing was listed, instead of "reported no tables". The sentence
    * completes "could be listed:", so it is written in lower case and with no stop.
    */

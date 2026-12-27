@@ -7,6 +7,9 @@ import type { AgentQuestionState } from "@/lib/agent/run-state";
 import type {
   AgentChartSpec,
   AgentContextUse,
+  AgentInventoryLeftOut,
+  AgentLeftOutCount,
+  AgentLeftOutKind,
   AgentModelError,
   AgentPermission,
   AgentRunFailureReason,
@@ -61,14 +64,30 @@ export type AgentTurnFact =
   | { readonly kind: "unknown-result" }
   | { readonly kind: "reply-cut" }
   | { readonly kind: "schema-incomplete"; readonly part: string }
+  /** The database is larger than one reading holds, or its reading took too long, or both. */
+  | { readonly kind: "schema-left-out"; readonly leftOut: AgentInventoryLeftOut; readonly noun: AgentInventoryNoun }
   | { readonly kind: "names-compared" }
   | { readonly kind: "not-checked" }
   | { readonly kind: "not-run" }
-  | { readonly kind: "unknown-names"; readonly names: readonly string[] };
+  /** `inPart` where the names were compared with an inventory that does not hold every name. */
+  | { readonly kind: "unknown-names"; readonly names: readonly string[]; readonly inPart?: true };
 
 /** One line of the fold under an answer. */
 export type AgentTurnStep =
   | { readonly kind: "schema"; readonly objectCount: number }
+  /** `container` is null on an engine that has none. */
+  | { readonly kind: "schema-left-out"; readonly container: string | null; readonly kinds: readonly AgentLeftOutKind[] }
+  | {
+      readonly kind: "schema-read-in-part";
+      readonly container: string | null;
+      readonly held: AgentLeftOutKind & { readonly count: number };
+    }
+  /** What stands in no line of its own. `named` is whether a line before this one names something. */
+  | { readonly kind: "schema-left-out-more"; readonly counts: readonly AgentLeftOutCount[]; readonly named: boolean }
+  /** Containers that were read in part and have no line of their own. */
+  | { readonly kind: "schema-more-in-part"; readonly count: AgentLeftOutCount }
+  | { readonly kind: "schema-columns-left-out"; readonly objectCount: number }
+  | { readonly kind: "schema-reading-ended"; readonly afterMs: number }
   | { readonly kind: "schema-unread" }
   | { readonly kind: "column-values-unread" }
   | { readonly kind: "schema-part-unread"; readonly part: string; readonly reason: string }

@@ -99,7 +99,7 @@ import { closedTurn, earlierResultsRule, filingRule, type ReadForm } from "./con
 import type { RankedQuestion } from "./context/rank";
 import { rememberedSchemaBlock } from "./context/schema-block";
 import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
-import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
+import { inventoryGaps, leavesNamesOut, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { windowRange } from "./context/window/ranges";
 import { agentModelTurnTimeoutMs, isThreadContextEnabled } from "./config";
 import { tuningProvenance } from "./model-tuning";
@@ -2021,6 +2021,13 @@ const unreadCatalogPartsSentence = (parts: readonly AgentUnreadCatalogPart[], no
   return `Every ${noun.singular} was read. ${names.charAt(0).toUpperCase()}${names.slice(1)} were not read: the inventory's notes say why. Do not say that this database has none, and where the objective needs them, say that they were not read.`;
 };
 
+/**
+ * What a Plan run is told, in the server's voice, of an inventory that does not hold every name of the database. Those it
+ * lacks are database content and stand in the inventory's first note, inside the fence.
+ */
+const LEFT_OUT_SENTENCE =
+  "This inventory does not hold the whole database: its first note says what is missing. You were not given that part, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part it needs.";
+
 /** Which of the four sentences this snapshot has earned, and what it says of a partial reading. */
 const planningSnapshotPreface = (
   snapshot: AgentContextSnapshot,
@@ -2033,7 +2040,13 @@ const planningSnapshotPreface = (
     snapshot.unreadCatalogParts === undefined
       ? partialInventorySentence(snapshot)
       : unreadCatalogPartsSentence(snapshot.unreadCatalogParts, noun);
-  return partial === undefined ? preface : `${preface} ${partial}`;
+  return [
+    preface,
+    snapshot.leftOut !== undefined && leavesNamesOut(snapshot.leftOut) ? LEFT_OUT_SENTENCE : undefined,
+    partial,
+  ]
+    .filter((sentence) => sentence !== undefined)
+    .join(" ");
 };
 
 /** Step id → the tool that was invoked under it, so an outcome can name its tool. */
@@ -3506,6 +3519,7 @@ export async function runInvestigation(
           // engine calls these rows is part of what the run was shown.
           noun: engine.noun,
           ...(unread.named.length === 0 && unread.notNamed === 0 ? {} : { unread }),
+          ...(held.snapshot.leftOut === undefined ? {} : { leftOut: held.snapshot.leftOut }),
         });
       }
 
