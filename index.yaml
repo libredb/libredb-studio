@@ -4,6 +4,120 @@ entries:
   - annotations:
       artifacthub.io/category: database
       artifacthub.io/changes: |
+        - "config.storageProvider accepts libredb: Studio's own data in one LibreDB database file on a volume claim the chart creates; it needs an application image after 2.7.0"
+        - "New value config.storageLibredbPath writes STORAGE_LIBREDB_PATH, the store file, only with config.storageProvider=libredb"
+        - "With config.storageProvider=libredb, replicaCount above 1 fails to render and autoscaling.enabled is ignored, because one process at a time can open the store"
+      artifacthub.io/containsSecurityUpdates: "false"
+      artifacthub.io/images: |
+        - name: libredb-studio
+          image: ghcr.io/libredb/libredb-studio:2.7.0
+          platforms:
+            - linux/amd64
+            - linux/arm64
+        - name: libredb-studio-openshift-plugin
+          image: ghcr.io/libredb/libredb-studio-openshift-plugin:0.1.0@sha256:39698233d019f4e69fe106e634af789291011d59d27d5858a7e4d0b41283d86e
+          platforms:
+            - linux/amd64
+            - linux/arm64
+      artifacthub.io/license: MIT
+      artifacthub.io/links: |
+        - name: Documentation
+          url: https://github.com/libredb/libredb-studio#readme
+        - name: Container Image
+          url: https://github.com/libredb/libredb-studio/pkgs/container/libredb-studio
+        - name: Source
+          url: https://github.com/libredb/libredb-studio
+      artifacthub.io/prerelease: "false"
+      charts.openshift.io/name: LibreDB Studio
+      charts.openshift.io/provider: LibreDB
+      charts.openshift.io/providerType: community
+      charts.openshift.io/supportURL: https://github.com/libredb/libredb-studio/issues
+    apiVersion: v2
+    appVersion: 2.7.0
+    created: "2026-12-27T21:03:40.924104442Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: https://charts.bitnami.com/bitnami
+      version: 16.x.x
+    description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL,
+      SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served
+      by a provider package the image bundles
+    digest: f5f7322683bf283823add5aa2c8889fcdb056f18877958ff945d75853e50fe7c
+    home: https://github.com/libredb/libredb-studio
+    icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
+    keywords:
+    - sql
+    - ide
+    - database
+    - postgresql
+    - mysql
+    - mongodb
+    - redis
+    - sqlite
+    - oracle
+    - mssql
+    - couchbase
+    - clickhouse
+    - druid
+    - elasticsearch
+    - opensearch
+    - trino
+    - cassandra
+    - libsql
+    - turso
+    - duckdb
+    - prometheus
+    - promql
+    - kafka
+    - etcd
+    - db2
+    - ibm-db2
+    - firebird
+    - neo4j
+    - cypher
+    - victoriametrics
+    - redpanda
+    - milvus
+    - qdrant
+    - weaviate
+    - influxdb
+    - influxql
+    - influxdb3
+    - oxia
+    - databend
+    - s3
+    - object-storage
+    - minio
+    - kubernetes
+    - bigquery
+    - snowflake
+    - spark
+    - mqtt
+    - firestore
+    - rabbitmq
+    - amqp
+    - opcua
+    - mtconnect
+    - modbus
+    - netconf
+    - snmp
+    - sparkplug
+    - web-ide
+    kubeVersion: '>=1.26.0-0'
+    maintainers:
+    - name: cevheri
+      url: https://github.com/cevheri
+    name: libredb-studio
+    sources:
+    - https://github.com/libredb/libredb-studio
+    type: application
+    urls:
+    - https://github.com/libredb/libredb-studio/releases/download/libredb-studio-0.1.143/libredb-studio-0.1.143.tgz
+    version: 0.1.143
+  - annotations:
+      artifacthub.io/category: database
+      artifacthub.io/changes: |
         - "The default image is 2.7.0: with server storage (config.storageProvider sqlite or postgres, or postgresql.enabled), an administrator changes the AI model, the agent, MCP, the rate limits and the file limits in Studio, on Admin, Settings, without an upgrade of the release"
         - "A value this chart writes wins over that page and locks its field; LIBREDB_STORED_SETTINGS=false in extraEnv leaves the environment alone in charge"
         - "mcp.enabled=false and config.aiOnUserConnections=false write nothing, so with server storage an administrator can turn either on in Studio; LIBREDB_MCP_ENABLED=false and LIBREDB_AI_ON_USER_CONNECTIONS=false in extraEnv keep them off"
@@ -11656,4 +11770,4 @@ entries:
     urls:
     - https://github.com/libredb/libredb-studio/releases/download/libredb-studio-0.1.0/libredb-studio-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-25T03:06:48.635910399Z"
+generated: "2026-12-27T21:03:40.916543241Z"
