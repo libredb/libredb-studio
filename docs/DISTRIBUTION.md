@@ -446,7 +446,8 @@ A container binds all of its own addresses and is isolated by container networki
 | Docker, Helm | `::` where the container can serve both families, otherwise `0.0.0.0` | Publish or route the port; `HOSTNAME=0.0.0.0` (chart: `config.bindAddress`) pins IPv4 |
 
 The wrappers that take `LIBREDB_BIND` ignore an inherited `HOSTNAME`, which under Docker is the container id; under systemd the unit's `HOSTNAME` still applies.
-A run from a terminal is a direct run also where the desktop session, a systemd unit itself, passes its `INVOCATION_ID` on: the wrappers compare `SYSTEMD_EXEC_PID` with their own process and the one that called them.
+The .deb, .rpm and AUR wrapper takes a run for a unit's when `INVOCATION_ID` is set, except in a terminal whose processes systemd keeps in a scope: there the desktop session handed the variable on.
+A unit of your own that starts it in `tmux` or through `su -P` can look like such a terminal, so set `LIBREDB_BIND` and `LIBREDB_ADMIN_FILE_ACCESS=database` there.
 npx ignores a `HOSTNAME` equal to the machine's own name for the same reason, so a container started with `--hostname` naming itself needs `--host` or `LIBREDB_BIND`.
 
 Any of these takes an IPv6 literal: `::` listens on every IPv6 and, in Node.js, every IPv4 address through one socket, and `::1` is IPv6 loopback.

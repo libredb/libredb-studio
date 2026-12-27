@@ -52,13 +52,14 @@ case "$LIBREDB_STUDIO_HOME" in
 esac
 
 # Whether a systemd unit started this command. INVOCATION_ID alone does not say
-# so: a desktop session is a unit too, and a terminal opened in it can hand the
-# variable on, as Ptyxis does. SYSTEMD_EXEC_PID, which systemd sets since 248,
-# is the process the unit started: this script, or an operator's own script that
-# calls it. An older systemd names no process, and there INVOCATION_ID decides.
-started_by_unit=
-if [ -n "${INVOCATION_ID:-}" ]; then
-  case "${SYSTEMD_EXEC_PID:-$$}" in "$$" | "$PPID") started_by_unit=1 ;; esac
+# so: a desktop session is a unit too, and a terminal in it can hand the variable
+# on, as Ptyxis does. A run there has a controlling terminal, and it is in a
+# scope, the unit of processes that systemd did not start itself. What a service
+# starts stays in the service, however deep, unless a tool moves it: su can open
+# a scope for its session, which without su's -P has no terminal.
+started_by_unit=${INVOCATION_ID:+1}
+if [ -n "$started_by_unit" ] && (: </dev/tty) 2>/dev/null; then
+  case "$(cat /proc/self/cgroup)" in *.scope) started_by_unit= ;; esac
 fi
 
 # Local-first bind (issue #134): a direct run must not leak whatever HOSTNAME

@@ -106,13 +106,13 @@ class LibredbStudio < Formula
       # statement would reach, so the SQL of an administrator may open them.
       # The service block below sets database, the default of the server, and
       # under a systemd unit (on Linux) an unset value stays so; an operator's
-      # value is kept. INVOCATION_ID alone names no unit, since a terminal can
-      # hand on the one of its desktop session, as Ptyxis does:
-      # SYSTEMD_EXEC_PID, which systemd sets since 248, is the process the unit
-      # started, this script or an operator's own script that calls it.
-      started_by_unit=
-      if [ -n "${INVOCATION_ID:-}" ]; then
-        case "${SYSTEMD_EXEC_PID:-$$}" in "$$" | "$PPID") started_by_unit=1 ;; esac
+      # value is kept. INVOCATION_ID alone names no unit, since a terminal of a
+      # desktop session can hand it on, as Ptyxis does: a run there has a
+      # controlling terminal and is in a scope, not in a service
+      # (packaging/linux/libredb-studio says more).
+      started_by_unit=${INVOCATION_ID:+1}
+      if [ -n "$started_by_unit" ] && (: </dev/tty) 2>/dev/null; then
+        case "$(cat /proc/self/cgroup)" in *.scope) started_by_unit= ;; esac
       fi
       if [ -z "$started_by_unit" ] && [ -z "${LIBREDB_ADMIN_FILE_ACCESS:-}" ]; then
         export LIBREDB_ADMIN_FILE_ACCESS=full

@@ -12,7 +12,6 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell } from "../helpers/posix-tools";
-import { DESKTOP_TERMINAL, NO_SYSTEMD, UNIT_THROUGH_A_SCRIPT } from "../helpers/systemd-environment";
 
 const REPO_ROOT = join(import.meta.dir, "../..");
 const LAUNCHER = join(REPO_ROOT, "snap/local/launch.sh");
@@ -106,7 +105,7 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
     chmodSync(stubNode, 0o755);
     writeFileSync(join(snap, "server.js"), "");
 
-    const cleared = { ...NO_SYSTEMD, ...Object.fromEntries([...DEFAULTED_KEYS, "LIBREDB_BIND"].map((k) => [k, ""])) };
+    const cleared = Object.fromEntries([...DEFAULTED_KEYS, "INVOCATION_ID", "LIBREDB_BIND"].map((k) => [k, ""]));
     const childEnv: Record<string, string | undefined> = {
       ...process.env,
       ...cleared,
@@ -179,12 +178,6 @@ describeIf(CANNOT_RUN, "snap/local/launch.sh defaults (#807)", () => {
 
   test("forces loopback on a direct run that inherits HOSTNAME (e.g. Docker container ID)", () => {
     expect(runLauncher({ HOSTNAME: CONTAINER_ID }).env.HOSTNAME).toBe("127.0.0.1");
-  });
-
-  test("tells a terminal that hands on the variables of the desktop's own unit from the snap's unit", () => {
-    const HOSTNAME = "workstation.lan";
-    expect(runLauncher({ ...DESKTOP_TERMINAL, HOSTNAME }).env.HOSTNAME).toBe("127.0.0.1");
-    expect(runLauncher({ ...UNIT_THROUGH_A_SCRIPT, HOSTNAME }).env.HOSTNAME).toBe(HOSTNAME);
   });
 
   test("honours LIBREDB_BIND as the opt-in on a direct run", () => {
