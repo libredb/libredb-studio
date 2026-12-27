@@ -11,34 +11,80 @@ import { readSqlWord } from "@/lib/sql/words";
 /** Spans that sit BETWEEN tokens, as opposed to spans a name can be made of. */
 const TRIVIA_SPANS: ReadonlySet<SqlSpanKind> = new Set(["whitespace", "line-comment", "block-comment"]);
 
-/**
- * The keywords a table name follows, and what may follow the name.
- *
- * `relation` is the FROM/JOIN position, where a name followed by `(` is a
- * table-valued function rather than a table; `target` is the position a write names
- * (`INSERT INTO t (…)`, `UPDATE t SET …`, `DROP TABLE t`), where the very same
- * parenthesis is a column list and dropping the name would lose the one table a write
- * touches. `list` is the comma-separated FROM list, which JOIN has no form of.
- */
-const TABLE_KEYWORDS: ReadonlyMap<string, { readonly list: boolean; readonly parenMeansFunction: boolean }> = new Map([
-  ["FROM", { list: true, parenMeansFunction: true }],
-  ["JOIN", { list: false, parenMeansFunction: true }],
-  ["INTO", { list: false, parenMeansFunction: false }],
-  ["UPDATE", { list: false, parenMeansFunction: false }],
-  ["TABLE", { list: false, parenMeansFunction: false }],
+/** The words that end a FROM clause: each begins another clause or another query, whose commas separate no tables. */
+const ENDS_FROM: ReadonlySet<string> = new Set([
+  "WHERE",
+  "PREWHERE",
+  "GROUP",
+  "HAVING",
+  "ORDER",
+  "BY",
+  "LIMIT",
+  "OFFSET",
+  "FETCH",
+  "FOR",
+  "WINDOW",
+  "QUALIFY",
+  "UNION",
+  "INTERSECT",
+  "EXCEPT",
+  "MINUS",
+  "CONNECT",
+  "START",
+  "SELECT",
+  "VALUES",
+  "SET",
+  "INTO",
+  "UPDATE",
+  "OUTPUT",
+  "RETURNING",
+  "SETTINGS",
+  "FORMAT",
+  "OPTION",
 ]);
 
+/** The keywords a write names its table after. */
+const WRITES: ReadonlySet<string> = new Set(["INTO", "UPDATE", "TABLE"]);
+
+/** Words that stand before a table and are none. */
+const BEFORE_A_TABLE: ReadonlySet<string> = new Set(["ONLY", "LATERAL"]);
+
+/** Names that take the place of a table without being one this database has. */
+const NOT_A_TABLE_NAME: ReadonlySet<string> = new Set(["UNNEST", "DUAL"]);
+
 /**
- * Words that occupy a table position without being a table name.
- *
- * Read as "there is no table here" rather than skipped over, which is the direction
- * that costs a MISS instead of a FALSE ALARM: `FROM ONLY film` reports nothing rather
- * than reporting `ONLY` as a table this database does not have. A wrong unknown-table
- * claim shown to a user about a perfectly good statement is the overstatement this
- * whole design item exists to avoid; a missed name is caught by the same reading the
- * user does.
+ * Words that are no table without quotes even where one is expected: what stood there could not be read, so the
+ * statement has gone on. Any other word of `ENDS_FROM` is a name there, as in `FROM settings s, format f`.
  */
-const NOT_A_TABLE_NAME: ReadonlySet<string> = new Set(["ONLY", "LATERAL", "UNNEST", "VALUES", "SELECT", "DUAL"]);
+const NEVER_A_NAME: ReadonlySet<string> = new Set([
+  "SELECT",
+  "VALUES",
+  "WITH",
+  "FROM",
+  "WHERE",
+  "GROUP",
+  "HAVING",
+  "ORDER",
+  "UNION",
+  "SET",
+  "ON",
+  "JOIN",
+  "INNER",
+  "LEFT",
+  "RIGHT",
+  "FULL",
+  "CROSS",
+  "NATURAL",
+]);
+
+/** Words that begin a query in parentheses, where a name could stand too. */
+const BEGINS_A_QUERY: ReadonlySet<string> = new Set(["TABLE", "PIVOT", "UNPIVOT", "DESCRIBE", "SHOW", "SUMMARIZE"]);
+
+/** An operator, which stands behind a value and never behind a table. */
+const OPERATOR = /[=<>!+\-*/%|&^~:]/;
+
+/** `NTH_VALUE(x, 2) FROM FIRST OVER (…)`: the end of the window to count from. */
+const FROM_AN_END = /\s+(?:FIRST|LAST)\s+(?:RESPECT|IGNORE|OVER)\b/iy;
 
 /** The functions of the SQL standard that take a FROM between their arguments, as in `EXTRACT(YEAR FROM o.placed_at)`. */
 const TAKES_FROM: ReadonlySet<string> = new Set(["EXTRACT", "TRIM", "SUBSTRING", "OVERLAY"]);
@@ -74,97 +120,71 @@ function readNamePart(sql: string, index: number): { readonly text: string; read
 }
 
 /**
- * A possibly qualified name at `index`, or `null` when one does not start there.
+ * A possibly qualified name at `index` in its parts, or `null` when one does not start there.
  *
  * A trailing dot with nothing readable after it yields what was read so far rather
  * than nothing: `film.` is a malformed statement, and losing `film` from the reading
- * would report the whole statement as naming no table at all.
+ * would report the whole statement as naming no table at all. A part left out between
+ * two dots is an empty one, as in `sales..invoice`.
  */
-function readQualifiedName(sql: string, index: number): { readonly text: string; readonly end: number } | null {
-  const parts: string[] = [];
-  let i: number | null = index;
-  let end = index;
-
-  while (i !== null) {
-    const part = readNamePart(sql, i);
-    if (part === null) {
-      i = null;
-      continue;
-    }
-    parts.push(part.text);
-    end = part.end;
-    const dot = skipTrivia(sql, part.end);
-    i = sql[dot] === "." ? skipTrivia(sql, dot + 1) : null;
-  }
-
-  return parts.length === 0 ? null : { text: parts.join("."), end };
-}
-
-/**
- * Whether a comma introduces another table after the one just read.
- *
- * A lookahead and not a cursor move: everything it steps over, an `AS`, an alias,
- * is stepped over again by the caller's own walk, so a `JOIN` mistaken for an alias
- * here costs nothing. It only ever answers "is the next thing a comma".
- */
-function nextInList(sql: string, after: number): number | null {
-  let i = skipTrivia(sql, after);
-  const alias = readSqlWord(sql, i);
-  if (alias !== null) {
-    i = skipTrivia(sql, alias.end);
-    // `t AS x, u`: the alias is one word further on than in `t x, u`.
-    if (alias.text === "AS") {
-      // Read with the NAME reader and not the word one (#396 review): an alias may be
-      // quoted, `readSqlWord` sees nothing at the quote, and the cursor stopped short
-      // of the comma, so `FROM film AS "f", payments` ended the list at `film` and an
-      // invented `payments` escaped the unknown-table finding entirely.
-      const named = readNamePart(sql, i);
-      if (named !== null) i = skipTrivia(sql, named.end);
-    }
-  } else {
-    // A bare quoted alias, `t "x", u`: not a word either, and the same walk-off.
-    const quoted = readNamePart(sql, i);
-    if (quoted !== null) i = skipTrivia(sql, quoted.end);
-  }
-  return sql[i] === "," ? i + 1 : null;
-}
-
-/**
- * Reads the table names in one keyword's position, and returns where the last name
- * ended so the caller's walk resumes inside the statement rather than past it.
- */
-function readTablePosition(
+function readQualifiedName(
   sql: string,
-  after: number,
-  rule: { readonly list: boolean; readonly parenMeansFunction: boolean },
-  into: string[],
-): number {
-  let i: number | null = skipTrivia(sql, after);
-  let cursor = i;
+  index: number,
+): { readonly parts: readonly string[]; readonly end: number } | null {
+  const first = readNamePart(sql, index);
+  if (first === null) return null;
+  const parts = [first.text];
+  let end = first.end;
 
-  while (i !== null) {
-    const name = readQualifiedName(sql, i);
-    if (name === null) {
-      i = null;
-      continue;
+  while (true) {
+    let next = skipTrivia(sql, end);
+    const leftOut: string[] = [];
+    if (sql[next] !== ".") return { parts, end };
+    next = skipTrivia(sql, next + 1);
+    while (sql[next] === ".") {
+      leftOut.push("");
+      next = skipTrivia(sql, next + 1);
     }
-    cursor = name.end;
-    if (NOT_A_TABLE_NAME.has(name.text.toUpperCase())) {
-      i = null;
-      continue;
-    }
-    // `generate_series(1, 10)` in a FROM position is a function call, and there is no
-    // such table to be missing from an inventory.
-    if (!(rule.parenMeansFunction && sql[skipTrivia(sql, name.end)] === "(")) into.push(name.text);
-    const next = rule.list ? nextInList(sql, name.end) : null;
-    i = next === null ? null : skipTrivia(sql, next);
+    const part = readNamePart(sql, next);
+    if (part === null) return { parts, end };
+    parts.push(...leftOut, part.text);
+    end = part.end;
   }
+}
 
-  return cursor;
+/** A number with the dot that may end it, so that the word behind `1. FROM` is no part of a name. */
+const NUMBER = /\d+\.?/y;
+
+/** What the walk knows at one depth of parentheses. */
+interface Level {
+  /** Whether a FROM clause is open here, so that a comma expects a table again. */
+  inFrom: boolean;
+  /**
+   * The table expected next: of a FROM clause (`relation`), of parentheses that stand in its place and may hold a query
+   * instead (`relation-or-query`), or of a write (`target`), whose name keeps the column list behind it.
+   */
+  expects: "relation" | "relation-or-query" | "target" | null;
+  /** Whether the parentheses hold the arguments of one of the functions of `TAKES_FROM`. */
+  readonly takesFrom: boolean;
+  /** The last name read here, for the `name AS (` shape. */
+  name?: string;
+}
+
+/** Whether the name that ends at `end`, read where a table is expected, is one. */
+function isTable(sql: string, name: { readonly parts: readonly string[]; readonly end: number }, isTarget: boolean) {
+  if (name.parts.length === 1 && NOT_A_TABLE_NAME.has(name.parts[0].toUpperCase())) return false;
+  // A bracket right at the name is a subscript; one after a space quotes an alias.
+  if (sql[name.end] === "[") return false;
+  const next = skipTrivia(sql, name.end);
+  // `generate_series(1, 10)` in a FROM position is a function call, and there is no
+  // such table to be missing from an inventory.
+  if (sql[next] === "(") return isTarget;
+  // `|>` hands the table to the next step of the query.
+  return !OPERATOR.test(sql.charAt(next)) || sql.startsWith("|>", next);
 }
 
 /**
- * The tables a statement names, in the order it names them, as it wrote them.
+ * The tables a statement names, each in its parts, in the order it names them, as it wrote them.
  *
  * Reads the statement's own CODE through the shared span and word readers rather than
  * matching text, for the reason `libredb-studio-plugins/sdk/src/sql/words.ts` records four defects of: a
@@ -178,77 +198,148 @@ function readTablePosition(
  * followed by `AS (` at that same depth, which is what keeps `WITH recent (id) AS
  * (…)` from recording its column list instead of its name.
  *
- * This is a READER, not a parser, and the honest limit is stated where it is spent:
- * it recognises the shapes the plan contract asks for. A name it did not recognise is
- * not evidence that the statement named no table, which is exactly why the caller
- * reports "tables named that the inventory does not hold" rather than "the statement
- * is valid".
+ * This is a READER, not a parser: where it cannot tell, it misses a name rather than
+ * reporting a table that is not there. So a name it did not recognise is not evidence
+ * that the statement named no table, which is exactly why the caller reports "tables
+ * named that the inventory does not hold" rather than "the statement is valid".
+ * Among the misses are the table after `USING` in `MERGE INTO a USING b` and `DELETE
+ * FROM a USING b`, and the second table of `UPDATE a, b SET` and `DROP TABLE a, b`,
+ * because the word before each means other things too.
  */
-export function readStatementTables(sql: string): readonly string[] {
-  const referenced: string[] = [];
+export function readStatementNames(sql: string): readonly (readonly string[])[] {
+  const referenced: (readonly string[])[] = [];
   const defined = new Set<string>();
-  /** The last name read at each parenthesis depth, for the `name AS (` shape. */
-  const pending: (string | undefined)[] = [];
-  /** Whether the parentheses open at each depth hold the arguments of one of the functions of `TAKES_FROM`. */
-  const takesFrom: boolean[] = [];
-  /** The last word read, and the text of the one before it. */
-  let last = { text: "", end: 0 };
+  const levels: Level[] = [{ inFrom: false, expects: null, takesFrom: false }];
+  /** The word directly before the one being read, and the one before that; empty where something else stands between. */
+  let last = "";
   let beforeLast = "";
-  let depth = 0;
   let i = 0;
 
   while (i < sql.length) {
     const span = readSqlSpan(sql, i, DEFAULT_SQL_GRAMMAR);
-    if (span !== null) {
-      if (span.kind === "quoted-identifier") pending[depth] = sql.slice(i + 1, Math.max(i + 1, span.end - 1));
+    if (span !== null && TRIVIA_SPANS.has(span.kind)) {
       i = span.end;
       continue;
     }
 
-    if (sql[i] === "(") {
-      depth += 1;
-      takesFrom[depth] = TAKES_FROM.has(last.text) && skipTrivia(sql, last.end) === i;
-      last = { text: "", end: i };
-      i += 1;
+    const level = levels[levels.length - 1];
+    const word = span === null ? readSqlWord(sql, i) : null;
+    const { expects } = level;
+
+    if (expects !== null && word !== null && BEFORE_A_TABLE.has(word.text)) {
+      i = word.end;
       continue;
     }
-    if (sql[i] === ")") {
-      depth = Math.max(0, depth - 1);
-      i += 1;
-      continue;
+    // Whatever stands where a table is expected takes its place, a name or not.
+    level.expects = null;
+
+    if (expects !== null) {
+      const beginsAQuery =
+        expects === "relation-or-query" &&
+        word !== null &&
+        BEGINS_A_QUERY.has(word.text) &&
+        readSqlWord(sql, skipTrivia(sql, word.end)) !== null;
+      if (beginsAQuery || (word !== null && NEVER_A_NAME.has(word.text))) {
+        if (expects === "relation-or-query") level.inFrom = false;
+      } else {
+        const name = readQualifiedName(sql, i);
+        if (name !== null) {
+          if (isTable(sql, name, expects === "target")) referenced.push(name.parts);
+          last = "";
+          i = name.end;
+          continue;
+        }
+      }
     }
 
-    const word = readSqlWord(sql, i);
     if (word === null) {
-      i += 1;
+      const quoted = readNamePart(sql, i);
+      if (quoted !== null) level.name = quoted.text;
+      if (sql[i] === "(") {
+        const inTheirPlace = expects === "relation" || expects === "relation-or-query";
+        levels.push({
+          inFrom: inTheirPlace,
+          expects: inTheirPlace ? "relation-or-query" : null,
+          takesFrom: TAKES_FROM.has(last),
+        });
+      } else if (sql[i] === ")") {
+        if (levels.length > 1) levels.pop();
+      } else if (sql[i] === ",") {
+        if (level.inFrom) level.expects = "relation";
+      } else if (sql[i] === ";" || sql.startsWith("|>", i)) {
+        level.inFrom = false;
+      }
+      last = "";
+      if (sql[i] === ".") {
+        // The word after a dot is a part of a name, whatever it means elsewhere, and a qualified name defines nothing.
+        level.name = undefined;
+        i = readNamePart(sql, skipTrivia(sql, i + 1))?.end ?? i + 1;
+        continue;
+      }
+      NUMBER.lastIndex = i;
+      i = NUMBER.test(sql) ? NUMBER.lastIndex : (span?.end ?? i + 1);
       continue;
     }
 
-    // What follows is a value: an argument of such a function, or what `IS [NOT] DISTINCT FROM` compares with.
-    const isBeforeAValue =
-      word.text === "FROM" &&
-      (takesFrom[depth] || (last.text === "DISTINCT" && (beforeLast === "IS" || beforeLast === "NOT")));
-    beforeLast = last.text;
-    last = word;
-    const rule = isBeforeAValue ? undefined : TABLE_KEYWORDS.get(word.text);
-    if (rule !== undefined) {
-      i = readTablePosition(sql, word.end, rule, referenced);
-      continue;
-    }
-
-    const name = pending[depth];
-    if (word.text === "AS" && name !== undefined && sql[skipTrivia(sql, word.end)] === "(") {
-      defined.add(name.toLowerCase());
-    }
-    pending[depth] = sql.slice(i, word.end);
+    const before = last;
+    const beforeThat = beforeLast;
+    beforeLast = last;
+    last = word.text;
+    const start = i;
     i = word.end;
+
+    if (word.text === "FROM") {
+      // What follows may be no table: an argument of such a function, what `IS [NOT] DISTINCT FROM` compares with, or
+      // the end of a window.
+      FROM_AN_END.lastIndex = word.end;
+      const isNoClause =
+        level.takesFrom ||
+        (before === "DISTINCT" && (beforeThat === "IS" || beforeThat === "NOT")) ||
+        FROM_AN_END.test(sql);
+      if (!isNoClause) {
+        level.inFrom = true;
+        level.expects = "relation";
+      }
+      continue;
+    }
+    // `ARRAY JOIN` and `LATERAL VIEW` name columns, and `FOR JOIN` says what a hint is for.
+    if ((word.text === "JOIN" && before === "ARRAY") || (word.text === "VIEW" && before === "LATERAL")) {
+      level.inFrom = false;
+      continue;
+    }
+    if (
+      (word.text === "JOIN" && before !== "FOR") ||
+      // Before the FROM clause it is an option of the query.
+      (word.text === "STRAIGHT_JOIN" && level.inFrom) ||
+      (word.text === "APPLY" && (before === "CROSS" || before === "OUTER"))
+    ) {
+      level.inFrom = true;
+      level.expects = "relation";
+      continue;
+    }
+    // Directly before a comma such a word is an alias or a column.
+    if (ENDS_FROM.has(word.text) && sql[skipTrivia(sql, word.end)] !== ",") level.inFrom = false;
+    if (WRITES.has(word.text)) {
+      level.expects = "target";
+      continue;
+    }
+
+    if (word.text === "AS" && level.name !== undefined && sql[skipTrivia(sql, word.end)] === "(") {
+      defined.add(level.name.toLowerCase());
+    }
+    level.name = sql.slice(start, word.end);
   }
 
   const seen = new Set<string>();
-  return referenced.filter((name) => {
-    const key = name.toLowerCase();
-    if (seen.has(key) || defined.has(key)) return false;
+  return referenced.filter((parts) => {
+    const key = JSON.stringify(parts).toLowerCase();
+    if (seen.has(key) || (parts.length === 1 && defined.has(parts[0].toLowerCase()))) return false;
     seen.add(key);
     return true;
   });
+}
+
+/** The names of `readStatementNames`, each as one text: its parts joined with a dot. */
+export function readStatementTables(sql: string): readonly string[] {
+  return readStatementNames(sql).map((parts) => parts.join("."));
 }

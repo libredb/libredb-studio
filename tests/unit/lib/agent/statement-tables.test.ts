@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readStatementTables } from "@/lib/agent/statement-tables";
+import { readStatementNames, readStatementTables } from "@/lib/agent/statement-tables";
 
 describe("the tables a statement names are read from its own code", () => {
   test("a join names both of its tables", () => {
@@ -232,6 +232,7 @@ describe("every table of a FROM clause is read", () => {
         "SELECT * FROM (WITH one AS (SELECT 1), two AS (SELECT 2 FROM hr.a) SELECT * FROM two) s, hr.b",
         ["hr.a", "hr.b"],
       ],
+      ["SELECT 1. FROM hr.a", ["hr.a"]],
       ["SELECT 1 FROM hr.a; SELECT x, y FROM hr.b", ["hr.a", "hr.b"]],
     ]);
   });
@@ -245,6 +246,43 @@ describe("every table of a FROM clause is read", () => {
       ["SELECT * FROM orders format, users", ["orders", "users"]],
       ['SELECT * FROM "join", [select], `where`', ["join", "select", "where"]],
     ]);
+  });
+});
+
+describe("a name is read in its parts", () => {
+  test("each part is what the statement wrote, without its quotes", () => {
+    const cases: readonly (readonly [name: string, parts: readonly string[]])[] = [
+      ["film", ["film"]],
+      ["hr.Employee", ["hr", "Employee"]],
+      ["shop.hr.employee", ["shop", "hr", "employee"]],
+      ["linked.shop.hr.employee", ["linked", "shop", "hr", "employee"]],
+      ['"my.schema"."t"', ["my.schema", "t"]],
+      ["`my schema`.`t`", ["my schema", "t"]],
+      ["[my.schema].[t]", ["my.schema", "t"]],
+      ['"a""b"."c""d"', ['a"b', 'c"d']],
+      ["hr /* the schema */ . -- and its table\n employee", ["hr", "employee"]],
+      ["Sales..invoice", ["Sales", "", "invoice"]],
+      ["linked...invoice", ["linked", "", "", "invoice"]],
+      ["film.", ["film"]],
+      ["film..", ["film"]],
+      ["hr.order", ["hr", "order"]],
+    ];
+    expect(cases.map(([name]) => [name, readStatementNames(`SELECT * FROM ${name}`)])).toEqual(
+      cases.map(([name, parts]) => [name, [parts]]),
+    );
+  });
+
+  test("readStatementTables answers the same names with their parts joined", () => {
+    const sql = 'SELECT * FROM Sales..invoice, "my.schema"."t"';
+    expect(readStatementNames(sql)).toEqual([
+      ["Sales", "", "invoice"],
+      ["my.schema", "t"],
+    ]);
+    expect(readStatementTables(sql)).toEqual(["Sales..invoice", "my.schema.t"]);
+  });
+
+  test("a name is answered once, whatever its case, and a dot inside a part makes another name", () => {
+    expect(readStatementNames('SELECT * FROM hr.Film, HR.film, "hr.film"')).toEqual([["hr", "Film"], ["hr.film"]]);
   });
 });
 
@@ -330,6 +368,7 @@ describe("a name that is no table is not read as one", () => {
       ["WITH recent AS (SELECT 1 FROM hr.a) SELECT * FROM hr.recent, recent", ["hr.a", "hr.recent"]],
       ['WITH "a""b" AS (SELECT 1) SELECT * FROM "a""b", film', ["film"]],
       ['WITH recent AS (SELECT 1) SELECT * FROM "hr.recent"', ["hr.recent"]],
+      ["CREATE VIEW film.newest AS (SELECT 1 FROM film, newest)", ["film", "newest"]],
     ]);
   });
 });
