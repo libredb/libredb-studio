@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   type AgentHistoryEntry,
+  type AgentHistoryLine,
   type AgentHistoryOpening,
+  conversationDatabase,
   decodeHistoryCursor,
   encodeHistoryCursor,
   foldHistoryEntries,
@@ -72,6 +74,12 @@ describe("parseHistoryEntry", () => {
     expect(parseHistoryEntry(JSON.stringify(source))).toEqual(source);
   });
 
+  test("reads the database of a connection that reaches a whole server, and none where the line names none", () => {
+    const source = entry({ catalog: "sales" });
+    expect(parseHistoryEntry(JSON.stringify(source))).toEqual(source);
+    expect(parseHistoryEntry(JSON.stringify(entry()))).not.toHaveProperty("catalog");
+  });
+
   test("returns null for a line that is not JSON", () => {
     expect(parseHistoryEntry("not json")).toBeNull();
   });
@@ -95,6 +103,8 @@ describe("parseHistoryEntry", () => {
     ["createdAtMs", { createdAtMs: "1" }],
     ["atMs", { atMs: null }],
     ["threadId", { threadId: 7 }],
+    ["catalog", { catalog: 7 }],
+    ["catalog", { catalog: null }],
   ])("returns null when %s is off-shape", (_field, overrides) => {
     expect(parseHistoryEntry(JSON.stringify(entry(overrides as Partial<AgentHistoryEntry>)))).toBeNull();
   });
@@ -139,6 +149,27 @@ describe("foldHistoryEntries", () => {
     const entries = [1, 2, 3].map((n) => entry({ runId: `arun_${n}`, threadId: `t_${n}`, atMs: n }));
 
     expect(foldHistoryEntries(entries, 2).map((c) => c.threadId)).toEqual(["t_3", "t_2"]);
+  });
+});
+
+describe("the database of a conversation", () => {
+  const databaseOf = (...lines: readonly AgentHistoryLine[]) => {
+    const [conversation] = foldHistoryEntries(lines);
+    return conversation === undefined ? null : conversationDatabase(conversation);
+  };
+
+  test("is the connection and the database its lines name", () => {
+    expect(databaseOf(entry({ catalog: "sales" }))).toEqual({ connectionId: "seed:sales", catalog: "sales" });
+    expect(databaseOf(entry())).toEqual({ connectionId: "seed:sales" });
+  });
+
+  test("is the one any of its lines names, where an earlier Studio wrote some without it", () => {
+    const follow = entry({ runId: "arun_2", atMs: 2_000, catalog: "sales" });
+    expect(databaseOf(entry(), follow)?.catalog).toBe("sales");
+    const { status: _status, answered: _answered, createdAtMs: _createdAtMs, ...line } = entry({ catalog: "sales" });
+    const opening: AgentHistoryOpening = { ...line, kind: "history-opened" };
+    expect(databaseOf(opening, entry())?.catalog).toBe("sales");
+    expect(databaseOf(entry(), opening)?.catalog).toBeUndefined();
   });
 });
 

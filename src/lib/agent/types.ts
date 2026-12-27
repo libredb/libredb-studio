@@ -2342,6 +2342,8 @@ export interface AgentConversationStep {
   readonly answered: boolean | null;
   /** The connection the step was opened on; single-connection by thread induction. */
   readonly connectionId: string;
+  /** Its database where the connection reaches a whole server, absent on a step an earlier Studio recorded. */
+  readonly catalog?: string;
   readonly createdAtMs: number;
   /** When the step finished, not when it was opened. */
   readonly updatedAtMs: number;

@@ -64,6 +64,7 @@ import { randomUUID } from "node:crypto";
 import { AGENT_ANSWER_TEXT_STREAM_PREFIX, type AgentTextStreamLine, isAnswerText } from "./answer-text";
 import type { AgentAttachment } from "./attachments";
 import type { AgentColumnValuesRequest } from "./column-values-request";
+import { AGENT_HISTORY_MAX_CONVERSATIONS } from "./execution-policy";
 import { getAgentRuntimeConfig } from "./config";
 import { AGENT_RUN_ID_PATTERN } from "./run-id";
 import {
@@ -72,9 +73,11 @@ import {
   type AgentHistoryLine,
   type AgentHistoryOpening,
   type AgentHistoryPage,
+  type AgentHistoryQuery,
   type AgentIndexedConversation,
   foldHistoryEntries,
   historyStreamName,
+  isListedBy,
   paginateHistory,
   parseHistoryEntry,
 } from "./history";
@@ -716,6 +719,7 @@ export class AgentRunStore {
       workflowType: entry.workflowType,
       mode: input.mode,
       connectionId: input.connectionId,
+      ...(input.catalog === undefined ? {} : { catalog: input.catalog }),
     });
     await this.append(runId, entry);
     return foldLedger(runId, [entry]).record;
@@ -951,12 +955,17 @@ export class AgentRunStore {
     return paginateHistory(foldHistoryEntries(entries), options ?? {});
   }
 
-  /** The conversations of this actor, those being answered included, newest first (#3890). */
+  /**
+   * The conversations of this actor, those being answered included, newest first (#3890). The retention cap applies to
+   * those asked for, so newer conversations about another database never crowd out the ones about this.
+   */
   async listIndexedConversations(
     sessionId: string,
-    options: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
+    { of, ...page }: AgentHistoryQuery,
   ): Promise<AgentHistoryPage<AgentIndexedConversation>> {
-    return paginateHistory(foldHistoryEntries(await this.readHistory(sessionId)), options);
+    const all = foldHistoryEntries(await this.readHistory(sessionId), Number.POSITIVE_INFINITY);
+    const wanted = of === undefined ? all : all.filter(isListedBy(of));
+    return paginateHistory(wanted.slice(0, AGENT_HISTORY_MAX_CONVERSATIONS), page);
   }
 
   /**
