@@ -12,7 +12,7 @@ import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import { waitedSeconds } from "@/lib/db/errors";
 import { type ModelWindow, windowSentence } from "@/lib/agent/context/window/model-window";
 import { isHeldInPart, leavesNamesOut, leftOutCounts } from "@/lib/agent/inventory-objects";
-import type { AgentInventoryLeftOut, AgentLeftOutCount, AgentLeftOutKind, AgentPermission } from "@/lib/agent/types";
+import type { AgentLeftOutCount, AgentLeftOutKind, AgentPermission } from "@/lib/agent/types";
 import { PERMISSIONS } from "./permission-labels";
 import { isFailedQuery } from "./turn-steps";
 import type {

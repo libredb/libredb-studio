@@ -191,7 +191,6 @@ import { addressableObjects, holdsEveryName } from "./inventory-objects";
 import { coveredNames, coveredTable, outsideChosen, outsideSentence, uncoveredSentence } from "./statement-containers";
 import { readStatementNames } from "./statement-tables";
 import { AgentSchemaReadTimeout, type PartFailure, unlistedReason, walkObjectInventory } from "./inventory-walk";
-import type { AgentChosenContainers, AgentInventory } from "./types";
 import { composeCatalogRead, composeEstimatingExplain, composeStatisticsAvailabilityProbe } from "./composed-sql";
 import {
   type AgentCatalogKind,
@@ -255,8 +254,10 @@ import {
 import type {
   AgentArtifactReference,
   AgentChartSpec,
+  AgentChosenContainers,
   AgentContextSnapshot,
   AgentEvidenceReference,
+  AgentInventory,
   AgentPlanSide,
   AgentReadingDenyCode,
   AgentReportClaim,

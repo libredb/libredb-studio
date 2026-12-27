@@ -534,7 +534,9 @@ interface PlanningEngine {
  */
 function heldIdentity({ connection, chosen }: AgentToolContext): string {
   const identity = connectionIdentity(connection, servedEngineRecord(connection.type).connection.agentIdentityFields);
-  return chosen === undefined ? identity : `${identity} ${JSON.stringify(chosen.containers.map(pathKey).toSorted())}`;
+  if (chosen === undefined) return identity;
+  const names = chosen.containers.map(pathKey).toSorted((one, other) => (one < other ? -1 : 1));
+  return `${identity} ${JSON.stringify(names)}`;
 }
 
 /** The engine facts a run's prose needs, taken from what its engine declared (`AgentToolContext.capabilities`). */
