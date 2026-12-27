@@ -111,12 +111,12 @@ export interface ConnectionFormSpec {
    */
   fieldPlaceholders?: Partial<Record<DialogField, string>>;
   /**
-   * The checks the connection dialog runs on a field before Test Connection and Save send anything, each refusal a
+   * The checks the connection dialog runs on a field before Test Connection, Save and List send anything, each refusal a
    * sentence that names the field and never repeats its value. Read through `connectionFieldRefusal` in
-   * ./connection-field-rules, the one module that evaluates them, in the dialog and again on the test-connection path
-   * Test Connection and Save post to, before a tunnel opens or a provider is built. The provider runs the same checks
-   * again at connect, because a seed opened in the editor or an API call never passes either; so each rule takes every
-   * value the provider takes.
+   * ./connection-field-rules, the one module that evaluates them, in the dialog and again in the one-shot run
+   * each of them posts to (`withOneShotSession` in src/lib/api/one-shot-session.ts), before a tunnel opens or a
+   * provider is built. The provider runs the same checks again at connect, because a seed opened in the editor or an
+   * API call never passes either; so each rule takes every value the provider takes.
    */
   fieldRules?: Partial<Record<DialogField, ConnectionFieldRule>>;
   /**
@@ -208,7 +208,7 @@ export type FieldRuleSpec = Pick<
   "connectionFields" | "fieldRules" | "fieldShownWhen" | "fieldDefaults" | "fieldClasses"
 >;
 
-/** A check the connection dialog runs on one field before Test Connection and Save (`fieldRules`). */
+/** A check the connection dialog runs on one field before Test Connection, Save and List (`fieldRules`). */
 export interface ConnectionFieldRule {
   /**
    * The refusal of a blank field; absent, a blank field passes. A field is blank when it holds no value, being absent
@@ -445,10 +445,10 @@ function composedForm(id: string, { entry, fields, offersUri, drawn }: FormMembe
 
 /**
  * What a served engine's form is composed from: its id, the connection facts of its client facts (`ClientFactsEntry`
- * in ./engine-catalog/projection) and the class Studio grants each field it declares for itself, as an engine of the
- * page's engine catalog (`ClientEngine` in src/lib/catalog/client-catalog.ts) holds them for every served engine.
- * Stated here rather than imported from the catalog module, whose type graph reaches
- * the server catalog.
+ * in ./engine-catalog/projection), the class Studio grants each field it declares for itself and the server level it
+ * grants, null where it grants none, as an engine of the page's engine catalog (`ClientEngine` in
+ * src/lib/catalog/client-catalog.ts) holds them for every served engine. Stated here rather than imported from the
+ * catalog module, whose type graph reaches the server catalog.
  */
 interface FormSource {
   readonly id: string;
@@ -514,7 +514,7 @@ export function connectionFormOf(engine: FormSource): ConnectionFormSpec {
 /**
  * The field rules of engine `id`, an admitted provider package's engine, composed from `entry`, its composed
  * connection form (`composeFormEntry`), `fields`, its declared connection fields, and `classes`, the class Studio grants each field it
- * declares for itself, for the server's open and test-connection checks: each rule's pattern compiled once,
+ * declares for itself, for the server's open check and its one-shot runs: each rule's pattern compiled once,
  * `fieldShownWhen` and `fieldDefaults` from its dialog's conditions and absent values, and `fieldClasses` from
  * `classes`, only where it declares a field of its own, so a declared secret is blank as a core secret is. `connectionFields` is the declared fields a rule names, in declared order, which is the order the rules are
  * checked in; a field no rule names is never checked, so it is not listed. The dialog's form reads the same rules
