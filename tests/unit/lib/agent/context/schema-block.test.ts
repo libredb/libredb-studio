@@ -341,6 +341,24 @@ describe("a question no name matches", () => {
     expect(block.described.filter(({ name }) => !name.startsWith("erp."))).toEqual([]);
   });
 
+  test("is not said either where a column elsewhere holds the name of the container", () => {
+    const items = Array.from({ length: 900 }, (_, at) => `item_${at + 100}; id int`);
+    const schema = snapshotOf([
+      ...placedIn(smallSchema("accounts; id int; erp_id int"), "crm"),
+      ...placedIn(smallSchema(...items), "erp"),
+    ]);
+    const { described, text } = schemaBlock(schema, { text: "What is in erp?" }, options(16_384));
+    expect(sentence(text)).toBeUndefined();
+    expect(described.length).toBeGreaterThan(100);
+    expect(described.filter(({ name }) => !name.startsWith("erp."))).toEqual([]);
+  });
+
+  test("is said where the question holds only the name of a container that every table is in", () => {
+    const tables = Array.from({ length: 450 }, (_, at) => `item_${at + 100}; id int`);
+    const schema = snapshotOf(["crm", "erp"].flatMap((name) => placedIn(smallSchema(...tables), "Sales", name)));
+    expect(sentence(schemaBlock(schema, { text: "Show sales by region" }, options(16_384)).text)).toBeDefined();
+  });
+
   test("is not said where tables of earlier statements come first", () => {
     const block = schemaBlock(GITLAB, { text: "depo" }, options(32_768, { forced: ["shards"] }));
     expect(sentence(block.text)).toBeUndefined();

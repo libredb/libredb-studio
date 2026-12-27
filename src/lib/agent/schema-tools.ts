@@ -37,7 +37,7 @@ export const describeTablesInput = z.strictObject({
 export const SCHEMA_TOOL_DEFINITIONS = Object.freeze({
   search_schema: Object.freeze({
     name: "search_schema",
-    description: `Find tables by words in their names and in the names of their columns. Pass the words the schema would use, in the language of its names, for example ["invoice", "customer"]. The name of a schema or a database counts too, and alone it finds the tables in it. Answers with the names and their columns, the best match first. It reads the schema inventory of this run and sends nothing to the database.`,
+    description: `Find tables by words in their names and in the names of their columns. Pass the words the schema would use, in the language of its names, for example ["invoice", "customer"]. Where the schema inventory has several schemas, the name of one counts too, and alone it finds the tables in it. Answers with the names and their columns, the best match first. It reads the schema inventory of this run and sends nothing to the database.`,
     inputSchema: searchSchemaInput,
   }),
   describe_tables: Object.freeze({

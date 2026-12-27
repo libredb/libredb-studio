@@ -12,6 +12,6 @@ test("the descriptions of the schema tools state no number a model could copy in
 
 test("the model is told that a schema's name finds its tables", () => {
   expect(SCHEMA_TOOL_DEFINITIONS.search_schema.description).toContain(
-    "The name of a schema or a database counts too, and alone it finds the tables in it.",
+    "Where the schema inventory has several schemas, the name of one counts too, and alone it finds the tables in it.",
   );
 });

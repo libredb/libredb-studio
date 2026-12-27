@@ -138,6 +138,29 @@ describe("search_schema", () => {
       for (const line of lines) expect(line).toStartWith("erp.");
     });
 
+    test("alone lists its tables also where a column elsewhere holds the word, and that one after them", () => {
+      const holding = snapshotOf([...schema.objects, ...placedIn(smallSchema("accounts; erp_id int"), "crm")]);
+      expect(search(["erp"], undefined, undefined, holding)[0]).toStartWith("32 tables matched, 20 shown");
+      const few = snapshotOf([
+        ...placedIn(smallSchema("accounts; erp_id int", "leads; id int"), "crm"),
+        ...placedIn(smallSchema("items; id int", "parts; id int"), "erp"),
+      ]);
+      expect(search(["erp"], undefined, undefined, few).slice(1)).toEqual([
+        "erp.items(id)",
+        "erp.parts(id)",
+        "crm.accounts(erp_id)",
+      ]);
+    });
+
+    test("is no match where every table shares it", () => {
+      const shared = snapshotOf(
+        ["crm", "erp"].flatMap((name) => placedIn(smallSchema("invoices; id int"), "Sales", name)),
+      );
+      expect(search(["sales", "region"], undefined, undefined, shared)[0]).toBe(
+        "No table name and no column name matches these words. This database holds 2 tables.",
+      );
+    });
+
     test("beside another word lists what that word matches, its own table first", () => {
       expect(search(["erp", "invoice"], undefined, undefined, schema)).toEqual([
         "2 tables matched, 2 shown, the best match first, with the names of the columns:",
