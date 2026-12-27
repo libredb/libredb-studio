@@ -19,7 +19,7 @@
         "@libredb/provider-influxdb": "0.1.10",
         "@libredb/provider-kafka": "0.1.10",
         "@libredb/provider-kubernetes": "0.2.4",
-        "@libredb/provider-libredb": "0.1.10",
+        "@libredb/provider-libredb": "0.2.0",
         "@libredb/provider-libsql": "0.2.4",
         "@libredb/provider-milvus": "0.1.10",
         "@libredb/provider-modbus": "0.1.10",
@@ -96,7 +96,7 @@
 
     "@libredb/provider-kubernetes": ["@libredb/provider-kubernetes@0.2.4", "", {}, "sha512-QVF04SG8//M6QjtrtMlQxeHuI/SK5asch5Sz0G0aMbM8M2A7sqKLhZtzGlXg44Pw4TsIa4jxbNCRBnamOQHuDw=="],
 
-    "@libredb/provider-libredb": ["@libredb/provider-libredb@0.1.10", "", {}, "sha512-md6eL9M7BCslv5uwyjVgm6cFatwasKywoH3OmwZ1gJZRwikXJUp2HGW+WRKEcac8Fp2xiLbCtQWz62jLjPbHLA=="],
+    "@libredb/provider-libredb": ["@libredb/provider-libredb@0.2.0", "", {}, "sha512-poDS1gGH8VjuC4bmd5cHgiO+ZRgMuxbeWeLNicYXKJkfuTn8BEtWlpbBIPLMbz9YgF3745JZV+fkC8y6PaoZhw=="],
 
     "@libredb/provider-libsql": ["@libredb/provider-libsql@0.2.4", "", {}, "sha512-PYKxZata2eOEsgwDSYbQ3hvuaw8V5XmQVjbb3P7pRFJmV3Z6f9QkD/rfDqDUnPACqQz/CoEpew7vs7aaP4dgJw=="],
 
