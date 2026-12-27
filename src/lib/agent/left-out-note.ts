@@ -14,8 +14,9 @@ const formatCount = (count: number): string => count.toLocaleString("en-US");
 const counted = ({ count, label, labelPlural, atLeast }: AgentLeftOutKind & { readonly count: number }): string =>
   `${atLeast === true ? "at least " : ""}${formatCount(count)} ${count === 1 ? label : labelPlural}`;
 
-const more = ({ count, label, labelPlural }: AgentLeftOutCount): string =>
-  `${formatCount(count)} more ${count === 1 ? label : labelPlural}`;
+/** "3 more Schemas", or "3 Schemas" where nothing was named that they could be more than. */
+const others = ({ count, label, labelPlural }: AgentLeftOutCount, isMore: boolean): string =>
+  `${formatCount(count)} ${isMore ? "more " : ""}${count === 1 ? label : labelPlural}`;
 
 const hasCount = (kind: AgentLeftOutKind): kind is AgentLeftOutKind & { readonly count: number } =>
   kind.count !== undefined;
@@ -64,17 +65,20 @@ export function leftOutNote(leftOut: AgentInventoryLeftOut, named: number, noun:
   // Where the time did not end, the walk stopped at the names it has room for, and what it did not reach is one number
   // with the containers that have no name here.
   const isEnded = endedAfterMs !== undefined;
-  const others = leftOutCounts(isEnded ? { ...leftOut, notReached: [] } : leftOut, told.length);
-  missing.push(...others.whole.map(more));
-  if (isEnded) missing.push(...notReached.map((at) => `${more(at)}, not reached`));
+  const rest = leftOutCounts(isEnded ? { ...leftOut, notReached: [] } : leftOut, told.length);
+  const isMore = missing.length > 0;
+  missing.push(...rest.whole.map((at) => others(at, isMore)));
+  if (isEnded) missing.push(...notReached.map((at) => `${others(at, isMore)}, not reached`));
   return [
     "This inventory does not hold the whole database.",
     ...ended,
     ...(missing.length === 0 ? [] : [`Not in it: ${missing.join("; ")}.`]),
     ...inPart,
-    ...(others.inPart === undefined
+    ...(rest.inPart === undefined
       ? []
-      : [`${more(others.inPart)} ${others.inPart.count === 1 ? "is" : "are"} in it only in part.`]),
+      : [
+          `${others(rest.inPart, isMore || inPart.length > 0)} ${rest.inPart.count === 1 ? "is" : "are"} in it only in part.`,
+        ]),
     ...columns,
     "Do not read an absence below as an absence in the database.",
   ].join(" ");

@@ -2199,9 +2199,13 @@ function columnsThatExist(message: string, snapshot: AgentInventory | null): Col
       .filter((entry) => entry.columns.some((column) => column.name.toLowerCase() === missing.toLowerCase()))
       .slice(0, 6)
       .map((entry) => nameForPrompt(entry.name));
-    return holders.length === 0
-      ? undefined
-      : { text: `${missing} is in ${holders.join(", ")}, and "${qualifier}" is not one of them.`, answered: true };
+    if (holders.length === 0) return undefined;
+    // A table the inventory does not hold may have the column, where the walk left names out.
+    const isKnown = table !== undefined || holdsEveryName(snapshot);
+    return {
+      text: `${missing} is in ${holders.join(", ")}${isKnown ? `, and "${qualifier}" is not one of them` : ""}.`,
+      answered: true,
+    };
   }
   /*
     And WHERE the column it wanted actually lives, when the inventory has it elsewhere.

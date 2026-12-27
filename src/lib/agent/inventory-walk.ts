@@ -443,7 +443,7 @@ function inventoryObject(
 
 /** How many objects as wide as the described ones have their columns within `room`. */
 function objectsWithin(room: number, details: readonly ObjectDetail[]): number {
-  const columns = details.reduce((sum, detail) => sum + detail.columns.length, 0);
+  const columns = details.reduce((sum, detail) => sum + machineColumns(detail.columns).length, 0);
   return columns === 0 ? Number.POSITIVE_INFINITY : Math.floor((room * details.length) / columns);
 }
 

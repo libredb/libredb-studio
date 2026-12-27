@@ -1696,6 +1696,31 @@ describe("the open database is read first", () => {
     expect(reads.filter((read) => read.startsWith("count"))).toEqual(["count open", "count b", "count a"]);
   });
 
+  test("a schema of another database that is that database's default is not the session's own", async () => {
+    const stubbed = server(
+      { Sales: { dbo: ONE_TABLE }, Accounting: { audit: ONE_TABLE, dbo: { table: { count: 2 } } } },
+      ["Sales", "dbo"],
+    );
+    const { reads } = await walkedSnapshot({
+      ...stubbed,
+      containersUnder: (parent) =>
+        stubbed.containersUnder!(parent).map((container) =>
+          container.name === "dbo" ? { ...container, isSessionDefault: true } : container,
+        ),
+    });
+
+    // The columns of the session's own schema are read before another schema is, and these two smallest first.
+    expect(reads.slice(reads.indexOf("containers Accounting"))).toEqual([
+      "containers Accounting",
+      "count Accounting.dbo",
+      "list Accounting.dbo table",
+      "count Accounting.audit",
+      "list Accounting.audit table",
+      "describeMany Accounting.audit table 1",
+      "describeMany Accounting.dbo table 2",
+    ]);
+  });
+
   test("another database whose listing fails costs the open one nothing", async () => {
     const databases = { Broken: { dbo: ONE_TABLE }, Sales: { erp: { table: { count: 2 }, procedure: { count: 1 } } } };
     const stubbed = server(databases, ["Sales", "erp"]);
@@ -1768,6 +1793,27 @@ describe("the open database is read first", () => {
       labelPlural: "Namespaces",
       read: ["open", "cluster"],
     });
+  });
+
+  test("a container of the scope whose count failed is one the walk read, not one it left out", async () => {
+    const { snapshot } = await walkedSnapshot({
+      kinds: [TABLE_KIND],
+      extra: { agentWalkScope: { mode: "session-default", alsoWalk: [["cluster"]] } },
+      containers: ["cluster", "other", "open"].map((name) => ({
+        path: [name],
+        name,
+        level: 0,
+        ...(name === "open" ? { isSessionDefault: true } : {}),
+      })),
+      counts: ([name]) => {
+        if (name === "cluster") throw providerError("query", { message: "permission denied" });
+        return { table: { count: 1 } };
+      },
+      objects: (container, kind) => [{ path: [...container, "t"], name: "t", kind }],
+    });
+
+    expect(snapshot.unreadParts).toMatchObject([{ read: "count", container: "cluster" }]);
+    expect(snapshot.unreadContainers).toMatchObject({ count: 1, read: ["open", "cluster"] });
   });
 });
 
@@ -1965,6 +2011,35 @@ describe("what one reading holds", () => {
     expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [], columnsOf: 500 });
   });
 
+  test("500 tables, and more of which only 500 fit, are described once", async () => {
+    for (const [count, wide, columnsLeft] of [
+      [500, 1, undefined],
+      [700, 400, 200],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one walk at a time, as a run makes them.
+      const { snapshot, reads } = await walkedSnapshot(
+        server({ Sales: { erp: tables(count, wide) } }, ["Sales", "erp"]),
+      );
+
+      expect(reads.filter((read) => read.startsWith("describeMany"))).toEqual(["describeMany Sales.erp table 500"]);
+      expect(snapshot.leftOut?.columnsOf).toBe(columnsLeft);
+    }
+  });
+
+  test("a column that was only inferred from sampled data takes no room, so it costs no table its columns", async () => {
+    const stubbed = server({ Sales: { erp: tables(2_000) } }, ["Sales", "erp"]);
+    const columns = [...width(1), ...width(300).map((column) => ({ ...column, provenance: "sampled" as const }))];
+    const { snapshot } = await walkedSnapshot({
+      ...stubbed,
+      describe: (container, kind, limit) => ({
+        details: stubbed.describe!(container, kind, limit).details.map((detail) => ({ ...detail, columns })),
+      }),
+    });
+
+    expect(columnCount(snapshot)).toBe(2_000);
+    expect(snapshot.leftOut).toBeUndefined();
+  });
+
   test("tables wider than the first 500 have their columns only as far as these fit", async () => {
     const stubbed = server({ Sales: { erp: tables(1_000) } }, ["Sales", "erp"]);
     const { snapshot } = await walkedSnapshot({
@@ -2143,6 +2218,23 @@ describe("what one reading holds", () => {
     expect(snapshot.leftOut?.containers.at(-1)?.container).toBe("Sales.p0");
     expect(snapshot.leftOut?.notReached).toBeUndefined();
     expect(snapshot.leftOut?.notNamed).toBe(2);
+  });
+
+  test("a kind whose listing was refused and one whose listing is empty are no part of what a container misses", async () => {
+    const stubbed = server(
+      { Sales: { erp: tables(9_990), crm: { ...tables(100), procedure: { count: 5 }, view: { count: 2 } } } },
+      ["Sales", "erp"],
+    );
+    const { snapshot } = await walkedSnapshot({
+      ...stubbed,
+      objects: (container, kind) => {
+        if (kind === "procedure") throw providerError("query", { message: "permission denied" });
+        return kind === "view" ? [] : stubbed.objects!(container, kind);
+      },
+    });
+
+    expect(snapshot.unreadParts).toMatchObject([{ read: "list", kind: "procedure", container: "Sales.crm" }]);
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [schema("Sales.crm", kindOf(100, 0))] });
   });
 
   test("a container that misses tables is named before those that miss only other kinds", async () => {

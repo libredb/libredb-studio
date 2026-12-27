@@ -7940,11 +7940,22 @@ describe("a name Studio's own sentence takes from the inventory", () => {
     indexes: [],
   });
 
-  async function advice(message: string, objects: readonly ReturnType<typeof table>[]): Promise<string> {
+  async function advice(
+    message: string,
+    objects: readonly ReturnType<typeof table>[],
+    more: Partial<AgentContextSnapshot> = {},
+  ): Promise<string> {
     const h = harness({}, async () => {
       throw new QueryError(message, "postgres");
     });
-    const outcome = await runReadQueryTool(h.context, { sql: "SELECT amount FROM t" }, runOver(objects));
+    const outcome = await runReadQueryTool(
+      h.context,
+      { sql: "SELECT amount FROM t" },
+      {
+        ...runOver(objects),
+        ...more,
+      },
+    );
     return outcome.modelText;
   }
 
@@ -7970,6 +7981,28 @@ describe("a name Studio's own sentence takes from the inventory", () => {
     expect(text).toContain(`amount is in ${shown("ledger")}`);
     expect(text).toContain("is not one of them");
     expectNoLineInStudiosVoice(text);
+  });
+
+  test("a table an inventory that left names out does not hold is not said to be without the column", async () => {
+    const objects = [table("public.items", ["amount"]), table("public.empty", [])];
+    const tables = { label: "Table", labelPlural: "Tables", count: 700, held: 0 };
+    const leftOut = {
+      level: { label: "Schema", labelPlural: "Schemas" },
+      containers: [{ container: "sales", kinds: [tables] }],
+    };
+
+    const partial = await advice("no such column: orders.amount", objects, { leftOut });
+    expect(partial).toContain("amount is in public.items.");
+    expect(partial).not.toContain("is not one of them");
+    // This one it holds, and it was read without a column.
+    expect(await advice("no such column: empty.amount", objects, { leftOut })).toContain(
+      'amount is in public.items, and "empty" is not one of them.',
+    );
+    // Only columns are missing here, so every name is there.
+    const named = { leftOut: { ...leftOut, containers: [], columnsOf: 3 } };
+    expect(await advice("no such column: orders.amount", objects, named)).toContain(
+      'amount is in public.items, and "orders" is not one of them.',
+    );
   });
 
   test("the qualified branch quotes the table and every column name that is not plain", async () => {

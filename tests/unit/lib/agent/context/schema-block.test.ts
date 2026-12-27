@@ -425,8 +425,11 @@ describe("objects of several kinds", () => {
       ...extra,
     });
     const schema = snapshotOf([unread("invoices"), unread("ledgers", { partlyReadable: true })]);
-    const { inside } = partsOf(schemaBlock(schema, QUESTION, options(32_768)).text);
+    const { inside, after } = partsOf(schemaBlock(schema, QUESTION, options(32_768)).text);
     expect(inside.slice(2)).toEqual(["invoices: columns not read", "ledgers (partly readable): columns not read"]);
+    expect(after).toBe("2 tables. All of them are listed above.");
+    const one = schemaBlock(snapshotOf([unread("invoices")]), QUESTION, options(32_768)).text;
+    expect(partsOf(one).after).toBe("1 table. It is listed above.");
 
     const lines = tableLines(schema, tableNames(schema));
     const form = { types: true, indexes: true };
@@ -494,6 +497,39 @@ describe("the notes about a reading", () => {
 
     const roomy = partsOf(schemaBlock(GITLAB, QUESTION, options(32_768, { notes: [["Long.", "Short."]] })).text);
     expect(roomy.inside[1]).toBe("Long.");
+  });
+
+  test("a note takes no longer form at the cost of a later one, which takes the longest that is left for it", () => {
+    // A third of the share holds 1,500 of these words, and not 2,100.
+    const words = (count: number): string => `${count} ${"word ".repeat(count)}`.trim();
+    const told = (...notes: NonNullable<SchemaBlockOptions["notes"]>) =>
+      partsOf(schemaBlock(GITLAB, QUESTION, options(32_768, { notes })).text)
+        .inside.slice(1, notes.length + 2)
+        .map((line) => line.split(" ")[0]);
+
+    expect(told([words(1_200), "First."], [words(900), "Second."], words(300)).slice(0, 3)).toEqual([
+      "1200",
+      "Second.",
+      "300",
+    ]);
+    expect(told([words(1_200), "First."], [words(600), "Second."], words(900)).slice(0, 3)).toEqual([
+      "First.",
+      "600",
+      "900",
+    ]);
+  });
+
+  test("where not even the shortest forms fit, these are told as far as they go and the rest is counted", () => {
+    const pair = (index: number): readonly string[] => [`Long ${index} ${"word ".repeat(300)}`, note(index)];
+    const { inside } = partsOf(
+      schemaBlock(GITLAB, QUESTION, options(32_768, { notes: many.map((_unused, index) => pair(index)) })).text,
+    );
+    const kept = inside.filter((line) => line.startsWith("Note "));
+
+    expect(kept.length).toBeGreaterThan(1);
+    expect(kept).toEqual(many.slice(0, kept.length));
+    expect(inside.join("\n")).not.toContain("Long ");
+    expect(inside[kept.length + 1]).toStartWith(`${60 - kept.length} more notes about this reading are left out here`);
   });
 
   test("one long note that does not fit is counted as one, and a later short one is still told", () => {

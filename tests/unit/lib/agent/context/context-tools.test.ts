@@ -228,6 +228,19 @@ describe("describe_tables", () => {
     expect(full).toContain(NOTE);
   });
 
+  test("the sentence about columns that were not read has its room also where the names left out fill the answer", () => {
+    const unread = { ...shop.objects[1], columns: [], indexes: [], foreignKeys: [], columnsUnread: true } as const;
+    const others = Array.from({ length: 80 }, (_unused, at) => ({
+      ...wide(60),
+      name: `public.readings_of_station_${at}`,
+    }));
+    const lines = describeAll(["customers", ...others.map(({ name }) => name)], 819, snapshotOf([unread, ...others]));
+
+    expect(lines[0]).toBe("customers: columns not read");
+    expect(lines.at(-2)).toStartWith("The columns of a table marked so were not read.");
+    expect(lines.at(-1)).toMatch(/ and \d+ more\.$/);
+  });
+
   test("an unknown name gets the three nearest names", () => {
     expect(describeAll(["issue"])).toEqual([
       expect.stringMatching(/^There is no table called "issue"\. The nearest names: issues, [a-z_]+, [a-z_]+\.$/),

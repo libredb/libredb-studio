@@ -91,7 +91,9 @@ import {
   plantedOverlayRun,
   plantedSqlOverlay,
 } from "../../../helpers/planted-sql-overlay";
-import { AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
+import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
+import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
+import { leftOutNote } from "@/lib/agent/left-out-note";
 import { schemaMessageOf } from "../../../helpers/schema-message";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../../helpers/served-subjects";
@@ -4657,8 +4659,65 @@ describe("what a walk left out, as each packing tells it", () => {
     });
 
     expect(firstNote(schemaMessageOf(held, "which orders", RELAYED_BY, { window: AGENT_TESTED_WINDOW / 4 }))).toBe(
-      `This inventory does not hold the whole database. Not in it: 5 more Schemas. 1 more Schema is in it only in part. ${ABSENCE}`,
+      `This inventory does not hold the whole database. Not in it: 5 Schemas. 1 Schema is in it only in part. ${ABSENCE}`,
     );
+  });
+
+  test("others are more than something only where something was named before them", () => {
+    const told = (leftOut: NonNullable<AgentContextSnapshot["leftOut"]>, named: number): string =>
+      leftOutNote(leftOut, named, TABLE_INVENTORY_NOUN);
+    const crm = { container: "Sales.crm", kinds: [tables(700)] };
+    const erp = { container: "Sales.erp", kinds: [tables(6_000, 5_000)] };
+
+    expect(told({ level: SCHEMAS, containers: [crm] }, 0)).toContain("Not in it: 1 Schema. Do not");
+    expect(
+      told({ level: SCHEMAS, endedAfterMs: 10_000, containers: [crm], notReached: [{ count: 12, ...SCHEMAS }] }, 0),
+    ).toContain("Not in it: 1 Schema; 12 Schemas, not reached. Do not");
+    expect(told({ level: SCHEMAS, containers: [erp], notNamed: 2, notNamedInPart: 1 }, 1)).toContain(
+      'Not in it: 2 Schemas. It holds 5,000 of the 6,000 Tables of the Schema "Sales.erp". 1 more Schema is in it only in part.',
+    );
+    expect(told({ level: SCHEMAS, containers: [crm], notNamedInPart: 1 }, 1)).toContain(
+      'Not in it: the Schema "Sales.crm" (700 Tables). 1 more Schema is in it only in part.',
+    );
+  });
+
+  test("the shortest form still says what an engine without containers misses", () => {
+    const collections = { label: "Collection", labelPlural: "Collections", count: 12_000, held: 10_000 };
+    expect(leftOutNote({ containers: [{ kinds: [collections, views(3)] }] }, 0, TABLE_INVENTORY_NOUN)).toBe(
+      `This inventory does not hold the whole database. Not in it: the 3 Views. It holds 10,000 of the 12,000 Collections. ${ABSENCE}`,
+    );
+  });
+
+  test("at the smallest window the names of thirty push out no note about the reading", () => {
+    const held = snapshot(
+      {
+        level: SCHEMAS,
+        containers: Array.from({ length: 30 }, (_unused, at) => ({
+          container: `SalesWarehouse.reporting_region_${at}`,
+          kinds: [tables(6_000)],
+        })),
+        notNamed: 40,
+      },
+      {
+        truncated: { limit: 5_000, reason: "the package caps a description" },
+        unreadParts: [1, 2, 3].map((at) => ({
+          read: "describeMany" as const,
+          kind: "table",
+          container: `Sales.s${at}`,
+          containerLabel: "Schema",
+          reason: "permission denied on catalog view for this user",
+        })),
+      },
+    );
+    const packed = schemaMessageOf(held, "which orders", RELAYED_BY, {
+      window: AGENT_MINIMUM_WINDOW,
+      relations: { engineDeclares: true },
+    });
+
+    expect(firstNote(packed)).toContain('"SalesWarehouse.reporting_region_4" (6,000 Tables); 65 more Schemas.');
+    expect(packed).toContain("the package caps a description");
+    expect(packed.split("permission denied on catalog view for this user")).toHaveLength(4);
+    expect(packed).not.toContain("left out here");
   });
 
   test("an empty inventory that left something out never says the database reported none", () => {

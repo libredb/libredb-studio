@@ -250,23 +250,35 @@ function namesList(inventory: AgentInventory, names: TableNames, noun: AgentInve
 
 /**
  * The notes that fit `weight`, and how many do not. A note is kept or left out whole, because half of a sentence about
- * what was not read can say the opposite.
+ * what was not read can say the opposite. None takes a longer form at the cost of a later one.
  */
 function notesWithin(notes: readonly SchemaBlockNote[], weight: number): readonly string[] {
   const costOf = (note: string): number => tokenWeight(neutraliseUntrustedMarkers(note)) + LINE_END_WEIGHT;
-  const formsOf = (note: SchemaBlockNote): readonly string[] => (typeof note === "string" ? [note] : note);
-  const longest = notes.map((note) => formsOf(note)[0]);
-  if (longest.reduce((sum, note) => sum + costOf(note), 0) <= weight) return longest;
+  const written = notes.map((note) => {
+    const forms = typeof note === "string" ? [note] : note;
+    const shortest = forms[forms.length - 1];
+    return { forms, shortest, least: costOf(shortest) };
+  });
+  // What the shortest forms of the notes not written yet take.
+  let later = written.reduce((sum, { least }) => sum + least, 0);
+  if (later <= weight) {
+    let left = weight;
+    return written.map(({ forms, shortest, least }) => {
+      later -= least;
+      const form = forms.find((text) => costOf(text) <= left - later) ?? shortest;
+      left -= costOf(form);
+      return form;
+    });
+  }
   const leftOut = (count: number): string =>
     `${formatCount(count)} more ${count === 1 ? "note" : "notes"} about this reading ${count === 1 ? "is" : "are"} left out here, so do not read an absence below as an absence in the database.`;
   let left = weight - costOf(leftOut(notes.length));
-  const kept = notes.flatMap((note) => {
-    const form = formsOf(note).find((text) => costOf(text) <= left);
-    if (form === undefined) return [];
-    left -= costOf(form);
-    return [form];
+  const kept = written.flatMap(({ shortest, least }) => {
+    if (least > left) return [];
+    left -= least;
+    return [shortest];
   });
-  return kept.length === notes.length ? kept : [...kept, leftOut(notes.length - kept.length)];
+  return [...kept, leftOut(notes.length - kept.length)];
 }
 
 /** The schema as the model reads it, for one question. The same input gives the same text. */
@@ -325,10 +337,12 @@ export function schemaBlock(
       ...(valued !== undefined && valued.some((line, at) => line !== plain[at]) ? [[VALUES_NOTE, ...valued]] : []),
       plain,
     ]) {
+      // "Described" would be false of a line that says its columns were not read.
+      const told = snapshot.objects.some((table) => table.columnsUnread === true) ? "listed" : "described";
       const all = compose(
         options.preface,
         [...lead, ...described],
-        `${count}. ${only ? "It is" : "All of them are"} described above.`,
+        `${count}. ${only ? "It is" : "All of them are"} ${told} above.`,
       );
       if (tokenWeight(all) <= share) return { names: all, tables: null, described: snapshot.objects };
     }
