@@ -58,6 +58,9 @@ const ROW_COUNT = /\s*\([^()]*\)(?:\s*PERCENT\b)?/iy;
 /** The words that join two queries, each of which can be `TABLE film`. */
 const JOINS_QUERIES: ReadonlySet<string> = new Set(["UNION", "INTERSECT", "EXCEPT", "MINUS"]);
 
+/** The words that make TABLE a keyword wherever they stand, as behind a query that no semicolon ends. */
+const BEFORE_A_DEFINITION: ReadonlySet<string> = new Set(["CREATE", "ALTER", "DROP", "TRUNCATE"]);
+
 /** The words behind which a query names columns, so that `table` is one too. */
 const BEFORE_COLUMNS: ReadonlySet<string> = new Set(["SELECT", "FROM", "WHERE", "BY"]);
 
@@ -89,7 +92,11 @@ const NEVER_A_NAME: ReadonlySet<string> = new Set([
   "HAVING",
   "ORDER",
   "UNION",
+  "INTERSECT",
   "EXCEPT",
+  "LIMIT",
+  "FOR",
+  "INTO",
   "SET",
   "AS",
   "ON",
@@ -238,7 +245,7 @@ interface Level {
   readonly isHint: boolean;
   /** Whether a join opened the clause, so that `USING` names columns and no table. */
   isJoined?: boolean;
-  /** Whether nothing was read here yet, so that `TABLE film` can be the query of the parentheses. */
+  /** Whether nothing was read here yet and these are no parentheses of a column list, so that `TABLE film` can be the query of the parentheses. */
   isFresh: boolean;
   /** Whether the words here may be columns, `table` among them. */
   namesColumns: boolean;
@@ -325,6 +332,8 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
   /** The word directly before the one being read, and the one before that; empty where something else stands between. */
   let last = "";
   let beforeLast = "";
+  /** Where the column list of the last write target opens, if it has one. */
+  let columnList = -1;
   let i = 0;
 
   while (i < sql.length) {
@@ -374,7 +383,7 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
         continue;
       }
     }
-    const isFresh = level.isFresh;
+    const { isFresh } = level;
     level.isFresh = false;
     // Whatever stands where a table is expected takes its place, a name or not.
     level.expects = null;
@@ -398,7 +407,8 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
             const { parts } = name;
             referenced.push(last === "UPDATE" && parts.length === 1 ? { parts, aliases: level.aliases } : { parts });
           }
-          if (expects !== "target") readAlias(sql, name.end, level.aliases);
+          if (expects === "target") columnList = skipTrivia(sql, name.end);
+          else readAlias(sql, name.end, level.aliases);
           last = "";
           i = name.end;
           continue;
@@ -416,7 +426,7 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
           expects: inTheirPlace ? "relation-or-query" : null,
           takesFrom: TAKES_FROM.has(last),
           isHint: level.isHint || last === "OPTION",
-          isFresh: isFresh || last !== "",
+          isFresh: i !== columnList,
           namesColumns: true,
           aliases: inTheirPlace ? level.aliases : new Set(),
         });
@@ -500,6 +510,7 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
           (isFresh && isWholeQuery(sql, word.end)) ||
           // `GRANT SELECT ON TABLE film`, and not the condition of a join.
           (before === "ON" && !level.inFrom) ||
+          BEFORE_A_DEFINITION.has(before) ||
           JOINS_QUERIES.has(before) ||
           (JOINS_QUERIES.has(beforeThat) && (before === "ALL" || before === "DISTINCT"))
         : word.text === "INTO" || (word.text === "UPDATE" && !NO_WRITE_AFTER.has(before));

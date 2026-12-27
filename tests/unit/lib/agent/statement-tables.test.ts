@@ -370,7 +370,10 @@ describe("a name that is no table is not read as one", () => {
       ["SELECT * FROM #recent r\nJOIN hr.dept d ON true", ["hr.dept"]],
       ["SELECT * FROM #recent r\nLEFT JOIN hr.dept d ON true", ["hr.dept"]],
     ]);
-    const words = "WHERE GROUP HAVING ORDER UNION EXCEPT SET ON OUTER INNER LEFT RIGHT FULL CROSS NATURAL".split(" ");
+    const words =
+      "WHERE GROUP HAVING ORDER UNION INTERSECT EXCEPT LIMIT FOR SET ON OUTER INNER LEFT RIGHT FULL CROSS NATURAL".split(
+        " ",
+      );
     expectTables(words.map((word) => [`SELECT * FROM #recent r\n${word} x`, []]));
   });
 
@@ -539,7 +542,13 @@ describe("the forms a drafted statement often has", () => {
       "SELECT 1 UNION ALL TABLE film",
       "SELECT 1 EXCEPT TABLE film",
       "SELECT 1 WHERE 1 IN (TABLE film)",
+      "SELECT 1, (TABLE film) AS x",
+      "SELECT 1, COALESCE(x, ((TABLE film)))",
       "SELECT 1; TABLE film",
+      "SELECT 1\nDROP TABLE film",
+      "SELECT 1\nCREATE TABLE film (id int)",
+      "SELECT 1\nALTER TABLE film ADD x int",
+      "SELECT 1\nTRUNCATE TABLE film",
       "CREATE TABLE film (id int)",
       "CREATE OR REPLACE TABLE film (id int)",
       "CREATE TEMPORARY TABLE film (id int)",
@@ -559,6 +568,7 @@ describe("the forms a drafted statement often has", () => {
   test("a word between a write and its table is stepped over, and is a name where no table follows", () => {
     expectTables([
       ["UPDATE OR IGNORE film SET x = 1", ["film"]],
+      ["UPDATE OR INSERT INTO film (id) VALUES (1)", ["film"]],
       ["UPDATE IGNORE film SET x = 1", ["film"]],
       ["UPDATE LOW_PRIORITY IGNORE `film` SET x = 1", ["film"]],
       ["UPDATE TOP (5) film SET x = 1", ["film"]],
