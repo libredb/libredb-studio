@@ -89,7 +89,7 @@ Each request of a run holds these parts, with any permission and on any engine; 
 4. The schema inventory: the names of the objects and, for as many as fit, their column names, column types, keys and what the keys refer to, fenced, at most 20% of the model's context window and 24,000 tokens ([What the model sees of a schema](./AGENT.md#what-the-model-sees-of-a-schema)).
    A question limited to [chosen schemas](./AGENT.md#a-question-about-chosen-schemas) is sent the objects of those only.
    A foreign key of theirs names the table it refers to, also where that one is in another schema.
-   It is also sent the names of at most 30 of the other schemas or databases, so that the model can say which one an answer needs, and the number of the rest.
+   It is also sent the names of at most 30 of the other schemas or databases, so that the model knows what it was not given, and the number of the rest.
    They are the names the agent's own database user is listed, where the connection has one, and otherwise the connection's own.
    A question about server activity is sent object and index names only, at most 6,000 characters (`OPERATIONS_INVENTORY_MAX_CHARS`).
    The server reads it before the first turn through the connection's provider; no row of a user table is read for it.

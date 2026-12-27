@@ -3,6 +3,7 @@ import {
   announcesACall,
   holdsNothing,
   isOnlyBrackets,
+  lookedOnlyInText,
   markerText,
   OUT_OF_TIME,
   POINT_AT_RESULT,
@@ -64,6 +65,12 @@ describe("what the run is told", () => {
     ["a stored object whose text cannot be asked for", [{ settings: { toString: "x" } }], false],
   ] as const)("a result holds nothing: %s", (_, rows, nothing) => {
     expect(holdsNothing(rows)).toBe(nothing);
+  });
+
+  test("what a limited question says of a result that holds nothing, as it was measured", () => {
+    expect(lookedOnlyInText("erp and ods")).toBe(
+      "If your answer is that there is none, say that you looked only in erp and ods and that another part of the database can hold it.",
+    );
   });
 
   test("the marker alone on the last line leaves the sentences before it whole", () => {

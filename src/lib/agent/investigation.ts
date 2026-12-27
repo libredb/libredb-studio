@@ -1887,7 +1887,8 @@ const NOTED_PART = {
  */
 const limitedSentence = ({ mode, permission }: AgentRunRecord, { part, inFull } = NOTED_PART): string => {
   const first = `The person limited this question to ${part}.`;
-  const last = "If the answer needs another part, say which one.";
+  const last =
+    "The other parts were not read. If you do not find the answer, say that you looked only in this part and that another one can hold it.";
   return mode === "agent" && permission !== "suggest-only"
     ? `${first} A query that reads another part is not sent. Write every table name ${inFull}. ${last}`
     : `${first} Suggest queries on that part only, and write every table name ${inFull}. ${last}`;

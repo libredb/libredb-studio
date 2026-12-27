@@ -6048,7 +6048,7 @@ describe("the run reads its schema context through the catalog tool", () => {
     };
 
     expect(await first({ containers: [["erp"], ["ods"]], others: [["public"]] })).toContain(
-      "\nThe person limited this question to erp and ods. A query that reads another part is not sent. Write every table name in full. If the answer needs another part, say which one.",
+      "\nThe person limited this question to erp and ods. A query that reads another part is not sent. Write every table name in full. The other parts were not read. If you do not find the answer, say that you looked only in this part and that another one can hold it.",
     );
     expect(await first()).not.toContain("limited this question");
   });
