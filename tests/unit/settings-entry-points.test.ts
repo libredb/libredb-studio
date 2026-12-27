@@ -34,6 +34,8 @@ const GUARDS = [
   "@/lib/api/require-session#guardRoute",
   "@/lib/api/object-route#handleObjectRequest",
   "@/lib/api/agent-run-access#accessAgentRun",
+  "@/lib/api/agent-container-lists#answerContainerLists",
+  "@/lib/api/agent-container-lists#answerContainerCounts",
 ] as const;
 
 /** The methods that have no check, each with why it needs none. */
