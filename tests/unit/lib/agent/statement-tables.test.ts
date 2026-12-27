@@ -236,6 +236,7 @@ describe("every table of a FROM clause is read", () => {
         ["hr.a", "hr.b"],
       ],
       ["SELECT 1. FROM hr.a", ["hr.a"]],
+      ["SELECT 1.FROM hr.a", ["hr.a"]],
       ["SELECT 1 FROM hr.a; SELECT x, y FROM hr.b", ["hr.a", "hr.b"]],
     ]);
   });
@@ -477,6 +478,7 @@ describe("a hint, a column and a comment hold no table", () => {
       ["SELECT * FROM orders o // open, unpaid\n, users // all, of them", ["orders", "users"]],
       ["SELECT * FROM // open, unpaid\norders", ["orders"]],
       ["SELECT a // b FROM orders", ["orders"]],
+      ["DROP TABLE orders // open, unpaid", ["orders"]],
     ]);
   });
 
@@ -513,6 +515,8 @@ describe("the forms a drafted statement often has", () => {
       ["UPDATE t SET x = 1 FROM (SELECT 1 FROM film) t", ["film"]],
       ["UPDATE film SET x = 1 FROM film_text t", ["film", "film_text"]],
       ["UPDATE hr.e SET x = 1 FROM film e", ["hr.e", "film"]],
+      ["UPDATE e SET x = 1 FROM film E", ["film"]],
+      ["INSERT INTO film SELECT * FROM actor film", ["film", "actor"]],
       ["UPDATE film SET x = 1 FROM (SELECT 1 FROM actor film) t", ["film", "actor"]],
       ["UPDATE film SET x = (SELECT 1 FROM actor film)", ["film", "actor"]],
       ["UPDATE film SET x = 1; SELECT * FROM actor film", ["film", "actor"]],
@@ -528,6 +532,8 @@ describe("the forms a drafted statement often has", () => {
       ["SELECT 1 FROM system.parts ORDER BY table DESC", ["system.parts"]],
       ["SELECT 1 FROM system.parts WHERE table = 'x' AND (table LIKE 'x' OR table IS NULL)", ["system.parts"]],
       ["SELECT 1 FROM system.parts p JOIN film f ON table IN ('x')", ["system.parts", "film"]],
+      ["FROM film JOIN actor ON table IN ('x')", ["film", "actor"]],
+      ["SELECT COUNT(DISTINCT table name) FROM film", ["film"]],
       ["UPDATE film SET x = 1 WHERE table IS NULL", ["film"]],
       ["CREATE TABLE film (id int, table text)", ["film"]],
       ["CREATE TABLE film (table text)", ["film"]],
@@ -539,6 +545,7 @@ describe("the forms a drafted statement often has", () => {
     const statements = [
       "TABLE film",
       "(TABLE film)",
+      "SELECT * FROM (TABLE film ORDER BY id) f",
       "SELECT 1 UNION ALL TABLE film",
       "SELECT 1 EXCEPT TABLE film",
       "SELECT 1 WHERE 1 IN (TABLE film)",

@@ -241,7 +241,7 @@ interface Level {
   expects: "relation" | "relation-or-query" | "target" | null;
   /** Whether the parentheses hold the arguments of one of the functions of `TAKES_FROM`. */
   readonly takesFrom: boolean;
-  /** Whether the parentheses, or some around them, hold the hints of `OPTION (…)`, whose words name no tables. */
+  /** Whether the parentheses hold the hints of `OPTION (…)`, whose words name no tables. */
   readonly isHint: boolean;
   /** Whether a join opened the clause, so that `USING` names columns and no table. */
   isJoined?: boolean;
@@ -285,7 +285,7 @@ function isTable(sql: string, name: { readonly parts: readonly string[]; readonl
   // `generate_series(1, 10)` in a FROM position is a function call, and there is no
   // such table to be missing from an inventory.
   if (sql[next] === "(") return isTarget;
-  if (!isTarget && sql.startsWith("//", next)) return true;
+  if (sql.startsWith("//", next)) return true;
   if (!OPERATOR.test(sql.charAt(next))) return true;
   // `|>` hands the table to the next step of the query, and a slash with nothing behind it ends the statement.
   return sql.startsWith("|>", next) || skipTrivia(sql, next + 1) === sql.length;
@@ -377,9 +377,8 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
       }
       if (last === "UPDATE" && word.text === "TOP" && sql[next] === "(") {
         ROW_COUNT.lastIndex = word.end;
-        const isRead = ROW_COUNT.test(sql);
-        if (!isRead) level.expects = null;
-        i = isRead ? ROW_COUNT.lastIndex : word.end;
+        // With parentheses inside them the first one takes the place of the table.
+        i = ROW_COUNT.test(sql) ? ROW_COUNT.lastIndex : word.end;
         continue;
       }
     }
@@ -405,7 +404,7 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
         if (name !== null) {
           if (isTable(sql, name, expects === "target")) {
             const { parts } = name;
-            referenced.push(last === "UPDATE" && parts.length === 1 ? { parts, aliases: level.aliases } : { parts });
+            referenced.push(last === "UPDATE" ? { parts, aliases: level.aliases } : { parts });
           }
           if (expects === "target") columnList = skipTrivia(sql, name.end);
           else readAlias(sql, name.end, level.aliases);
@@ -425,15 +424,14 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
           inFrom: inTheirPlace,
           expects: inTheirPlace ? "relation-or-query" : null,
           takesFrom: TAKES_FROM.has(last),
-          isHint: level.isHint || last === "OPTION",
+          isHint: last === "OPTION",
           isFresh: i !== columnList,
           namesColumns: true,
           aliases: inTheirPlace ? level.aliases : new Set(),
         });
       } else if (sql[i] === ")") {
         if (levels.length > 1) levels.pop();
-        const around = levels[levels.length - 1];
-        if (around.inFrom) readAlias(sql, i + 1, around.aliases);
+        readAlias(sql, i + 1, levels[levels.length - 1].aliases);
       } else if (sql[i] === ",") {
         if (level.inFrom) level.expects = "relation";
       } else if (sql[i] === ";" || sql.startsWith("|>", i)) {
