@@ -354,6 +354,7 @@ describe("GET /api/engines", () => {
       expect([engine.id, Object.keys(engine).sort()]).toEqual([
         engine.id,
         [
+          "agentContainers",
           "agentRail",
           "client",
           "declaredCatalogCapture",

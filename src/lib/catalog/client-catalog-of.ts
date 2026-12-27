@@ -9,6 +9,7 @@
  * (`agentRailOf` in src/lib/agent/posture.ts), which would load the language facets here.
  */
 import type {
+  ClientAgentContainers,
   ClientAgentRail,
   ClientCatalog,
   ClientEngine,
@@ -68,10 +69,27 @@ function clientSqlTextOf(record: EngineRecord): ClientSqlText | null {
 }
 
 /**
+ * What a question to the agent can be limited to on `record`'s engine, by the declaration the agent's own reading of the
+ * engine takes its model from (`agentEngineDeclarations` in src/lib/agent/engine-view.ts, a module of the server). The
+ * database of a connection that reaches a whole server is no level of it.
+ */
+function agentContainersOf({ declaration: { objects } }: EngineRecord): ClientAgentContainers | null {
+  const mode = objects?.agentWalkScope?.mode;
+  if (objects === undefined || objects.containerLevels.length === 0 || mode === "none") return null;
+  return Object.freeze({
+    levels: Object.freeze(
+      objects.containerLevels.map(({ label, labelPlural }) => Object.freeze({ label, labelPlural })),
+    ),
+    reads: mode === "session-default" ? "default" : "all",
+  });
+}
+
+/**
  * The client catalog of `engines` and `unavailable`, in their order: each record's id, its client facts by reference
  * and its grants the browser reads, its SQL text where a register row reviewed its grammar, its agent rail words, its
  * declared relatives and presentation by reference, and whether the dialect its register row grants declares a catalog
- * capture and a reading of its columns' values (`grantedDialect`), then each unavailable id with its codes.
+ * capture and a reading of its columns' values (`grantedDialect`), and what a question to the agent can be limited to,
+ * then each unavailable id with its codes.
  * `agentRailOf` answers a record's agent rail words, each caller's `agentRailOf` of src/lib/agent/posture.ts over its
  * registry of client facets. Pure.
  */
@@ -93,6 +111,7 @@ export function clientCatalogOf(
           presentation: record.presentation,
           declaredCatalogCapture: (grantedDialect(record)?.catalogCapture ?? null) !== null,
           declaredColumnValues: grantedDialect(record)?.columnValues !== undefined,
+          agentContainers: agentContainersOf(record),
         }),
       ),
     ),
