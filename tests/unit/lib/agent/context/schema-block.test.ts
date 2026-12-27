@@ -10,7 +10,7 @@ import { shortType } from "@/lib/agent/context/table-line";
 import type { AgentContextSnapshot, AgentInventoryObject } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import { platformTimeoutMs } from "../../../../helpers/platform-timeout";
-import { rankingQuestions, rankingSchema, smallSchema, snapshotOf } from "../../../../helpers/schema-ranking";
+import { placedIn, rankingQuestions, rankingSchema, smallSchema, snapshotOf } from "../../../../helpers/schema-ranking";
 
 // Ranking 1,173 tables takes up to a second here for one test, and CI's runner needs four times that.
 setDefaultTimeout(platformTimeoutMs(40_000));
@@ -326,6 +326,37 @@ describe("a question no name matches", () => {
     );
     expect(block.text).not.toContain("the closest to the question first");
     expect(block.described[0].name).toBe("public.t_100");
+  });
+
+  test("is not said where the question names their container, whose tables are described", () => {
+    const parts = Array.from({ length: 900 }, (_, at) => `part_${at + 100}; id int; note text`);
+    const schema = snapshotOf([
+      ...placedIn(smallSchema("customers; id int", "a; up int > customers.id", "b; up int > customers.id"), "crm"),
+      ...placedIn(smallSchema(...parts, "stock; part_id int > part_500.id"), "erp"),
+    ]);
+    const block = schemaBlock(schema, { text: "What is in erp?" }, options(16_384));
+    expect(sentence(block.text)).toBeUndefined();
+    expect(block.text).toContain(LINES_HEADING);
+    expect(block.described[0].name).toBe("erp.part_500");
+    expect(block.described.filter(({ name }) => !name.startsWith("erp."))).toEqual([]);
+  });
+
+  test("is not said either where a column elsewhere holds the name of the container", () => {
+    const items = Array.from({ length: 900 }, (_, at) => `item_${at + 100}; id int`);
+    const schema = snapshotOf([
+      ...placedIn(smallSchema("accounts; id int; erp_id int"), "crm"),
+      ...placedIn(smallSchema(...items), "erp"),
+    ]);
+    const { described, text } = schemaBlock(schema, { text: "What is in erp?" }, options(16_384));
+    expect(sentence(text)).toBeUndefined();
+    expect(described.length).toBeGreaterThan(100);
+    expect(described.filter(({ name }) => !name.startsWith("erp."))).toEqual([]);
+  });
+
+  test("is said where the question holds only the name of a container that every table is in", () => {
+    const tables = Array.from({ length: 450 }, (_, at) => `item_${at + 100}; id int`);
+    const schema = snapshotOf(["crm", "erp"].flatMap((name) => placedIn(smallSchema(...tables), "Sales", name)));
+    expect(sentence(schemaBlock(schema, { text: "Show sales by region" }, options(16_384)).text)).toBeDefined();
   });
 
   test("is not said where tables of earlier statements come first", () => {
