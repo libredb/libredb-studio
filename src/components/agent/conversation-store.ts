@@ -11,6 +11,7 @@ import type { AgentContainerCounts, AgentContainerListing } from "@/lib/agent/co
 import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import type { AgentPermission } from "@/lib/agent/types";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
+import { AGENT_CONTAINERS_KEY_PREFIX } from "@/lib/storage/local-storage";
 import type { StorageFlushResult } from "@/hooks/use-storage-sync";
 import type { ContainerChoice } from "./chosen-containers";
 import {
@@ -97,11 +98,18 @@ export class ConversationStore {
   /** The panel's shell is on the page. Answers what ends it. */
   readonly mount = (): (() => void) => {
     this.mounted = true;
+    window.addEventListener("storage", this.onOtherTab);
     this.openRemembered();
     return () => {
       this.mounted = false;
+      window.removeEventListener("storage", this.onOtherTab);
       this.visit.abort();
     };
+  };
+
+  /** Another tab changed the choice, or cleared the store, and a question sends what stands there now. */
+  private readonly onOtherTab = ({ key }: StorageEvent): void => {
+    if (key === null || key.startsWith(AGENT_CONTAINERS_KEY_PREFIX)) this.drafts.tell();
   };
 
   /** Takes what the shell says now, and moves to another database's conversation where it is another one. */

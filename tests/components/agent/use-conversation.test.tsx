@@ -1263,6 +1263,26 @@ describe("what a question is limited to", () => {
     expect(store.containers()).toBeNull();
   });
 
+  test("a choice made in another tab of the browser is the choice here, until the panel is gone", () => {
+    const { store, close } = page();
+    const told = mock(() => {});
+    store.subscribeToDraft(told);
+    // As a browser tells the other tabs of a write, null for a store that was cleared.
+    const elsewhere = (key: string | null) => window.dispatchEvent(new window.StorageEvent("storage", { key }));
+    localStorage.setItem(KEY, JSON.stringify({ person: "ada", containers: [["ods"]] }));
+    elsewhere(KEY);
+    expect(store.containers()).toEqual([["ods"]]);
+    expect(told).toHaveBeenCalledTimes(1);
+    localStorage.clear();
+    elsewhere(null);
+    expect(store.containers()).toBeNull();
+    expect(told).toHaveBeenCalledTimes(2);
+    elsewhere("libredb_history");
+    close();
+    elsewhere(KEY);
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
   test.each<[unknown]>([
     ["{"],
     [{ person: "ada" }],
