@@ -407,6 +407,18 @@ describe("a word beside a keyword is no table", () => {
       ["SELECT * FROM if", ["if"]],
     ]);
   });
+
+  test("ROWS FROM and FINAL TABLE stand before parentheses and are no tables themselves", () => {
+    expectTables([
+      ["SELECT * FROM ROWS FROM (f(1), g(2)) AS x, hr.dept", ["hr.dept"]],
+      ["SELECT * FROM FINAL TABLE (INSERT INTO film VALUES (1))", ["film"]],
+      ["SELECT * FROM OLD TABLE (UPDATE film SET x = 1) o, hr.dept", ["film", "hr.dept"]],
+      ["SELECT * FROM NEW TABLE (INSERT INTO film VALUES (1))", ["film"]],
+      ["SELECT * FROM rows, final f", ["rows", "final"]],
+      ["SELECT * FROM old JOIN new ON true", ["old", "new"]],
+      ["SHOW COLUMNS FROM rows FROM shop", ["rows", "shop"]],
+    ]);
+  });
 });
 
 test("a statement of 200,000 characters is read in linear time", () => {

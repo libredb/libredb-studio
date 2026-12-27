@@ -55,6 +55,14 @@ const BEFORE_A_TABLE: ReadonlySet<string> = new Set(["ONLY", "LATERAL"]);
 /** Names that take the place of a table without being one this database has. */
 const NOT_A_TABLE_NAME: ReadonlySet<string> = new Set(["UNNEST", "DUAL"]);
 
+/** Words that are no table where the word beside them and parentheses follow: `ROWS FROM (`, `FINAL TABLE (`. */
+const BEFORE_A_KEYWORD: ReadonlyMap<string, string> = new Map([
+  ["ROWS", "FROM"],
+  ["FINAL", "TABLE"],
+  ["OLD", "TABLE"],
+  ["NEW", "TABLE"],
+]);
+
 /**
  * Words that are no table without quotes even where one is expected: what stood there could not be read, so the
  * statement has gone on. Any other word of `ENDS_FROM` is a name there, as in `FROM settings s, format f`.
@@ -188,7 +196,14 @@ interface Level {
 
 /** Whether the name that ends at `end`, read where a table is expected, is one. */
 function isTable(sql: string, name: { readonly parts: readonly string[]; readonly end: number }, isTarget: boolean) {
-  if (name.parts.length === 1 && NOT_A_TABLE_NAME.has(name.parts[0].toUpperCase())) return false;
+  if (name.parts.length === 1) {
+    const only = name.parts[0].toUpperCase();
+    if (NOT_A_TABLE_NAME.has(only)) return false;
+    const follows = readNextWord(sql, name.end);
+    if (follows !== null && BEFORE_A_KEYWORD.get(only) === follows.text && sql[skipTrivia(sql, follows.end)] === "(") {
+      return false;
+    }
+  }
   // A bracket right at the name is a subscript; one after a space quotes an alias.
   if (sql[name.end] === "[") return false;
   const next = skipTrivia(sql, name.end);
