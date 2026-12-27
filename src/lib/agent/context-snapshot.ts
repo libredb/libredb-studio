@@ -793,9 +793,9 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
  * A read of one part that the package refused or failed costs that part alone, recorded
  * on the inventory as not read (`readObjectInventoryForGrounding`), so the snapshot is
  * partial and says so: a partial inventory presented as complete is the failure this
- * module exists to avoid. A provider that could not be reached, a reading in which
- * nothing could be read, and a read that overran its time all lose the WHOLE snapshot,
- * exactly as the composed path does.
+ * module exists to avoid. So does a walk its time ended in, which keeps what it had read.
+ * A provider that could not be reached, and a reading in which nothing could be read before
+ * it failed or its time ended, lose the WHOLE snapshot, exactly as the composed path does.
  *
  * A failure raised BEFORE the reading left becomes an unavailable capture, rather than
  * propagating and ending the run — `environmentFailure` is where that is read, and the
@@ -1200,12 +1200,17 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
  *    moves it to the end of the insertion order whichever reading won. A connection a
  *    resumed run is actively working on must not age out under sixteen connections
  *    read once each.
+ *  - **A reading its time cut short is not kept**, whatever its age: the next run would be
+ *    told of the same missing part, where reading again may bring it. The run's own record
+ *    has it, and an earlier reading stays.
  *
  * Found by review on #384, which had one `delete`/`set` doing both jobs at once.
  */
 export function holdSnapshotForConnection(snapshot: AgentPackedSnapshot, identity: string): void {
   const held = heldSnapshots.get(identity);
-  const newest = held !== undefined && held.capturedAtMs > snapshot.capturedAtMs ? held : snapshot;
+  const isCutShort = snapshot.leftOut?.endedAfterMs !== undefined;
+  const newest = held !== undefined && (isCutShort || held.capturedAtMs > snapshot.capturedAtMs) ? held : snapshot;
+  if (isCutShort && held === undefined) return;
   // Deleted before it is set, so the connection's place in the eviction order below
   // is refreshed even on the path where the reading it arrived with was the older one.
   heldSnapshots.delete(identity);
@@ -1267,9 +1272,9 @@ const MAX_INDEXES_PER_TABLE = 4;
  *    measured on a LibreDB store past its 10,000-key scan cap, where the note read "stopped
  *    at a limit of 1"). `reason` is the field that says WHICH bound bit - the contract beside
  *    `truncated.limit` in `src/lib/db/types.ts` says so in those words - so it carries the
- *    discrimination and the number is left as the count it actually is. The caller-bounded
- *    number is still load-bearing and stays in the sentence: a run told 5000 objects were read
- *    can narrow its selector, and a run told nothing cannot.
+ *    discrimination and the number is left as the count it actually is. It stays in the
+ *    sentence, because a run told how far a package read can narrow its selector, and a run
+ *    told nothing cannot.
  *  - **A sampled kind.** `KindCount`'s fourth state says a number is REAL but BOUNDED:
  *    a key-value engine counts its key groupings from one bounded key walk. A floor
  *    reported as a total is the same defect one level down, so the kind is named with

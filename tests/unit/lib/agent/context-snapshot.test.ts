@@ -3809,6 +3809,24 @@ describe("the inventories a process holds", () => {
     expect(await heldSnapshotForConnection("identity-0")).toBeNull();
   });
 
+  test("a reading its time cut short is not held, and the one before it stays and keeps its place", async () => {
+    const snapshot = await captured("postgres");
+    const short = {
+      ...snapshot,
+      capturedAtMs: 9_999,
+      leftOut: { endedAfterMs: 10_000, containers: [], columnsOf: 1 },
+    };
+    holdSnapshotForConnection(await packSnapshot(short), "identity-short");
+    expect(await heldSnapshotForConnection("identity-short")).toBeNull();
+
+    holdSnapshotForConnection(await packSnapshot(snapshot), "identity-kept");
+    for (let index = 0; index < 17; index += 1) {
+      holdSnapshotForConnection(await packSnapshot(snapshot), `identity-${index}`);
+      holdSnapshotForConnection(await packSnapshot(short), "identity-kept");
+    }
+    expect((await heldSnapshotForConnection("identity-kept"))?.snapshot).toEqual(snapshot);
+  });
+
   /**
    * Bounded, because these are whole inventories and a long-lived server touches
    * many connections. The eviction is by least-recently-held, which is why holding a

@@ -277,6 +277,8 @@ interface BootOptions {
   readonly refusesListingOf?: string;
   /** Kinds the provider double counts beside its tables, and how many of each. */
   readonly alsoCounts?: Readonly<Record<string, number>>;
+  /** How long the provider double takes to describe its tables. A run ends only once every read it sent has answered. */
+  readonly describesAfterMs?: number;
 }
 
 /** The sentence the provider double refuses `BootOptions.refusesListingOf`'s listing with. */
@@ -310,14 +312,17 @@ function boot(dataDir: string, options: BootOptions = {}): Boot {
       return (await describes()).map((object) => ({ path: [object.name], name: object.name, kind: "table" }));
     },
     describeObject: async (path: readonly string[]) => ({ path, columns: [], indexes: [], foreignKeys: [] }),
-    describeObjects: async () => ({
-      details: (await describes()).map((object) => ({
-        path: [object.name],
-        columns: object.columns,
-        indexes: object.indexes,
-        foreignKeys: object.foreignKeys ?? [],
-      })),
-    }),
+    describeObjects: async () => {
+      if (options.describesAfterMs !== undefined) await Bun.sleep(options.describesAfterMs);
+      return {
+        details: (await describes()).map((object) => ({
+          path: [object.name],
+          columns: object.columns,
+          indexes: object.indexes,
+          foreignKeys: object.foreignKeys ?? [],
+        })),
+      };
+    },
   } as unknown as DatabaseProvider;
   // The provider carries the type of the connection it is acquired for, as a real one does: a case that runs on a
   // legacy engine hands the run a connection of that engine.
@@ -1735,6 +1740,27 @@ describe("planning mode runs no statement of the user's", () => {
               },
             ],
           });
+        });
+
+        test("a reading its time cut short is recorded with its run and not held, so the next plan run reads again", async () => {
+          const short = await planOn({
+            alsoCounts: { function: 0 },
+            describesAfterMs: 500,
+            spentMs: AGENT_WORKFLOW_BUDGETS.investigation.runDeadlineMs - 400,
+          });
+          const captured = await listedCapture(short.events);
+          expect(captured?.snapshot?.leftOut).toMatchObject({ containers: [], columnsOf: 2 });
+          expect(captured?.snapshot?.leftOut?.endedAfterMs).toBeDefined();
+          // Every name is there, so no object is said to be missing.
+          expect(short.said.some((message) => message.includes("The columns of 2 of its tables were not read"))).toBe(
+            true,
+          );
+          expect(short.said.some((message) => message.includes(LEFT_OUT_PREFACE))).toBe(false);
+
+          const { said, events } = await planOn({});
+          expect(events.some((event) => event.kind === "context-reused")).toBe(false);
+          expect((await listedCapture(events))?.snapshot?.leftOut).toBeUndefined();
+          expect(said.some((message) => message.includes("were not read"))).toBe(false);
         });
 
         test("a plan run with a whole inventory is told neither, and a reuse of it records no unread part", async () => {
