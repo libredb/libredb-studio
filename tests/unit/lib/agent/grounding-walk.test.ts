@@ -2127,11 +2127,11 @@ describe("a walk whose time ends keeps what it read", () => {
     }
   });
 
-  test("before anything was read the capture is timed out as before", async () => {
-    for (const hangs of ["containers Sales", "count Sales.erp", "list Sales.erp table"]) {
-      // oxlint-disable-next-line no-await-in-loop -- one capture at a time, each waits for its own deadline.
+  test.each(["containers Sales", "count Sales.erp", "list Sales.erp table"])(
+    "before anything was read, in %s, the capture is timed out as before",
+    async (hangs) => {
       const { capture } = await hanging(hangs);
       expect(capture).toMatchObject({ kind: "unavailable", reasonCode: "PROVIDER_INVENTORY_TIMED_OUT" });
-    }
-  });
+    },
+  );
 });
