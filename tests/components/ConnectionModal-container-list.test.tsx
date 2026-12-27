@@ -317,6 +317,17 @@ describe("the connection dialog's List button", () => {
     expect(box("database").getAttribute("aria-describedby")).toBe("database-hint");
   });
 
+  test("a failure is said even where the name was edited while the list was read, and goes with the next edit", async () => {
+    openTyped();
+    type("database", "shpo");
+    press();
+    type("database", "sho");
+    await answer({ error: "No such database." }, 503);
+    expect(line()).toBe(`No such database. ${WAY_OUT}`);
+    type("database", "shop");
+    expect(line()).toBeNull();
+  });
+
   test("names that wait and an empty answer stay while the box is typed in", async () => {
     openTyped();
     press();

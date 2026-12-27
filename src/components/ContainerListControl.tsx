@@ -44,6 +44,11 @@ export function ContainerListControl<Field extends DrawnField>({
   return (
     <ConnectionFieldControl
       {...control}
+      onChange={(changed, value) => {
+        // A failure speaks of the name that was there, as a test result does.
+        if (list.status === "failed") list.close();
+        onChange(changed, value);
+      }}
       describedBy={line === "" ? undefined : lineId}
       beside={
         <DropdownMenu open={list.status === "open"} onOpenChange={(open) => (open ? list.press() : list.close())}>

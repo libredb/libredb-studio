@@ -26,8 +26,6 @@ export interface ContainerList {
 /** One press and what became of it, for the connection `key` stands for. */
 interface ListRecord extends Pick<ContainerList, "status" | "names" | "failure"> {
   readonly key: string;
-  /** What the listed field held at the press. A failure speaks of it, so it goes once the field holds another value. */
-  readonly name: string;
   /** Aborted once the record is no longer the one being read. */
   readonly request: AbortController;
 }
@@ -104,12 +102,6 @@ function shownFor(
   return { status: typing ? "waiting" : "open", names: answer.databases, failure: null };
 }
 
-/** Whether `record` still speaks of `connection`: the same server and login, and for a failure the same name in the box. */
-function stands(record: ListRecord, connection: DatabaseConnection, field: string): boolean {
-  if (record.key !== containerListKey(connection, field)) return false;
-  return record.status !== "failed" || record.name === nameIn(connection, field);
-}
-
 /**
  * The names `field` can take on the server of the connection being typed, read only when `press` is called and kept
  * nowhere: what was read is dropped once its menu closes, and once an edit names another server, login or way to it
@@ -130,7 +122,7 @@ export function useContainerList({
 }): ContainerList {
   const [held, setHeld] = useState<ListRecord | null>(null);
   // Dropped during render and not in an effect, so another server's names are never painted beside the edited fields.
-  const record = held !== null && stands(held, connection(), field) ? held : null;
+  const record = held !== null && held.key === containerListKey(connection(), field) ? held : null;
   if (held !== record) setHeld(record);
 
   // A record that is replaced, dropped or unmounted while it is read ends its request.
@@ -147,7 +139,7 @@ export function useContainerList({
     const typed = connection();
     delete typed.queryTimeout;
     const name = nameIn(typed, field);
-    const next = { key: containerListKey(typed, field), name, request: new AbortController() };
+    const next = { key: containerListKey(typed, field), request: new AbortController() };
     const refused = refusal();
     if (refused !== undefined) {
       setHeld({ ...next, status: "failed", names: [], failure: refused });
