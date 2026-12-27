@@ -6,6 +6,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 ## Connections
 
 - **Connection dialog:** the engine is found by typing its name or a product it also serves, and every field comes from the engine's declared connection form, with SSL/TLS and an SSH tunnel where the engine declares them.
+- **Pick a database:** on an engine that declares it, List reads the server's own databases for the address and login typed so far, and an empty Database field opens what the account can read.
 - **Paste a URL:** the Paste URL box fills the form from a connection string in the forms the engine declares.
 - **Import:** an engine that declares a connection import (a kubeconfig, for example) fills the form from the pasted text, read on the server by its provider package.
 - **Test before saving:** the dialog tests the connection before it is saved.
