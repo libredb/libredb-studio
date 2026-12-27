@@ -14,6 +14,9 @@ function StepBody({ step }: { readonly step: AgentTurnStep }) {
     case "schema-left-out":
     case "schema-read-in-part":
     case "schema-left-out-more":
+    case "schema-more-in-part":
+    case "schema-columns-left-out":
+    case "schema-reading-ended":
     case "schema-unread":
     case "column-values-unread":
     case "looked-up":

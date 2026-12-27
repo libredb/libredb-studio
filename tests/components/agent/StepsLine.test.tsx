@@ -128,6 +128,9 @@ describe("the line under an answer", () => {
           counts: [{ count: 25, label: "Schema", labelPlural: "Schemas" }],
           named: true,
         },
+        { kind: "schema-more-in-part", count: { count: 1, label: "Schema", labelPlural: "Schemas" } },
+        { kind: "schema-columns-left-out", objectCount: 1 },
+        { kind: "schema-reading-ended", afterMs: 10_000 },
       ],
     });
     expect([...container.querySelectorAll("li")].map((line) => line.textContent)).toEqual([
@@ -135,6 +138,9 @@ describe("the line under an answer", () => {
       "Read 5,000 of the 6,000 tables of Sales.erp",
       'Did not read "<b>dbo</b>": 5,200 tables',
       "Did not read 25 more schemas",
+      "Read 1 more schema in part",
+      "Did not read the columns of 1 table",
+      "The reading ended after 10 seconds",
     ]);
     expect(container.querySelector("b")).toBeNull();
   });

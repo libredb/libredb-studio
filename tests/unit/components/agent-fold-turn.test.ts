@@ -414,6 +414,9 @@ describe("what the server knows and the text does not say", () => {
         ...Array.from({ length: 6 }, (_unused, at) => ({ container: `Sales.s${at}`, kinds: [table] })),
       ],
       notNamed: 3,
+      notNamedInPart: 2,
+      columnsOf: 4,
+      endedAfterMs: 10_000,
     };
     const ending = finished({ answerText: "Yes.", answerFacts: [] });
     const snapshot = { connectionId: "c", fingerprint: "ctx", capturedAtMs: 1, objects: [], objectCount: 8, leftOut };
@@ -422,7 +425,7 @@ describe("what the server knows and the text does not say", () => {
       event({ kind: "context-reused", fingerprint: "ctx", tableCount: 8, ageMs: 5, leftOut }),
     ]) {
       const turn = fold([driver, reading, ending]);
-      expect(turn.facts).toEqual([{ kind: "schema-left-out", leftOut }]);
+      expect(turn.facts).toEqual([{ kind: "schema-left-out", leftOut, noun: { singular: "table", plural: "tables" } }]);
       expect(turn.steps).toEqual([
         { kind: "schema", objectCount: 8 },
         { kind: "schema-read-in-part", container: "Sales.erp", held: { ...table, held: 5_000 } },
@@ -433,6 +436,9 @@ describe("what the server knows and the text does not say", () => {
           counts: [{ count: 5, label: "Schema", labelPlural: "Schemas" }],
           named: true,
         },
+        { kind: "schema-more-in-part", count: { count: 2, label: "Schema", labelPlural: "Schemas" } },
+        { kind: "schema-columns-left-out", objectCount: 4 },
+        { kind: "schema-reading-ended", afterMs: 10_000 },
       ]);
     }
   });
@@ -448,6 +454,7 @@ describe("what the server knows and the text does not say", () => {
     const databases = { count: 3, label: "Database", labelPlural: "Databases" };
     expect(steps({ endedAfterMs: 10_000, level, containers: [], notReached: [databases] }).slice(1)).toEqual([
       { kind: "schema-left-out-more", counts: [databases], named: false },
+      { kind: "schema-reading-ended", afterMs: 10_000 },
     ]);
   });
 
@@ -632,11 +639,17 @@ describe("queries nobody ran", () => {
 
   test("an unknown name is called one only where the whole schema was read", () => {
     const leftOut = { containers: [{ kinds: [{ label: "Table", labelPlural: "Tables", count: 9, held: 2 }] }] };
-    const reused = event({ kind: "context-reused", fingerprint: "c", tableCount: 2, ageMs: 5, leftOut });
+    const reused = (left: unknown) =>
+      event({ kind: "context-reused", fingerprint: "c", tableCount: 2, ageMs: 5, leftOut: left });
     const drafted = plan({ identifiers: { kind: "checked", unknownTables: ["paymnts"] } });
-    expect(suggested([reused, drafted]).queries[0].facts).toEqual([
+    expect(suggested([reused(leftOut), drafted]).queries[0].facts).toEqual([
       { kind: "names-compared" },
       { kind: "unknown-names", names: ["paymnts"], inPart: true },
+    ]);
+    // Every name was read, and columns were not.
+    expect(suggested([reused({ containers: [], columnsOf: 1 }), drafted]).queries[0].facts).toEqual([
+      { kind: "names-compared" },
+      { kind: "unknown-names", names: ["paymnts"] },
     ]);
   });
 

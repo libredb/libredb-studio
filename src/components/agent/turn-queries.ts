@@ -44,7 +44,7 @@ function plannedFacts(
   }
 }
 
-/** `schemaInPart` is whether the schema its names were compared with left something out. */
+/** `schemaInPart` is whether the schema its names were compared with left names out. */
 export function plannedQuery(event: EventOf<"plan-statement-drafted">, schemaInPart: boolean): AgentTurnQuery {
   const effect = plannedEffect(event);
   return {

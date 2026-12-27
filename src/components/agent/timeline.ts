@@ -3,7 +3,7 @@ import { windowRangeSentence } from "@/lib/agent/context/window/ranges";
 import { mergeDisjoint } from "@/lib/agent/disjoint-merge";
 import type { AgentGoalShortfall } from "@/lib/agent/goal-verifier";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
-import { inventoryGaps, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
+import { inventoryGaps, leavesNamesOut, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
 import type { AgentPlanAccess, AgentPlanSummary } from "@/lib/agent/plan-summary";
 import { AGENT_PACK_READING_REFUSAL_HEADLINES, AGENT_PACK_SHORTFALL_SENTENCES } from "@/lib/agent/languages/client";
 import { fillAgentText, readDeclaredCardEvent } from "@/lib/agent/languages/declared-words";
@@ -902,7 +902,10 @@ function partialInventory(
   headline: string,
   detail: string,
 ): Omit<AgentTimelineItem, "id" | "atMs"> | undefined {
-  const said = leftOut === undefined ? detail : `${detail}. It does not hold the whole database`;
+  const said =
+    leftOut === undefined
+      ? detail
+      : `${detail}. It does not hold ${leavesNamesOut(leftOut) ? "the whole database" : "every column"}`;
   if (gaps === undefined || (gaps.named.length === 0 && gaps.notNamed === 0)) {
     return leftOut === undefined ? undefined : { headline: `${headline} in part`, detail: `${said}.` };
   }

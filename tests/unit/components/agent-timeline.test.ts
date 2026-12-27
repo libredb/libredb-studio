@@ -1117,13 +1117,18 @@ describe("foldLedgerEntries", () => {
         captured({ leftOut: LEFT_OUT }),
         reused({ leftOut: LEFT_OUT }),
         reused({ leftOut: LEFT_OUT, unread }),
+        reused({ leftOut: { containers: [], columnsOf: 1 } }),
       ]);
 
       expect(view.items.map(({ headline }) => headline)).toEqual([
         "Schema captured in part",
         "Schema reused in part",
         "Schema reused in part",
+        "Schema reused in part",
       ]);
+      expect(view.items[3].detail).toBe(
+        "1 table, fingerprint abcdef12, read by an earlier run and under a minute old. It does not hold every column.",
+      );
       expect(view.items[0].detail).toBe("1 table, fingerprint abcdef12. It does not hold the whole database.");
       expect(view.items[0]).not.toHaveProperty("quoted");
       expect(view.items[2].detail).toBe(

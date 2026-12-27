@@ -8,7 +8,7 @@
 import { type AgentAttachment, attachmentPlace } from "@/lib/agent/attachments";
 import { readTextSoFar } from "@/lib/agent/answer-markers";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
+import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 import { type AgentQuestionState, stateOfEnding } from "@/lib/agent/run-state";
 import type {
   AgentAnswerFact,
@@ -93,8 +93,10 @@ function takeNote(found: Gathered, note: AgentRunNote): void {
   }
 }
 
+const nounOf = ({ capture }: AgentRunTimeline): AgentInventoryNoun => capture?.noun ?? TABLE_INVENTORY_NOUN;
+
 function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, words?: ClientAgentReadingWords) {
-  const steps = new TurnSteps();
+  const steps = new TurnSteps(nounOf(timeline));
   const found: Gathered = {
     steps,
     queries: [],
@@ -403,6 +405,6 @@ export function foldTurn(asked: TurnSource, { words, tablesOf }: TurnReading = {
     lastNewsAtMs: found.lastNewsAtMs,
     model: modelOf(found),
     earlierShortened: (ending?.contextUse?.earlierShortened ?? 0) > 0,
-    noun: timeline.capture?.noun ?? TABLE_INVENTORY_NOUN,
+    noun: nounOf(timeline),
   };
 }

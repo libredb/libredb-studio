@@ -235,6 +235,15 @@ describe("while an answer is written, and after", () => {
     expect(copy.stepLine({ kind: "schema-left-out-more", counts: rest, named: false }, TABLES)).toBe(
       "Did not read 25 schemas and 1 database",
     );
+    expect(copy.stepLine({ kind: "schema-more-in-part", count: { ...rest[0], count: 2 } }, TABLES)).toBe(
+      "Read 2 more schemas in part",
+    );
+    expect(copy.stepLine({ kind: "schema-columns-left-out", objectCount: 2_200 }, TABLES)).toBe(
+      "Did not read the columns of 2,200 tables",
+    );
+    expect(copy.stepLine({ kind: "schema-reading-ended", afterMs: 10_000 }, TABLES)).toBe(
+      "The reading ended after 10 seconds",
+    );
     expect(copy.stepLine({ kind: "schema-part-unread", part: "the indexes", reason: "denied" }, TABLES)).toBe(
       "Could not read the indexes",
     );
@@ -342,24 +351,32 @@ describe("rows and queries", () => {
   test("what was left out of the schema is said by at most three names and a number", () => {
     const SCHEMAS = { label: "Schema", labelPlural: "Schemas" };
     const DATABASES = { label: "Database", labelPlural: "Databases" };
-    const say = (leftOut: AgentInventoryLeftOut): string => copy.factSentence({ kind: "schema-left-out", leftOut });
+    const say = (leftOut: AgentInventoryLeftOut): string =>
+      copy.factSentence({ kind: "schema-left-out", leftOut, noun: TABLES });
     const schema = (container: string, held = 0) => ({
       container,
       kinds: [{ label: "Table", labelPlural: "Tables", count: 6_000, held }],
     });
-    const LARGE = "This database is larger than one reading holds, so the model did not get";
-    const SLOW = "Reading this database took too long, so the model did not get";
+    const START = "This database did not fit into one reading, so the model did not get";
 
     const two = [schema("Accounting.dbo"), schema("Accounting.audit")];
     expect(say({ level: SCHEMAS, containers: two, notReached: [{ count: 25, ...SCHEMAS }] })).toBe(
-      `${LARGE} Accounting.dbo, Accounting.audit and 25 more.`,
+      `${START} Accounting.dbo, Accounting.audit and 25 more.`,
     );
-    expect(say({ level: SCHEMAS, containers: two })).toBe(`${LARGE} Accounting.dbo and Accounting.audit.`);
-    expect(say({ level: SCHEMAS, containers: [schema("Sales.erp", 5_000)] })).toBe(`${LARGE} part of Sales.erp.`);
-    const five = ["a, b", "c", "d", "e", "f"].map((name) => schema(name));
+    expect(say({ level: SCHEMAS, containers: two })).toBe(`${START} Accounting.dbo and Accounting.audit.`);
+    expect(say({ level: SCHEMAS, containers: [schema("Sales.erp", 5_000)] })).toBe(`${START} part of Sales.erp.`);
+    const eight = [...["a, b", "c", "d", "e", "f"].map((name) => schema(name)), schema("g", 1), schema("h", 1)];
     expect(
-      say({ endedAfterMs: 10_000, level: SCHEMAS, containers: five, notReached: [{ count: 1, ...DATABASES }] }),
-    ).toBe(`${SLOW} "a, b", c, d, 2 more and 1 more database.`);
+      say({
+        endedAfterMs: 10_000,
+        level: SCHEMAS,
+        containers: eight,
+        notNamed: 10,
+        notNamedInPart: 3,
+        notReached: [{ count: 3, ...DATABASES }],
+        columnsOf: 2_200,
+      }),
+    ).toBe(`${START} "a, b", c, d, 12 more, part of 5 more, 3 more databases and the columns of 2,200 tables.`);
     expect(
       say({
         endedAfterMs: 10_000,
@@ -370,9 +387,11 @@ describe("rows and queries", () => {
           { count: 1, ...DATABASES },
         ],
       }),
-    ).toBe(`${SLOW} 12 schemas and 1 database.`);
-    expect(say({ endedAfterMs: 10_000, level: SCHEMAS, containers: [] })).toBe(`${SLOW} all of it.`);
-    expect(say({ containers: [{ kinds: schema("", 5_000).kinds }] })).toBe(`${LARGE} all of it.`);
+    ).toBe(`${START} 12 schemas and 1 database.`);
+    expect(say({ level: SCHEMAS, containers: [], columnsOf: 1 })).toBe(`${START} the columns of 1 table.`);
+    expect(say({ containers: [], columnsOf: 2 })).toBe(`${START} the columns of 2 tables.`);
+    // An engine without containers has no name for what is missing.
+    expect(say({ containers: [{ kinds: schema("", 5_000).kinds }], columnsOf: 2 })).toBe(`${START} all of it.`);
   });
 });
 
