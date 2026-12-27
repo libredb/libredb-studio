@@ -145,7 +145,12 @@ afterAll(() => {
 });
 
 /** The environment a case may change, put back after each. */
-const ENV = ["ALLOW_CUSTOM_CONNECTIONS", "LIBREDB_ENABLED_PROVIDERS", "RATE_LIMIT_QUERY_MAX"] as const;
+const ENV = [
+  "ALLOW_CUSTOM_CONNECTIONS",
+  "GOVERNANCE_SOURCE",
+  "LIBREDB_ENABLED_PROVIDERS",
+  "RATE_LIMIT_QUERY_MAX",
+] as const;
 const saved = Object.fromEntries(ENV.map((name) => [name, process.env[name]]));
 const restoreEnv = () => {
   for (const name of ENV) {
@@ -270,6 +275,15 @@ describe("the guards before anything is opened", () => {
 
   test("custom connections off answers 403 and opens nothing", async () => {
     process.env.ALLOW_CUSTOM_CONNECTIONS = "false";
+    expect(await post({ connection: typed })).toMatchObject({
+      status: 403,
+      body: { code: "CUSTOM_CONNECTIONS_DISABLED" },
+    });
+    expect(opens).toEqual([]);
+  });
+
+  test("under governance a typed connection answers 403 and opens nothing", async () => {
+    process.env.GOVERNANCE_SOURCE = "postgres";
     expect(await post({ connection: typed })).toMatchObject({
       status: 403,
       body: { code: "CUSTOM_CONNECTIONS_DISABLED" },

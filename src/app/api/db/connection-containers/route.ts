@@ -6,7 +6,7 @@ import { INVALID_REQUEST_BODY, readJsonObject } from "@/lib/api/json-object-body
 import { guardRoute } from "@/lib/api/require-session";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { isRecord } from "@/lib/is-record";
-import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
+import { claimsStoredConnection } from "@/lib/own-connections/vocabulary";
 import { type ConnectionBody, resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
 
 const ROUTE = "api/db/connection-containers";
@@ -19,8 +19,7 @@ const STORED_CONNECTION_REFUSAL = "Only a connection typed in the dialog can lis
  */
 function namesStoredConnection(body: Record<string, unknown>): boolean {
   if (body.connectionId != null) return true;
-  const id = isRecord(body.connection) ? body.connection.id : undefined;
-  return typeof id === "string" && (id.startsWith("seed:") || isOwnConnectionId(id));
+  return isRecord(body.connection) && claimsStoredConnection(body.connection.id);
 }
 
 /**
