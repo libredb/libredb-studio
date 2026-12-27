@@ -155,6 +155,7 @@ describe("the guide says what the panel says", () => {
       },
       noun: { singular: "table", plural: "tables" },
     }),
+    factSentence({ kind: "schema-too-large", levels: [{ label: "Schema", labelPlural: "Schemas" }] }),
   ])("the fact: %s", (sentence) => {
     expect(AGENT_GUIDE).toContain(`| *${sentence}* |`);
   });

@@ -434,6 +434,23 @@ describe("rows and queries", () => {
       " Choose fewer keyspaces under the question box.",
     );
   });
+
+  test("a schema whose reading was refused for its size says so, and what to do about it", () => {
+    const SCHEMA = { label: "Schema", labelPlural: "Schemas" };
+    const DATABASE = { label: "Database", labelPlural: "Databases" };
+    const say = (levels: (typeof SCHEMA)[], onlyIn?: string[][]): string =>
+      copy.factSentence({ kind: "schema-too-large", levels, onlyIn });
+    const all = "This database did not fit into one reading, so the model did not get its schema.";
+    const part = "What this question covers did not fit into one reading, so the model did not get its schema.";
+
+    expect(say([SCHEMA])).toBe(`${all} Choose the schemas you need under the question box.`);
+    expect(say([])).toBe(all);
+    expect(say([SCHEMA], [["erp"], ["ods"]])).toBe(`${part} Choose fewer schemas under the question box.`);
+    expect(say([SCHEMA], [["erp"]])).toBe(part);
+    expect(say([DATABASE, SCHEMA], [["Sales", "erp"]])).toBe(part);
+    // All of one database, which holds schemas.
+    expect(say([DATABASE, SCHEMA], [["Sales"]])).toBe(`${part} Choose fewer schemas under the question box.`);
+  });
 });
 
 /** Total: a new reason does not compile until it has a row here. */

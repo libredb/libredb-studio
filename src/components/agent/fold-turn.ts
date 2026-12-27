@@ -17,7 +17,7 @@ import type {
   AgentRunEvent,
   AgentRunNote,
 } from "@/lib/agent/types";
-import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
+import type { ClientAgentContainers, ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
 import type { ContainerChoice } from "./chosen-containers";
 import { type AgentRunTimeline, foldLedgerEntries } from "./timeline";
 import type {
@@ -54,6 +54,8 @@ export interface TurnSource {
 export interface TurnReading {
   /** The words of the readings the engine's package declares. */
   readonly words?: ClientAgentReadingWords;
+  /** The levels a question can be limited by, the outer one first. Left out where the engine has none. */
+  readonly levels?: ClientAgentContainers["levels"];
   /** Reads the tables of a query. Left out where nothing reads the engine's language, and then no table is named. */
   readonly tablesOf?: (statement: string) => readonly string[];
 }
@@ -97,7 +99,18 @@ function takeNote(found: Gathered, note: AgentRunNote): void {
 
 const nounOf = ({ capture }: AgentRunTimeline): AgentInventoryNoun => capture?.noun ?? TABLE_INVENTORY_NOUN;
 
-function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, words?: ClientAgentReadingWords) {
+/** Why there is no schema, for the reader of the answer. */
+const unreadSchema = (
+  { tooLarge }: EventOf<"context-unavailable">,
+  { containers }: TurnSource,
+  { levels = [] }: TurnReading,
+): AgentTurnFact =>
+  tooLarge === true
+    ? { kind: "schema-too-large", levels, ...(containers ? { onlyIn: containers } : {}) }
+    : { kind: "schema-incomplete", part: "the schema" };
+
+function gather(source: TurnSource, timeline: AgentRunTimeline, reading: TurnReading) {
+  const { entries, askedAtMs } = source;
   const steps = new TurnSteps(nounOf(timeline));
   const found: Gathered = {
     steps,
@@ -148,7 +161,7 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
         steps.schema(event.tableCount, event.unread ?? { named: [], notNamed: 0 }, event);
         break;
       case "context-unavailable":
-        steps.schemaUnread();
+        steps.schemaUnread(unreadSchema(event, source, reading));
         break;
       case "statement-drafted":
         steps.drafted(event);
@@ -166,7 +179,7 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
         steps.profiled(event);
         break;
       case "declared-evidence":
-        steps.declared(event, item, words);
+        steps.declared(event, item, reading.words);
         break;
       case "plan-comparison":
         steps.list.push({ kind: "plans-compared", statement: event.after.sql });
@@ -349,13 +362,14 @@ function tablesIn(statements: readonly string[], tablesOf: (statement: string) =
   return [...tables.values()];
 }
 
-export function foldTurn(asked: TurnSource, { words, tablesOf }: TurnReading = {}): AgentTurn {
+export function foldTurn(asked: TurnSource, reading: TurnReading = {}): AgentTurn {
+  const { words, tablesOf } = reading;
   const source = { ...asked, entries: inTheirPlace(asked.entries) };
   const recorded = source.entries.flatMap((entry) =>
     isNote(entry) || entry.kind === "answer-text" || entry.kind === "answer-text-end" ? [] : [entry],
   );
   const timeline = foldLedgerEntries(recorded, words);
-  const found = gather(source, timeline, words);
+  const found = gather(source, timeline, reading);
   const { steps, ending } = found;
   const state = stateOf(source, timeline, ending);
   const ended = state !== "working";

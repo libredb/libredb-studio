@@ -176,9 +176,9 @@ export class TurnSteps {
   }
 
   /** The recorded detail holds the engine's own text and is not repeated. */
-  schemaUnread(): void {
+  schemaUnread(why: AgentTurnFact): void {
     this.list.push({ kind: "schema-unread" });
-    this.context([{ kind: "schema-incomplete", part: "the schema" }]);
+    this.context([why]);
   }
 
   private context(gaps: readonly AgentTurnFact[]): void {

@@ -104,4 +104,22 @@ describe("what the shell holds of the agent", () => {
     await waitFor(() => expect(conversation.snapshot().turns[0].turn.state).toBe("answered"));
     expect(conversation.snapshot().turns[0].turn.tables).toEqual(tables);
   });
+
+  test("a schema too large to read is said with the engine's own levels", async () => {
+    const engine = catalog.engines.find(({ agentContainers }) => agentContainers !== null) as ClientEngine;
+    const { conversation } = shell(connectionOf(engine)).current;
+    await act(async () => {
+      await conversation.send({ question: "Who?", permission: "read-data", attachments: [] });
+    });
+    const refused = {
+      kind: "event",
+      event: { kind: "context-unavailable", atMs: 2, reasonCode: "CATALOG_READ_REFUSED", detail: "", tooLarge: true },
+    } as const;
+    await act(async () => server.record("arun_1", DRIVER, refused, closing("Acme."), ended()));
+    await waitFor(() => expect(conversation.snapshot().turns[0].turn.state).toBe("answered"));
+    expect(conversation.snapshot().turns[0].turn.facts).toContainEqual({
+      kind: "schema-too-large",
+      levels: engine.agentContainers?.levels ?? [],
+    });
+  });
 });

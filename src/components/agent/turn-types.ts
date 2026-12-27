@@ -76,6 +76,15 @@ export type AgentTurnFact =
       readonly noun: AgentInventoryNoun;
       readonly onlyIn?: AgentInventory["onlyIn"];
     }
+  /**
+   * The reading was refused for its size, so the model got no schema. `levels` are those a question can be limited by,
+   * the outer one first, and `onlyIn` is what this one was limited to.
+   */
+  | {
+      readonly kind: "schema-too-large";
+      readonly levels: readonly Pick<AgentLeftOutCount, "label" | "labelPlural">[];
+      readonly onlyIn?: AgentInventory["onlyIn"];
+    }
   | { readonly kind: "names-compared" }
   | { readonly kind: "not-checked" }
   | { readonly kind: "not-run" }

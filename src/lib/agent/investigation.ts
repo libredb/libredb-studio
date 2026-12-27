@@ -3524,6 +3524,7 @@ export async function runInvestigation(
         reasonCode: capture.reasonCode,
         detail: capture.detail,
         ...(capture.rowBudget === undefined ? {} : { rowBudget: capture.rowBudget }),
+        ...(capture.tooLarge === undefined ? {} : { tooLarge: capture.tooLarge }),
         // The profile's own code, where the profile is what refused: the direction of the
         // repair (narrow the user, grant it one privilege, turn the server's authorization
         // on) in the closed vocabulary rather than only in the sentence.

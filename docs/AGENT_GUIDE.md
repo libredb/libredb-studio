@@ -139,6 +139,7 @@ A sentence that limits an answer always stands under it and is never folded.
 | *The answer was cut at the model's limit.* | The text ends where the model had to stop. |
 | *Studio could not read ... of this database.* | The model did not know that part of the schema. |
 | *This database did not fit into one reading, so the model did not get accounting, audit and 25 more. Choose the schemas you need under the question box.* | The model knew only the part that was read, and the open database is read first. The line under the answer says what is missing, and [a question about fewer schemas](#which-schemas-a-question-covers) gets more of them. |
+| *This database did not fit into one reading, so the model did not get its schema. Choose the schemas you need under the question box.* | The database is so large that nothing of its schema could be read, and the model knew no table. [A question about fewer schemas](#which-schemas-a-question-covers) can be read. |
 
 ### A query the agent suggests
 

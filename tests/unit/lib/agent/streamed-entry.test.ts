@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { packSnapshot } from "@/lib/agent/packed-snapshot";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
-import { streamedLedgerEntry } from "@/lib/agent/streamed-entry";
+import { readerEntry, readerEvent, streamedEvent, streamedLedgerEntry } from "@/lib/agent/streamed-entry";
 import type { AgentContextSnapshot } from "@/lib/agent/types";
 
 /** A capture a release before the object model wrote: its inventory lists `tables` and holds no `objects`. */
@@ -59,4 +59,18 @@ describe("a capture as the browser is sent it", () => {
     expect(sent).toContain('"objectCount":2');
     expect(sent).toContain('"leftOut":{"containers":[');
   });
+});
+
+test("that a schema was too large to read reaches every reader, by the stream and by the record", () => {
+  const event = {
+    kind: "context-unavailable",
+    atMs: 2,
+    reasonCode: "CATALOG_READ_REFUSED",
+    detail: "refused",
+    tooLarge: true,
+  } as const;
+  for (const role of ["admin", "user"]) {
+    expect(readerEntry(streamedLedgerEntry({ kind: "event", event }), role)).toEqual({ kind: "event", event });
+    expect(streamedEvent(readerEvent(event, role))).toEqual(event);
+  }
 });

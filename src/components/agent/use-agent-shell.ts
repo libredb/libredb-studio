@@ -82,6 +82,7 @@ export function useAgentShell({
       const words = engine.agentRail?.readings;
       return {
         ...(words === undefined ? {} : { words }),
+        ...(engine.agentContainers === null ? {} : { levels: engine.agentContainers.levels }),
         // A language declared as data has no reader of the tables its queries name.
         ...(railLanguageOf(engine)?.module === "sql" ? { tablesOf: readStatementTables } : {}),
       };

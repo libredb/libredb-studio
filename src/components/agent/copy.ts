@@ -384,6 +384,12 @@ function leftOutSentence({
   ])}.${chooseUnderTheBox(level, chosen, chosen !== undefined && coversMoreThanOne(chosen, leftOut))}`;
 }
 
+/** Of a schema that was too large to be read at all. All of an upper one, as a database, covers what it holds. */
+function tooLargeSentence({ levels, onlyIn: chosen }: Extract<AgentTurnFact, { kind: "schema-too-large" }>): string {
+  const coversMore = chosen !== undefined && (chosen.length > 1 || chosen[0].length < levels.length);
+  return `${didNotFit(chosen)} its schema.${chooseUnderTheBox(levels.at(-1), chosen, coversMore)}`;
+}
+
 /** A level of an engine's containers in its own words: "Schema", "Schemas". */
 interface LevelWords {
   readonly label: string;
@@ -508,6 +514,8 @@ export function factSentence(fact: AgentTurnFact): string {
       return `Studio could not read ${fact.part} of this database.`;
     case "schema-left-out":
       return leftOutSentence(fact);
+    case "schema-too-large":
+      return tooLargeSentence(fact);
     case "names-compared":
       return "Not run. Names were compared with the schema.";
     case "not-checked":
