@@ -435,6 +435,12 @@ describe("rows and queries", () => {
     );
   });
 
+  test("the dialog says what a choice limits and what it does not", () => {
+    expect(copy.chooserWords([{ label: "Schema", labelPlural: "Schemas" }]).about).toBe(
+      "From the next question on, the agent is given only the tables of what you choose. What it may read at all is decided by the database.",
+    );
+  });
+
   test("a schema whose reading was refused for its size says so, and what to do about it", () => {
     const SCHEMA = { label: "Schema", labelPlural: "Schemas" };
     const DATABASE = { label: "Database", labelPlural: "Databases" };

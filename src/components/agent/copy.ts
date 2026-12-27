@@ -445,7 +445,7 @@ export function chooserWords(levels: readonly LevelWords[]): ChooserWords {
   return {
     title: `${levels[levels.length - 1].labelPlural} to ask about`,
     about:
-      "From the next question on, the agent reads only what you choose. What it may read at all is decided by the database.",
+      "From the next question on, the agent is given only the tables of what you choose. What it may read at all is decided by the database.",
     search: `Search ${listed(words.map(([, plural]) => plural))}`,
     isDefault: "default",
     notFound: "not found",
