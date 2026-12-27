@@ -3,6 +3,7 @@ import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import type { AgentChosenContainers, AgentRunEvent } from "@/lib/agent/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { CATALOG_READ_MAX_ROWS } from "@/lib/db/inventory-bounds";
 import type { QueryResult } from "@/lib/types";
 import {
   type EvalRun,
@@ -210,6 +211,54 @@ describe("a limited question that only suggests", () => {
     expect(promptText(outcome.sent[0]!)).toContain(
       "\nThe person limited this question to erp. Suggest queries on that part only, and write every table name in full. If the answer needs another part, say which one.",
     );
+  });
+
+  /** What the model is first told of a question about two schemas, where the database answers with `catalogAnswer`. */
+  const toldOfTwo = async (answer: typeof catalogAnswer): Promise<string> => {
+    const chosen: AgentChosenContainers = { containers: [["erp"], ["crm"]], others: [["public"]], session: ["public"] };
+    const outcome = await drive(await plan({ chosen, catalogAnswer: answer }), SUGGESTED, SUGGESTED);
+    return promptText(outcome.sent[0]!);
+  };
+  const isTables = (sql: string) => sql.includes("information_schema.columns") && !sql.includes("pg_constraint");
+
+  test("is told that every table it covers was read where the keys were not", async () => {
+    const sent = await toldOfTwo((sql) => {
+      if (sql.includes("pg_constraint")) throw new Error("permission denied for pg_constraint");
+      return catalogAnswer(sql);
+    });
+    expect(sent).toContain(
+      "Every table that the question covers was read. The foreign keys were not read: the inventory's notes say why.",
+    );
+  });
+
+  test("is told that a note at the top names a schema that was refused", async () => {
+    const sent = await toldOfTwo((sql) => {
+      if (isTables(sql) && NARROWED.exec(sql)?.[1] === "crm") throw new Error("permission denied for schema crm");
+      return catalogAnswer(sql);
+    });
+    expect(sent).toContain(
+      "one part of this database could not be read. A note at the top of the inventory says which and why.",
+    );
+  });
+
+  test("is told that a note at the top names a schema that did not fit", async () => {
+    const row = { table_schema: "crm", table_name: "t", columns: [] };
+    const sent = await toldOfTwo((sql) =>
+      isTables(sql) && NARROWED.exec(sql)?.[1] === "crm"
+        ? answerOf(Array.from({ length: CATALOG_READ_MAX_ROWS + 1 }, () => row))
+        : catalogAnswer(sql),
+    );
+    expect(sent).toContain(
+      "This inventory does not hold all that the question covers: a note at its top says what is missing.",
+    );
+  });
+
+  test("takes the reading of the same schemas over in whatever order they were named", async () => {
+    const both = (...names: readonly string[]) => ({ chosen: { containers: names.map((name) => [name]) } });
+    await drive(await plan(both("erp", "crm")), SUGGESTED, SUGGESTED);
+
+    const same = await drive(await plan(both("crm", "erp")), SUGGESTED, SUGGESTED);
+    expect(kindOf(same.events, "context-reused")).toHaveLength(1);
   });
 
   test("takes the reading of the same schemas over, and never that of others", async () => {

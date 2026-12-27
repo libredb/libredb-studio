@@ -3365,6 +3365,10 @@ describe("an inventory that knows what its objects ARE", () => {
     expect(packed).toContain("The Users could not be read: refused.");
     expect(packed).toContain("This database reported no tables.");
     expect(packed).not.toContain("Nothing was listed");
+    // Of a limited question it is said of what the question covers only.
+    expect(schemaMessageOf({ ...partly, onlyIn: [["erp"]] }, "summarise the orders", RELAYED_BY)).toContain(
+      "This database reported no tables in the part that the question covers.",
+    );
   });
 
   test("the operations packing names the kinds and the incompleteness too", () => {

@@ -2034,7 +2034,7 @@ const partialInventorySentence = (snapshot: AgentContextSnapshot): string | unde
   const count = gaps.named.length + gaps.notNamed;
   if (count === 0) return undefined;
   return count === 1
-    ? "This inventory is partial: one part of this database could not be read. The note at the top of the inventory says which and why. You were not given it, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part was not read."
+    ? "This inventory is partial: one part of this database could not be read. A note at the top of the inventory says which and why. You were not given it, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part was not read."
     : `This inventory is partial: ${count} parts of this database could not be read. The notes at the top of the inventory say which and why. You were not given them, so an object in one of them is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part was not read.`;
 };
 
