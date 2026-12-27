@@ -460,6 +460,35 @@ describe("a drafted statement is validated before anything offers it", () => {
     });
   });
 
+  test("a missing table is recorded wherever the statement names it", () => {
+    expect(
+      validatePlanStatement("SELECT * FROM generate_series(1, 3) g, payments", INVENTORY, "sql").identifiers,
+    ).toEqual({ kind: "checked", unknownTables: ["payments"] });
+    expect(
+      validatePlanStatement("SELECT * FROM generate_series(1, 3) g, public.film f, (actor a)", INVENTORY, "sql")
+        .identifiers,
+    ).toEqual({ kind: "checked", unknownTables: [] });
+  });
+
+  test("a name that holds a dot is compared as one name, not from its last dot on", () => {
+    const table = { kind: "table", columns: [], indexes: [] };
+    const inventory: AgentInventory = {
+      ...INVENTORY,
+      objects: [{ ...table, name: "public.odd.name", path: ["public", "odd.name"] }],
+    };
+    const unknown = (from: string, held: AgentInventory = inventory) =>
+      validatePlanStatement(`SELECT * FROM ${from}`, held, "sql").identifiers;
+
+    expect(unknown('"odd.name", public."odd.name", shop.public."ODD.name"')).toEqual({
+      kind: "checked",
+      unknownTables: [],
+    });
+    expect(unknown('name, "other.name"')).toEqual({ kind: "checked", unknownTables: ["name", "other.name"] });
+    // Without its path the inventory cannot say where the name begins, so no reading of it is reported as missing.
+    const pathless: AgentInventory = { ...INVENTORY, objects: [{ ...table, name: "public.odd.name" }] };
+    expect(unknown('"odd.name", name', pathless)).toEqual({ kind: "checked", unknownTables: [] });
+  });
+
   /*
     The inventory a run reasons over is no longer a list of tables (#789): a PostgreSQL
     capture carries the schema's views, sequences and functions under the kind the engine

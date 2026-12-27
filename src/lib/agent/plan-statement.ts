@@ -45,10 +45,12 @@
  */
 
 import { type AgentStatementViolation, inspectAgentStatement } from "@/lib/db/operations/statement-guard";
+import { addressKeys } from "@/lib/db/object-address";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { addressSegments } from "./inventory-address";
 import { addressableObjects } from "./inventory-objects";
-import { readStatementTables } from "./statement-tables";
-import type { AgentInventory } from "./types";
+import { readStatementNames } from "./statement-tables";
+import type { AgentInventory, AgentInventoryObject } from "./types";
 
 // ============================================================================
 // Validation
@@ -148,10 +150,15 @@ export interface PlanStatementValidation {
   readonly requestCheck?: PlanDraftRequestCheck;
 }
 
-/** The last dot-separated part of a name, lower-cased. */
-const leafOf = (name: string): string => {
-  const lower = name.toLowerCase();
-  return lower.slice(lower.lastIndexOf(".") + 1);
+/**
+ * The names an inventory entry has without what qualifies it, lower-cased.
+ *
+ * An entry with a path has one, its last segment. One without has only its composed name, which does not say whether a
+ * dot in it separates two names or belongs to one, so each reading of it counts.
+ */
+const leavesOf = (table: AgentInventoryObject): readonly string[] => {
+  const segments = addressSegments(table);
+  return (table.path === undefined ? addressKeys(segments) : segments.slice(-1)).map((leaf) => leaf.toLowerCase());
 };
 
 /**
@@ -165,7 +172,7 @@ const leafOf = (name: string): string => {
  * entry. A bare `FROM film_summary` matching a FUNCTION called `film_summary` would tell
  * the run the object it named exists - and the engine resolves no such relation, which is
  * the #414 class stated in an affirmative. A function CALL never reaches here:
- * `readStatementTables` drops a name followed by an open parenthesis in a table position.
+ * `readStatementNames` drops a name followed by an open parenthesis in a table position.
  *
  * Matching is on the whole name OR on its last part, and the leniency is deliberate
  * and bounded: the engines qualify their inventories differently - one records
@@ -179,8 +186,10 @@ const leafOf = (name: string): string => {
 function unknownTables(sql: string, inventory: AgentInventory): readonly string[] {
   const named = addressableObjects(inventory);
   const whole = new Set(named.map((table) => table.name.toLowerCase()));
-  const leaves = new Set(named.map((table) => leafOf(table.name)));
-  return readStatementTables(sql).filter((name) => !whole.has(name.toLowerCase()) && !leaves.has(leafOf(name)));
+  const leaves = new Set(named.flatMap(leavesOf));
+  return readStatementNames(sql)
+    .filter((parts) => !whole.has(parts.join(".").toLowerCase()) && !leaves.has(parts[parts.length - 1].toLowerCase()))
+    .map((parts) => parts.join("."));
 }
 
 /**
