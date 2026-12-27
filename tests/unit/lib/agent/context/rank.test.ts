@@ -364,6 +364,16 @@ describe("a container the question names", () => {
     }
   });
 
+  test("words that questions are built with name none together either", () => {
+    const first = (container: string, text: string) => order(inEach(["app", container], INVOICES), text)[0];
+    expect(first("init", "invoices with a date in it")).toBe("app.invoices");
+    expect(first("todo", "what is there to do with the invoices")).toBe("app.invoices");
+    expect(first("point_of_sale", "invoices of the point of sale")).toBe("point_of_sale.invoices");
+    expect(first("goods_in_transit", "invoices of goods in transit")).toBe("goods_in_transit.invoices");
+    expect(first("erp_2", "invoices of erp 2")).toBe("erp_2.invoices");
+    expect(first("s_1", "invoices of s 1")).toBe("s_1.invoices");
+  });
+
   test("a word that as many tables hold themselves names none", () => {
     const shop = placedIn(smallSchema("products; id int; price int", "price_notes; product_id int"), "app");
     const first = (...others: readonly string[]) => {
@@ -485,6 +495,48 @@ describe("a container the question names", () => {
     const ranked = rankTables(schema, { text: "What is in erp?" });
     expect(ranked.tables.map(({ name }) => name)).toEqual(["erp.items", "erp.parts", "crm.accounts", "crm.leads"]);
     expect(ranked.matched.size).toBe(3);
+  });
+
+  test("a table called like its container comes first and does not hide the others", () => {
+    const schema = snapshotOf([
+      ...placedIn(smallSchema("accounts; sales_id int", "leads; id int"), "crm"),
+      ...placedIn(smallSchema("areas; id int", "items; id int", "parts; id int", "sales; id int"), "sales"),
+    ]);
+    const { tables, matched } = rankTables(schema, { text: "sales", search: true });
+    expect(tables.map(({ name }) => name)).toEqual([
+      "sales.sales",
+      "sales.areas",
+      "sales.items",
+      "sales.parts",
+      "crm.accounts",
+      "crm.leads",
+    ]);
+    expect(matched.size).toBe(5);
+  });
+
+  test("also where the question writes the table with its container, but not where it writes another table", () => {
+    const people = ["Address; id int", "Kind; id int", "Notes; id int", "Person; id int", "Ít; id int"];
+    const schema = snapshotOf([
+      ...placedIn(smallSchema("PersonCreditCard; id int", "Orders; id int"), "Sales"),
+      ...placedIn(smallSchema(...people), "Person"),
+    ]);
+    const asked = (text: string) => {
+      const { tables, matched } = rankTables(schema, { text });
+      return [tables[0].name, matched.size];
+    };
+    const own = people.length;
+    expect(asked("What is in person?")).toEqual(["Person.Person", own + 1]);
+    expect(asked("Show the newest rows of Person.Person")).toEqual(["Person.Person", own + 1]);
+    expect(order(schema, "Show the newest rows of Person.Person").slice(0, own).toSorted()).toEqual(
+      people.map((table) => `Person.${table.split(";")[0]}`).toSorted(),
+    );
+    // No word of the question is one of this table: only its name, written out, matches it.
+    expect(asked("Show person.ít")).toEqual(["Person.Ít", 3]);
+    for (const attached of [
+      { texts: ["select * from Sales.Orders"], tables: [] },
+      { texts: [], tables: ["Sales.Orders"] },
+    ])
+      expect(rankTables(schema, { text: "What is in person?", attached }).matched.size).toBe(3);
   });
 
   test("where a table matches by another word, the others of the container do not", () => {

@@ -342,7 +342,9 @@ function writtenLevels(plain: string, keys: ReadonlySet<string>): readonly Writt
 interface NamedContainers {
   /** What the score of a table is multiplied by. A table without a level that is named is left out. */
   readonly factors: ReadonlyMap<Entry, number>;
-  /** The words of the question that stand outside the names of containers. */
+  /** The question without the names of containers, and without marks. */
+  readonly rest: string;
+  /** The words of this question and of the one before that stand outside the names of containers. */
   readonly others: readonly string[];
 }
 
@@ -351,7 +353,8 @@ interface NamedContainers {
  *
  * A name written as one word can be meant as the word. So it counts only where the question is ranked by that word, and
  * more tables stand in containers of that name than hold the word themselves. Otherwise a small container called
- * `product` would pass the tables about products in every question about them.
+ * `product` would pass the tables about products in every question about them. A name written as several words needs one
+ * that the question is ranked by, so "a date in it" does not name `init`.
  *
  * A level that every table shares tells none of them from another, so it raises no score.
  */
@@ -392,21 +395,22 @@ function namedContainers(
     const plain = withoutMarks(text);
     if (standing.size === 0) return plain;
     const named = writtenLevels(plain, new Set(standing.keys())).filter(({ key, start, end, isWord }) => {
-      if (!isWord) return true;
       const own = splitWords(plain.slice(start, end));
+      if (!isWord) return own.length === 0 || own.some((word) => words.has(word));
       return own.length > 0 && own.every((word) => words.has(word) && standing.get(key)! > holdersOf(word));
     });
-    let rest = "";
+    let left = "";
     let at = 0;
     for (const { key, start, end } of named.toSorted((left, right) => left.start - right.start)) {
       weights.set(key, weight);
-      rest += `${plain.slice(at, start)} `;
+      left += `${plain.slice(at, start)} `;
       at = end;
     }
-    return rest + plain.slice(at);
+    return left + plain.slice(at);
   };
   const previous = read(question.previous ?? "", PREVIOUS_QUESTION_WEIGHT);
-  const others = [...questionWords({ ...question, previous, text: read(question.text, 1) }).keys()];
+  const rest = read(question.text, 1);
+  const others = [...questionWords({ ...question, previous, text: rest }).keys()];
 
   const factors = new Map<Entry, number>();
   const isShared = (level: number): boolean => every.every(({ path }) => path[level] === every[0].path[level]);
@@ -419,7 +423,7 @@ function namedContainers(
     );
     if (factor > 1) for (const entry of held) factors.set(entry, factor);
   }
-  return { factors, others };
+  return { factors, rest, others };
 }
 
 /** The names a question writes out: every run of letters, digits and underscores, with or without a container before it. */
@@ -461,7 +465,7 @@ export function rankTables(
   const entries = entriesOf(inventory, names, words);
   const own = wordScores(entries, words);
   const scores = linkedScores(entries, own);
-  const { factors, others } = namedContainers(entries, question, words);
+  const { factors, rest, others } = namedContainers(entries, question, words);
   const factorOf = (entry: Entry): number => factors.get(entry) ?? 1;
   for (const [entry, factor] of factors) scores.set(entry, scores.get(entry)! * factor);
   const equal = byScore(scores);
@@ -487,8 +491,14 @@ export function rankTables(
   );
   const earlier = spelled(forced);
   const first = (entry: Entry): number => (writtenOut.has(entry) ? 2 : earlier.has(entry.table) ? 1 : 0);
+  // "What is in sales?" means the container also where one of its tables is called so.
+  const besides = new Set([rest, ...texts.map(withoutMarks)].flatMap(writtenNames));
+  const isBesides = ({ table }: Entry): boolean =>
+    attached.has(table) || [ownName(table), table.name].some((name) => besides.has(withoutMarks(name).toLowerCase()));
   const onlyContainers =
-    factors.size > 0 && writtenOut.size === 0 && !entries.some((entry) => others.some((word) => holds(entry, word)));
+    factors.size > 0 &&
+    ![...writtenOut].some(isBesides) &&
+    !entries.some((entry) => others.some((word) => holds(entry, word)));
   const place = (entry: Entry): number => (onlyContainers ? factorOf(entry) : 1);
   const isMatch = (entry: Entry): boolean =>
     own.get(entry)! > 0 || writtenOut.has(entry) || (onlyContainers && factors.has(entry));
