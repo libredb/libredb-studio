@@ -417,13 +417,14 @@ A reply that is cut at the output limit is answered with one request to go on wh
 
 On an engine that bills every read, a run may spend at most 10,000 billed reads across its drives.
 
-The grounding walk that builds a run's schema inventory holds at most 10,000 objects and 300,000 columns and issues at most 1,000 listings, one per container and object kind (`src/lib/db/inventory-bounds.ts`).
+The grounding walk that builds a run's schema inventory holds at most 10,000 objects and 200,000 columns and issues at most 1,000 listings, one per container and object kind (`src/lib/db/inventory-bounds.ts`).
 It reads the database and schema the connection has open first, and the tables and views of every container before any other kind, such as procedures.
-An object kind of one container that does not fit what is left is left out whole, and the walk goes on with the next one; only one that no inventory could hold is read in part.
-How many columns a large one has is learned from its first 500 objects.
-When the time of the walk ends, the run keeps what was read before.
-The inventory's first note then names what is missing, at most 30 containers with how many objects of each kind they hold and the number of the others, or that the reading ended and what it did not reach.
-A smaller context window gets fewer names and the same numbers.
+An object kind of one container whose names do not fit what is left is left out whole, and the walk goes on with the next one; only one that no inventory could hold gives its first names.
+The names of all schemas of a database are read before their columns, except those of the open schema, and then the columns from the smallest schema to the largest, until the first table whose columns do not fit.
+That table and those after it are in the inventory by name, and each is marked as one whose columns were not read.
+When the time of the walk ends, the run keeps what was read before, and the next question on the connection reads again.
+The inventory's first note then names what is missing: at most 30 containers with how many objects of each kind they hold, the number of the others, how many tables stand by name only, and that the reading ended where it did.
+A smaller context window gets fewer of the names, and at the smallest none, but always the number of containers and of tables without columns.
 The panel says the same under the answer, and a name of a suggested query that is not in such an inventory is listed as not in the part that was read, not as unknown.
 Where the inventory is read by catalog statements, a refused read of the tables leaves the run without an inventory, and the run's record says why.
 A refused read of the foreign keys or of the indexes costs that part only: the tables stand, a note in the inventory names the part and the reason, the panel names the part under the answer, and the opening of a question that only suggests queries says that every table was read and that part was not.
