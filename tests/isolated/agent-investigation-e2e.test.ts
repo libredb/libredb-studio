@@ -482,7 +482,7 @@ describe("the whole investigation, against a provider package's SQL engine witho
     await installPackageHooks(FLAT);
     const arc = await driveArc(fixtureOf(FLAT, "Orders (provider package)"));
 
-    expectTheWholeArc(arc, {
+    await expectTheWholeArc(arc, {
       failureText: FLAT.failure,
       columnNames: ["status", "order_count"],
       rowCount: 2,
@@ -511,7 +511,7 @@ describe("the whole investigation, against a provider package's schema-qualified
     await installPackageHooks(QUALIFIED);
     const arc = await driveArc(fixtureOf(QUALIFIED, "Orders (schema-qualified package)"));
 
-    expectTheWholeArc(arc, {
+    await expectTheWholeArc(arc, {
       // The package's words carry double quotes, which the transcript holds escaped.
       failureText: QUALIFIED.failure,
       columnNames: ["status", "order_count"],

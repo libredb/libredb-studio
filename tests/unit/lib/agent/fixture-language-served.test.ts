@@ -67,6 +67,7 @@ import { type BootAdmission, bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
+import { listedCapture } from "../../../helpers/captured-inventory";
 import { readFixture } from "../../../../scripts/out-of-tree-acceptance";
 import { configureAgentModel, restoreAgentModel } from "../../../helpers/agent-model-env";
 import { mcpPackageLanguageRow, offByOneByte } from "../../../helpers/agent-package-catalog";
@@ -282,8 +283,7 @@ test("the out-of-tree fixture's own language, granted by a planted row, is serve
   expect(kinds.indexOf("context-captured")).toBeLessThan(kinds.indexOf("tool-completed"));
   expect(kinds).not.toContain("context-unavailable");
   // The run grounds on the fixture's tree: its inventory is the names the store holds, each of the fixture's kind.
-  const captured = events.find((event) => event.kind === "context-captured");
-  const snapshot = captured?.kind === "context-captured" ? captured.snapshot : undefined;
+  const snapshot = (await listedCapture(events))?.snapshot;
   expect(snapshot?.readVia).toBe("provider-inventory");
   expect(snapshot?.objects.map((object) => [object.name, object.kind])).toEqual(
     fixture.acceptance.tree.names.map((name) => [name, fixture.objectKind]),

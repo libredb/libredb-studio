@@ -15,6 +15,7 @@ import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
 import { agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 import { withCatalog } from "../../../helpers/package-catalog";
+import { smallSchema } from "../../../helpers/schema-ranking";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
 
 /**
@@ -266,6 +267,33 @@ describe("a capture that did not read the foreign keys or the indexes", () => {
     const view = await new AgentRunStore({ world }).read(opened.runId);
 
     expect((await reusableSnapshot(view?.record.events ?? [], "conn_1"))?.snapshot).toEqual(snapshot);
+  });
+});
+
+/**
+ * An unfinished run in the form written after 2.7.0: its capture holds the objects packed under `packedSnapshot`. The
+ * lines are what the store of that release wrote for this small schema.
+ */
+const PACKED_SCHEMA = path.resolve(import.meta.dir, "../../../fixtures/agent/packed-schema-ledger.ndjson");
+
+describe("a ledger whose capture holds its schema packed", () => {
+  test("is read back, and its schema is the one that was recorded", async () => {
+    const view = await foldFixture(PACKED_SCHEMA);
+    const events = view?.record.events ?? [];
+
+    expect(view?.record.status).toBe("running");
+    const capture = events.find((event) => event.kind === "context-captured");
+    expect(capture).toMatchObject({ tableCount: 2, packedSnapshot: { objects: { count: 2 } } });
+    // A release up to 2.7.0 finds no inventory it knows, and reads the schema again.
+    expect(capture).not.toHaveProperty("snapshot");
+
+    const kept = await reusableSnapshot(events, "conn_1");
+    const schema = smallSchema(
+      "customers; id bigint pk; name text",
+      "orders; id bigint pk; customer_id bigint > customers.id; total numeric(12,2)",
+    );
+    expect(kept?.snapshot.objects).toEqual(schema.objects);
+    expect(kept?.snapshot.fingerprint).toBe(fingerprintInventory(schema));
   });
 });
 
