@@ -470,6 +470,24 @@ describe("a drafted statement is validated before anything offers it", () => {
     ).toEqual({ kind: "checked", unknownTables: [] });
   });
 
+  test("the case of the inventory and of the statement does not matter", () => {
+    const inventory: AgentInventory = { objects: [{ name: "SHOP.FILM", columns: [], indexes: [] }] };
+    expect(validatePlanStatement("SELECT * FROM film, shop.film, `x.shop.film`", inventory, "sql").identifiers).toEqual(
+      { kind: "checked", unknownTables: [] },
+    );
+  });
+
+  test("a name of very many parts is compared in linear time", () => {
+    const name = "a.".repeat(100_000) + "payments";
+    const began = performance.now();
+    const { identifiers } = validatePlanStatement(`SELECT * FROM ${name}`, INVENTORY, "sql");
+    const elapsed = performance.now() - began;
+
+    expect(identifiers).toEqual({ kind: "checked", unknownTables: [name] });
+    // Milliseconds on any machine; a text for each part of the name takes many seconds.
+    expect(elapsed).toBeLessThan(3_000);
+  });
+
   test("a name that holds a dot is compared as one name, not from its last dot on", () => {
     const table = { kind: "table", columns: [], indexes: [] };
     const inventory: AgentInventory = {

@@ -90,7 +90,22 @@ const NEVER_A_NAME: ReadonlySet<string> = new Set([
 ]);
 
 /** Words that begin a query in parentheses, where a name could stand too. */
-const BEGINS_A_QUERY: ReadonlySet<string> = new Set(["TABLE", "PIVOT", "UNPIVOT", "DESCRIBE", "SHOW", "SUMMARIZE"]);
+const BEGINS_A_QUERY: ReadonlySet<string> = new Set([
+  "TABLE",
+  "PIVOT",
+  "UNPIVOT",
+  "DESCRIBE",
+  "SHOW",
+  "SUMMARIZE",
+  "EXPLAIN",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "MERGE",
+]);
+
+/** What stands behind a name in parentheses and never behind the first word of a query there. */
+const ENDS_A_NAME = /^[(),.]?$/;
 
 /** An operator, which stands behind a value and never behind a table. */
 const OPERATOR = /[=<>!+\-*/%|&^~:]/;
@@ -162,16 +177,17 @@ function readQualifiedName(
 
   while (true) {
     let next = skipTrivia(sql, end);
-    const leftOut: string[] = [];
     if (sql[next] !== ".") return { parts, end };
     next = skipTrivia(sql, next + 1);
+    let leftOut = 0;
     while (sql[next] === ".") {
-      leftOut.push("");
+      leftOut += 1;
       next = skipTrivia(sql, next + 1);
     }
     const part = readNamePart(sql, next);
     if (part === null) return { parts, end };
-    parts.push(...leftOut, part.text);
+    for (; leftOut > 0; leftOut -= 1) parts.push("");
+    parts.push(part.text);
     end = part.end;
   }
 }
@@ -190,6 +206,10 @@ interface Level {
   expects: "relation" | "relation-or-query" | "target" | null;
   /** Whether the parentheses hold the arguments of one of the functions of `TAKES_FROM`. */
   readonly takesFrom: boolean;
+  /** Whether the parentheses, or some around them, hold the hints of `OPTION (…)`, whose words name no tables. */
+  readonly isHint: boolean;
+  /** Whether a join opened the clause, so that `USING` names columns and no table. */
+  isJoined?: boolean;
   /** The last name read here, for the `name AS (` shape. */
   name?: string;
 }
@@ -210,6 +230,7 @@ function isTable(sql: string, name: { readonly parts: readonly string[]; readonl
   // `generate_series(1, 10)` in a FROM position is a function call, and there is no
   // such table to be missing from an inventory.
   if (sql[next] === "(") return isTarget;
+  if (!isTarget && sql.startsWith("//", next)) return true;
   if (!OPERATOR.test(sql.charAt(next))) return true;
   // `|>` hands the table to the next step of the query, and a slash with nothing behind it ends the statement.
   return sql.startsWith("|>", next) || skipTrivia(sql, next + 1) === sql.length;
@@ -241,7 +262,7 @@ function isTable(sql: string, name: { readonly parts: readonly string[]; readonl
 export function readStatementNames(sql: string): readonly (readonly string[])[] {
   const referenced: (readonly string[])[] = [];
   const defined = new Set<string>();
-  const levels: Level[] = [{ inFrom: false, expects: null, takesFrom: false }];
+  const levels: Level[] = [{ inFrom: false, expects: null, takesFrom: false, isHint: false }];
   /** The word directly before the one being read, and the one before that; empty where something else stands between. */
   let last = "";
   let beforeLast = "";
@@ -255,7 +276,17 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
     }
 
     const level = levels[levels.length - 1];
+    // Some engines write a line comment so, and none has an operator there.
+    if (level.inFrom && sql.startsWith("//", i)) {
+      const lineEnd = sql.indexOf("\n", i);
+      i = lineEnd === -1 ? sql.length : lineEnd;
+      continue;
+    }
     const word = span === null ? readSqlWord(sql, i) : null;
+    if (level.isHint && word !== null) {
+      i = word.end;
+      continue;
+    }
     const { expects } = level;
 
     if (expects !== null && word !== null && BEFORE_A_TABLE.has(word.text)) {
@@ -275,7 +306,7 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
         expects === "relation-or-query" &&
         word !== null &&
         BEGINS_A_QUERY.has(word.text) &&
-        readNextWord(sql, word.end) !== null;
+        !ENDS_A_NAME.test(sql.charAt(skipTrivia(sql, word.end)));
       if (beginsAQuery || (word !== null && NEVER_A_NAME.has(word.text))) {
         if (expects === "relation-or-query") level.inFrom = false;
       } else {
@@ -298,6 +329,7 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
           inFrom: inTheirPlace,
           expects: inTheirPlace ? "relation-or-query" : null,
           takesFrom: TAKES_FROM.has(last),
+          isHint: level.isHint || last === "OPTION",
         });
       } else if (sql[i] === ")") {
         if (levels.length > 1) levels.pop();
@@ -310,7 +342,12 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
       if (sql[i] === ".") {
         // The word after a dot is a part of a name, whatever it means elsewhere, and a qualified name defines nothing.
         level.name = undefined;
-        i = readNamePart(sql, skipTrivia(sql, i + 1))?.end ?? i + 1;
+        const next = skipTrivia(sql, i + 1);
+        const part = readSqlWord(sql, next);
+        // A FROM that stands apart from the dot is none: the name before it was left unfinished, as in `SELECT u. FROM`.
+        const isUnfinished = part?.text === "FROM" && next > i + 1;
+        if (part !== null && TAKES_FROM.has(part.text)) last = part.text;
+        i = (isUnfinished ? null : readNamePart(sql, next)?.end) ?? i + 1;
         continue;
       }
       NUMBER.lastIndex = i;
@@ -335,6 +372,7 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
         FROM_AN_END.test(sql);
       if (!isNoClause) {
         level.inFrom = true;
+        level.isJoined = false;
         level.expects = "relation";
       }
       continue;
@@ -351,9 +389,12 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
       (word.text === "APPLY" && (before === "CROSS" || before === "OUTER"))
     ) {
       level.inFrom = true;
+      level.isJoined = true;
       level.expects = "relation";
       continue;
     }
+    // The columns of a join, which some engines take without parentheses.
+    if (word.text === "USING" && level.isJoined && sql[skipTrivia(sql, word.end)] !== "(") level.inFrom = false;
     // Directly before a comma such a word is an alias or a column.
     if (ENDS_FROM.has(word.text) && sql[skipTrivia(sql, word.end)] !== ",") level.inFrom = false;
     if (WRITES.has(word.text) && !(word.text === "UPDATE" && NO_WRITE_AFTER.has(before))) {

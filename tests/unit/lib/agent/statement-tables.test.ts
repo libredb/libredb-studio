@@ -136,6 +136,8 @@ describe("every table of a FROM clause is read", () => {
       ["SELECT * FROM ONLY film", ["film"]],
       ["SELECT * FROM ONLY hr.employee e, hr.dept", ["hr.employee", "hr.dept"]],
       ["SELECT * FROM ONLY (hr.employee), hr.dept", ["hr.employee", "hr.dept"]],
+      ["UPDATE ONLY film SET title = 'x'", ["film"]],
+      ["TRUNCATE TABLE ONLY film", ["film"]],
       ["SELECT * FROM hr.a JOIN ONLY hr.b ON true", ["hr.a", "hr.b"]],
       ["SELECT * FROM hr.a, LATERAL (SELECT 1 FROM hr.b) x, hr.c", ["hr.a", "hr.b", "hr.c"]],
       ["SELECT * FROM hr.a, LATERAL unnest_all(a.id) x, hr.c", ["hr.a", "hr.c"]],
@@ -352,6 +354,7 @@ describe("a name that is no table is not read as one", () => {
       ["SELECT NTH_VALUE(a, 2) FROM FIRST OVER (ORDER BY b), c FROM film", ["film"]],
       ["SELECT NTH_VALUE(a, 2) FROM LAST IGNORE NULLS OVER w, c FROM film", ["film"]],
       ["SELECT * FROM first, last", ["first", "last"]],
+      ["SELECT * FROM first f, last l", ["first", "last"]],
     ]);
     const queries = ["PIVOT film ON a, b", "UNPIVOT film ON a, b", "DESCRIBE film", "SHOW tables", "SUMMARIZE film"];
     expectTables(queries.map((query) => [`SELECT * FROM (${query}) q, actor`, ["actor"]]));
@@ -376,6 +379,7 @@ describe("a name that is no table is not read as one", () => {
       ["WITH recent AS (SELECT 1 FROM hr.a) SELECT * FROM hr.recent, recent", ["hr.a", "hr.recent"]],
       ['WITH "a""b" AS (SELECT 1) SELECT * FROM "a""b", film', ["film"]],
       ['WITH recent AS (SELECT 1) SELECT * FROM "hr.recent"', ["hr.recent"]],
+      ['WITH "hr.recent" AS (SELECT 1) SELECT * FROM hr.recent, "hr.recent"', ["hr.recent"]],
       ["CREATE VIEW film.newest AS (SELECT 1 FROM film, newest)", ["film", "newest"]],
     ]);
   });
@@ -422,6 +426,69 @@ describe("a word beside a keyword is no table", () => {
   });
 });
 
+describe("a hint, a column and a comment hold no table", () => {
+  test("nothing between the parentheses of OPTION is a table", () => {
+    const from = "SELECT * FROM dbo.a JOIN dbo.b ON a.id = b.id OPTION";
+    const hints = [
+      "(HASH JOIN, LOOP JOIN)",
+      "(MERGE JOIN, RECOMPILE)",
+      "(LOOP JOIN, MAXDOP 1)",
+      "(TABLE HINT (a, INDEX (ix)))",
+      "(OPTIMIZE FOR (@x = 1), TABLE HINT (a, FORCESEEK (ix (id)), TABLE b))",
+    ];
+    expectTables(hints.map((hint) => [`${from} ${hint}`, ["dbo.a", "dbo.b"]]));
+  });
+
+  test("USING without parentheses names columns behind a join, and tables behind DELETE FROM", () => {
+    expectTables([
+      ["SELECT * FROM hits ANY LEFT JOIN users USING user_id, date", ["hits", "users"]],
+      ["SELECT * FROM hits JOIN visits USING CounterID, EventDate JOIN film USING a, b", ["hits", "visits", "film"]],
+      ["DELETE FROM a USING b, c", ["a", "c"]],
+      ["SELECT 1 FROM a JOIN b USING x; DELETE FROM c USING d, e", ["a", "b", "c", "e"]],
+    ]);
+  });
+
+  test("a statement word right behind a parenthesis is no table", () => {
+    expectTables([
+      ["SELECT column_name FROM (DESCRIBE 'data.parquet')", []],
+      ['SELECT * FROM (SUMMARIZE "Order Lines")', []],
+      ['SELECT * FROM (TABLE "public"."film") f', ["public.film"]],
+      ["SELECT * FROM (EXPLAIN SELECT * FROM t) e", ["t"]],
+      [
+        "INSERT INTO dbo.Archive SELECT * FROM (DELETE FROM dbo.Live OUTPUT deleted.*) AS d",
+        ["dbo.Archive", "dbo.Live"],
+      ],
+      ["SELECT * FROM (INSERT INTO film VALUES (1) RETURNING id) f, actor", ["film", "actor"]],
+      ["SELECT * FROM (UPDATE film SET x = 1 RETURNING id) f, actor", ["film", "actor"]],
+      ["SELECT * FROM (MERGE INTO film USING actor ON true WHEN MATCHED THEN DELETE) f", ["film"]],
+      ["SELECT * FROM merge, users", ["merge", "users"]],
+      ["SELECT * FROM (merge), (show, users)", ["merge", "show", "users"]],
+      ["SELECT * FROM (merge.film)", ["merge.film"]],
+    ]);
+  });
+
+  test("two slashes in a FROM clause begin a comment", () => {
+    expectTables([
+      ["SELECT id FROM orders // open ones\nWHERE id > 0", ["orders"]],
+      ["SELECT * FROM orders // open, unpaid\nWHERE id > 0", ["orders"]],
+      ["SELECT * FROM orders o // open, unpaid\n, users // all, of them", ["orders", "users"]],
+      ["SELECT * FROM // open, unpaid\norders", ["orders"]],
+      ["SELECT a // b FROM orders", ["orders"]],
+    ]);
+  });
+
+  test("the word behind a dot is read for a function and for a FROM that stands apart", () => {
+    expectTables([
+      ["SELECT pg_catalog.substring(name FROM start_at FOR 3) FROM sales.orders", ["sales.orders"]],
+      ["SELECT pg_catalog.extract(year FROM o.placed_at) FROM sales.orders o", ["sales.orders"]],
+      ["SELECT u. FROM users u", ["users"]],
+      ["SELECT ... FROM shop.customers WHERE 1=1", ["shop.customers"]],
+      ["SELECT t.from, t.to FROM film t", ["film"]],
+      ["SELECT * FROM a JOIN b ON a.id = b.array JOIN c ON true", ["a", "b", "c"]],
+    ]);
+  });
+});
+
 test("a statement of 200,000 characters is read in linear time", () => {
   const statements = [
     `SELECT * FROM ${Array.from({ length: 12_000 }, (_, index) => `hr.table_${index} t`).join(", ")}`,
@@ -429,6 +496,7 @@ test("a statement of 200,000 characters is read in linear time", () => {
     `SELECT ${"(".repeat(100_000)}1${")".repeat(100_000)} FROM film`,
     `SELECT * FROM film${" ".repeat(200_000)}, actor`,
     `SELECT * FROM film${".".repeat(200_000)}`,
+    `SELECT * FROM film${".".repeat(1_000_000)}b`,
     `SELECT * FROM film f WHERE ${"a.b = 'x' AND ".repeat(14_000)} true`,
     `SELECT * FROM film ${"/* x */ FORMAT ".repeat(13_000)}`,
   ];
@@ -436,7 +504,7 @@ test("a statement of 200,000 characters is read in linear time", () => {
   const counts = statements.map((sql) => readStatementTables(sql).length);
   const elapsed = performance.now() - began;
 
-  expect(counts).toEqual([12_000, 1, 1, 2, 1, 1, 1]);
+  expect(counts).toEqual([12_000, 1, 1, 2, 1, 1, 1, 1]);
   // Milliseconds on any machine; reading each part again for the next one takes minutes.
   expect(elapsed).toBeLessThan(3_000);
 });
