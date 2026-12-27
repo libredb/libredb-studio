@@ -51,16 +51,25 @@ case "$LIBREDB_STUDIO_HOME" in
   *) LIBREDB_STUDIO_HOME="$(CDPATH= cd -- "$LIBREDB_STUDIO_HOME" && pwd -P)" ;;
 esac
 
+# Whether a systemd unit started this command. INVOCATION_ID alone does not say
+# so: a desktop session is a unit too, and a terminal opened in it can hand the
+# variable on, as Ptyxis does. SYSTEMD_EXEC_PID, which systemd sets since 248,
+# is the process the unit started: this script, or an operator's own script that
+# calls it. An older systemd names no process, and there INVOCATION_ID decides.
+started_by_unit=
+if [ -n "${INVOCATION_ID:-}" ]; then
+  case "${SYSTEMD_EXEC_PID:-$$}" in "$$" | "$PPID") started_by_unit=1 ;; esac
+fi
+
 # Local-first bind (issue #134): a direct run must not leak whatever HOSTNAME
 # the calling shell happens to have - Docker exports HOSTNAME=<container-id>
 # to every process, which Next.js would then bind to instead of loopback (a
 # plain "is it unset" check misses this, since the inherited value is
 # non-empty). Systemd already resolves HOSTNAME correctly before this script
 # execs, via the unit's Environment=/EnvironmentFile= (libredb-studio.service
-# plus /etc/libredb-studio/env); INVOCATION_ID is set for every systemd unit
-# process since systemd 232, so that path is left untouched. Direct runs
+# plus /etc/libredb-studio/env), so that path is left untouched. Direct runs
 # default to loopback unless LIBREDB_BIND opts in to a different address.
-if [ -z "${INVOCATION_ID:-}" ]; then
+if [ -z "$started_by_unit" ]; then
   HOSTNAME="${LIBREDB_BIND:-127.0.0.1}"
   export HOSTNAME
 fi
@@ -79,11 +88,11 @@ if [ -z "${STORAGE_PROVIDER:-}" ]; then
 fi
 
 # A direct run serves the person who started it, who owns the files a statement
-# would reach, so an administrator's SQL may open them. Under systemd
-# (INVOCATION_ID, above) an unset or empty value stays so, the server's own
-# default, database: an empty line in /etc/libredb-studio/env or an operator's
-# own unit that names no value never widens it. An operator's value is kept.
-if [ -z "${INVOCATION_ID:-}" ] && [ -z "${LIBREDB_ADMIN_FILE_ACCESS:-}" ]; then
+# would reach, so an administrator's SQL may open them. Under a systemd unit an
+# unset or empty value stays so, the server's own default, database: an empty
+# line in /etc/libredb-studio/env or an operator's own unit that names no value
+# never widens it. An operator's value is kept.
+if [ -z "$started_by_unit" ] && [ -z "${LIBREDB_ADMIN_FILE_ACCESS:-}" ]; then
   LIBREDB_ADMIN_FILE_ACCESS=full
   export LIBREDB_ADMIN_FILE_ACCESS
 fi

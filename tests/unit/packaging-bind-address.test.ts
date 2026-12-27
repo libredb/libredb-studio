@@ -9,6 +9,13 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell } from "../helpers/posix-tools";
+import {
+  asTheUnitsProcess,
+  DESKTOP_TERMINAL,
+  NO_SYSTEMD,
+  UNIT_OF_AN_OLDER_SYSTEMD,
+  UNIT_THROUGH_A_SCRIPT,
+} from "../helpers/systemd-environment";
 
 /*
   Both wrappers are /bin/sh files shipped in the .deb/.rpm and in the Homebrew formula, and each is
@@ -43,18 +50,18 @@ describeIf(NO_SH, "packaging/linux/libredb-studio bind address (#134)", () => {
     for (const root of fixtureRoots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
 
-  function runWrapper(env: Record<string, string> = {}) {
+  function runWrapper(env: Record<string, string> = {}, command = [SH!, WRAPPER]) {
     const home = mkdtempSync(join(tmpdir(), "libredb-deb-wrapper-"));
     fixtureRoots.push(home);
     writeStubNode(join(home, "node/bin"));
     writeFileSync(join(home, "server.js"), "");
-    return Bun.spawnSync([SH!, WRAPPER], {
+    return Bun.spawnSync(command, {
       env: {
         ...process.env,
+        ...NO_SYSTEMD,
         LIBREDB_STUDIO_HOME: home,
         HOME: home,
         HOSTNAME: "",
-        INVOCATION_ID: "",
         LIBREDB_BIND: "",
         ...env,
       },
@@ -78,12 +85,24 @@ describeIf(NO_SH, "packaging/linux/libredb-studio bind address (#134)", () => {
     expect(result.stdout.toString()).toContain("HOSTNAME=0.0.0.0");
   });
 
-  test("leaves HOSTNAME untouched when invoked by systemd (INVOCATION_ID set)", () => {
-    // The unit's own Environment=/EnvironmentFile= lines already resolved
-    // HOSTNAME correctly (default or an operator override) before exec'ing
-    // this wrapper; INVOCATION_ID is set for every systemd unit process.
-    const result = runWrapper({ HOSTNAME: "0.0.0.0", INVOCATION_ID: "e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2" });
-    expect(result.stdout.toString()).toContain("HOSTNAME=0.0.0.0");
+  test("a terminal that hands on the variables of the desktop's own unit is a direct run", () => {
+    for (const HOSTNAME of ["", "workstation.lan"]) {
+      expect(runWrapper({ ...DESKTOP_TERMINAL, HOSTNAME }).stdout.toString()).toBe("HOSTNAME=127.0.0.1\n");
+    }
+    const opened = runWrapper({ ...DESKTOP_TERMINAL, HOSTNAME: "workstation.lan", LIBREDB_BIND: "0.0.0.0" });
+    expect(opened.stdout.toString()).toBe("HOSTNAME=0.0.0.0\n");
+  });
+
+  test("leaves HOSTNAME untouched under a unit, in each way a unit runs it", () => {
+    // The unit's own Environment=/EnvironmentFile= lines already resolved HOSTNAME (default or an operator override).
+    const HOSTNAME = "0.0.0.0";
+    for (const result of [
+      runWrapper({ HOSTNAME }, asTheUnitsProcess(SH!, WRAPPER)),
+      runWrapper({ HOSTNAME, ...UNIT_THROUGH_A_SCRIPT }),
+      runWrapper({ HOSTNAME, ...UNIT_OF_AN_OLDER_SYSTEMD }),
+    ]) {
+      expect(result.stdout.toString()).toBe("HOSTNAME=0.0.0.0\n");
+    }
   });
 });
 

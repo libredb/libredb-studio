@@ -10,6 +10,12 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell } from "../helpers/posix-tools";
+import {
+  DESKTOP_TERMINAL,
+  NO_SYSTEMD,
+  UNIT_OF_AN_OLDER_SYSTEMD,
+  UNIT_THROUGH_A_SCRIPT,
+} from "../helpers/systemd-environment";
 
 /*
   A Homebrew formula's wrapper, run against a stub `node` that is a `#!/bin/sh` script made runnable
@@ -61,12 +67,12 @@ describeIf(CANNOT_RUN, "packaging/homebrew/libredb-studio.rb.tmpl data dir (#135
     const result = Bun.spawnSync([BASH!, "-c", script], {
       env: {
         ...process.env,
+        ...NO_SYSTEMD,
         HOME: dir,
         HOSTNAME: "",
         LIBREDB_BIND: "",
         STORAGE_PROVIDER: "",
         LIBREDB_ADMIN_FILE_ACCESS: "",
-        INVOCATION_ID: "",
         STORAGE_SQLITE_PATH: "",
         WORKFLOW_LOCAL_DATA_DIR: "",
         ...env,
@@ -85,11 +91,15 @@ describeIf(CANNOT_RUN, "packaging/homebrew/libredb-studio.rb.tmpl data dir (#135
   });
 
   test("a direct run gives an administrator full file access unless the operator chose, and the service does not", () => {
-    expect(runWrapper().result.stdout.toString()).toContain("LIBREDB_ADMIN_FILE_ACCESS=full\n");
+    // On Linux a person's terminal can carry the variables of the desktop's own unit.
+    for (const direct of [{}, DESKTOP_TERMINAL]) {
+      expect(runWrapper(direct).result.stdout.toString()).toContain("LIBREDB_ADMIN_FILE_ACCESS=full\n");
+    }
     const { result } = runWrapper({ LIBREDB_ADMIN_FILE_ACCESS: "database" });
     expect(result.stdout.toString()).toContain("LIBREDB_ADMIN_FILE_ACCESS=database\n");
-    const service = runWrapper({ INVOCATION_ID: "e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2" });
-    expect(service.result.stdout.toString()).toContain("LIBREDB_ADMIN_FILE_ACCESS=\n");
+    for (const unit of [UNIT_THROUGH_A_SCRIPT, UNIT_OF_AN_OLDER_SYSTEMD]) {
+      expect(runWrapper(unit).result.stdout.toString()).toContain("LIBREDB_ADMIN_FILE_ACCESS=\n");
+    }
     const formula = readFileSync(join(import.meta.dir, "../../packaging/homebrew/libredb-studio.rb.tmpl"), "utf8");
     expect(formula.slice(formula.indexOf("service do"))).toContain('LIBREDB_ADMIN_FILE_ACCESS: "database"');
   });

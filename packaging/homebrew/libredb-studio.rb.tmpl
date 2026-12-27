@@ -105,9 +105,16 @@ class LibredbStudio < Formula
       # A direct run serves the person who started it, who owns the files a
       # statement would reach, so the SQL of an administrator may open them.
       # The service block below sets database, the default of the server, and
-      # under systemd (INVOCATION_ID, on Linux) an unset value stays so; an
-      # operator's value is kept.
-      if [ -z "${INVOCATION_ID:-}" ] && [ -z "${LIBREDB_ADMIN_FILE_ACCESS:-}" ]; then
+      # under a systemd unit (on Linux) an unset value stays so; an operator's
+      # value is kept. INVOCATION_ID alone names no unit, since a terminal can
+      # hand on the one of its desktop session, as Ptyxis does:
+      # SYSTEMD_EXEC_PID, which systemd sets since 248, is the process the unit
+      # started, this script or an operator's own script that calls it.
+      started_by_unit=
+      if [ -n "${INVOCATION_ID:-}" ]; then
+        case "${SYSTEMD_EXEC_PID:-$$}" in "$$" | "$PPID") started_by_unit=1 ;; esac
+      fi
+      if [ -z "$started_by_unit" ] && [ -z "${LIBREDB_ADMIN_FILE_ACCESS:-}" ]; then
         export LIBREDB_ADMIN_FILE_ACCESS=full
       fi
       # The agent's run history lies beside the storage database: the server's

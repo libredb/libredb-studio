@@ -54,10 +54,16 @@ LIBREDB_BUNDLED_PROVIDERS_DIR="$SNAP/providers"
 NODE_OPTIONS="--max-semi-space-size=8${NODE_OPTIONS:+ $NODE_OPTIONS}"
 
 # Local-first bind, as in the .deb/.rpm wrapper (issue #134): under systemd
-# (INVOCATION_ID set) HOSTNAME is the operator's drop-in value or loopback. A
-# direct `snap run` must not bind to an inherited HOSTNAME such as a Docker
-# container ID, so it takes LIBREDB_BIND or loopback instead.
+# HOSTNAME is the operator's drop-in value or loopback. A direct `snap run` must
+# not bind to an inherited HOSTNAME such as a Docker container ID, so it takes
+# LIBREDB_BIND or loopback instead. INVOCATION_ID alone names no unit, since a
+# terminal can hand on the one of its desktop session; SYSTEMD_EXEC_PID is the
+# process the unit started (packaging/linux/libredb-studio says more).
+started_by_unit=
 if [ -n "${INVOCATION_ID:-}" ]; then
+  case "${SYSTEMD_EXEC_PID:-$$}" in "$$" | "$PPID") started_by_unit=1 ;; esac
+fi
+if [ -n "$started_by_unit" ]; then
   : "${HOSTNAME:=127.0.0.1}"
 else
   HOSTNAME="${LIBREDB_BIND:-127.0.0.1}"

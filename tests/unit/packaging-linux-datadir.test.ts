@@ -9,6 +9,12 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell } from "../helpers/posix-tools";
+import {
+  DESKTOP_TERMINAL,
+  NO_SYSTEMD,
+  UNIT_OF_AN_OLDER_SYSTEMD,
+  UNIT_THROUGH_A_SCRIPT,
+} from "../helpers/systemd-environment";
 
 // The wrapper is a shell file of Linux packages, run here against a `#!/bin/sh` stub (packaging-bind-address.test.ts).
 const SH = posixShell("sh");
@@ -36,12 +42,12 @@ describeIf(CANNOT_RUN, "packaging/linux/libredb-studio data dir", () => {
     const result = Bun.spawnSync([SH!, join(REPO_ROOT, "packaging/linux/libredb-studio")], {
       env: {
         ...process.env,
+        ...NO_SYSTEMD,
         LIBREDB_STUDIO_HOME: join(home, "payload"),
         HOME: home,
         XDG_STATE_HOME: "",
         STORAGE_PROVIDER: "",
         LIBREDB_ADMIN_FILE_ACCESS: "",
-        INVOCATION_ID: "",
         STORAGE_SQLITE_PATH: "",
         WORKFLOW_LOCAL_DATA_DIR: "",
         ...env,
@@ -78,11 +84,16 @@ describeIf(CANNOT_RUN, "packaging/linux/libredb-studio data dir", () => {
   });
 
   test("adds no file access under systemd, where an unset or empty value is the server's default", () => {
-    const INVOCATION_ID = "e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2";
-    expect(runWrapper({ INVOCATION_ID }).output).toEndWith("LIBREDB_ADMIN_FILE_ACCESS=\n");
-    expect(runWrapper({ INVOCATION_ID, LIBREDB_ADMIN_FILE_ACCESS: "full" }).output).toEndWith(
-      "LIBREDB_ADMIN_FILE_ACCESS=full\n",
-    );
+    for (const unit of [UNIT_THROUGH_A_SCRIPT, UNIT_OF_AN_OLDER_SYSTEMD]) {
+      expect(runWrapper(unit).output).toEndWith("LIBREDB_ADMIN_FILE_ACCESS=\n");
+      expect(runWrapper({ ...unit, LIBREDB_ADMIN_FILE_ACCESS: "full" }).output).toEndWith(
+        "LIBREDB_ADMIN_FILE_ACCESS=full\n",
+      );
+    }
+  });
+
+  test("gives a person full file access in a terminal that hands on the variables of the desktop's own unit", () => {
+    expect(runWrapper(DESKTOP_TERMINAL).output).toEndWith("LIBREDB_ADMIN_FILE_ACCESS=full\n");
   });
 
   test("keeps the run history in the one directory the systemd unit may write", () => {
