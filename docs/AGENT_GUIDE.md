@@ -162,7 +162,7 @@ Where the database of a conversation cannot be opened, for example because its c
 Its rows can still be shown, but its queries cannot be opened in a tab.
 Where nothing can be asked on the open database, its conversation is there to read, with the reason.
 
-Each of the two groups keeps its 50 newest conversations; older ones are not listed.
+Each group keeps the 50 newest conversations; older ones are not listed.
 The list is yours alone.
 The server keeps every question, attachment and answer; nothing in the panel deletes one.
 
