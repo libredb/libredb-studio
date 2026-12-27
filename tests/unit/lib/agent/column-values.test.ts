@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import { COLUMN_VALUES_MOST, readColumnValues } from "@/lib/agent/column-values";
 import { columnValuesOf } from "@/lib/agent/column-values-body";
 import { COLUMN_VALUES_EXCEPT_MAX, COLUMN_VALUES_NAME_MAX_CHARACTERS } from "@/lib/agent/column-values-request";
-import { AGENT_WORKFLOW_BUDGETS, catalogReadPolicy } from "@/lib/agent/execution-policy";
+import { AGENT_WORKFLOW_BUDGETS, CATALOG_READ_LIMITS, catalogReadPolicy } from "@/lib/agent/execution-policy";
 import type { AgentToolContext } from "@/lib/agent/tools";
 import type { AgentPermission } from "@/lib/agent/types";
 import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
@@ -96,7 +96,7 @@ describe("reading the values of columns", () => {
       charged: { statements: 1 },
     });
     expect(requests.map(({ statement }) => statement)).toEqual([STATEMENT]);
-    const { budgets } = catalogReadPolicy(AGENT_WORKFLOW_BUDGETS.investigation.policy);
+    const { budgets } = catalogReadPolicy(AGENT_WORKFLOW_BUDGETS.investigation.policy, CATALOG_READ_LIMITS);
     expect(requests[0].readOnly?.budget).toEqual({
       maxRows: budgets.maxResultRows,
       maxBytes: budgets.maxResultBytes,

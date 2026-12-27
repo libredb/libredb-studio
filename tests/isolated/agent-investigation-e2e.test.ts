@@ -13,7 +13,7 @@ import {
 import { type ExecuteAnswer, type ExecuteRequest, rowsSource } from "@libredb/provider-sdk/calls";
 import { providerError } from "@libredb/provider-sdk/errors";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
-import { AGENT_WORKFLOW_BUDGETS, catalogReadPolicy } from "@/lib/agent/execution-policy";
+import { AGENT_WORKFLOW_BUDGETS, CATALOG_READ_LIMITS, catalogReadPolicy } from "@/lib/agent/execution-policy";
 import { clearProviderCache } from "@/lib/db/factory";
 import { type EngineConnection, forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -467,7 +467,7 @@ function expectEachStatementOnceReadOnly(captureReads: number): void {
   const { policy } = AGENT_WORKFLOW_BUDGETS.investigation;
   expect(packageExecutes.map((request) => request.readOnly?.budget)).toEqual(
     packageExecutes.map((_, index) => {
-      const { budgets } = index < captureReads ? catalogReadPolicy(policy) : policy;
+      const { budgets } = index < captureReads ? catalogReadPolicy(policy, CATALOG_READ_LIMITS) : policy;
       return { maxRows: budgets.maxResultRows, maxBytes: budgets.maxResultBytes };
     }),
   );

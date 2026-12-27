@@ -262,6 +262,7 @@ import {
   oneLineForPrompt,
   quoteIdentifierForPrompt,
 } from "@/lib/ai/untrusted-content";
+import { pathKey } from "@/lib/db/object-path";
 import { isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { scrubProviderText } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
@@ -523,11 +524,13 @@ interface PlanningEngine {
 }
 
 /**
- * The identity a held snapshot of `connection` is kept under (`connectionIdentity`), with the fields its engine
- * declares for the agent identity.
+ * The identity a held snapshot of a run is kept under: its connection's (`connectionIdentity`, with the fields its
+ * engine declares for the agent identity) and what the question was limited to, in an order of its own. An inventory of
+ * one schema is never handed to a question about another, or about everything.
  */
-function heldIdentity(connection: EngineConnection): string {
-  return connectionIdentity(connection, servedEngineRecord(connection.type).connection.agentIdentityFields);
+function heldIdentity({ connection, chosen }: AgentToolContext): string {
+  const identity = connectionIdentity(connection, servedEngineRecord(connection.type).connection.agentIdentityFields);
+  return chosen === undefined ? identity : `${identity} ${JSON.stringify(chosen.containers.map(pathKey).toSorted())}`;
 }
 
 /** The engine facts a run's prose needs, taken from what its engine declared (`AgentToolContext.capabilities`). */
@@ -3125,6 +3128,7 @@ export async function runInvestigation(
       mode: record.mode,
       workflowType: record.workflowType,
       ...(record.statementLanguage === undefined ? {} : { statementLanguage: record.statementLanguage }),
+      ...(record.chosen === undefined ? {} : { chosen: record.chosen }),
       ...(record.engine === undefined ? {} : { engine: record.engine }),
       actor: record.actor,
       // Created here, with the drive's own context, and never taken from the caller: the allowance is
@@ -3484,7 +3488,7 @@ export async function runInvestigation(
 
     const establishPlanningContext = async (): Promise<void> => {
       const recorded = await reusableSnapshot(record.events, record.connectionId);
-      const held = recorded === null ? await heldSnapshotForConnection(heldIdentity(context.connection)) : null;
+      const held = recorded === null ? await heldSnapshotForConnection(heldIdentity(context)) : null;
       let kept = recorded ?? held;
       // Only the process-held reading is somebody else's. A recorded one is this run's
       // own earlier drive, and telling the model otherwise would be a false
@@ -3552,7 +3556,7 @@ export async function runInvestigation(
       // what another run may later be handed is an inventory durably part of some run's
       // own history. Re-holding a reading that came from the hold is not a no-op either
       // — it moves the connection back to the newest end of the eviction order.
-      holdSnapshotForConnection(kept.packed, heldIdentity(context.connection));
+      holdSnapshotForConnection(kept.packed, heldIdentity(context));
       const { snapshot } = kept;
       // What the prompt is shown: a recorded or held snapshot may predate the walk's scrub of its provider sentences.
       const packed = scrubSnapshotSentences(snapshot, runTextScrub(context));
@@ -3706,7 +3710,7 @@ export async function runInvestigation(
         // Held on the reuse path too, not only on the capture: a resumed drive in a
         // fresh process is exactly where the hold is empty, and this is the reading
         // that refills it from what the ledger already proved.
-        holdSnapshotForConnection(recorded.packed, heldIdentity(context.connection));
+        holdSnapshotForConnection(recorded.packed, heldIdentity(context));
         show(recorded.snapshot);
         return;
       }
@@ -3762,7 +3766,7 @@ export async function runInvestigation(
       // After the ledger, never before it: what a plan run may later be handed is an
       // inventory that is durably part of some run's own history, not one this process
       // read and failed to write down.
-      holdSnapshotForConnection(packed, heldIdentity(context.connection));
+      holdSnapshotForConnection(packed, heldIdentity(context));
       contextCaptured = true;
       show(snapshot);
     };

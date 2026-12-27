@@ -282,21 +282,33 @@ export const AGENT_WORKFLOW_BUDGETS: Readonly<Record<AgentRunWorkflowType, Agent
   }),
 } satisfies Record<AgentRunWorkflowType, AgentWorkflowBudget>);
 
+/** The most rows and bytes of one answer that goes to the server and to no prompt. */
+export interface AgentResultLimits {
+  readonly maxRows: number;
+  readonly maxBytes: number;
+}
+
+/** The limits of one catalog read of a run's grounding, and of all the reads together that share them. */
+export const CATALOG_READ_LIMITS: AgentResultLimits = Object.freeze({
+  maxRows: CATALOG_READ_MAX_ROWS,
+  maxBytes: CATALOG_READ_MAX_BYTES,
+});
+
 /**
  * `policy`, a workflow's own, as the server's catalog reads of a run's grounding are held to it: the same risk class,
- * roles, statement budget, database time, statement timeout and concurrency, with the result limits of
- * `src/lib/db/inventory-bounds.ts` in place of the 200 rows and 256 KiB, which bound an answer the model reads.
+ * roles, statement budget, database time, statement timeout and concurrency, with `limits` in place of the 200 rows and
+ * 256 KiB, which bound an answer the model reads.
  *
  * Named `{version}.catalog`, so a recorded refusal still leads to the numbers that caused it.
  */
-export function catalogReadPolicy(policy: ExecutionPolicy): ExecutionPolicy {
+export function catalogReadPolicy(policy: ExecutionPolicy, limits: AgentResultLimits): ExecutionPolicy {
   return Object.freeze({
     ...policy,
     version: `${policy.version}.catalog`,
     budgets: Object.freeze({
       ...policy.budgets,
-      maxResultRows: CATALOG_READ_MAX_ROWS,
-      maxResultBytes: CATALOG_READ_MAX_BYTES,
+      maxResultRows: limits.maxRows,
+      maxResultBytes: limits.maxBytes,
     }),
   });
 }

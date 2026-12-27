@@ -187,7 +187,12 @@ import {
   type AgentEstimatingExplain,
 } from "./composed-sql-primitives";
 import type { AgentDeadlineDenyCode, AgentRunDeadline } from "./deadline";
-import { AGENT_MINIMUM_CALL_MS, AGENT_WORKFLOW_BUDGETS, catalogReadPolicy } from "./execution-policy";
+import {
+  AGENT_MINIMUM_CALL_MS,
+  AGENT_WORKFLOW_BUDGETS,
+  type AgentResultLimits,
+  catalogReadPolicy,
+} from "./execution-policy";
 import type { AgentRepairDenyCode, AgentRepairLedger } from "./repair-ledger";
 import { statementFamilyOf } from "./languages/client";
 import { engineServerDialect } from "./package-dialect";
@@ -703,9 +708,6 @@ export type AgentRecommendationOutcome =
 /** Everything an `answer-composed` event carries except when it happened. */
 export type AgentComposedAnswer = Omit<Extract<AgentRunEvent, { kind: "answer-composed" }>, "kind" | "atMs">;
 
-/** The limits a call names for its answer, where they are not the workflow's own. */
-export type AgentResultLimits = "catalog";
-
 /** How an answer is to be shown, as the event records it and the description shows it. */
 type AgentAnswerPresentation = AgentComposedAnswer["presentation"];
 
@@ -762,9 +764,9 @@ export interface AgentOperationRequest {
    */
   readonly grounding?: boolean;
   /**
-   * Which limits the answer is held to. Absent, the workflow's own, sized for an answer the model reads. `"catalog"`
-   * is a catalog read whose rows go to the server and to no prompt (`catalogReadPolicy` in execution-policy.ts): a
-   * larger row and byte limit, no rows in the outcome's `modelText`, and a failure that costs the model no repair.
+   * Which limits the answer is held to. Absent, the workflow's own, sized for an answer the model reads. Stated,
+   * it is a read whose rows go to the server and to no prompt (`catalogReadPolicy` in execution-policy.ts): these rows
+   * and bytes, no rows in the outcome's `modelText`, and a failure that costs the model no repair.
    */
   readonly resultLimits?: AgentResultLimits;
   /**
@@ -2347,9 +2349,10 @@ export async function runAuditedAgentCall(
   // The ceilings this run is bounded by, chosen by its OWN persisted workflow. Read
   // once here so that the deadline admission, the clamp and the denial text a model
   // reads can never come from three different rows.
-  const forServer = call.resultLimits === "catalog";
+  const forServer = call.resultLimits !== undefined;
   const { policy: modelPolicy } = AGENT_WORKFLOW_BUDGETS[context.workflowType];
-  const workflowPolicy = forServer ? catalogReadPolicy(modelPolicy) : modelPolicy;
+  const workflowPolicy =
+    call.resultLimits === undefined ? modelPolicy : catalogReadPolicy(modelPolicy, call.resultLimits);
 
   const admission = context.deadline.admit({
     statementTimeoutMs: workflowPolicy.budgets.statementTimeoutMs,
@@ -3332,7 +3335,7 @@ const OBJECT_INVENTORY_ROUTE = "agent/object-inventory";
  *
  * The narrow companion to `readCatalogForGrounding`, for the two composed statements
  * that are not a catalog KIND: the reading of column values (`column-values.ts`), whose rows go to the
- * server and which asks for `"catalog"` limits, and an embedded engine's statistics table availability probe, which has
+ * server and which states its limits, and an embedded engine's statistics table availability probe, which has
  * to be its own statement because that engine resolves table names at prepare time (see
  * `composeStatisticsAvailabilityProbe`). The caller composes it — this layer neither
  * accepts nor builds SQL from anything a model wrote — and the statement guard,
@@ -3526,7 +3529,7 @@ function catalogReadAdmission(type: string, sql: string): { readonly composed?: 
  * and the drive says so in its opening note.
  *
  * `resultLimits` is named by the caller, because `grounding` alone does not decide it: the inventory's reads answer the
- * server and ask for `"catalog"`, and the statistics read's answer goes into a plan run's prompt and names none.
+ * server and state their limits, and the statistics read's answer goes into a plan run's prompt and names none.
  */
 export async function readCatalogForGrounding(
   context: AgentToolContext,
