@@ -131,9 +131,12 @@ function Chooser({
   );
   const drawn = rows.filter((row) => row.kind === "container");
   useEffect(() => {
+    // A count is asked for once, so one below a database that could not be listed waits until it is.
     lists.count(
       rows.flatMap((row) =>
-        row.kind === "container" && row.missing !== "gone" && row.path.length === depth ? [row.path] : [],
+        row.kind === "container" && row.missing !== "gone" && row.missing !== "unlisted" && row.path.length === depth
+          ? [row.path]
+          : [],
       ),
     );
   }, [lists, rows, depth]);
@@ -143,8 +146,11 @@ function Chooser({
   const look = (): void => {
     if (isSearching) void lists.look(unread);
   };
-  // The pressed button goes away with what it asked for, and would take the focus with it.
-  const toField = (): void => field.current?.focus();
+  // The pressed button goes away with what it asked for, and would take the focus with it. A field that is focused calls
+  // up a keyboard on the glass; there the dialog takes the focus itself.
+  const toField = (): void => {
+    if (!onTouchKeyboard()) field.current?.focus();
+  };
   const counts = drawn.flatMap(({ path }) => read.counts.get(pathKey(path)) ?? []);
   const uncounted = counts.filter(isUncounted);
   const reason =

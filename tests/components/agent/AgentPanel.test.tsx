@@ -898,6 +898,19 @@ describe("the schemas a question covers", () => {
     expect(document.activeElement).toBe(view.box());
   });
 
+  test("a character that is not seen is written out in the line of an attached table", async () => {
+    const view = await panel(on(SCHEMAS));
+    act(() => {
+      view.store.attach(table("e\u200brp", "cust\u200bomer"));
+      view.store.chooseContainers([["erp"]]);
+    });
+    const written = String.raw`e\u{200b}rp`;
+    expect(view.getByText(/does not cover/).textContent).toBe(
+      String.raw`"${written}.cust\u{200b}omer" is in "${written}", which your question does not cover.`,
+    );
+    expect(view.getByRole("button", { name: /^Add / }).textContent).toBe(`Add "${written}"`);
+  });
+
   test("an attached table of another database is named, and no press could cover it", async () => {
     const view = await panel(on(SCHEMAS), { ...SHOP, catalog: "eu" });
     act(() => {

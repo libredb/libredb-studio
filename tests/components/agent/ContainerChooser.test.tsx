@@ -208,7 +208,7 @@ describe("one level", () => {
     expect(view.chosen).toEqual([[["erp"]]]);
   });
 
-  test("a character that is not seen is written out in the row and in the line above the box", async () => {
+  test("a character that is not seen is written out in the row, on the button and in the foot", async () => {
     const view = chooser({ lists: () => [listing([], "e\u200brp")] });
     await view.open();
     const name = view.rows()[1].slice(2).replaceAll("1 table", "");
@@ -361,12 +361,22 @@ describe("two levels", () => {
       parents?.[0][0] === "Accounting" && failing
         ? [{ parent: ["Accounting"], failure: "no right to list" }]
         : PLANT(parents);
-    const view = chooser({ containers: TWO, lists, choice: [["Accounting", "ledger"]] });
+    const view = chooser({
+      containers: TWO,
+      lists,
+      counts: (paths) =>
+        paths.map((container) => (failing ? { container, failure: "it is being restored" } : tables(container, 1))),
+      choice: [["Accounting", "ledger"]],
+    });
     await view.open();
     expect(view.dialog().getByText("The schemas could not be listed.")).toBeTruthy();
     expect(view.dialog().getByText("no right to list").tagName).toBe("BLOCKQUOTE");
-    // Nothing says that the chosen one is gone, and it can still be taken out.
-    expect(view.rows()[1]).toBe("x Accounting.ledger1 table");
+    // Nothing says that the chosen one is gone, and it can still be taken out. It is counted once its list is read.
+    expect(view.rows()[1]).toBe("x Accounting.ledger");
+    expect(view.reads.countContainers.mock.calls.flatMap(([paths]) => paths)).not.toContainEqual([
+      "Accounting",
+      "ledger",
+    ]);
     failing = false;
     await view.user.click(view.dialog().getByRole("button", { name: "Check again" }));
     expect(view.rows().filter((row) => row.includes("ledger"))).toEqual(["x ledger1 table"]);
@@ -596,6 +606,7 @@ describe("the dialog", () => {
     answer = () => first.promise as never;
     await view.user.click(view.dialog().getByRole("button", { name: "Check again" }));
     expect(view.dialog().getByText("Reading the schemas.")).toBeTruthy();
+    expect(document.activeElement).toBe(view.dialog().getByRole("textbox"));
     await act(async () => first.resolve([listing([])]));
     expect(view.dialog().getByText("The agent sees no schemas here.")).toBeTruthy();
   });
@@ -647,11 +658,16 @@ describe("the dialog", () => {
     expect(document.activeElement).toBe(view.button());
   });
 
-  test("a keyboard on the glass is not called up", async () => {
+  test("a keyboard on the glass is not called up, nor by a press that takes its button away", async () => {
     window.matchMedia = ((query: string) => ({ matches: query.includes("coarse") })) as typeof window.matchMedia;
-    const view = chooser();
+    let answer: ReturnType<Lists> = "Name a project first.";
+    const view = chooser({ lists: () => answer });
     await view.open();
     expect(document.activeElement).toBe(view.getByRole("dialog"));
+    answer = [listing([], "erp")];
+    await view.user.click(view.dialog().getByRole("button", { name: "Check again" }));
+    expect(view.rows()).toHaveLength(2);
+    await waitFor(() => expect(document.activeElement).toBe(view.getByRole("dialog")));
   });
 
   test("while a question is answered the button is locked, and an open dialog closes for good", async () => {

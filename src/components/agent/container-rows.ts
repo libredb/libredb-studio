@@ -14,8 +14,11 @@ export type ContainerRow =
       readonly kind: "container";
       readonly path: Path;
       readonly isDefault: boolean;
-      /** Chosen, and in none of the lists: gone where its list was read whole, else unnamed, as it may still be there. */
-      readonly missing?: "gone" | "unnamed";
+      /**
+       * Chosen, and in none of the lists: gone where its list was read whole. It may still be there where that list was
+       * cut (`unnamed`) or could not be read (`unlisted`).
+       */
+      readonly missing?: "gone" | "unnamed" | "unlisted";
       /** Present on a container with others below it: whether they are shown, and how many there are once read. */
       readonly holds?: { readonly isOpen: boolean; readonly count: number | null };
     }
@@ -43,11 +46,11 @@ export interface ContainerRowsOf {
   readonly pressed: ReadonlyMap<string, boolean>;
 }
 
-function missingFrom(read: ReadContainers, chosen: Path): "gone" | "unnamed" | undefined {
+function missingFrom(read: ReadContainers, chosen: Path): "gone" | "unnamed" | "unlisted" | undefined {
   for (let depth = 1; depth <= chosen.length; depth += 1) {
     const path = chosen.slice(0, depth);
     const list = depth === 1 ? read.top : belowOf(read, path.slice(0, -1));
-    if (list.state !== "read") return "unnamed";
+    if (list.state !== "read") return "unlisted";
     if (list.containers.some((container) => pathKey(container.path) === pathKey(path))) continue;
     return list.notNamed === 0 ? "gone" : "unnamed";
   }
