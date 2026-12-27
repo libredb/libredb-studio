@@ -32,6 +32,7 @@ import { AgentRunStore } from "@/lib/agent/run-store";
 import { ModelWindowTooSmallError } from "@/lib/agent/window-errors";
 import { AGENT_TOOL_DEFINITIONS, type AgentToolContext, groundsUnderExecutionProfile } from "@/lib/agent/tools";
 import type {
+  AgentChosenContainers,
   AgentContextSnapshot,
   AgentRunActor,
   AgentRunEvent,
@@ -5999,6 +6000,36 @@ describe("the run reads its schema context through the catalog tool", () => {
     const refused = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "context-unavailable");
     expect(refused?.reasonCode).toBe("CATALOG_READ_REFUSED");
     expect(refused?.charged?.statements).toBe(1);
+  });
+
+  test("a limited question whose capture was refused is told what it covers, and no other question is", async () => {
+    const first = async (chosen?: AgentChosenContainers): Promise<string> => {
+      const b = boot(freshDataDir(), {
+        answer: async (sql: string) => {
+          if (sql.includes("information_schema.columns")) throw new QueryError("permission denied for schema public");
+          return queryResult();
+        },
+      });
+      const run = await b.service.start({
+        mode: "agent",
+        actor: ACTOR,
+        connectionId: "conn_1",
+        objective: OBJECTIVE,
+        ...(chosen === undefined ? {} : { chosen }),
+      });
+      const script = scriptedModel(answersProse("understood"), answersProse("understood"));
+      await runInvestigation(run.runId, {
+        service: b.service,
+        model: await modelOver(script.fetch),
+        resources: b.resources,
+      });
+      return promptText(script.turns[0]!);
+    };
+
+    expect(await first({ containers: [["erp"], ["ods"]], others: [["public"]] })).toContain(
+      "\nThe person limited this question to erp and ods. A query that reads another part is not sent. Write every table name in full. If the answer needs another part, say which one.",
+    );
+    expect(await first()).not.toContain("limited this question");
   });
 
   test("the packed inventory reaches the model fenced, carrying the fingerprint a claim can cite", async () => {

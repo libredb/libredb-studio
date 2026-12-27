@@ -195,6 +195,23 @@ describe("a limited question that only suggests", () => {
     });
   });
 
+  test("is told what to suggest queries on where no schema could be read", async () => {
+    const outcome = await drive(
+      await plan({
+        catalogAnswer: () => {
+          throw new Error("permission denied for view columns");
+        },
+      }),
+      answersProse("I cannot name a table."),
+      answersProse("I cannot name a table."),
+    );
+
+    expect(kindOf(outcome.events, "context-unavailable")).toHaveLength(1);
+    expect(promptText(outcome.sent[0]!)).toContain(
+      "\nThe person limited this question to erp. Suggest queries on that part only, and write every table name in full. If the answer needs another part, say which one.",
+    );
+  });
+
   test("takes the reading of the same schemas over, and never that of others", async () => {
     await drive(await open(), answersProse("There are 41."));
 

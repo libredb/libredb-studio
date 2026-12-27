@@ -335,6 +335,7 @@ It says what the question is about, so that the schema fits and an answer about 
   Where it is read with catalog statements, up to five schemas are read one by one, each kind of statement within the limits of one, and a schema that does not fit is left out by name while the others are read.
   More than five are taken out of the rows of the whole database.
 - **The model** reads in the first note of the schema what the question is limited to and what else there is, and Studio's own sentence before it says to write every table name in full.
+  Where no schema could be read, that sentence names the chosen ones itself, at most ten of them.
   An earlier question of the conversation keeps a line that says what it was limited to.
 - **A query** that names a table of a schema that was listed and not chosen is not sent, and neither is `EXPLAIN` of it.
   A name without its schema is refused too where the database would look for it in a schema the question does not cover, and the refusal shows how to write it in full.

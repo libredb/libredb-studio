@@ -145,6 +145,7 @@ import { readColumnValues } from "./column-values";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
 import { type AgentSchemaToolName, SCHEMA_TOOLS_RULE, SCHEMA_TOOLS_USE } from "./schema-tools";
 import { statementAround } from "./replacement";
+import { coveredNames } from "./statement-containers";
 import { suggestedQueryEffect } from "./suggested-query";
 import { AgentSwitchedOffError, refuseSwitchedOff } from "./switches";
 import { answerLanguage } from "./answer-language";
@@ -1873,16 +1874,23 @@ const snapshotHandoverText = (fingerprint: string): string =>
 /** What stands before the inventory of a run that ends in text, which has no claim to cite it in. */
 const INVENTORY_PREFACE = "This is the schema inventory of the database.";
 
+/** The part a limited question covers and how a name of it is written, where the first note of its schema names it. */
+const NOTED_PART = {
+  part: "the part of the database that the first note of the schema names",
+  inFull: "in full, as it is listed",
+};
+
 /**
  * What a question that covers only a part of the database is told in Studio's voice. The names stand in the first note
- * of its schema, inside the fence. A run that sends no query is not told that one is refused.
+ * of its schema, inside the fence, and in the sentence itself where no schema could be read. A run that sends no query
+ * is not told that one is refused.
  */
-const limitedSentence = ({ mode, permission }: AgentRunRecord): string => {
-  const first = "The person limited this question to the part of the database that the first note of the schema names.";
+const limitedSentence = ({ mode, permission }: AgentRunRecord, { part, inFull } = NOTED_PART): string => {
+  const first = `The person limited this question to ${part}.`;
   const last = "If the answer needs another part, say which one.";
   return mode === "agent" && permission !== "suggest-only"
-    ? `${first} A query that reads another part is not sent. Write every table name in full, as it is listed. ${last}`
-    : `${first} Suggest queries on that part only, and write every table name in full, as it is listed. ${last}`;
+    ? `${first} A query that reads another part is not sent. Write every table name ${inFull}. ${last}`
+    : `${first} Suggest queries on that part only, and write every table name ${inFull}. ${last}`;
 };
 
 /**
@@ -3292,6 +3300,11 @@ export async function runInvestigation(
         ? undefined
         : LEFT_OUT_NAMED.map((named) => chosenNote(chosen, context.capabilities.containerLevels ?? [], named));
     const prefaceOf = (said: string): string => (chosen === undefined ? said : `${said} ${limitedSentence(record)}`);
+    /** What is said where no schema could be read. It can end in a fence, so the sentence stands on a line of its own. */
+    const ungrounded = (said: string): string =>
+      chosen === undefined
+        ? said
+        : `${said}\n${limitedSentence(record, { part: coveredNames(chosen.containers), inFull: "in full" })}`;
     const isOutside = (attachment: AgentAttachment): boolean =>
       chosen !== undefined &&
       isOutsideLimit(attachment, chosen.containers, record.catalog ?? null, containerDepth(context.capabilities));
@@ -3571,7 +3584,7 @@ export async function runInvestigation(
           preface.push({
             text: operations
               ? planningOperationsUngroundedNote(capture.detail, engine.noun)
-              : planningUngroundedNote(capture.detail, engine.noun),
+              : ungrounded(planningUngroundedNote(capture.detail, engine.noun)),
           });
           return;
         }
@@ -3774,7 +3787,7 @@ export async function runInvestigation(
         preface.push({
           text: operations
             ? operationsUngroundedNote(capture.detail, engine.noun)
-            : (languageGrounding.ungrounded?.(capture.detail, engine.noun) ?? capture.modelText),
+            : ungrounded(languageGrounding.ungrounded?.(capture.detail, engine.noun) ?? capture.modelText),
         });
         return;
       }
