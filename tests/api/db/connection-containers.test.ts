@@ -2,7 +2,8 @@
  * `POST /api/db/connection-containers`: a connection as typed in the dialog is opened once, the names its container
  * field can take are read from the top of its object tree, and the session is closed. It runs through the real
  * `resolveServedConnection`, the factory's real one-shot open and the real host core, on planted provider packages
- * whose functions record each open, tree read and close; only the session readers are stood in for.
+ * whose functions record each open, tree read and close; only the session readers and the SSH tunnel module are stood in
+ * for.
  *
  * The route takes a password and dials an address a person typed, so each guard Test Connection holds is met here by a
  * request that would open a session without it, and every refusal is read beside the opens it left at none.
@@ -34,6 +35,34 @@ const ADMIN = { kind: "authenticated", session: { role: "admin", username: "admi
 const realAuth = await import("@/lib/auth");
 mock.module("@/lib/auth", () => ({ ...realAuth, readSession: mockReadSession }));
 
+/** Every tunnel dialled, session opened or closed and tunnel closed, in order. */
+const events: string[] = [];
+/** The far end and options of each dial. */
+const dials: { host: string; port: number; options: unknown }[] = [];
+const TUNNEL_LOCAL_PORT = 54_321;
+/** Settles when a tunnel was closed. */
+let tunnelClosed: PromiseWithResolvers<void>;
+mock.module("@/lib/ssh/tunnel", () => ({
+  createSSHTunnel: async (_id: string, _tunnel: unknown, host: string, port: number, options?: unknown) => {
+    dials.push({ host, port, options });
+    events.push("dial");
+    return {
+      localHost: "127.0.0.1",
+      localPort: TUNNEL_LOCAL_PORT,
+      remoteHost: host,
+      remotePort: port,
+      close: async () => {
+        events.push("close tunnel");
+        tunnelClosed.resolve();
+      },
+    };
+  },
+  closeSSHTunnel: async () => undefined,
+  releaseUnopenedTunnel: async () => undefined,
+  tunnelProviderOpened: () => undefined,
+  getTunnelInfo: () => undefined,
+}));
+
 const { POST } = await import("@/app/api/db/connection-containers/route");
 
 /** An engine whose container field is `database`, with no register row: its own words never reach a client. */
@@ -42,6 +71,9 @@ const LISTED = "acmelisted";
 const LISTED_WORDS = "acmelistedwords";
 /** The same engine on a connect budget of {@link BRIEF_BUDGET_MS}. */
 const LISTED_BRIEF = "acmelistedbrief";
+/** The same engine granted an SSH tunnel, and that one on the brief budget. */
+const TUNNELLED = "acmelistedtunnel";
+const TUNNELLED_BRIEF = "acmelistedtunnelbrief";
 /** An engine that states no container field. */
 const UNLISTED = "acmeunlisted";
 /** An engine that reaches a whole server when its database is empty, granted, and one its record does not grant. */
@@ -65,10 +97,12 @@ let onList: (ctx: CallContext) => Promise<unknown>;
 const impl = {
   open: (ctx: OpenContext) => {
     opens.push(ctx);
+    events.push("open");
     return onOpen(ctx);
   },
   close: async () => {
     closes += 1;
+    events.push("close session");
     closed.resolve();
   },
   health: () => Promise.reject(new Error("no case reads health")),
@@ -115,6 +149,8 @@ beforeAll(() => {
   installHostCore(createHostCore(), "test");
   const words = planted(LISTED_WORDS, listsDatabases);
   const server = planted(SERVER, listsServer);
+  const tunnelled = planted(TUNNELLED, listsDatabases);
+  const tunnelledBrief = planted(TUNNELLED_BRIEF, listsDatabases);
   const composed = composeServerCatalog(
     [
       planted(LISTED, listsDatabases),
@@ -122,20 +158,27 @@ beforeAll(() => {
       planted(LISTED_BRIEF, listsDatabases),
       planted(UNLISTED),
       server,
+      tunnelled,
+      tunnelledBrief,
       planted(SERVER_WITHHELD, listsServer),
     ],
     [],
     parseGrantRegister(
-      [packageRow(words, LISTED_WORDS, { ownWords: "scrubbed" }), packageRow(server, SERVER, SERVER_LEVEL_ROW)],
+      [
+        packageRow(words, LISTED_WORDS, { ownWords: "scrubbed" }),
+        packageRow(server, SERVER, SERVER_LEVEL_ROW),
+        packageRow(tunnelled, TUNNELLED, { sshTunnel: null }),
+        packageRow(tunnelledBrief, TUNNELLED_BRIEF, { sshTunnel: null }),
+      ],
       [],
     ),
   );
-  const brief = composed.engines.get(LISTED_BRIEF) as EngineRecord;
+  const brief = (id: string): [string, EngineRecord] => {
+    const record = composed.engines.get(id) as EngineRecord;
+    return [id, { ...record, catalog: { ...record.catalog, connectBudgetMs: BRIEF_BUDGET_MS } }];
+  };
   installServerCatalog({
-    engines: new Map([
-      ...composed.engines,
-      [LISTED_BRIEF, { ...brief, catalog: { ...brief.catalog, connectBudgetMs: BRIEF_BUDGET_MS } }],
-    ]),
+    engines: new Map([...composed.engines, brief(LISTED_BRIEF), brief(TUNNELLED_BRIEF)]),
     unavailable: composed.unavailable,
   });
 });
@@ -169,7 +212,10 @@ beforeEach(() => {
   opens.length = 0;
   reads.length = 0;
   closes = 0;
+  events.length = 0;
+  dials.length = 0;
   closed = Promise.withResolvers<void>();
+  tunnelClosed = Promise.withResolvers<void>();
   onOpen = async () => ({ handle: {} });
   onList = async () => ({ containers: [container("crm"), container("shop")] });
   mockReadSession.mockImplementation(async () => ADMIN);
@@ -348,6 +394,41 @@ describe("the guards before anything is opened", () => {
     // The failed open answered no session, so the listing's alone is closed.
     expect(closes).toBe(1);
     expect(error).not.toHaveBeenCalled();
+  });
+});
+
+describe("a connection through an SSH tunnel", () => {
+  const throughTunnel = (type: string) => ({
+    ...typedOf(type),
+    port: 7001,
+    sshTunnel: {
+      enabled: true,
+      host: "bastion.example",
+      port: 22,
+      username: "jump",
+      authMethod: "password",
+      password: randomUUID(),
+    },
+  });
+
+  test("is listed on the tunnel's local end, and its session closes before the tunnel", async () => {
+    const answer = await post({ connection: throughTunnel(TUNNELLED) });
+    expect(answer).toEqual({ status: 200, body: { containers: ["crm", "shop"] } });
+    expect(dials).toEqual([{ host: "db.local", port: 7001, options: { shared: false } }]);
+    expect(opens.map(({ connection, tunnelFarEnd }) => [connection.host, connection.port, tunnelFarEnd])).toEqual([
+      ["127.0.0.1", TUNNEL_LOCAL_PORT, { host: "db.local", port: 7001 }],
+    ]);
+    expect(events).toEqual(["dial", "open", "close session", "close tunnel"]);
+  });
+
+  test("whose server never answers the listing ends at the budget, with the session and the tunnel closed", async () => {
+    onList = () => new Promise(() => undefined);
+    const { status, body } = await post({ connection: throughTunnel(TUNNELLED_BRIEF) });
+    expect([status, body.code]).toEqual([503, "CONNECTION_ERROR"]);
+    expect(body.error).toStartWith("The server did not list its names within 0.3 seconds: ");
+    await tunnelClosed.promise;
+    expect(reads).toHaveLength(1);
+    expect(events).toEqual(["dial", "open", "close session", "close tunnel"]);
   });
 });
 
