@@ -150,11 +150,20 @@ export interface ComposedFormEntry extends Omit<
   "defaults" | "dialog" | "hostUriSchemes" | "hostReading" | "import" | "fieldRules"
 > {
   readonly defaults: ComposedConnectionDefaults;
-  readonly dialog: Required<ConnectionDialog>;
+  readonly dialog: ComposedConnectionDialog;
   readonly hostUriSchemes: NonNullable<ConnectionFormEntry["hostUriSchemes"]>;
   readonly hostReading: NonNullable<ConnectionFormEntry["hostReading"]> | null;
   readonly import: NonNullable<ConnectionFormEntry["import"]> | null;
   readonly fieldRules: readonly ComposedFieldRule[];
+}
+
+/**
+ * An engine's dialog composed: each of its lists, empty where it states none, and the field that names one container at
+ * the top of the engine's object tree, which the dialog may offer to fill from the server's own list, null where the
+ * engine offers none.
+ */
+export interface ComposedConnectionDialog extends Required<Omit<ConnectionDialog, "containerField">> {
+  readonly containerField: NonNullable<ConnectionDialog["containerField"]> | null;
 }
 
 /** What the dialog fills in when the engine is chosen: the port and the host, each null where it fills in none. */
@@ -190,6 +199,7 @@ export function composeFormEntry(entry: ConnectionFormEntry): ComposedFormEntry 
       options: dialog?.options ?? absentReading("engines[].connection.dialog.options"),
       shownWhen: dialog?.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen"),
       absentValues: dialog?.absentValues ?? absentReading("engines[].connection.dialog.absentValues"),
+      containerField: dialog?.containerField ?? absentReading("engines[].connection.dialog.containerField"),
     }),
     hostUriSchemes: entry.hostUriSchemes ?? absentReading("engines[].connection.hostUriSchemes"),
     // An object member, as the host endpoint is: its absence is its one spelling of none, which no table row restates.

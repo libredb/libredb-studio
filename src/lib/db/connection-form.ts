@@ -146,6 +146,12 @@ export interface ConnectionFormSpec {
    */
   fieldDefaults?: Partial<Record<DialogField, string>>;
   /**
+   * The field whose value is a container at the top of the engine's object tree, such as its database, which the dialog
+   * may offer to fill from the server's own list: the entry's `connection.dialog.containerField`. Absent for an engine
+   * that declares none.
+   */
+  containerField?: DialogField;
+  /**
    * `false` where the engine's declaration lists no TLS mode (`connection.tls.modes` empty), since its endpoint fixes
    * its own TLS, so an SSL mode would be read by nothing. Absent means the dialog offers the panel. Read through
    * `sslPanelOffered` (or `offersSslPanel` by type), never directly.
@@ -417,6 +423,7 @@ function composedForm(id: string, { entry, fields, offersUri, drawn }: FormMembe
     ...(fieldOptions === undefined ? {} : { fieldOptions }),
     ...(fieldShownWhen === undefined ? {} : { fieldShownWhen }),
     ...(fieldDefaults === undefined ? {} : { fieldDefaults }),
+    ...(dialog.containerField === null ? {} : { containerField: dialogField(id, dialog.containerField, names) }),
     ...(entry.tls.modes.length === 0 ? { showSslPanel: false as const } : {}),
     tlsModes: entry.tls.modes,
     ...(entry.hostUriSchemes.length === 0 ? {} : { hostAcceptsUri: entry.hostUriSchemes }),

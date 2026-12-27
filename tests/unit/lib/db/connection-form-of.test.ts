@@ -313,6 +313,14 @@ describe("connectionFormOf", () => {
       "Host is letters, digits, dots and hyphens.",
     );
   });
+
+  test("a form carries the field its package lets the server's list fill, and a form without one carries none", () => {
+    const { engines } = publishedClientCatalog();
+    for (const engine of engines) {
+      expect(connectionFormOf(engine).containerField).toBe(engine.client.connection.form.dialog?.containerField);
+    }
+    expect(engines.some((engine) => connectionFormOf(engine).containerField !== undefined)).toBe(true);
+  });
 });
 
 describe("a field an engine declares for itself", () => {
