@@ -98,7 +98,7 @@ LibreDB keeps the whole store in memory and its file is a log, which decides wha
   For more than one replica use `postgres`; the Helm chart refuses to render more than one with `libredb`.
 - **A Studio that was killed leaves its lock file.**
   The next start takes it over on the same machine, and so does a container that is started again, by Docker or in its pod, also after the machine or the node went down.
-  A container or pod that replaced the killed one cannot tell whether that one still runs: make sure it does not, then delete the lock file ([Troubleshooting](#libredb-the-store-is-open-in-another-process)).
+  Where it cannot tell whether the killed one still runs, the store stays closed until you make sure that it does not and delete the lock file ([Troubleshooting](#libredb-the-store-is-open-in-another-process)): in a container or pod that replaced the killed one, on a machine whose host name has changed since, and on macOS or Windows when another program has got the process number of the killed one.
 - **A value that was replaced or deleted stays in the file until Studio rewrites it.**
   That happens within the save that finds the file larger than twice what it held after the last rewrite and 4 MiB more, and at the end of a re-seal.
   It writes `<store file>.libredb-compact` beside the store and puts it in its place, so the volume needs room for both.
@@ -1065,7 +1065,7 @@ The directory of `STORAGE_SQLITE_PATH` is missing a volume or is not writable by
 
 The server log says `The LibreDB store is open in another process`, with the store file as `path`, and every request that needs the store fails until that process has stopped.
 Look for a second Studio on the same file, such as an old container that still stops.
-When there is none, the lock file is what a container, pod or machine left that was killed and is gone.
+When there is none, the lock file is what a killed Studio left, and the next one could not tell that it is gone.
 Delete it, and the next request opens the store: `docker compose exec app rm /app/data/libredb-storage.libredb.lock`.
 With `STORAGE_ENCRYPTION_REQUIRE_V2` or `STORAGE_ENCRYPTION_RESEAL` set the server does not start on a store it cannot open, so there delete it from a container of its own: `docker compose run --rm --entrypoint rm app /app/data/libredb-storage.libredb.lock`.
 Never delete it while the other Studio may still run: two of them on one file lose each other's saves.

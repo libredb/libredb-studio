@@ -104,6 +104,13 @@ describe("the store's tables as documents", () => {
     expect(run((tx) => ACCOUNTS.rows(tx))).toEqual([account("ada@example.com", { role: "admin" })]);
   });
 
+  test("a column that a later Studio added keeps its value under a write that does not know it, as in the SQL stores", () => {
+    const added = { ...account("ada@example.com"), must_change_password: true };
+    run((tx) => ACCOUNTS.put(tx, added));
+    run((tx) => ACCOUNTS.put(tx, account("ada@example.com", { role: "admin" })));
+    expect(run((tx) => ACCOUNTS.rows(tx))).toEqual([{ ...added, role: "admin" }]);
+  });
+
   test("a null is refused by its column's name where the column takes none, and kept where it does", () => {
     const refused = null as unknown as string;
     expect(() => run((tx) => SETTINGS_SECRETS.put(tx, { name: "A", sealed: refused }))).toThrow(

@@ -51,9 +51,11 @@ export function acquireStore(
   const stores = openStores();
   // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why.
   const absolute = path.resolve(/* turbopackIgnore: true */ file);
-  fs.mkdirSync(path.dirname(absolute), { recursive: true });
-  // The lock is named after the path, so a file is always opened by the one path that is its own.
-  const real = canonicalPath(absolute);
+  const real = onFile(() => {
+    fs.mkdirSync(path.dirname(absolute), { recursive: true });
+    // The lock is named after the path, so a file is always opened by the one path that is its own.
+    return canonicalPath(absolute);
+  });
   const store = stores.get(real) ?? new StoreFile(real, files);
   stores.set(real, store);
   store.holders += 1;
@@ -65,14 +67,31 @@ function codeOf(error: unknown): unknown {
   return (error as { code?: unknown } | null)?.code;
 }
 
+/**
+ * Runs `work`, which asks the system for the store file. What is thrown here is the answer to a sign-in too, so it does
+ * not say where the store is: an error of the system names the file, and goes to the log as it is.
+ */
+function onFile<T>(work: () => T): T {
+  try {
+    return work();
+  } catch (error) {
+    const { code, path: named, syscall } = error as NodeJS.ErrnoException;
+    if (named === undefined) throw error;
+    logger.error("The store file cannot be used", error);
+    throw new Error(`The LibreDB store cannot be used (${code} from ${syscall}). The server log names the file.`, {
+      cause: error,
+    });
+  }
+}
+
+/** Takes the lock of `file`; the log line of the provider says which file it is that another process has open. */
 function lock(file: string, files: Required<FileSystem>): () => void {
   try {
     return files.lock(file);
   } catch (error) {
     if (codeOf(error) !== "LOCKED") throw error;
-    // The answer to a sign-in too, so it does not say where the store is; the log line of the provider does.
     throw new Error(
-      "The LibreDB store is open in another process, and one process at a time can use it, so stop the other one. If that one is gone together with its machine, container or pod, delete the lock file, which is beside the store and has its name with .lock at the end.",
+      "The LibreDB store is open in another process, and one process at a time can use it, so stop the other one. If there is none, delete the lock file, which is beside the store and has its name with .lock at the end.",
       { cause: error },
     );
   }
@@ -106,7 +125,11 @@ export class StoreFile {
     readonly file: string,
     private readonly files: Required<FileSystem>,
   ) {
-    this.unlock = lock(file, files);
+    this.unlock = onFile(() => {
+      // Made with the rights SQLite gives its file. The library leaves them to the umask, and some let a group write.
+      fs.closeSync(fs.openSync(file, "a", 0o644));
+      return lock(file, files);
+    });
     try {
       this.database = this.open();
     } catch (error) {
@@ -119,7 +142,7 @@ export class StoreFile {
   /** Runs `run` in one transaction, as `Database.transact` does. */
   readonly transact: Database["transact"] = (run) => {
     const result = this.use((database) => database.transact(run));
-    if (fs.statSync(this.file).size > this.limit) this.rewrite();
+    if (this.size() > this.limit) this.rewrite();
     return result;
   };
 
@@ -136,7 +159,7 @@ export class StoreFile {
         path: this.file,
       });
     }
-    this.limit = rewriteAbove(fs.statSync(this.file).size);
+    this.limit = rewriteAbove(this.size());
   }
 
   /** Gives the file up for one provider; the last one closes it. */
@@ -155,17 +178,23 @@ export class StoreFile {
     }
   }
 
+  private size(): number {
+    return onFile(() => fs.statSync(this.file).size);
+  }
+
   private open(): Database {
-    return open({
-      path: this.file,
-      // Without its lock, which this object holds.
-      fs: { open: (file) => this.files.open(file) },
-      onRecovery: ({ truncatedBytes }) =>
-        logger.warn(
-          "The store file ends in an incomplete record, which is dropped. A crash during a save leaves one, and that save was never confirmed",
-          { path: this.file, truncatedBytes },
-        ),
-    });
+    return onFile(() =>
+      open({
+        path: this.file,
+        // Without its lock, which this object holds.
+        fs: { open: (file) => this.files.open(file) },
+        onRecovery: ({ truncatedBytes }) =>
+          logger.warn(
+            "The store file ends in an incomplete record, which is dropped. A crash during a save leaves one, and that save was never confirmed",
+            { path: this.file, truncatedBytes },
+          ),
+      }),
+    );
   }
 
   private use<T>(work: (database: Database) => T): T {

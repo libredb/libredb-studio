@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { appendFileSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { type FileSystem, kv, nodeFileSystem, type Store } from "@libredb/libredb";
 import { logger } from "@/lib/logger";
 import { acquireStore, closeOpenStores, type StoreFile } from "@/lib/storage/open-store";
@@ -34,6 +44,15 @@ function set(store: StoreFile, key: string, value: string): void {
 
 function get(store: StoreFile, key: string): string | undefined {
   return kv(store as Store).get(key);
+}
+
+function refusalOf(work: () => unknown): Error {
+  try {
+    work();
+  } catch (error) {
+    return error as Error;
+  }
+  throw new Error("nothing was refused");
 }
 
 /** The real files, with the named call throwing `failing[call]` while it is set. */
@@ -110,6 +129,19 @@ describe("a store file and the providers that use it", () => {
     },
   );
 
+  test.skipIf(process.platform === "win32")(
+    "the file has the rights SQLite gives its own, also where the umask lets a group write (POSIX only: Windows has no such rights)",
+    () => {
+      const umask = process.umask(0o002);
+      try {
+        acquireStore(file);
+      } finally {
+        process.umask(umask);
+      }
+      expect(statSync(file).mode & 0o777).toBe(0o644);
+    },
+  );
+
   test("a file that is no LibreDB database is refused, and its lock is given back", () => {
     appendFileSync(file, "SQLite format 3\0 and then some more bytes");
     expect(() => acquireStore(file)).toThrow("not a libredb database");
@@ -134,6 +166,41 @@ describe("a store file and the providers that use it", () => {
   });
 });
 
+describe("a store file the system does not give", () => {
+  /**
+   * Whoever tries to sign in is answered with the message, so where the store is stays in the log. The code is the
+   * system's own, and the directory goes by its last name, since Windows spells the way to it in two forms.
+   */
+  function expectPathInLogOnly(work: () => unknown): void {
+    const refusal = refusalOf(work);
+    const cause = refusal.cause as NodeJS.ErrnoException;
+    expect(refusal.message).toStartWith(`The LibreDB store cannot be used (${cause.code} from `);
+    expect(refusal.message).not.toContain(basename(dir));
+    expect(cause.message).toContain(basename(dir));
+    expect(errors.mock.calls).toEqual([["The store file cannot be used", cause]]);
+  }
+
+  test("a directory that cannot be made is named in the log and not in the answer", () => {
+    writeFileSync(join(dir, "taken"), "");
+    expectPathInLogOnly(() => acquireStore(join(dir, "taken", "data", "store.libredb")));
+  });
+
+  test("a file that cannot be opened is named in the log and not in the answer, and leaves no lock", () => {
+    mkdirSync(file);
+    expectPathInLogOnly(() => acquireStore(file));
+    expect(readdirSync(dir)).toEqual(["store.libredb"]);
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "a file that is removed while it is open fails the next save, and is named in the log and not in the answer (POSIX only: Windows keeps an open file's name)",
+    () => {
+      const store = acquireStore(file);
+      rmSync(file);
+      expectPathInLogOnly(() => set(store, "k", "v"));
+    },
+  );
+});
+
 describe("a store file and other processes", () => {
   async function holder() {
     const child = Bun.spawn([process.execPath, HOLDER, file], {
@@ -150,18 +217,12 @@ describe("a store file and other processes", () => {
   test("a store another process has open is refused by a sentence that says the way out, and opens once that process has stopped", async () => {
     const child = await holder();
     try {
-      const refusal = (() => {
-        try {
-          acquireStore(file);
-        } catch (error) {
-          return error as Error;
-        }
-      })();
-      expect(refusal?.message).toContain("is open in another process");
-      expect(refusal?.message).toContain("delete the lock file");
+      const refusal = refusalOf(() => acquireStore(file));
+      expect(refusal.message).toContain("is open in another process");
+      expect(refusal.message).toContain("delete the lock file");
       // Whoever tries to sign in is answered with it, so where the store is stays in the log.
-      expect(refusal?.message).not.toContain(dir);
-      expect(refusal?.cause).toMatchObject({ code: "LOCKED" });
+      expect(refusal.message).not.toContain(dir);
+      expect(refusal.cause).toMatchObject({ code: "LOCKED" });
     } finally {
       child.stdin.end();
     }

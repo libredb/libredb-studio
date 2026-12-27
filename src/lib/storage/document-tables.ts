@@ -88,7 +88,10 @@ export class DocumentTable<Row extends object> {
     this.put(tx, row);
   }
 
-  /** Adds a row, or writes it over the one its key names. */
+  /**
+   * Adds a row, or writes it over the one its key names. A column that `row` does not have keeps its value, as under the
+   * UPDATE of a SQL store that does not name it: a later Studio may have added it, and this one goes on from its store.
+   */
   put(tx: Transaction, row: Row): void {
     const { nullable = [], unique = [], uniqueAmong = () => true } = this.rules;
     for (const [column, value] of Object.entries(row)) {
@@ -101,7 +104,8 @@ export class DocumentTable<Row extends object> {
       const taken = unique.find((column) => others.some((other) => other[column] === row[column]));
       if (taken !== undefined) throw this.notUnique([taken]);
     }
-    this.documents(tx).put(this.idOf(row), row as unknown as Doc);
+    const documents = this.documents(tx);
+    documents.put(this.idOf(row), { ...documents.get(this.idOf(row)), ...(row as unknown as Doc) });
   }
 
   /** Removes the row that `key` names; whether there was one. */
