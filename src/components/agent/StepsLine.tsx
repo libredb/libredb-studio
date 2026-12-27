@@ -11,6 +11,9 @@ import type { AgentTurn, AgentTurnResult, AgentTurnStep } from "./turn-types";
 function StepBody({ step }: { readonly step: AgentTurnStep }) {
   switch (step.kind) {
     case "schema":
+    case "schema-left-out":
+    case "schema-read-in-part":
+    case "schema-left-out-more":
     case "schema-unread":
     case "column-values-unread":
     case "looked-up":

@@ -10,6 +10,7 @@ const snapshotOf = (objects: readonly AgentInventoryObject[]): AgentContextSnaps
   objects,
   kinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
   truncated: { limit: 3, reason: "inventory limit reached" },
+  leftOut: { containers: [{ kinds: [{ label: "Table", labelPlural: "Tables", count: 9, held: 6 }] }] },
   unreadParts: [{ read: "count", reason: "permission denied" }],
   defaultContainer: ["public"],
   connectionId: "conn-1",

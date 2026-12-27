@@ -88,7 +88,11 @@ function isComplete(snapshot: AgentContextSnapshot): boolean {
   const { unreadCatalogParts: _parts, ...objects } = snapshot;
   const { named, notNamed } = inventoryGaps(objects);
   return (
-    snapshot.truncated === undefined && snapshot.unreadContainers === undefined && named.length === 0 && notNamed === 0
+    snapshot.truncated === undefined &&
+    snapshot.leftOut === undefined &&
+    snapshot.unreadContainers === undefined &&
+    named.length === 0 &&
+    notNamed === 0
   );
 }
 

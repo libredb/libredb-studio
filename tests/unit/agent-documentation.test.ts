@@ -146,6 +146,17 @@ describe("the guide says what the panel says", () => {
     factSentence({ kind: "unknown-result" }),
     factSentence({ kind: "reply-cut" }),
     factSentence({ kind: "schema-incomplete", part: "..." }),
+    ...[undefined, 10_000].map((endedAfterMs) =>
+      factSentence({
+        kind: "schema-left-out",
+        leftOut: {
+          ...(endedAfterMs === undefined ? {} : { endedAfterMs }),
+          level: { label: "Schema", labelPlural: "Schemas" },
+          containers: ["accounting", "audit"].map((container) => ({ container, kinds: [] })),
+          notNamed: 25,
+        },
+      }),
+    ),
   ])("the fact: %s", (sentence) => {
     expect(AGENT_GUIDE).toContain(`| *${sentence}* |`);
   });

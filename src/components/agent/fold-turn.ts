@@ -141,7 +141,7 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
         steps.captured(event);
         break;
       case "context-reused":
-        steps.schema(event.tableCount, event.unread ?? { named: [], notNamed: 0 });
+        steps.schema(event.tableCount, event.unread ?? { named: [], notNamed: 0 }, event.leftOut);
         break;
       case "context-unavailable":
         steps.schemaUnread();
@@ -175,7 +175,7 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
         break;
       }
       case "plan-statement-drafted":
-        found.queries.push(plannedQuery(event));
+        found.queries.push(plannedQuery(event, steps.schemaInPart));
         break;
       case "answer-composed":
         found.answer = event;

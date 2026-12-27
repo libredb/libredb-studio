@@ -2021,6 +2021,13 @@ const unreadCatalogPartsSentence = (parts: readonly AgentUnreadCatalogPart[], no
   return `Every ${noun.singular} was read. ${names.charAt(0).toUpperCase()}${names.slice(1)} were not read: the inventory's notes say why. Do not say that this database has none, and where the objective needs them, say that they were not read.`;
 };
 
+/**
+ * What a Plan run is told, in the server's voice, of an inventory that does not hold the whole database. The names are
+ * database content and stand in the inventory's first note, inside the fence.
+ */
+const LEFT_OUT_SENTENCE =
+  "This inventory does not hold the whole database: its first note names what is missing. You were not given that part, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part it needs.";
+
 /** Which of the four sentences this snapshot has earned, and what it says of a partial reading. */
 const planningSnapshotPreface = (
   snapshot: AgentContextSnapshot,
@@ -2033,7 +2040,9 @@ const planningSnapshotPreface = (
     snapshot.unreadCatalogParts === undefined
       ? partialInventorySentence(snapshot)
       : unreadCatalogPartsSentence(snapshot.unreadCatalogParts, noun);
-  return partial === undefined ? preface : `${preface} ${partial}`;
+  return [preface, snapshot.leftOut === undefined ? undefined : LEFT_OUT_SENTENCE, partial]
+    .filter((sentence) => sentence !== undefined)
+    .join(" ");
 };
 
 /** Step id → the tool that was invoked under it, so an outcome can name its tool. */
@@ -3506,6 +3515,7 @@ export async function runInvestigation(
           // engine calls these rows is part of what the run was shown.
           noun: engine.noun,
           ...(unread.named.length === 0 && unread.notNamed === 0 ? {} : { unread }),
+          ...(held.snapshot.leftOut === undefined ? {} : { leftOut: held.snapshot.leftOut }),
         });
       }
 

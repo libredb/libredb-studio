@@ -113,6 +113,8 @@ A sentence that limits an answer always stands under it and is never folded.
 | *The answer names a result that this conversation does not have.* | A claim cites something that was never read, so do not rely on it. |
 | *The answer was cut at the model's limit.* | The text ends where the model had to stop. |
 | *Studio could not read ... of this database.* | The model did not know that part of the schema. |
+| *This database is larger than one reading holds, so the model did not get accounting, audit and 25 more.* | The model knew the open database and what fits beside it. The line under the answer says how much was left out. |
+| *Reading this database took too long, so the model did not get accounting, audit and 25 more.* | The reading ended before it came to them. What it had read before was kept. |
 
 ### A query the agent suggests
 

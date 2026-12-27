@@ -404,6 +404,53 @@ describe("what the server knows and the text does not say", () => {
     ]);
   });
 
+  test("what the reading left out is a fact and the first five of it are steps, of a capture and of a reuse", () => {
+    const table = { label: "Table", labelPlural: "Tables", count: 6_000, held: 0 };
+    const view = { label: "View", labelPlural: "Views", count: 3, held: 0 };
+    const leftOut = {
+      level: { label: "Schema", labelPlural: "Schemas" },
+      containers: [
+        { container: "Sales.erp", kinds: [{ ...table, held: 5_000 }, view, { ...table, held: 6_000 }] },
+        ...Array.from({ length: 6 }, (_unused, at) => ({ container: `Sales.s${at}`, kinds: [table] })),
+      ],
+      notNamed: 3,
+    };
+    const ending = finished({ answerText: "Yes.", answerFacts: [] });
+    const snapshot = { connectionId: "c", fingerprint: "ctx", capturedAtMs: 1, objects: [], objectCount: 8, leftOut };
+    for (const reading of [
+      event({ kind: "context-captured", fingerprint: "ctx", tableCount: 8, snapshot }),
+      event({ kind: "context-reused", fingerprint: "ctx", tableCount: 8, ageMs: 5, leftOut }),
+    ]) {
+      const turn = fold([driver, reading, ending]);
+      expect(turn.facts).toEqual([{ kind: "schema-left-out", leftOut }]);
+      expect(turn.steps).toEqual([
+        { kind: "schema", objectCount: 8 },
+        { kind: "schema-read-in-part", container: "Sales.erp", held: { ...table, held: 5_000 } },
+        { kind: "schema-left-out", container: "Sales.erp", kinds: [view] },
+        ...[0, 1, 2, 3].map((at) => ({ kind: "schema-left-out" as const, container: `Sales.s${at}`, kinds: [table] })),
+        {
+          kind: "schema-left-out-more",
+          counts: [{ count: 5, label: "Schema", labelPlural: "Schemas" }],
+          named: true,
+        },
+      ]);
+    }
+  });
+
+  test("an engine without containers has no name for what was left out, and an ended reading may have counts alone", () => {
+    const held = { label: "Collection", labelPlural: "Collections", count: 12_000, held: 10_000 };
+    const steps = (leftOut: unknown) =>
+      fold([driver, event({ kind: "context-reused", fingerprint: "c", tableCount: 8, ageMs: 5, leftOut })]).steps;
+    expect(steps({ containers: [{ kinds: [held] }] }).slice(1)).toEqual([
+      { kind: "schema-read-in-part", container: null, held },
+    ]);
+    const level = { label: "Schema", labelPlural: "Schemas" };
+    const databases = { count: 3, label: "Database", labelPlural: "Databases" };
+    expect(steps({ endedAfterMs: 10_000, level, containers: [], notReached: [databases] }).slice(1)).toEqual([
+      { kind: "schema-left-out-more", counts: [databases], named: false },
+    ]);
+  });
+
   test("values of columns that could not be read are a step, and how many were read is none", () => {
     const captured = (columnValues: unknown) =>
       fold([driver, event({ kind: "context-captured", fingerprint: "ctx", tableCount: 8, columnValues })]).steps;
@@ -581,6 +628,16 @@ describe("queries nobody ran", () => {
     expect(
       suggested([plan({ identifiers: { kind: "checked", unknownTables: ["paymnts"] } })]).queries[0].facts,
     ).toEqual([{ kind: "names-compared" }, { kind: "unknown-names", names: ["paymnts"] }]);
+  });
+
+  test("an unknown name is called one only where the whole schema was read", () => {
+    const leftOut = { containers: [{ kinds: [{ label: "Table", labelPlural: "Tables", count: 9, held: 2 }] }] };
+    const reused = event({ kind: "context-reused", fingerprint: "c", tableCount: 2, ageMs: 5, leftOut });
+    const drafted = plan({ identifiers: { kind: "checked", unknownTables: ["paymnts"] } });
+    expect(suggested([reused, drafted]).queries[0].facts).toEqual([
+      { kind: "names-compared" },
+      { kind: "unknown-names", names: ["paymnts"], inPart: true },
+    ]);
   });
 
   test("a query that changes data, one that may, and one nobody read are told apart", () => {

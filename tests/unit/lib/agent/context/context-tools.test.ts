@@ -58,7 +58,7 @@ test("an answer names the tables it has a line for and counts every one that was
   expect(searched.text).toContain(`${searched.found} tables matched, 3 shown`);
 });
 
-/** Two readings that left tables out: a read that was refused, and one that stopped at its limit. */
+/** Readings that left tables out, each in its own way. */
 const INCOMPLETE: readonly AgentContextSnapshot[] = [
   {
     ...smallSchema("customers; id int"),
@@ -76,6 +76,13 @@ const INCOMPLETE: readonly AgentContextSnapshot[] = [
   {
     ...smallSchema("customers; id int"),
     unreadContainers: { count: 1, label: "Schema", labelPlural: "Schemas", read: ["public"] },
+  },
+  {
+    ...smallSchema("customers; id int"),
+    leftOut: {
+      level: { label: "Schema", labelPlural: "Schemas" },
+      containers: [{ container: "billing", kinds: [{ label: "Table", labelPlural: "Tables", count: 9, held: 0 }] }],
+    },
   },
 ];
 

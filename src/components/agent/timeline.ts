@@ -12,7 +12,7 @@ import type { ClientAgentEventWords, ClientAgentReadingWords } from "@/lib/catal
 import { isPlanRefusal } from "@/lib/agent/plan-draft";
 import type { PlanDraftRequestCheck } from "@/lib/agent/plan-statement";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
-import type { AgentInventoryGaps } from "@/lib/agent/types";
+import type { AgentInventoryGaps, AgentInventoryLeftOut } from "@/lib/agent/types";
 import {
   type AgentReadingDenyCode,
   type AgentRunEvent,
@@ -893,19 +893,24 @@ function capturedCount(event: Extract<AgentRunEvent, { kind: "context-captured" 
 /**
  * A capture's or a reuse's entry where its inventory was read in part (#3377): its headline says so, its detail says
  * which parts the run was not given, the named ones then how many more, and each distinct reason is quoted on a line of
- * its own as the inventory carries it. `undefined` where every part was read, so that entry folds as it always did.
+ * its own as the inventory carries it. One that left something out says so. `undefined` where the whole was read, so
+ * that entry folds as it always did.
  */
 function partialInventory(
   gaps: AgentInventoryGaps | undefined,
+  leftOut: AgentInventoryLeftOut | undefined,
   headline: string,
   detail: string,
 ): Omit<AgentTimelineItem, "id" | "atMs"> | undefined {
-  if (gaps === undefined || (gaps.named.length === 0 && gaps.notNamed === 0)) return undefined;
+  const said = leftOut === undefined ? detail : `${detail}. It does not hold the whole database`;
+  if (gaps === undefined || (gaps.named.length === 0 && gaps.notNamed === 0)) {
+    return leftOut === undefined ? undefined : { headline: `${headline} in part`, detail: `${said}.` };
+  }
   const parts = [...gaps.named.map((gap) => gap.part), ...(gaps.notNamed > 0 ? [`${gaps.notNamed} more`] : [])];
   const which = parts.length === 1 ? `it: ${parts[0]}` : `them: ${parts.slice(0, -1).join("; ")}; and ${parts.at(-1)}`;
   return {
     headline: `${headline} in part`,
-    detail: `${detail}. Not given to this run, because the server could not read ${which}.`,
+    detail: `${said}. Not given to this run, because the server could not read ${which}.`,
     ...(gaps.named.length === 0 ? {} : { quoted: [...new Set(gaps.named.map((gap) => gap.reason))].join("\n") }),
   };
 }
@@ -972,7 +977,7 @@ function describeEvent(
       const detail = `${capturedCount(event, noun)}, fingerprint ${event.fingerprint.slice(0, 8)}`;
       const gaps = event.snapshot === undefined ? undefined : inventoryGaps(event.snapshot);
       return (
-        partialInventory(gaps, "Schema captured", detail) ?? {
+        partialInventory(gaps, event.snapshot?.leftOut, "Schema captured", detail) ?? {
           headline: "Schema captured",
           detail,
         }
@@ -980,7 +985,7 @@ function describeEvent(
     }
     case "context-reused": {
       const detail = `${event.tableCount} ${event.tableCount === 1 ? noun.singular : noun.plural}, fingerprint ${event.fingerprint.slice(0, 8)}, read by an earlier run and ${ageText(event.ageMs)}`;
-      const partial = partialInventory(event.unread, "Schema reused", detail);
+      const partial = partialInventory(event.unread, event.leftOut, "Schema reused", detail);
       if (partial !== undefined) return partial;
       return {
         /*

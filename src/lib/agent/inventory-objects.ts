@@ -34,7 +34,9 @@ import type {
   AgentInventory,
   AgentInventoryGap,
   AgentInventoryGaps,
+  AgentInventoryLeftOut,
   AgentInventoryObject,
+  AgentLeftOutCount,
   AgentUnreadCatalogPart,
   AgentUnreadPart,
 } from "./types";
@@ -121,4 +123,21 @@ export function inventoryGaps(inventory: AgentInventory): AgentInventoryGaps {
     named,
     notNamed: (inventory.unreadContainers?.unlistedParentsNotNamed?.count ?? 0) + (inventory.unreadPartsNotNamed ?? 0),
   };
+}
+
+/**
+ * The containers a reader of `leftOut` gives no name, by level, where it names the first `named`: the others that were
+ * reached and those of the same level that were not, as one number, then what is left of the other levels.
+ */
+export function leftOutCounts(
+  { level, containers, notNamed = 0, notReached = [] }: AgentInventoryLeftOut,
+  named: number,
+): readonly AgentLeftOutCount[] {
+  if (level === undefined) return [];
+  const sameLevel = notReached.filter(({ label }) => label === level.label);
+  const count = sameLevel.reduce((sum, at) => sum + at.count, notNamed + Math.max(0, containers.length - named));
+  return [
+    ...(count === 0 ? [] : [{ count, label: level.label, labelPlural: level.labelPlural }]),
+    ...notReached.filter(({ label }) => label !== level.label),
+  ];
 }

@@ -31,6 +31,9 @@ const SMALLEST_FAMILY_KEPT = 3;
 /** Notes about a reading that failed in many places must leave room for what it did read. */
 const NOTES_DIVISOR = 3;
 
+/** A note about a reading, or its forms from the longest to the shortest, of which the first that fits is written. */
+export type SchemaBlockNote = string | readonly string[];
+
 export interface SchemaBlockOptions {
   readonly budget: Pick<ContextBudget, "schema" | "names">;
   /** The provider that relayed the inventory, for the fence. */
@@ -41,7 +44,7 @@ export interface SchemaBlockOptions {
   /** Studio's own sentence before the fence, such as how to cite the inventory. */
   readonly preface?: string;
   /** What the reading could not read and what its rows mean, one line each, before the first name. */
-  readonly notes?: readonly string[];
+  readonly notes?: readonly SchemaBlockNote[];
   /**
    * What the run's language says about the tables that are not described, after the closing sentence. It names a tool of
    * the language, so a run without tools is not told.
@@ -249,19 +252,21 @@ function namesList(inventory: AgentInventory, names: TableNames, noun: AgentInve
  * The notes that fit `weight`, and how many do not. A note is kept or left out whole, because half of a sentence about
  * what was not read can say the opposite.
  */
-function notesWithin(notes: readonly string[], weight: number): readonly string[] {
+function notesWithin(notes: readonly SchemaBlockNote[], weight: number): readonly string[] {
   const costOf = (note: string): number => tokenWeight(neutraliseUntrustedMarkers(note)) + LINE_END_WEIGHT;
-  if (notes.reduce((sum, note) => sum + costOf(note), 0) <= weight) return notes;
+  const formsOf = (note: SchemaBlockNote): readonly string[] => (typeof note === "string" ? [note] : note);
+  const longest = notes.map((note) => formsOf(note)[0]);
+  if (longest.reduce((sum, note) => sum + costOf(note), 0) <= weight) return longest;
   const leftOut = (count: number): string =>
     `${formatCount(count)} more ${count === 1 ? "note" : "notes"} about this reading ${count === 1 ? "is" : "are"} left out here, so do not read an absence below as an absence in the database.`;
   let left = weight - costOf(leftOut(notes.length));
-  const kept = notes.filter((note) => {
-    const cost = costOf(note);
-    if (cost > left) return false;
-    left -= cost;
-    return true;
+  const kept = notes.flatMap((note) => {
+    const form = formsOf(note).find((text) => costOf(text) <= left);
+    if (form === undefined) return [];
+    left -= costOf(form);
+    return [form];
   });
-  return [...kept, leftOut(notes.length - kept.length)];
+  return kept.length === notes.length ? kept : [...kept, leftOut(notes.length - kept.length)];
 }
 
 /** The schema as the model reads it, for one question. The same input gives the same text. */

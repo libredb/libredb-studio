@@ -9,7 +9,8 @@ import { AGENT_MAX_ATTACHMENTS } from "@/lib/agent/attachments";
 import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
 import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import { type ModelWindow, windowSentence } from "@/lib/agent/context/window/model-window";
-import type { AgentPermission } from "@/lib/agent/types";
+import { leftOutCounts } from "@/lib/agent/inventory-objects";
+import type { AgentInventoryLeftOut, AgentLeftOutCount, AgentLeftOutKind, AgentPermission } from "@/lib/agent/types";
 import { PERMISSIONS } from "./permission-labels";
 import { isFailedQuery } from "./turn-steps";
 import type {
@@ -189,6 +190,12 @@ export function stepLine(step: AgentTurnStep, noun: AgentInventoryNoun): string 
   switch (step.kind) {
     case "schema":
       return `Read the names of ${counted(step.objectCount, noun.singular, noun.plural)}`;
+    case "schema-left-out":
+      return `Did not read ${step.container === null ? "" : `${nameTheModelWrote(step.container)}: `}${step.kinds.map(kindCount).join(", ")}`;
+    case "schema-read-in-part":
+      return `Read ${figure(step.held.held)} of ${step.held.atLeast === true ? "" : "the "}${kindCount(step.held)}${step.container === null ? "" : ` of ${nameTheModelWrote(step.container)}`}`;
+    case "schema-left-out-more":
+      return `Did not read ${listed(step.counts.map((count) => levelCount(count, step.named)))}`;
     case "schema-unread":
       return "The schema could not be read";
     case "column-values-unread":
@@ -298,9 +305,38 @@ export const OPEN_NAMES: Readonly<Record<AgentQueryEffect, string>> = {
 
 export const REFUSED_BY_ENGINE_CHECK = "The check of this database refuses the query:";
 
-/** A name the model wrote, which can hold a comma, a whole sentence or a character nobody sees. */
+/** A name the model wrote or the database holds, which can hold a comma, a whole sentence or a character nobody sees. */
 const nameTheModelWrote = (name: string): string =>
   nameForPrompt(name).replace(/\p{Cf}/gu, (hidden) => `\\u{${hidden.codePointAt(0)?.toString(16)}}`);
+
+/** "5,200 tables", in the engine's own word for them. */
+const kindCount = ({ count, atLeast, label, labelPlural }: AgentLeftOutKind): string =>
+  count === undefined
+    ? `${labelPlural.toLowerCase()} that were not counted`
+    : `${atLeast === true ? "at least " : ""}${counted(count, label.toLowerCase(), labelPlural.toLowerCase())}`;
+
+const levelCount = ({ count, label, labelPlural }: AgentLeftOutCount, more: boolean): string =>
+  counted(count, `${more ? "more " : ""}${label.toLowerCase()}`, `${more ? "more " : ""}${labelPlural.toLowerCase()}`);
+
+/** What the model did not get of a database, by at most three names and how many more there are. */
+function leftOutSentence(leftOut: AgentInventoryLeftOut): string {
+  const { containers, endedAfterMs, level } = leftOut;
+  const names = containers.slice(0, 3).flatMap(({ container, kinds }) => {
+    if (container === undefined) return [];
+    return `${kinds.some(({ held }) => held > 0) ? "part of " : ""}${nameTheModelWrote(container)}`;
+  });
+  const others = leftOutCounts(leftOut, 3).map((count) =>
+    names.length > 0 && count.label === level?.label
+      ? `${figure(count.count)} more`
+      : levelCount(count, names.length > 0),
+  );
+  const missing = [...names, ...others];
+  const cause =
+    endedAfterMs === undefined
+      ? "This database is larger than one reading holds"
+      : "Reading this database took too long";
+  return `${cause}, so the model did not get ${missing.length === 0 ? "all of it" : listed(missing)}.`;
+}
 
 export const replaced = (tab: string): string => `Replaced in ${tab}. Undo brings the old text back.`;
 export const alreadyThere = (tab: string): string => `${tab} already has this text.`;
@@ -330,6 +366,8 @@ export function factSentence(fact: AgentTurnFact): string {
       return REPLY_CUT;
     case "schema-incomplete":
       return `Studio could not read ${fact.part} of this database.`;
+    case "schema-left-out":
+      return leftOutSentence(fact.leftOut);
     case "names-compared":
       return "Not run. Names were compared with the schema.";
     case "not-checked":
@@ -337,7 +375,7 @@ export function factSentence(fact: AgentTurnFact): string {
     case "not-run":
       return "Not run.";
     case "unknown-names":
-      return `Not found in your schema: ${fact.names.map(nameTheModelWrote).join(", ")}.`;
+      return `${fact.inPart === true ? "Not in the part of the schema that was read" : "Not found in your schema"}: ${fact.names.map(nameTheModelWrote).join(", ")}.`;
   }
 }
 

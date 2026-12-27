@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { addressableObjects, inventoryGaps, unlistedInventoryReason } from "@/lib/agent/inventory-objects";
+import {
+  addressableObjects,
+  inventoryGaps,
+  leftOutCounts,
+  unlistedInventoryReason,
+} from "@/lib/agent/inventory-objects";
 import type { AgentInventory, AgentInventoryKind, AgentInventoryObject } from "@/lib/agent/types";
 
 /**
@@ -215,5 +220,36 @@ describe("inventoryGaps", () => {
         ],
       }),
     ).toStrictEqual({ named: [], notNamed: 0 });
+  });
+});
+
+describe("leftOutCounts", () => {
+  const SCHEMAS = { label: "Schema", labelPlural: "Schemas" };
+  const DATABASES = { label: "Database", labelPlural: "Databases" };
+  const containers = Array.from({ length: 7 }, (_unused, at) => ({ container: `Sales.s${at}`, kinds: [] }));
+
+  test("the containers past the named ones and those of the same level that were not reached are one number", () => {
+    const leftOut = {
+      level: SCHEMAS,
+      containers,
+      notNamed: 4,
+      notReached: [
+        { count: 10, ...SCHEMAS },
+        { count: 3, ...DATABASES },
+      ],
+    };
+
+    expect(leftOutCounts(leftOut, 5)).toEqual([
+      { count: 16, ...SCHEMAS },
+      { count: 3, ...DATABASES },
+    ]);
+  });
+
+  test("nothing is counted where every one is named, and where the engine has no containers", () => {
+    expect(leftOutCounts({ level: SCHEMAS, containers }, 7)).toEqual([]);
+    expect(leftOutCounts({ level: SCHEMAS, containers: [], notReached: [{ count: 1, ...DATABASES }] }, 5)).toEqual([
+      { count: 1, ...DATABASES },
+    ]);
+    expect(leftOutCounts({ containers: [{ kinds: [] }] }, 0)).toEqual([]);
   });
 });

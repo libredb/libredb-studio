@@ -79,11 +79,13 @@ import { createHash } from "node:crypto";
 import type { AgentCatalogCapture, CapturedTable, ComposedKindResolver } from "./catalog-rows";
 import type { AgentCatalogKind } from "./composed-sql-primitives";
 import { relationNotes } from "./context/relation-notes";
+import type { SchemaBlockNote } from "./context/schema-block";
 import { tableNames } from "./context/tables";
 import { namedList } from "./engine-support";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
 import { UNREAD_CATALOG_PART_NAMES, unlistedInventoryReason, unreadPartSubject } from "./inventory-objects";
 import { unlistedReason } from "./inventory-walk";
+import { leftOutNote } from "./left-out-note";
 import { engineServerDialect } from "./package-dialect";
 import { packSnapshot, unpackSnapshot } from "./packed-snapshot";
 import {
@@ -109,6 +111,7 @@ import { DatabaseError, ExecutionProfileError, type ExecutionProfileDenyCode } f
 import { spelledName } from "@libredb/provider-sdk/completion";
 import type { ErrorKind } from "@libredb/provider-sdk/errors";
 import { declaredKinds, isIndexesUnavailable } from "@/lib/db/object-kinds";
+import { AGENT_LEFT_OUT_NAMED_MAX } from "@/lib/db/inventory-bounds";
 import { type ProviderTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
 import type { EngineConnection } from "@/lib/db/server-catalog";
 import type { AgentEngineCapabilities } from "./engine-view";
@@ -1253,8 +1256,9 @@ const MAX_INDEXES_PER_TABLE = 4;
  * The sentences below, none of them decoration, each closing one way a model reads a true
  * list as a true statement about the database:
  *
- *  - **Incompleteness.** The bulk read bounds both the listings it issues and the objects
- *    it returns, and an absence the model was not told about is read as an absence in the
+ *  - **Incompleteness.** What the walk left out is the first note of either packing
+ *    (`leftOutNote`), which puts it before these. A package bounds its own reads as well, and an
+ *    absence the model was not told about is read as an absence in the
  *    database. #414 is that sentence with a run attached to it. The note says where the
  *    reading STOPPED and never that the number was a limit, because on two of the three arms
  *    it is not one: the pair bound counts listings rather than objects, and a provider whose
@@ -1458,7 +1462,7 @@ function unreadPartNote(inventory: AgentInventory, part: AgentUnreadPart): strin
  * "This database reported no tables" there answered that a device with no register map held nothing.
  */
 function emptyInventorySentence(inventory: AgentInventory, noun: AgentInventoryNoun): string {
-  return unlistedInventoryReason(inventory) === undefined
+  return unlistedInventoryReason(inventory) === undefined && inventory.leftOut === undefined
     ? `This database reported no ${noun.plural}.`
     : `Nothing was listed, so this inventory says nothing about which ${noun.plural} the database holds.`;
 }
@@ -1475,6 +1479,9 @@ function kindLabel(object: AgentInventoryObject, inventory: AgentInventory): str
 function readMark(object: AgentInventoryObject): string {
   return object.partlyReadable === true ? " (partly readable)" : "";
 }
+
+/** How many of the containers left out a packing names: a run about the server gets the second, the others what fits. */
+const LEFT_OUT_NAMED = [AGENT_LEFT_OUT_NAMED_MAX, 5, 0] as const;
 
 /** What an inventory of sampled fields says about them, beside the lines that would otherwise read as declarations. */
 const SAMPLED_FIELDS_NOTE =
@@ -1494,15 +1501,19 @@ export function schemaNotes(
     /** Whether the engine has foreign keys, where the run is told about relations; null where it is not. */
     readonly relations: { readonly engineDeclares: boolean | undefined } | null;
   },
-): readonly string[] {
+): readonly SchemaBlockNote[] {
   const { noun, sampledFields, relations } = options;
+  const { leftOut } = inventory;
+  // The block takes the first of the forms it has room for, because losing this note whole would cost the numbers too.
+  const first = leftOut === undefined ? [] : [LEFT_OUT_NAMED.map((named) => leftOutNote(leftOut, named))];
   const notes = inventoryNotes(inventory, inventory.objects);
-  if (inventory.objects.length === 0) return [...notes, emptyInventorySentence(inventory, noun)];
+  if (inventory.objects.length === 0) return [...first, ...notes, emptyInventorySentence(inventory, noun)];
   // A composed reading takes the primary keys from the indexes, so without them no key is marked in any line.
   const keysUnmarked =
     (inventory.unreadCatalogParts ?? []).some(({ part }) => part === "indexes") &&
     !inventory.objects.some((table) => table.columns.some((column) => column.isPrimary));
   return [
+    ...first,
     ...(sampledFields ? [SAMPLED_FIELDS_NOTE] : []),
     ...notes,
     ...(keysUnmarked
@@ -1557,9 +1568,10 @@ export function packOperationsInventory(
 
   // Without the time of the reading, for the reason `schemaBlock` gives.
   const header = `Schema inventory for this run — fingerprint ${snapshot.fingerprint}, ${snapshot.objects.length} ${noun.singular}(s). Names and the indexes on each; no columns and no relations are included.`;
+  const first = snapshot.leftOut === undefined ? [] : [leftOutNote(snapshot.leftOut, LEFT_OUT_NAMED[1])];
   if (snapshot.objects.length === 0) {
     // The same reason as the task packing: an empty inventory that TRUNCATED says so.
-    return `${lead}${fenceUntrustedContent([header, ...inventoryNotes(snapshot, []), emptyInventorySentence(snapshot, noun)].join("\n"), source)}`;
+    return `${lead}${fenceUntrustedContent([header, ...first, ...inventoryNotes(snapshot, []), emptyInventorySentence(snapshot, noun)].join("\n"), source)}`;
   }
 
   // Names no tool, in either mode: an operations agent run holds no schema tool
@@ -1573,7 +1585,7 @@ export function packOperationsInventory(
   const rendered: AgentInventoryObject[] = [];
   const lines: string[] = [];
   const compose = (shown: readonly AgentInventoryObject[], rows: readonly string[]): string =>
-    [header, ...inventoryNotes(snapshot, shown), ...rows].join("\n");
+    [header, ...first, ...inventoryNotes(snapshot, shown), ...rows].join("\n");
 
   for (const table of snapshot.objects) {
     const candidate = compose([...rendered, table], [...lines, renderOperationsTable(table, snapshot)]);

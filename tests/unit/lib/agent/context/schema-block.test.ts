@@ -466,6 +466,16 @@ describe("the notes about a reading", () => {
     expect(block.described.length).toBeGreaterThan(0);
   });
 
+  test("of a note with several forms the longest that fits is told, and no note counts as left out", () => {
+    const forms = ["word ".repeat(20_000), "A shorter form.", "Short."];
+    const { inside } = partsOf(schemaBlock(GITLAB, QUESTION, options(32_768, { notes: [forms, note(1)] })).text);
+    expect(inside.slice(1, 3)).toEqual(["A shorter form.", note(1)]);
+    expect(inside.join("\n")).not.toContain("left out here");
+
+    const roomy = partsOf(schemaBlock(GITLAB, QUESTION, options(32_768, { notes: [["Long.", "Short."]] })).text);
+    expect(roomy.inside[1]).toBe("Long.");
+  });
+
   test("one long note that does not fit is counted as one, and a later short one is still told", () => {
     const { inside } = partsOf(
       schemaBlock(GITLAB, QUESTION, options(32_768, { notes: ["word ".repeat(20_000), "A short note."] })).text,
