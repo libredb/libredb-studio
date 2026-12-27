@@ -1382,6 +1382,9 @@ describe("an object with no columns", () => {
         kind === "tables"
           ? [{ path: [...container, "orders"], name: "orders", kind }]
           : [{ path: [...container, "pod/web"], name: "pod/web", kind }],
+      describe: (container, kind) => ({
+        details: kind === "tables" ? [{ path: [...container, "orders"], columns: [] }] : [],
+      }),
     });
     // The schema block's lines: the operations packer lists names and indexes only, never columns.
     const lines = schemaMessageOf(snapshot, "why do pods restart", RELAYED_BY).split("\n");
