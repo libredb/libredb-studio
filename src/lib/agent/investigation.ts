@@ -73,6 +73,7 @@ import {
   holdSnapshotForConnection,
   packOperationsInventory,
   reusableSnapshot,
+  LEFT_OUT_NAMED,
   schemaNotes,
   scrubSnapshotSentences,
 } from "./context-snapshot";
@@ -97,7 +98,7 @@ import { calendarNote } from "./context/calendar";
 import { cutAtCharacter } from "./context/estimate";
 import { closedTurn, earlierResultsRule, filingRule, type ReadForm } from "./context/history";
 import type { RankedQuestion } from "./context/rank";
-import { rememberedSchemaBlock } from "./context/schema-block";
+import { rememberedSchemaBlock, type SchemaBlockNote } from "./context/schema-block";
 import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
 import { holdsAllItCovers, inventoryGaps, leavesNamesOut, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { windowRange } from "./context/window/ranges";
@@ -148,7 +149,8 @@ import { suggestedQueryEffect } from "./suggested-query";
 import { AgentSwitchedOffError, refuseSwitchedOff } from "./switches";
 import { answerLanguage } from "./answer-language";
 import { readAnswerText } from "./answer-markers";
-import { isFromEditor } from "./attachments";
+import { type AgentAttachment, isFromEditor, isOutsideLimit } from "./attachments";
+import { chosenNote } from "./chosen-note";
 import { composeTextAnswer, type ShownRows } from "./text-answer";
 import {
   announcesACall,
@@ -1872,6 +1874,18 @@ const snapshotHandoverText = (fingerprint: string): string =>
 const INVENTORY_PREFACE = "This is the schema inventory of the database.";
 
 /**
+ * What a question that covers only a part of the database is told in Studio's voice. The names stand in the first note
+ * of its schema, inside the fence. A run that sends no query is not told that one is refused.
+ */
+const limitedSentence = ({ mode, permission }: AgentRunRecord): string => {
+  const first = "The person limited this question to the part of the database that the first note of the schema names.";
+  const last = "If the answer needs another part, say which one.";
+  return mode === "agent" && permission !== "suggest-only"
+    ? `${first} A query that reads another part is not sent. Write every table name in full, as it is listed. ${last}`
+    : `${first} Suggest queries on that part only, and write every table name in full, as it is listed. ${last}`;
+};
+
+/**
  * What the tables are ranked by: the objective, and the question before it, because a follow-up often leaves out what
  * that one named. A conversation that was not continued has no steps.
  */
@@ -1902,9 +1916,11 @@ function schemaInput(
     readonly grounding: AgentLanguageGrounding;
     readonly capabilities: AgentEngineCapabilities;
     readonly values?: AgentColumnValues;
+    /** What the question is limited to (`chosenNote`), the first note. */
+    readonly limitedTo?: SchemaBlockNote;
   },
 ): NonNullable<RequestInput["schema"]> {
-  const { relayedBy, noun, mode, preface, grounding, capabilities, values } = options;
+  const { relayedBy, noun, mode, preface, grounding, capabilities, values, limitedTo } = options;
   const agent = mode === "agent";
   return {
     snapshot,
@@ -1915,6 +1931,7 @@ function schemaInput(
       tools: agent,
       preface,
       notes: [
+        ...(limitedTo === undefined ? [] : [limitedTo]),
         ...schemaNotes(snapshot, {
           noun,
           sampledFields: grounding.sampledFields === true,
@@ -3265,6 +3282,16 @@ export async function runInvestigation(
     let room: number | undefined;
     let calibration = INITIAL_CALIBRATION;
     const blockOf = rememberedSchemaBlock();
+    /** The first note of the schema where the question covers only a part of the database, in the forms a note has. */
+    const { chosen } = record;
+    const limitedTo =
+      chosen === undefined
+        ? undefined
+        : LEFT_OUT_NAMED.map((named) => chosenNote(chosen, context.capabilities.containerLevels ?? [], named));
+    const prefaceOf = (said: string): string => (chosen === undefined ? said : `${said} ${limitedSentence(record)}`);
+    const isOutside = (attachment: AgentAttachment): boolean =>
+      chosen !== undefined &&
+      isOutsideLimit(attachment, chosen.containers, record.catalog ?? null, containerDepth(context.capabilities));
     let measured: RequestInput["measured"];
     /** What the last request took of the window, for the panel. Absent until a request was answered. */
     let contextUse: AgentContextUse | undefined;
@@ -3574,8 +3601,9 @@ export async function runInvestigation(
         preface.push({ text: planningOperationsContextNote(engine.noun) });
         preface.push({
           text: packOperationsInventory(packed, runAuthor(context), {
-            preface: planningSnapshotPreface(packed, readBy, engine.noun),
+            preface: prefaceOf(planningSnapshotPreface(packed, readBy, engine.noun)),
             noun: engine.noun,
+            ...(limitedTo === undefined ? {} : { limitedTo: limitedTo[1] }),
           }),
         });
       } else {
@@ -3583,9 +3611,10 @@ export async function runInvestigation(
           relayedBy: runAuthor(context),
           noun: engine.noun,
           mode: record.mode,
-          preface: planningSnapshotPreface(packed, readBy, engine.noun),
+          preface: prefaceOf(planningSnapshotPreface(packed, readBy, engine.noun)),
           grounding: runServer.grounding,
           capabilities: context.capabilities,
+          ...(limitedTo === undefined ? {} : { limitedTo }),
         });
       }
 
@@ -3679,8 +3708,9 @@ export async function runInvestigation(
           preface.push({ text: operationsContextNote(engine.noun) });
           preface.push({
             text: packOperationsInventory(snapshot, runAuthor(context), {
-              preface: snapshotHandoverText(snapshot.fingerprint),
+              preface: prefaceOf(snapshotHandoverText(snapshot.fingerprint)),
               noun: engine.noun,
+              ...(limitedTo === undefined ? {} : { limitedTo: limitedTo[1] }),
             }),
           });
           return;
@@ -3689,7 +3719,8 @@ export async function runInvestigation(
           relayedBy: runAuthor(context),
           noun: engine.noun,
           mode: record.mode,
-          preface: inText ? INVENTORY_PREFACE : snapshotHandoverText(snapshot.fingerprint),
+          preface: prefaceOf(inText ? INVENTORY_PREFACE : snapshotHandoverText(snapshot.fingerprint)),
+          ...(limitedTo === undefined ? {} : { limitedTo }),
           grounding: languageGrounding,
           capabilities: context.capabilities,
           ...(columnValues === undefined ? {} : { values: columnValues }),
@@ -4428,7 +4459,9 @@ export async function runInvestigation(
         schema,
         preface,
         conversation,
-        attachments: (record.attachments ?? []).map((attachment, at) => attachmentBlock(attachment, at + 1)),
+        attachments: (record.attachments ?? []).map((attachment, at) =>
+          attachmentBlock(attachment, at + 1, isOutside(attachment)),
+        ),
         citation: !inText ? CITE_RESULT : resultsStored > 1 ? POINT_AT_RESULT : null,
         question: `${record.objective}\n\n(${today})`,
         openSteps,

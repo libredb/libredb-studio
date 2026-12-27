@@ -1,7 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 import { attachmentsOf } from "@/lib/agent/attachment-request";
-import { type AgentAttachment, attachmentPlace, containerOf, type TextRange } from "@/lib/agent/attachments";
+import {
+  type AgentAttachment,
+  attachmentPlace,
+  containerOf,
+  isOutsideLimit,
+  type TextRange,
+} from "@/lib/agent/attachments";
 import { attachedNames, attachmentBlock, attachmentLine } from "@/lib/agent/context/attachment-blocks";
 import {
   UNTRUSTED_CONTENT_BEGIN,
@@ -234,5 +240,28 @@ describe("the container an attached object stands in", () => {
     ["a whole server, a database the question does not read", ["other", "erp", "invoice"], "shop", 1, null],
   ] as const)("%s", (_, address, database, depth, container) => {
     expect(containerOf(address, database, depth)).toEqual(container as never);
+  });
+});
+
+describe("an attached object of a question that covers only a part", () => {
+  const at = (...address: readonly string[]): AgentAttachment => ({ kind: "object", address, objectKind: "table" });
+
+  test.each([
+    ["covered", at("erp", "invoice"), null, 1, false],
+    ["of another schema", at("crm", "customer"), null, 1, true],
+    ["of another database", at("other", "erp", "invoice"), "shop", 1, true],
+    ["of the database the question reads", at("shop", "erp", "invoice"), "shop", 1, false],
+    ["above the schemas, which says nothing about one", at("shop", "pgcrypto"), "shop", 1, false],
+    ["text of a tab, which has no place in the database", TEXT, null, 1, false],
+  ] as const)("%s", (_, attachment, database, depth, outside) => {
+    expect(isOutsideLimit(attachment, [["erp"], ["ods"]], database, depth)).toBe(outside);
+  });
+
+  test("its line says so, and the line of any other is what it was", () => {
+    expect(attachmentLine(at("crm", "customer"), true)).toBe(
+      "Attached by the person: the table crm.customer. This question does not cover it.",
+    );
+    expect(attachmentBlock(at("crm", "customer"), 1, true)).toStartWith(attachmentLine(at("crm", "customer"), true));
+    expect(attachmentLine(at("crm", "customer"))).toBe("Attached by the person: the table crm.customer.");
   });
 });

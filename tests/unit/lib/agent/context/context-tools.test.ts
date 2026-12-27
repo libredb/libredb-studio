@@ -256,7 +256,7 @@ describe("describe_tables", () => {
     );
     const lines = inside(text);
     expect(lines[0]).toBe("crm.customer is in crm.");
-    expect(lines[1]).toStartWith("customers(");
+    expect(lines[1]).toStartWith("public.customers(");
     expect(lines[2]).toStartWith(
       'No table called "invoices" is among those that this question covers. The other parts were not read, so it may still exist.',
     );

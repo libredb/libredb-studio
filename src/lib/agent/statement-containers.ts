@@ -121,6 +121,13 @@ const written = (path: Path): string => nameForPrompt(path.join("."));
 const listed = (parts: readonly string[]): string =>
   parts.length === 1 ? (parts[0] as string) : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 
+/** What a question covers in a sentence of Studio's own, at most ten names and the rest counted. */
+export function coveredNames(containers: readonly Path[]): string {
+  const names = containers.slice(0, COVERED_NAMED_MAX).map(written);
+  const uncounted = containers.length - names.length;
+  return listed(uncounted === 0 ? names : [...names, `${uncounted} more`]);
+}
+
 /**
  * The refusal of a statement, for the model and for the person alike. `levels` are the engine's own, outermost first,
  * and `fullNameOf` answers the full name of the covered table a name can mean, where the run has read one.
@@ -147,10 +154,7 @@ export function outsideSentence(
   const more = names.length - said.length;
   if (more > 0) said.push(`The query has ${more} more such ${more === 1 ? "name" : "names"}.`);
   if (names.some(({ kind }) => kind === "outside")) {
-    const covered = containers.slice(0, COVERED_NAMED_MAX).map(written);
-    const uncounted = containers.length - covered.length;
-    const only = listed(uncounted === 0 ? covered : [...covered, `${uncounted} more`]);
-    said.push(`This question covers only ${only}, so the query was not sent.`);
+    said.push(`This question covers only ${coveredNames(containers)}, so the query was not sent.`);
   }
   return said.join(" ");
 }

@@ -5,6 +5,7 @@
  * from the tab. The rows of a result are never attached, only the statement that read them. The panel and the server
  * both read this module, so it holds the shapes, the bounds and the words for a place, and nothing that parses.
  */
+import { isWithin } from "@/lib/db/object-path";
 import type { TextRange } from "@/lib/editor/text-range";
 
 export const AGENT_MAX_ATTACHMENTS = 4;
@@ -93,4 +94,19 @@ export function containerOf(
 ): readonly string[] | null {
   if (database !== null && address[0] !== database) return null;
   return address.slice(database === null ? 0 : 1, -1).slice(0, depth);
+}
+
+/**
+ * Whether an attachment is an object that a question limited to `chosen` does not cover, on the terms of `containerOf`.
+ * One that stands above a chosen container, as in its database, is not said to be outside.
+ */
+export function isOutsideLimit(
+  attachment: AgentAttachment,
+  chosen: readonly (readonly string[])[],
+  database: string | null,
+  depth: number,
+): boolean {
+  if (attachment.kind !== "object") return false;
+  const container = containerOf(attachment.address, database, depth);
+  return container === null || !chosen.some((path) => isWithin(container, path) || isWithin(path, container));
 }

@@ -1432,8 +1432,11 @@ function readMark(object: AgentInventoryObject): string {
   return object.partlyReadable === true ? " (partly readable)" : "";
 }
 
-/** How many of the containers left out a packing names: a run about the server gets the second, the others what fits. */
-const LEFT_OUT_NAMED = [AGENT_LEFT_OUT_NAMED_MAX, 5, 0] as const;
+/**
+ * How many containers a note names of those that are not in the inventory: a run about the server gets the second, the
+ * others what fits.
+ */
+export const LEFT_OUT_NAMED = [AGENT_LEFT_OUT_NAMED_MAX, 5, 0] as const;
 
 /** What an inventory of sampled fields says about them, beside the lines that would otherwise read as declarations. */
 const SAMPLED_FIELDS_NOTE =
@@ -1506,7 +1509,13 @@ export function schemaNotes(
 export function packOperationsInventory(
   snapshot: AgentContextSnapshot,
   relayedBy: string,
-  options: { readonly maxChars?: number; readonly preface?: string; readonly noun?: AgentInventoryNoun } = {},
+  options: {
+    readonly maxChars?: number;
+    readonly preface?: string;
+    readonly noun?: AgentInventoryNoun;
+    /** What the question is limited to (`chosenNote`), the first note. */
+    readonly limitedTo?: string;
+  } = {},
 ): string {
   const lead = options.preface === undefined ? "" : `${options.preface}\n`;
   const maxChars = (options.maxChars ?? OPERATIONS_INVENTORY_MAX_CHARS) - lead.length;
@@ -1520,7 +1529,10 @@ export function packOperationsInventory(
 
   // Without the time of the reading, for the reason `schemaBlock` gives.
   const header = `Schema inventory for this run — fingerprint ${snapshot.fingerprint}, ${snapshot.objects.length} ${noun.singular}(s). Names and the indexes on each; no columns and no relations are included.`;
-  const first = snapshot.leftOut === undefined ? [] : [leftOutNote(snapshot.leftOut, LEFT_OUT_NAMED[1], noun)];
+  const first = [
+    ...(options.limitedTo === undefined ? [] : [options.limitedTo]),
+    ...(snapshot.leftOut === undefined ? [] : [leftOutNote(snapshot.leftOut, LEFT_OUT_NAMED[1], noun)]),
+  ];
   if (snapshot.objects.length === 0) {
     // The same reason as the task packing: an empty inventory that TRUNCATED says so.
     return `${lead}${fenceUntrustedContent([header, ...first, ...inventoryNotes(snapshot, []), emptyInventorySentence(snapshot, noun)].join("\n"), source)}`;
