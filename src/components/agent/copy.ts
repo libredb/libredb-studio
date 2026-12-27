@@ -313,7 +313,7 @@ export const OPEN_NAMES: Readonly<Record<AgentQueryEffect, string>> = {
 export const REFUSED_BY_ENGINE_CHECK = "The check of this database refuses the query:";
 
 /** A name the model wrote or the database holds, which can hold a comma, a whole sentence or a character nobody sees. */
-const nameTheModelWrote = (name: string): string =>
+export const nameTheModelWrote = (name: string): string =>
   nameForPrompt(name).replace(/\p{Cf}/gu, (hidden) => `\\u{${hidden.codePointAt(0)?.toString(16)}}`);
 
 /** "5,200 tables", in the engine's own word for them. */
@@ -352,8 +352,26 @@ function leftOutSentence({
     ...(inPart === undefined ? [] : [`part of ${figure(inPart.count)} more`]),
     ...whole.filter((count) => !isSame(count)).map((count) => levelCount(count, isNamed)),
     ...(columnsOf === undefined ? [] : [`the columns of ${counted(columnsOf, noun.singular, noun.plural)}`]),
-  ])}.`;
+  ])}.${level === undefined ? "" : ` Choose the ${level.labelPlural.toLowerCase()} you need under the question box.`}`;
 }
+
+/** A level of an engine's containers in its own words: "Schema", "Schemas". */
+interface LevelWords {
+  readonly label: string;
+  readonly labelPlural: string;
+}
+
+/** At most three names, and how many more there are. */
+export const threeNames = (names: readonly string[]): string =>
+  `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${figure(names.length - 3)} more` : ""}`;
+export const wholeOf = (name: string): string => `all of ${name}`;
+export const onlyIn = (names: string, above: string): string => `${names} in ${above}`;
+
+/** What a question that is not limited covers. */
+export const everythingOf = ({ labelPlural }: LevelWords, reads: "all" | "default"): string =>
+  reads === "all" ? `All ${labelPlural.toLowerCase()}` : `Default ${labelPlural.toLowerCase()} only`;
+export const choiceOf = ({ label, labelPlural }: LevelWords, count: number, names: string): string =>
+  `${count === 1 ? label : labelPlural}: ${names}`;
 
 export const replaced = (tab: string): string => `Replaced in ${tab}. Undo brings the old text back.`;
 export const alreadyThere = (tab: string): string => `${tab} already has this text.`;

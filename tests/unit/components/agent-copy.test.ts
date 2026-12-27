@@ -363,6 +363,7 @@ describe("rows and queries", () => {
       container,
       kinds: [{ label: "Table", labelPlural: "Tables", count: 6_000, held }],
     });
+    const CHOOSE = " Choose the schemas you need under the question box.";
     const START = "This database did not fit into one reading, so the model did not get";
 
     expect(
@@ -376,10 +377,12 @@ describe("rows and queries", () => {
 
     const two = [schema("Accounting.dbo"), schema("Accounting.audit")];
     expect(say({ level: SCHEMAS, containers: two, notReached: [{ count: 25, ...SCHEMAS }] })).toBe(
-      `${START} Accounting.dbo, Accounting.audit and 25 more.`,
+      `${START} Accounting.dbo, Accounting.audit and 25 more.${CHOOSE}`,
     );
-    expect(say({ level: SCHEMAS, containers: two })).toBe(`${START} Accounting.dbo and Accounting.audit.`);
-    expect(say({ level: SCHEMAS, containers: [schema("Sales.erp", 5_000)] })).toBe(`${START} part of Sales.erp.`);
+    expect(say({ level: SCHEMAS, containers: two })).toBe(`${START} Accounting.dbo and Accounting.audit.${CHOOSE}`);
+    expect(say({ level: SCHEMAS, containers: [schema("Sales.erp", 5_000)] })).toBe(
+      `${START} part of Sales.erp.${CHOOSE}`,
+    );
     const eight = [...["a, b", "c", "d", "e", "f"].map((name) => schema(name)), schema("g", 1), schema("h", 1)];
     expect(
       say({
@@ -391,7 +394,9 @@ describe("rows and queries", () => {
         notReached: [{ count: 3, ...DATABASES }],
         columnsOf: 2_200,
       }),
-    ).toBe(`${START} "a, b", c, d, 12 more, part of 5 more, 3 more databases and the columns of 2,200 tables.`);
+    ).toBe(
+      `${START} "a, b", c, d, 12 more, part of 5 more, 3 more databases and the columns of 2,200 tables.${CHOOSE}`,
+    );
     expect(
       say({
         endedAfterMs: 10_000,
@@ -402,8 +407,8 @@ describe("rows and queries", () => {
           { count: 1, ...DATABASES },
         ],
       }),
-    ).toBe(`${START} 12 schemas and 1 database.`);
-    expect(say({ level: SCHEMAS, containers: [], columnsOf: 1 })).toBe(`${START} the columns of 1 table.`);
+    ).toBe(`${START} 12 schemas and 1 database.${CHOOSE}`);
+    expect(say({ level: SCHEMAS, containers: [], columnsOf: 1 })).toBe(`${START} the columns of 1 table.${CHOOSE}`);
     expect(say({ containers: [], columnsOf: 2 })).toBe(`${START} the columns of 2 tables.`);
     // An engine without containers has no name for what is missing.
     expect(say({ containers: [{ kinds: schema("", 5_000).kinds }], columnsOf: 2 })).toBe(`${START} all of it.`);
@@ -412,6 +417,7 @@ describe("rows and queries", () => {
 
 /** Total: a new reason does not compile until it has a row here. */
 const FAILURES: Record<AgentFailureCause, readonly [string, failures.AgentFailureAction | null]> = {
+  "containers-not-listed": ["What you chose to ask about is no longer in the database.", "choose-again"],
   "model-not-set-up": ["No model is set up on this server.", "details"],
   "agent-off": [
     "The agent is switched off. Your conversations are kept. Ask an administrator, or check again later.",
@@ -552,6 +558,7 @@ describe("a question that was not answered", () => {
       "check-again": "Check again",
       "suggest-only": 'Use "Only suggests queries"',
       "sign-in": "Sign in",
+      "choose-again": "Choose again",
     });
     expect(failures.KEPT_BELOW).toBe("What it read so far is kept below.");
     expect(failures.ASK_ADMINISTRATOR).toBe("An administrator can check the model settings.");

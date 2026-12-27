@@ -19,6 +19,7 @@ export const agentTurn = (over: Partial<AgentTurn> = {}): AgentTurn => ({
   runId: "arun_1",
   question: "Which customers spent the most?",
   attachments: [],
+  containers: null,
   permission: "read-data",
   state: "answered",
   text: "Acme spent the most.",

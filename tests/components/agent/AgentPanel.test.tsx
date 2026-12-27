@@ -64,6 +64,7 @@ async function panel(first: Props = {}, place: ConversationPlace | null = SHOP, 
     asks: first.place !== null,
     saveOwnConnections: async () => ({ ok: true }),
     columnValues: () => null,
+    containerLevels: 1,
     readingOf: () => ({}),
   });
   const store = new ConversationStore(settings(place), 1);

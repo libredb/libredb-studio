@@ -16,6 +16,7 @@ import type {
   AgentRunStopReason,
   AgentSuggestedQuery,
 } from "@/lib/agent/types";
+import type { ContainerChoice } from "./chosen-containers";
 
 /** What a result came from: a query of the model's, or a reading Studio composed for it. */
 export type AgentTurnResultKind = "query" | "plan" | "values" | "activity" | "reading" | "schema";
@@ -148,7 +149,8 @@ type SendingFailureCause =
   | "answer-lost"
   | "conversation-gone"
   | "conversation-not-read"
-  | "conversation-of-another-version";
+  | "conversation-of-another-version"
+  | "containers-not-listed";
 
 /**
  * Why there is no answer, or none that is whole. The recorded reasons, the limits a run can reach, and what the browser
@@ -191,6 +193,8 @@ export interface AgentTurn {
   readonly question: string;
   /** Where each thing the person attached comes from: "Query 1, lines 4 to 9". */
   readonly attachments: readonly string[];
+  /** The schemas or databases it was limited to, null where it was not. */
+  readonly containers: ContainerChoice;
   readonly permission: AgentPermission | null;
   readonly state: AgentQuestionState;
   /** The answer in the model's words, also while it is written. */

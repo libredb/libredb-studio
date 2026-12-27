@@ -18,6 +18,7 @@ import type {
   AgentRunNote,
 } from "@/lib/agent/types";
 import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
+import type { ContainerChoice } from "./chosen-containers";
 import { type AgentRunTimeline, foldLedgerEntries } from "./timeline";
 import type {
   AgentFailureCause,
@@ -40,6 +41,7 @@ export interface TurnSource {
   readonly runId: string;
   readonly question: string;
   readonly attachments: readonly AgentAttachment[];
+  readonly containers?: ContainerChoice;
   readonly permission: AgentPermission | null;
   readonly askedAtMs: number;
   /** The state the server gave the question, which only entries that say more can change. */
@@ -384,6 +386,7 @@ export function foldTurn(asked: TurnSource, { words, tablesOf }: TurnReading = {
     runId: source.runId,
     question: source.question,
     attachments: source.attachments.map((attachment) => attachmentPlace(attachment)),
+    containers: source.containers ?? null,
     permission: source.permission,
     state,
     text,

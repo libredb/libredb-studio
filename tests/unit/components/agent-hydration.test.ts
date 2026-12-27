@@ -237,6 +237,7 @@ describe("the agent panel's module boundary", () => {
     "WindowNotice.tsx",
     "WorkingLine.tsx",
     "agent-target.ts",
+    "chosen-containers.ts",
     "conversation-memory.ts",
     "conversation-store.ts",
     "conversation-turns.ts",
