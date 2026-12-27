@@ -83,6 +83,7 @@ Where the agent cannot read a database, the menu says so and the agent can still
 
 On an engine with schemas, databases or keyspaces, a second button under the box says what your next question is about.
 At first it says **All schemas**, in the engine's own word.
+The button is there where Studio can tell which tables a query names, because it holds the agent to your choice by that.
 On an engine where the agent reads only the schema your connection opens on, it says **Default schemas only**; choose a schema there to ask about another one.
 
 Press it to choose.

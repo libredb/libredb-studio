@@ -1,11 +1,11 @@
 /**
  * The client catalog of a set of engine records: what the browser reads of each served engine and of each engine only
- * refused packages name (`ClientCatalog` in ./client-catalog). Pure, and it loads only the pure reader of a package
- * engine's granted dialect (src/lib/db/granted-dialect.ts), whose imports are types: the
- * server composes `GET /api/engines` with it from the served records (./served-client-catalog), and the published
- * library composes the catalog it serves with it from its packages' records at build time
- * (scripts/library-providers.ts). Each
- * caller hands it the composer of an engine's agent rail words over the caller's registry of client facets
+ * refused packages name (`ClientCatalog` in ./client-catalog). Pure, and it loads only two pure readers of a record,
+ * of its granted dialect (src/lib/db/granted-dialect.ts) and of what a question can be limited to
+ * (src/lib/db/question-limit.ts), neither of which loads a module of the agent: the server composes
+ * `GET /api/engines` with it from the served records (./served-client-catalog), and the published library composes the
+ * catalog it serves with it from its packages' records at build time (scripts/library-providers.ts). Each caller hands
+ * it the composer of an engine's agent rail words over the caller's registry of client facets
  * (`agentRailOf` in src/lib/agent/posture.ts), which would load the language facets here.
  */
 import type {
@@ -18,6 +18,7 @@ import type {
   UnavailableEngine,
 } from "@/lib/catalog/client-catalog";
 import { grantedDialect } from "@/lib/db/granted-dialect";
+import { questionLimitOf } from "@/lib/db/question-limit";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 
 /**
@@ -69,18 +70,16 @@ function clientSqlTextOf(record: EngineRecord): ClientSqlText | null {
 }
 
 /**
- * What a question to the agent can be limited to on `record`'s engine, by the declaration the agent's own reading of the
- * engine takes its model from (`agentEngineDeclarations` in src/lib/agent/engine-view.ts, a module of the server). The
- * database of a connection that reaches a whole server is no level of it.
+ * What a question to the agent can be limited to on `record`'s engine: what the route takes a choice by
+ * (`questionLimitOf`), so that nothing is offered which it refuses. The database of a connection that reaches a whole
+ * server is no level of it.
  */
-function agentContainersOf({ declaration: { objects } }: EngineRecord): ClientAgentContainers | null {
-  const mode = objects?.agentWalkScope?.mode;
-  if (objects === undefined || objects.containerLevels.length === 0 || mode === "none") return null;
+function agentContainersOf(record: EngineRecord): ClientAgentContainers | null {
+  const limit = questionLimitOf(record);
+  if (limit.kind === "none") return null;
   return Object.freeze({
-    levels: Object.freeze(
-      objects.containerLevels.map(({ label, labelPlural }) => Object.freeze({ label, labelPlural })),
-    ),
-    reads: mode === "session-default" ? "default" : "all",
+    levels: Object.freeze(limit.levels.map(({ label, labelPlural }) => Object.freeze({ label, labelPlural }))),
+    reads: limit.reads,
   });
 }
 

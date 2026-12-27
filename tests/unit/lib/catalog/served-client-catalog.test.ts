@@ -13,7 +13,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseGrantRegister } from "@/lib/grant-register";
-import { agentEngineDeclarations } from "@/lib/agent/engine-view";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { engineServerDialect } from "@/lib/agent/package-dialect";
 import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
@@ -30,8 +29,8 @@ import {
 } from "@/lib/catalog/served-client-catalog";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { type ReviewedGrammarGrant, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { declaredLevels } from "@/lib/db/object-kinds";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
+import { questionLimitOf } from "@/lib/db/question-limit";
 import {
   beginServerCatalogBoot,
   endServerCatalogBootUnfinished,
@@ -54,8 +53,10 @@ import {
   withDeclaredFields,
   withDeclaredRelative,
   withEngineRecord,
+  withStatementLanguageData,
 } from "../../../helpers/package-catalog";
 import { agentRailOfRecords } from "../../../helpers/bundled-agent-registry";
+import { acmetextData } from "../../../helpers/declared-agent-language";
 import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 import { SCHEMA_MODEL } from "../../../helpers/server-level-package";
 import { publishedPackagesAdmitted, publishedServerCatalog } from "../../../helpers/planted-client-catalog";
@@ -289,19 +290,41 @@ describe("served client catalog", () => {
       }
     });
 
-    test("every published engine states what the agent's own reading of its record says", () => {
+    test("every published engine states what the route takes a choice by, and nothing where that is nothing", () => {
       const { engines, unavailable } = publishedServerCatalog();
-      for (const { id, agentContainers } of clientCatalogOf(engines, unavailable, () => null).engines) {
-        const { capabilities } = agentEngineDeclarations(engines.get(id) as EngineRecord);
-        const mode = capabilities.agentWalkScope?.mode;
-        const levels = declaredLevels(capabilities).map(({ label, labelPlural }) => ({ label, labelPlural }));
-        expect([id, agentContainers]).toEqual([
-          id,
-          levels.length === 0 || mode === "none"
-            ? null
-            : { levels, reads: mode === "session-default" ? "default" : "all" },
-        ]);
+      const stated = clientCatalogOf(engines, unavailable, () => null).engines;
+      const limitOf = (id: string) => questionLimitOf(engines.get(id) as EngineRecord);
+      const without = (ids: readonly { readonly id: string }[]) => ids.map(({ id }) => id);
+      expect(without(stated.filter(({ agentContainers }) => agentContainers === null))).toEqual(
+        without(stated.filter(({ id }) => limitOf(id).kind === "none")),
+      );
+      expect(stated.some(({ id }) => limitOf(id).kind === "none")).toBe(true);
+      for (const { id, agentContainers } of stated) {
+        const limit = limitOf(id);
+        if (limit.kind === "none") continue;
+        const levels = limit.levels.map(({ label, labelPlural }) => ({ label, labelPlural }));
+        expect([id, agentContainers]).toEqual([id, { levels, reads: limit.reads }]);
       }
+    });
+
+    test("an engine with levels whose requests Studio cannot read for names states nothing", () => {
+      const data = acmetextData("acmelimitedtext", "run_acmelimited_read");
+      const manifest = admittedManifest("acmeunread", (declared) => {
+        declared.objects = { ...structuredClone(SCHEMA_MODEL), containerLevels: [SCHEMA] } as never;
+        declared.agent = { statementLanguage: data.name };
+        withStatementLanguageData(declared, data);
+      });
+      const { engines } = composeServerCatalog(
+        [admittedFor("acmeunread-package", manifest)],
+        [],
+        STUDIO_GRANT_REGISTER,
+      );
+      const granted = [...engines].map(([id, record]): [string, EngineRecord] => [
+        id,
+        { ...record, grants: { ...record.grants, statementLanguage: data.name } },
+      ]);
+      expect(granted.map(([, record]) => record.statementLanguageData?.name)).toEqual([data.name]);
+      expect(clientCatalogOf(new Map(granted), new Map(), () => null).engines[0].agentContainers).toBeNull();
     });
   });
 

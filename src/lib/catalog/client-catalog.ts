@@ -219,8 +219,9 @@ export interface ClientEngine {
    */
   readonly declaredColumnValues: boolean;
   /**
-   * What a question can be limited to (declared data): null where the engine has no level of containers, or where its
-   * record says that an agent's session lists nothing.
+   * What a question can be limited to, as the route that takes a choice reads it (`questionLimitOf` in
+   * src/lib/db/question-limit.ts): null where the engine has no level of containers, where its record says that an
+   * agent's session lists nothing, and where Studio cannot tell which tables a request names.
    */
   readonly agentContainers: ClientAgentContainers | null;
   /**
