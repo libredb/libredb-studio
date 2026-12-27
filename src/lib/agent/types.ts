@@ -1008,6 +1008,19 @@ export interface AgentContextSnapshot extends AgentInventory {
   readonly readVia?: "composed-catalog" | "provider-inventory";
 }
 
+/** The objects of an inventory in one text: a JSON line for each, deflated without a header, in base64. */
+export interface AgentPackedObjects {
+  readonly count: number;
+  readonly deflated: string;
+}
+
+/**
+ * A snapshot as a run's record and the process hold keep it: everything about the reading as it is, and its objects
+ * packed, because a schema of 5,000 wide tables is over 30 MB as JSON and every step of a run reads its record again
+ * (`packed-snapshot.ts`).
+ */
+export type AgentPackedSnapshot = Omit<AgentContextSnapshot, "objects"> & { readonly objects: AgentPackedObjects };
+
 /**
  * Why a curated reading that sends no statement was refused. Each is decided INSIDE
  * the call, after the pipeline allowed it and the provider was acquired, which is
@@ -1381,8 +1394,16 @@ export type AgentRunEvent =
        * warns about drift. The reuse path therefore RE-DERIVES both from `snapshot`
        * and refuses the entry if either disagrees, so the duplication is a checked
        * invariant instead of a second source of truth.
+       *
+       * Releases up to 2.7.0 wrote it and it is still read. A later release writes `packedSnapshot` in its place.
        */
       readonly snapshot?: AgentContextSnapshot;
+      /**
+       * The same inventory with its objects packed, written by every release after 2.7.0. A field of its own, so that a
+       * release up to 2.7.0 finds an entry without `snapshot`, which it already reads as "read the schema again",
+       * instead of a `snapshot` whose objects are no list.
+       */
+      readonly packedSnapshot?: AgentPackedSnapshot;
       /**
        * What this engine called the rows of that inventory when they were READ
        * (#414). Two plain strings, so the entry stays as inert as everything else
