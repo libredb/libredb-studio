@@ -424,7 +424,8 @@ function chosenOf(
 
 /** `level` with the container the session is in first. The others keep the order they were listed in. */
 function sessionFirst(level: readonly Container[]): readonly Container[] {
-  const own = level.find((container) => container.path === sessionDefaultContainer(level));
+  const path = sessionDefaultContainer(level);
+  const own = level.find((container) => container.path === path);
   return own === undefined ? level : [own, ...level.filter((container) => container !== own)];
 }
 
