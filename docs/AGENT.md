@@ -487,6 +487,10 @@ Two replicas can let two questions pass, and both are then kept and shown in the
 
 Every run is a durable record: its events, its statements with the size of each result, and its answer or report.
 The rows are not in it.
+The schema that was read from the database for a question is in its record, compressed, so a resumed question goes on with it without reading the schema again.
+A release up to 2.7.0 shows a conversation recorded this way and reads the schema again when it resumes one of its questions.
+Its panel no longer says which parts of such a schema were not read.
+Studio reads the records of earlier releases as before.
 The header of every run that reads names the goal rule it is judged by, and the rule decides its tools and its ending, so a run opened by an earlier release ends as that release ended it.
 A header without a rule is one written before every run named it, and is read under the rule its workflow had then (`src/lib/agent/goal-rule-of-run.ts`).
 A release that does not have the rule a header names keeps the run and does not open, drive or stop it, which is what an older Studio does with these runs after a downgrade.

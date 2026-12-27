@@ -208,6 +208,28 @@ describe("a schema that does not fit", () => {
     expect(schemaBlock(rankingSchema("gitlab"), { ...QUESTION }, options(32_768)).text).toBe(block.text);
   });
 
+  test("the lines of tables past the share are not written to find out that they do not fit", () => {
+    const written = new Map<string, number>();
+    const objects = GITLAB.objects.slice(0, 400).map((table) => ({
+      ...table,
+      columns: table.columns.map((column) => ({
+        ...column,
+        // Only a line of the block reads a type.
+        get type() {
+          written.set(table.name, (written.get(table.name) ?? 0) + 1);
+          return column.type;
+        },
+      })),
+    }));
+    const { described } = schemaBlock({ ...GITLAB, objects }, QUESTION, options(8_192));
+
+    const past = objects.slice(200).filter((table) => !described.includes(table));
+    const once = past.filter((table) => written.get(table.name) === table.columns.length);
+    // Once each, where the tables are chosen for the question, and not twice more before that.
+    expect(past.length).toBeGreaterThan(150);
+    expect(once.length).toBeGreaterThan(past.length - 20);
+  });
+
   test("every needed table is visible at 32K by its line or by its name", () => {
     const visible = (language: string) =>
       rankingQuestions("gitlab")

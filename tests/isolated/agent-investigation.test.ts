@@ -25,6 +25,7 @@ import {
 import { type AgentModel, createAgentModel, PLAN_NO_REASONING_EFFORT } from "@/lib/agent/model-adapter";
 import { modelWindowAnswer, windowForQuestion } from "@/lib/agent/model-window";
 import * as providerRegistry from "@/lib/agent/provider-registry";
+import { packSnapshot } from "@/lib/agent/packed-snapshot";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService, AgentRunServiceError } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
@@ -48,6 +49,7 @@ import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
 import type { DatabaseProvider, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
+import { listedCapture } from "../helpers/captured-inventory";
 import { KEY_PATTERN_LABELS, SEARCH_INDEX_LABELS, TABLE_LABELS } from "../fixtures/provider-labels";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -1667,8 +1669,7 @@ describe("planning mode runs no statement of the user's", () => {
           const { said, events } = await planOn({ refusesListingOf: "function" });
 
           expectToldOfTheUnreadPart(said);
-          const capture = events.find((event) => event.kind === "context-captured");
-          expect(capture?.kind === "context-captured" ? capture.snapshot?.unreadParts : undefined).toStrictEqual([
+          expect((await listedCapture(events))?.snapshot?.unreadParts).toStrictEqual([
             { read: "list", kind: "function", reason: REFUSED_LISTING },
           ]);
         });
@@ -5847,6 +5848,11 @@ describe("the run reads its schema context through the catalog tool", () => {
       resources: b.resources,
     });
 
+    // Its record holds the inventory packed, and not the list a release up to 2.7.0 wrote.
+    const entry = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "context-captured");
+    expect(entry).not.toHaveProperty("snapshot");
+    expect(entry?.packedSnapshot?.objects.count).toBe(entry?.tableCount ?? 0);
+
     // Server-composed, every one of them: nothing here takes a statement from a
     // model, and each went through the package's read-only statement session, as any tool call does, with no
     // provider acquired.
@@ -6088,7 +6094,7 @@ describe("the run reads its schema context through the catalog tool", () => {
         resources: b.resources,
       });
 
-      const captured = (await eventsOf(b.store, run.runId)).find((event) => event.kind === "context-captured");
+      const captured = await listedCapture(await eventsOf(b.store, run.runId));
       expect(captured?.snapshot?.unreadCatalogParts?.map(({ part }) => part)).toEqual(["indexes"]);
       expect(script.turns[0]?.transcript).toContain("The indexes of this database were not read: ");
       // A Plan run's preface says it too, and never that a table may be missing: every one was read.
@@ -7762,6 +7768,8 @@ describe("the schema block and the two tools over the captured inventory (#3885)
       readonly window?: number;
       readonly earlier?: readonly AgentRunEvent[];
       readonly snapshot?: AgentContextSnapshot;
+      /** What the capture's entry holds in place of the listed inventory. */
+      readonly recorded?: Partial<Extract<AgentRunEvent, { kind: "context-captured" }>>;
       readonly password?: string;
       readonly objective?: string;
       readonly thread?: AgentThreadContext;
@@ -7784,7 +7792,8 @@ describe("the schema block and the two tools over the captured inventory (#3885)
       atMs: 1,
       fingerprint: snapshot.fingerprint,
       tableCount: snapshot.objects.length,
-      snapshot,
+      // As a release up to 2.7.0 recorded it, unless the case records what a later one does.
+      ...(options.recorded ?? { snapshot }),
     };
     for (const event of [captured, ...(options.earlier ?? [])]) await first.store.appendEvent(run.runId, event);
     return async (...turns: readonly ScriptedTurn[]) => {
@@ -7819,6 +7828,38 @@ describe("the schema block and the two tools over the captured inventory (#3885)
   const toolsOf = (turn: Turn | undefined): readonly string[] =>
     ((turn?.body.tools ?? []) as { function: { name: string } }[]).map((entry) => entry.function.name);
   const done = [answersProse("Done."), answersProse("Done."), answersProse("Done.")];
+
+  /** Every message of every request of a drive, which is all the model was sent. */
+  const sentBy = (script: { readonly turns: readonly Turn[] }) => script.turns.map((turn) => turn.body);
+
+  test("a run is continued from its packed inventory without a read, and sent what a listed one sends, to the byte", async () => {
+    for (const mode of ["agent", "planning"] as const) {
+      const listed = await (await recordedRun({ mode }))(...done);
+      const packed = await (
+        await recordedRun({ mode, recorded: { packedSnapshot: await packSnapshot(SNAPSHOT) } })
+      )(...done);
+
+      expect(packed.b.queryReadOnly.mock.calls).toEqual(listed.b.queryReadOnly.mock.calls);
+      expect(packed.events.filter((event) => event.kind === "context-captured")).toHaveLength(1);
+      expect(JSON.stringify(sentBy(packed.script))).toBe(JSON.stringify(sentBy(listed.script)));
+      expect(blockOf(packed.script.turns[0])).toContain("1,173 tables. ");
+    }
+  });
+
+  test("a run whose packed inventory cannot be trusted reads the schema again", async () => {
+    const packed = await packSnapshot(SNAPSHOT);
+    const { count, deflated } = packed.objects;
+    for (const recorded of [
+      { tableCount: count - 1, packedSnapshot: packed },
+      { fingerprint: "ctx_another", packedSnapshot: packed },
+      { packedSnapshot: { ...packed, objects: { count, deflated: deflated.slice(0, 1_000) } } },
+    ]) {
+      const { b, events } = await (await recordedRun({ recorded }))(...done);
+
+      expect(b.queryReadOnly).toHaveBeenCalledTimes(CONTEXT_READS);
+      expect(events.filter((event) => event.kind === "context-captured")).toHaveLength(2);
+    }
+  });
 
   test("a ledger of release 2.5.0 is continued from its own inventory, and its old catalog read is restated", async () => {
     const drive = await recordedRun({

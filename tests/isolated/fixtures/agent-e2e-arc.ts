@@ -34,6 +34,7 @@ import { createTargetScope } from "@/lib/db/operations/policy";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import type { QueryResult } from "@/lib/types";
 import { chatToolCallStream, type FetchDouble } from "./agent-transport";
+import { listedCapture } from "../../helpers/captured-inventory";
 import { ledgerFolder, localWorldAt } from "../../helpers/local-world";
 
 // An admin, because an engine that opens a host file opens it only for a trusted requester (#1523), and an arc on such
@@ -303,7 +304,7 @@ function referenceOf(event: AgentRunEvent | undefined): string {
     : "(no artifact)";
 }
 
-export function expectTheWholeArc(arc: Arc, expected: ArcExpectation): void {
+export async function expectTheWholeArc(arc: Arc, expected: ArcExpectation): Promise<void> {
   expect(arc.status).toBe("succeeded");
   expect(arc.stopReason).toBe("report-composed");
   expect(arc.turns).toBe(4);
@@ -315,8 +316,7 @@ export function expectTheWholeArc(arc: Arc, expected: ArcExpectation): void {
   // inventory carrying none. They are composed on the catalog path now, so both
   // assertions hold at once: the envelope test is unchanged and still green, and the
   // model is told what it is looking at.
-  const captured = arc.events.find((event) => event.kind === "context-captured");
-  const snapshot = captured !== undefined && "snapshot" in captured ? captured.snapshot : undefined;
+  const snapshot = (await listedCapture(arc.events))?.snapshot;
   expect(snapshot?.objects.map((object) => [object.name, object.kind])).toEqual(
     expected.groundedAs.map((entry) => [...entry]),
   );

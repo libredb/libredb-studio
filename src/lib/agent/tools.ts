@@ -187,7 +187,7 @@ import {
   type AgentStatementLanguageId,
   PLAN_ESTIMATE_OPERATIONS,
 } from "./agent-manifest";
-import { connectionIdentity, heldSnapshotForConnection, rowBudgetIn } from "./context-snapshot";
+import { rowBudgetIn } from "./context-snapshot";
 import { offersRefusalExamples } from "./models";
 import type { ColumnSchema, QueryResult } from "@/lib/types";
 import { tableNames, type TableNames } from "./context/tables";
@@ -275,7 +275,6 @@ import {
   AGENT_EVIDENCE_CONTRACT,
   READING_REFUSAL_TEXT,
   UNAVAILABLE_TEXT,
-  capturedSnapshot,
   catalogSelectorSchema,
   describeFindings,
   evidenceSchema,
@@ -816,6 +815,11 @@ export interface AgentOperationRequest {
    * larger row and byte limit, no rows in the outcome's `modelText`, and a failure that costs the model no repair.
    */
   readonly resultLimits?: AgentResultLimits;
+  /**
+   * The inventory the run was shown, set with a statement of the model's: a column the statement names and the
+   * database does not have is explained from it (`columnsThatExist`).
+   */
+  readonly inventory?: AgentInventory | null;
   /**
    * The engine's answer turned into the rows the call reads as, before the run keeps it: only the catalog read sets
    * it, from its engine's row mapper (`AgentCatalogRead.mapRows`). Absent keeps the answer as the engine gave it.
@@ -2054,6 +2058,7 @@ export async function executeAgentOperation(
     ...(request.target === undefined ? {} : { target: request.target }),
     ...(request.grounding === undefined ? {} : { grounding: request.grounding }),
     ...(request.resultLimits === undefined ? {} : { resultLimits: request.resultLimits }),
+    ...(request.inventory === undefined ? {} : { inventory: request.inventory }),
     invoke: (validatedInput, budget, phase, holdUntilSettled) => {
       const answered = runStatement(context, validatedInput, budget, phase, holdUntilSettled, argument, request.mode);
       const { mapRows } = request;
@@ -2122,6 +2127,8 @@ export interface AuditedAgentCall {
   readonly grounding?: boolean;
   /** Which limits the answer is held to. See `AgentOperationRequest.resultLimits`. */
   readonly resultLimits?: AgentResultLimits;
+  /** The run's inventory, with a statement of the model's. See `AgentOperationRequest.inventory`. */
+  readonly inventory?: AgentInventory | null;
   /**
    * A statement this call sends that its descriptor's input does not carry, set by the operations-profile statistics
    * read alone: it is audited under `db.schema.read`, whose input is empty, and sends a composed statement through
@@ -2165,8 +2172,8 @@ export class AgentCuratedReadError extends Error {
  *
  * Roughly eighty of 368 `database-error` refusals are a column that is not there — `no such
  * column: salary.dept_no`, `employee.dept_no`, `d.dept_name`. The engine says which name failed
- * and never which names would have worked, and this process is holding exactly that:
- * `heldSnapshotForConnection` keeps the inventory for the connection the statement ran against.
+ * and never which names would have worked, and the run is holding exactly that: `snapshot` is the
+ * inventory it was shown, handed on with the call by the handlers that send a statement of the model.
  *
  * The identifier is extracted from the untrusted message and used ONLY as a lookup key. What
  * goes back is column names read out of our own snapshot, so no fragment of the engine's text
@@ -2176,15 +2183,12 @@ export class AgentCuratedReadError extends Error {
  * table and sometimes an alias, and resolving an alias would need the statement's FROM clause;
  * inventing a mapping is worse than saying nothing.
  */
-function columnsThatExist(message: string, connection: EngineConnection): string | undefined {
+function columnsThatExist(message: string, snapshot: AgentInventory | null): string | undefined {
   // The LAST two segments, because the engine names the column as the statement wrote it and a
   // statement usually writes an alias in front: `e.dept_emp.dept_no` is alias, table, column, and
   // taking the first two would look up "e" and find nothing. Measured — the only database error
   // this fix could have answered in a whole sweep had that shape, and the first version missed it.
   const qualified = /no such column:\s*(?:\w+\.)*?(\w+)\.(\w+)\s*$/i.exec(message.trim());
-  const snapshot = heldSnapshotForConnection(
-    connectionIdentity(connection, servedEngineRecord(connection.type).connection.agentIdentityFields),
-  );
   if (snapshot === null) return undefined;
   /*
     The column named with NO table in front of it, which is what a model writes most of the time.
@@ -2543,7 +2547,7 @@ export async function runAuditedAgentCall(
     const record = errorRecord(scrub, error);
     const notSent = error instanceof RefusedBeforeSendError;
     const studioRefused = isStudioRefusal(error);
-    const columns = notSent || forServer ? undefined : columnsThatExist(message, context.connection);
+    const columns = notSent || forServer ? undefined : columnsThatExist(message, call.inventory ?? null);
     // No advice on a catalog read of the server's own: the model wrote no statement it could correct or narrow.
     const advice = forServer
       ? undefined
@@ -2575,9 +2579,8 @@ export async function runAuditedAgentCall(
         statementFingerprint: fingerprint,
         message,
         elapsedMs: context.tracker.usage(context.runId).totalElapsedMs - chargedBeforeMs,
-        // Recorded rather than left to be inferred: whether the inventory was in hand decides what
-        // this failure cost, and it depends on a process-wide cache a run cannot see. See the
-        // field's own note in `types.ts`.
+        // Recorded rather than left to be inferred: whether the inventory could answer decides what
+        // this failure cost. See the field's own note in `types.ts`.
         answered,
         ...(notSent
           ? { sent: false as const, refusedBy: studioRefused ? ("studio" as const) : ("provider" as const) }
@@ -4131,6 +4134,7 @@ export async function runReadQueryTool(
     sql: statement,
     argument,
     label: "read result",
+    inventory: snapshot,
   });
 }
 
@@ -4609,7 +4613,8 @@ export async function inspectOperationsTool(context: AgentToolContext, input: un
  */
 export async function inspectPlanTool(
   context: AgentToolContext,
-  input: { readonly sql: string },
+  input: unknown,
+  snapshot: AgentContextSnapshot | null = null,
 ): Promise<AgentToolOutcome> {
   const parsed = parseToolInput(REFERENCE_STATEMENT_DEFINITIONS.inspect_plan.inputSchema, input);
   if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
@@ -4625,6 +4630,7 @@ export async function inspectPlanTool(
     sql: plan.sql,
     mode: plan.mode,
     label: "query plan",
+    inventory: snapshot,
   });
 }
 
@@ -4743,21 +4749,17 @@ export interface AgentProfilePlan {
 export type AgentProfilePlanOutcome =
   { readonly kind: "planned"; readonly plan: AgentProfilePlan } | AgentToolUnavailable;
 
-/** Resolves and composes, and reaches nothing. */
+/** Resolves against `snapshot`, the inventory of the run, and composes, and reaches nothing. */
 export function planTableProfile(
   context: AgentToolContext,
-  run: Pick<AgentRunRecord, "runId" | "events">,
+  snapshot: AgentContextSnapshot | null,
   input: unknown,
 ): AgentProfilePlanOutcome {
   if (context.mode !== "agent") return unavailable("MODE_HAS_NO_TOOLS");
-  if (run.runId !== context.runId) {
-    throw new Error("agent tool layer: the profile's run record does not belong to this run");
-  }
 
   const parsed = parseToolInput(profileSelectorSchema, input);
   if (!parsed.ok) return unavailable("INVALID_TOOL_INPUT", parsed.problems);
 
-  const snapshot = capturedSnapshot(run.events);
   // What a profile may target is the declared ROLE and nothing else (#789). The statement
   // this composes is `SELECT count(*) ...` over the resolved name, and the inventory a run
   // reads carries the schema's views, sequences and functions beside its tables, so

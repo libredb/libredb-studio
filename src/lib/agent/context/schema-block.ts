@@ -300,19 +300,33 @@ export function schemaBlock(
 
   const count = countOf(snapshot, snapshot.objects, noun);
   const only = snapshot.objects.length === 1;
-  const plain = snapshot.objects.map((table) => lines.whole(table, form));
-  const valued = snapshot.objects.map((table) => lines.whole(table, form, share));
-  // With the values where every line fits with them, and otherwise without any.
-  for (const described of [
-    ...(valued.some((line, at) => line !== plain[at]) ? [[VALUES_NOTE, ...valued]] : []),
-    plain,
-  ]) {
-    const all = compose(
-      options.preface,
-      [...lead, ...described],
-      `${count}. ${only ? "It is" : "All of them are"} described above.`,
-    );
-    if (tokenWeight(all) <= share) return { names: all, tables: null, described: snapshot.objects };
+  /** The line of every table, or nothing once they weigh more than the share: weights add up, so the rest is not written. */
+  const everyLine = (valuesWithin?: number): readonly string[] | undefined => {
+    const written: string[] = [];
+    let left = share + LINE_END_WEIGHT;
+    for (const table of snapshot.objects) {
+      const line = lines.whole(table, form, valuesWithin);
+      left -= tokenWeight(line) + LINE_END_WEIGHT;
+      if (left < 0) return undefined;
+      written.push(line);
+    }
+    return written;
+  };
+  const plain = everyLine();
+  if (plain !== undefined) {
+    const valued = everyLine(share);
+    // With the values where every line fits with them, and otherwise without any.
+    for (const described of [
+      ...(valued !== undefined && valued.some((line, at) => line !== plain[at]) ? [[VALUES_NOTE, ...valued]] : []),
+      plain,
+    ]) {
+      const all = compose(
+        options.preface,
+        [...lead, ...described],
+        `${count}. ${only ? "It is" : "All of them are"} described above.`,
+      );
+      if (tokenWeight(all) <= share) return { names: all, tables: null, described: snapshot.objects };
+    }
   }
 
   const ranked = rankTables(snapshot, question, options.forced);

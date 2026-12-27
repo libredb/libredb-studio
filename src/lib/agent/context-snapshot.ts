@@ -84,6 +84,7 @@ import { namedList } from "./engine-support";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
 import { UNREAD_CATALOG_PART_NAMES, unlistedInventoryReason, unreadPartSubject } from "./inventory-objects";
 import { engineServerDialect } from "./package-dialect";
+import { packSnapshot, unpackSnapshot } from "./packed-snapshot";
 import {
   type AgentObjectInventoryRead,
   type AgentToolContext,
@@ -98,6 +99,7 @@ import type {
   AgentInventory,
   AgentInventoryKind,
   AgentInventoryObject,
+  AgentPackedSnapshot,
   AgentRunEvent,
   AgentUnreadCatalogPart,
   AgentUnreadPart,
@@ -376,25 +378,30 @@ function finalize(tables: ReadonlyMap<string, CapturedTable>): AgentInventoryObj
  * object.
  */
 export function fingerprintInventory(inventory: AgentInventory): string {
-  const canonical = JSON.stringify(
-    inventory.objects.map((table) => [
-      table.name,
-      // The field this epic added, and the reason it is here rather than beside the
-      // rendering: a table REPLACED by a view of the same name and the same columns is a
-      // different schema, and until this line it fingerprinted identically, so a resumed
-      // run reused a snapshot describing an object that no longer accepts a write. An
-      // entry with no kind hashes `null`, which is a different value from every kind id
-      // and from every other absence, so an inventory that gained kinds does not read as
-      // unchanged (#789).
-      table.kind ?? null,
-      table.columns.map((column) => [column.name, column.type, column.nullable, column.isPrimary]),
-      isIndexesUnavailable(table.indexes)
-        ? { unavailable: table.indexes.unavailable }
-        : table.indexes.map((index) => [index.name, index.unique, index.columns]),
-      (table.foreignKeys ?? []).map((key) => [key.columnName, key.referencedTable, key.referencedColumn]),
-    ]),
-  );
-  return `ctx_${createHash("sha256").update(canonical).digest("hex").slice(0, 32)}`;
+  // Hashed table by table: the text of a whole schema is tens of megabytes. The bytes are those of one array of them.
+  const hash = createHash("sha256").update("[");
+  for (const [at, table] of inventory.objects.entries()) {
+    if (at > 0) hash.update(",");
+    hash.update(
+      JSON.stringify([
+        table.name,
+        // The field this epic added, and the reason it is here rather than beside the
+        // rendering: a table REPLACED by a view of the same name and the same columns is a
+        // different schema, and until this line it fingerprinted identically, so a resumed
+        // run reused a snapshot describing an object that no longer accepts a write. An
+        // entry with no kind hashes `null`, which is a different value from every kind id
+        // and from every other absence, so an inventory that gained kinds does not read as
+        // unchanged (#789).
+        table.kind ?? null,
+        table.columns.map((column) => [column.name, column.type, column.nullable, column.isPrimary]),
+        isIndexesUnavailable(table.indexes)
+          ? { unavailable: table.indexes.unavailable }
+          : table.indexes.map((index) => [index.name, index.unique, index.columns]),
+        (table.foreignKeys ?? []).map((key) => [key.columnName, key.referencedTable, key.referencedColumn]),
+      ]),
+    );
+  }
+  return `ctx_${hash.update("]").digest("hex").slice(0, 32)}`;
 }
 
 // ============================================================================
@@ -457,6 +464,12 @@ function unavailable(
   };
 }
 
+/** An inventory in both its forms: as a run reasons over it, and packed as a run's record and the hold keep it. */
+export interface KeptSnapshot {
+  readonly snapshot: AgentContextSnapshot;
+  readonly packed: AgentPackedSnapshot;
+}
+
 /**
  * The inventory this run already recorded, or `null` when it has to be read.
  *
@@ -471,7 +484,7 @@ function unavailable(
  *  - the recorded entry is refused unless the fingerprint and table count it
  *    ADVERTISES are the ones its own inventory produces, so a ledger written by a
  *    different version, or by a writer that summarised something else, is re-read
- *    instead of trusted;
+ *    instead of trusted, and so is one whose packed objects do not unpack;
  *  - the snapshot is refused unless it describes THIS run's connection, so an
  *    inventory can never travel between databases.
  *
@@ -481,21 +494,39 @@ function unavailable(
  * claims cite, and a mid-run re-read would leave those claims describing a schema
  * the report no longer shows. That is the same choice `types.ts` records for the
  * fingerprint itself.
+ *
+ * It is answered in both its forms, because the hold keeps the packed one. An entry of
+ * a release up to 2.7.0 lists its objects, so that one is packed here.
  */
-export function reusableSnapshot(events: readonly AgentRunEvent[], connectionId: string): AgentContextSnapshot | null {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index];
-    if (event?.kind !== "context-captured") continue;
-    const { snapshot } = event;
-    // Every refusal below is a RE-READ, not a fall back to an older capture: an
-    // entry the checks reject says the ledger is not one this code wrote, and
-    // reaching past it would hand the run an inventory two captures out of date.
-    if (snapshot === undefined || snapshot.connectionId !== connectionId) return null;
-    if (snapshot.fingerprint !== event.fingerprint || snapshot.objects.length !== event.tableCount) return null;
-    if (fingerprintInventory(snapshot) !== snapshot.fingerprint) return null;
-    return snapshot;
+export async function reusableSnapshot(
+  events: readonly AgentRunEvent[],
+  connectionId: string,
+): Promise<KeptSnapshot | null> {
+  const event = events.findLast((candidate) => candidate.kind === "context-captured");
+  if (event === undefined) return null;
+  // Every refusal below is a RE-READ, not a fall back to an older capture: an
+  // entry the checks reject says the ledger is not one this code wrote, and
+  // reaching past it would hand the run an inventory two captures out of date.
+  const { packedSnapshot: packed, snapshot } = event;
+  if (packed !== undefined) {
+    if (packed.connectionId !== connectionId || packed.fingerprint !== event.fingerprint) return null;
+    return packed.objects.count === event.tableCount ? unpackedAsItself(packed) : null;
   }
-  return null;
+  if (snapshot === undefined || snapshot.connectionId !== connectionId) return null;
+  if (snapshot.fingerprint !== event.fingerprint || snapshot.objects.length !== event.tableCount) return null;
+  if (fingerprintInventory(snapshot) !== snapshot.fingerprint) return null;
+  return { snapshot, packed: await packSnapshot(snapshot) };
+}
+
+/** What `packed` unpacks to, or `null` where its text is damaged or gives another inventory than the one it names. */
+async function unpackedAsItself(packed: AgentPackedSnapshot): Promise<KeptSnapshot | null> {
+  try {
+    const snapshot = await unpackSnapshot(packed);
+    return fingerprintInventory(snapshot) === snapshot.fingerprint ? { snapshot, packed } : null;
+  } catch {
+    // The text is all that can fail here, and one that is damaged is answered as every other refusal: read again.
+    return null;
+  }
 }
 
 /**
@@ -1021,9 +1052,9 @@ function environmentFailure(error: unknown, context: AgentToolContext): AgentCon
  *    `captureContextSnapshot`, which goes through the grounding reads of `tools.ts`; this module
  *    adds no second path to an engine.
  *  - **An entry is refused unless its identity is the one its own inventory
- *    produces**, exactly as `reusableSnapshot` refuses a ledger entry. A snapshot
- *    that fingerprints as something else is not held at all, so a reader never has
- *    to decide whether to trust one.
+ *    produces**, exactly as `reusableSnapshot` refuses a ledger entry. It is checked
+ *    when a run takes the entry, which is when its objects are unpacked, so a reader
+ *    never has to decide whether to trust one.
  *  - **It is keyed by connection IDENTITY**, which is a stricter boundary than the
  *    one the run loop enforces (`RUN_CONNECTION_MISMATCH`) and deliberately so.
  *    Everyone who can open a run on a connection can read its catalog through that
@@ -1034,6 +1065,9 @@ function environmentFailure(error: unknown, context: AgentToolContext): AgentCon
  *    database a reading came from and whose view of it (`connectionIdentity` below,
  *    #509), and it matters more now that a plan run both fills this and reads it.
  *
+ * Each is kept packed, in the form the run that read it wrote into its record: sixteen
+ * inventories of large schemas as objects would take more memory than a small server has.
+ *
  * What it deliberately is NOT: durable. This is process memory, like the run-scoped
  * artifact store and for the same reason. Losing it on a restart no longer costs a
  * plan run its grounding — it costs one catalog read, because the run captures its
@@ -1042,7 +1076,7 @@ function environmentFailure(error: unknown, context: AgentToolContext): AgentCon
  */
 const HELD_SNAPSHOT_LIMIT = 16;
 
-const heldSnapshots = new Map<string, AgentContextSnapshot>();
+const heldSnapshots = new Map<string, AgentPackedSnapshot>();
 
 /**
  * The fields that decide WHICH database a reading came from, and whose view of it.
@@ -1165,8 +1199,7 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
  *
  * Found by review on #384, which had one `delete`/`set` doing both jobs at once.
  */
-export function holdSnapshotForConnection(snapshot: AgentContextSnapshot, identity: string): void {
-  if (fingerprintInventory(snapshot) !== snapshot.fingerprint) return;
+export function holdSnapshotForConnection(snapshot: AgentPackedSnapshot, identity: string): void {
   const held = heldSnapshots.get(identity);
   const newest = held !== undefined && held.capturedAtMs > snapshot.capturedAtMs ? held : snapshot;
   // Deleted before it is set, so the connection's place in the eviction order below
@@ -1180,14 +1213,15 @@ export function holdSnapshotForConnection(snapshot: AgentContextSnapshot, identi
 }
 
 /**
- * The inventory this process holds for a connection, or `null` when it holds none.
+ * The inventory this process holds for a connection, or `null` when it holds none that is the one it names.
  *
  * Keyed on `connectionIdentity` and not on the connection id: a record re-pointed at
  * another database keeps its id, and being served the previous database's tables is a
  * miss this layer cannot detect afterwards (B45).
  */
-export function heldSnapshotForConnection(identity: string): AgentContextSnapshot | null {
-  return heldSnapshots.get(identity) ?? null;
+export async function heldSnapshotForConnection(identity: string): Promise<KeptSnapshot | null> {
+  const held = heldSnapshots.get(identity);
+  return held === undefined ? null : unpackedAsItself(held);
 }
 
 /**

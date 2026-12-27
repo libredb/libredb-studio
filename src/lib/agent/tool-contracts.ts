@@ -397,17 +397,3 @@ export function describeFindings(
     { label: `${findings.length} profile finding(s)`, operationId, reference: "server-derived", relayedBy },
   );
 }
-
-/**
- * The most recent inventory this run captured, read off its own ledger.
- *
- * The LAST one, because a run may capture more than once and the newest is the one
- * its later statements were drafted against.
- */
-export function capturedSnapshot(events: readonly AgentRunEvent[]): AgentContextSnapshot | null {
-  let snapshot: AgentContextSnapshot | null = null;
-  for (const event of events) {
-    if (event.kind === "context-captured" && event.snapshot !== undefined) snapshot = event.snapshot;
-  }
-  return snapshot;
-}

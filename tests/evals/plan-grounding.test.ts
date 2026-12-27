@@ -3,6 +3,7 @@ import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { QueryError, RowBudgetRefusal } from "@/lib/db/errors";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
+import { listedCapture } from "../helpers/captured-inventory";
 import {
   DEPARTMENTS,
   type EvalDrive,
@@ -322,7 +323,10 @@ describe("a refused capture records why it was refused", () => {
       noun: { singular: "table", plural: "tables" },
     });
     expect(event?.fingerprint).toMatch(/^ctx_[0-9a-f]{32}$/);
-    expect(event?.snapshot?.objects).toHaveLength(DEPARTMENTS.length);
+    expect((await listedCapture(drive.events))?.snapshot?.objects).toHaveLength(DEPARTMENTS.length);
+    // Packed and in no other form, as an agent run records it.
+    expect(event).toHaveProperty("packedSnapshot");
+    expect(event).not.toHaveProperty("snapshot");
   });
 });
 
