@@ -7,7 +7,7 @@
  * writes, and it locks nothing.
  */
 
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import type { Transaction } from "@libredb/libredb";
 import { accountFromRow, type AccountRow } from "../account-row";
 import {
@@ -479,8 +479,13 @@ export class LibreDBStorageProvider implements SealableStorageProvider {
         return next === null ? [] : [{ ...row, totp_secret: next.totpSecret, totp_pending: next.totpPending }];
       });
       rewrite.beforeRetire();
-      const mode = statSync(this.file).mode & 0o777;
-      writeFileSync(backup, readFileSync(this.file), { flag: "wx", mode, flush: true });
+      const source = openSync(this.file, "r");
+      try {
+        const mode = fstatSync(source).mode & 0o777;
+        writeFileSync(backup, readFileSync(source), { flag: "wx", mode, flush: true });
+      } finally {
+        closeSync(source);
+      }
       for (const row of rows) USER_STORAGE.put(tx, row);
       for (const row of accounts) ACCOUNTS.put(tx, row);
       retireVersionOne(tx);
