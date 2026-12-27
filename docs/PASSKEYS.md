@@ -242,9 +242,8 @@ docker run -d -p 3000:3000 \
   ghcr.io/libredb/libredb-studio:latest
 ```
 
-**The recipe needs an image from a release that includes passkey sign-in (#785).**
-Release 0.17.0, which `latest` names until the next release, does not read `PASSKEY_ORIGIN`, so its banner prints no passkey line and its settings page has no Passkeys section.
-Until that release is out, run the `main` tag instead, which every push to `main` rebuilds.
+**The recipe needs an image of 0.18.0 or later.**
+An earlier one does not read `PASSKEY_ORIGIN`, so its banner prints no passkey line and its settings page has no Passkeys section.
 
 Open exactly `http://localhost:3000` on the machine that runs the container, not the `127.0.0.1` URL in `docker logs`.
 Behind a reverse proxy, set the public `https://` origin instead, such as `-e PASSKEY_ORIGIN=https://studio.example.com`.
