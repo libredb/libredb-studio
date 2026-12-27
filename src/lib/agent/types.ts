@@ -937,7 +937,7 @@ export interface AgentInventory {
     readonly read: readonly string[];
     /**
      * Each parent the walk could not list and that the scope reads nothing below, in walk order, the first
-     * `UNLISTED_PARENTS_NAMED_MAX` (tools.ts) it met. Its children were never listed, so none of them is in `count`,
+     * `UNLISTED_PARENTS_NAMED_MAX` (inventory-walk.ts) it met. Its children were never listed, so none of them is in `count`,
      * which is 0 where they are all the walk left out. Absent where every listing answered.
      */
     readonly unlistedParents?: readonly AgentUnlistedParent[];
@@ -949,7 +949,7 @@ export interface AgentInventory {
   };
   /**
    * The reads of the walk its provider package refused or failed, in walk order, the first `UNREAD_PARTS_NAMED_MAX`
-   * (tools.ts) it met: what each would have answered is not among the objects, and that absence is no absence in the
+   * (inventory-walk.ts) it met: what each would have answered is not among the objects, and that absence is no absence in the
    * database. Absent where every read answered.
    */
   readonly unreadParts?: readonly AgentUnreadPart[];

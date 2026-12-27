@@ -83,6 +83,7 @@ import { tableNames } from "./context/tables";
 import { namedList } from "./engine-support";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
 import { UNREAD_CATALOG_PART_NAMES, unlistedInventoryReason, unreadPartSubject } from "./inventory-objects";
+import { unlistedReason } from "./inventory-walk";
 import { engineServerDialect } from "./package-dialect";
 import { packSnapshot, unpackSnapshot } from "./packed-snapshot";
 import {
@@ -92,7 +93,6 @@ import {
   readCatalogForGrounding,
   readObjectInventoryForGrounding,
   refusedErrorKind,
-  unlistedReason,
 } from "./tools";
 import type {
   AgentContextSnapshot,
@@ -1293,12 +1293,12 @@ const MAX_INDEXES_PER_TABLE = 4;
  *    session-default container and the ones the provider names, and the note says how many others exist and
  *    names the ones read, since a read that lists no object names none of them through its entries. A parent
  *    the scope reads nothing below whose listing failed is named with the provider's sentence, since its
- *    children were never listed and so are in no count; past the first `UNLISTED_PARENTS_NAMED_MAX` (tools.ts)
+ *    children were never listed and so are in no count; past the first `UNLISTED_PARENTS_NAMED_MAX` (inventory-walk.ts)
  *    such parents the rest are only counted, so however many fail the note leaves the packing room for its rows.
  *  - **Reads the walk could not make.** A read below the walk's first that its provider package refused or failed
  *    (`AgentInventory.unreadParts`, #3377) cost the inventory that part alone: a container's listing or count, a kind's
  *    listing in one container, or a folder's bulk description, whose names are still below. Each is named by the read
- *    that failed, with the provider's sentence; past the first `UNREAD_PARTS_NAMED_MAX` (tools.ts) the rest are only
+ *    that failed, with the provider's sentence; past the first `UNREAD_PARTS_NAMED_MAX` (inventory-walk.ts) the rest are only
  *    counted; and the note closes once on what their absence is not, for the reason a kind that could not be read is.
  *
  *  - **Foreign keys or indexes a composed reading did not read** (`AgentInventory.unreadCatalogParts`, #3878). The
