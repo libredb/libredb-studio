@@ -118,6 +118,8 @@ const systemOf = (turn: Awaited<ReturnType<typeof drive>>["sent"][number] | unde
   ((turn?.body.messages ?? []) as readonly { role: string; content: unknown }[]).find(({ role }) => role === "system");
 
 const NOTE = 'This question is limited to the Schema "erp". Not part of it: "crm" and "public".';
+const ELSEWHERE =
+  "The other parts were not read. If you do not find the answer, say that you looked only in this part and that another one can hold it.";
 
 describe("a question limited to one schema", () => {
   test("is told so, a query on another schema is not sent, and the answer comes from the covered one", async () => {
@@ -155,6 +157,7 @@ describe("a question limited to one schema", () => {
     expect(first).toContain(NOTE);
     expect(first).toContain("The person limited this question to the part of the database that the first note");
     expect(first).toContain("A query that reads another part is not sent.");
+    expect(first).toContain(ELSEWHERE);
     expect(first).toContain("the table crm.customer. This question does not cover it.");
     expect(first).toContain("the table erp.invoice.\n");
     // The table is written in full although the inventory holds one schema, and no value of another one is there.
@@ -162,6 +165,28 @@ describe("a question limited to one schema", () => {
     expect(first).toContain("'invoice-state'");
     expect(first).not.toContain("customer-state");
     expect(first).not.toContain("film");
+  });
+
+  test("a result that holds nothing is told as one of the schemas it covers, and of no earlier question", async () => {
+    const LOOKED = "say that you looked only in erp and that another part of the database can hold it.";
+    const empty = async () => answerOf([{ n: 0 }]);
+    const told = async (options: Parameters<typeof openEvalRun>[0], ...script: readonly ScriptedTurn[]) => {
+      const run = await open({ answer: empty, ...options });
+      const { sent } = await drive(run, ...script, answersProse("There are none."));
+      return { run, count: (sent.at(-1)?.transcript.split(LOOKED).length ?? 0) - 1 };
+    };
+    const query = reads("SELECT count(*) AS n FROM erp.invoice", "call_1");
+    const again = callsTool("read_result", { result: "r1" }, "call_2");
+
+    // However its text comes back, and also where the run can send no further query.
+    expect((await told({}, query, again)).count).toBe(2);
+    const twelve = Array.from({ length: 12 }, (_, at) => reads(`SELECT ${at} AS n FROM erp.invoice`, `call_${at}`));
+    expect((await told({}, ...twelve, again)).count).toBe(13);
+    expect((await told({ answer: async () => answerOf([{ n: 41 }]) }, query)).count).toBe(0);
+
+    const all = await told({ chosen: undefined }, query);
+    expect(all.count).toBe(0);
+    expect((await told({ continues: all.run }, again)).count).toBe(0);
   });
 
   test("leaves the rules of the conversation as they are, and the next question is told what this one covered", async () => {
@@ -209,7 +234,7 @@ describe("a limited question that only suggests", () => {
 
     expect(kindOf(outcome.events, "context-unavailable")).toHaveLength(1);
     expect(promptText(outcome.sent[0]!)).toContain(
-      "\nThe person limited this question to erp. Suggest queries on that part only, and write every table name in full. If the answer needs another part, say which one.",
+      `\nThe person limited this question to erp. Suggest queries on that part only, and write every table name in full. ${ELSEWHERE}`,
     );
   });
 

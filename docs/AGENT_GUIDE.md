@@ -96,6 +96,7 @@ You can choose at most 100.
 - From the next question on, the agent is given the tables of what you chose and no others.
   A query that names a table of another schema is not sent, as far as Studio can tell ([how it does](./AGENT.md#a-question-about-chosen-schemas)).
   With **Only suggests queries**, the query it writes can still name one, and a line under it says so.
+- If it finds nothing there, the agent is told to say that it looked only in what you chose and that another schema can hold the answer.
 - Under each question that was limited stands what it covered, for example **Only erp, ods**.
 - Your browser remembers the choice for each connection, and for each database of a connection that reaches a whole server.
   It also counts when you go on with an older conversation about that database.
