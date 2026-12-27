@@ -38,6 +38,7 @@ describe("a packed snapshot", () => {
         size: "8 kB",
       },
       { name: "keys:*", columns: [], indexes: { unavailable: "not read" }, partlyReadable: true },
+      { name: "crm.ledger", kind: "table", columns: [], indexes: [], columnsUnread: true },
     ]);
 
     const packed = await packSnapshot(snapshot);

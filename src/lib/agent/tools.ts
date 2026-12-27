@@ -175,7 +175,7 @@ import {
   searchSchemaInput,
 } from "./schema-tools";
 import { type ProfileTargetResolution, type ResolvedProfileTarget, resolveProfileTarget } from "./inventory-address";
-import { addressableObjects } from "./inventory-objects";
+import { addressableObjects, holdsEveryName } from "./inventory-objects";
 import { AgentSchemaReadTimeout, type PartFailure, unlistedReason, walkObjectInventory } from "./inventory-walk";
 import type { AgentInventory } from "./types";
 import { composeCatalogRead, composeEstimatingExplain, composeStatisticsAvailabilityProbe } from "./composed-sql";
@@ -594,6 +594,8 @@ export type AgentToolUnavailableCode =
   | "OBJECT_NOT_PROFILABLE"
   /** The profile ran, and its aggregate row could not be read back. */
   | "PROFILE_UNREADABLE"
+  /** The inventory holds the table by name only (`AgentInventoryObject.columnsUnread`), so no offset is past its end. */
+  | "TABLE_COLUMNS_UNREAD"
   /** The requested column offset is past the end of the table. */
   | "NO_COLUMNS_AT_OFFSET"
   /** One plan cited as both sides: a before and an after have to be two plans. */
@@ -2115,6 +2117,12 @@ export class AgentCuratedReadError extends Error {
   }
 }
 
+/** What the inventory says about a column that is not there, and whether that corrects the statement or only explains it. */
+interface ColumnAdvice {
+  readonly text: string;
+  readonly answered: boolean;
+}
+
 /**
  * The columns a table actually has, for the largest family of database refusal there is.
  *
@@ -2131,7 +2139,7 @@ export class AgentCuratedReadError extends Error {
  * table and sometimes an alias, and resolving an alias would need the statement's FROM clause;
  * inventing a mapping is worse than saying nothing.
  */
-function columnsThatExist(message: string, snapshot: AgentInventory | null): string | undefined {
+function columnsThatExist(message: string, snapshot: AgentInventory | null): ColumnAdvice | undefined {
   // The LAST two segments, because the engine names the column as the statement wrote it and a
   // statement usually writes an alias in front: `e.dept_emp.dept_no` is alias, table, column, and
   // taking the first two would look up "e" and find nothing. Measured — the only database error
@@ -2161,7 +2169,10 @@ function columnsThatExist(message: string, snapshot: AgentInventory | null): str
       .slice(0, 6)
       .map((entry) => nameForPrompt(entry.name));
     if (holders.length === 0) return undefined;
-    return `${missing} is in ${holders.join(", ")} — join through one of those, or qualify it.`;
+    return {
+      text: `${missing} is in ${holders.join(", ")} — join through one of those, or qualify it.`,
+      answered: true,
+    };
   }
   const [, qualifier, missing] = qualified;
   // The inventory names a table as the engine qualifies it - `public.engineering` on
@@ -2183,17 +2194,15 @@ function columnsThatExist(message: string, snapshot: AgentInventory | null): str
     knowing the table; WHERE the column lives needs no alias at all, and that is the half a model
     can act on.
   */
-  if (table === undefined || table.columns.length === 0) {
+  if (table === undefined || (table.columns.length === 0 && table.columnsUnread !== true)) {
     const holders = snapshot.objects
       .filter((entry) => entry.columns.some((column) => column.name.toLowerCase() === missing.toLowerCase()))
       .slice(0, 6)
       .map((entry) => nameForPrompt(entry.name));
     return holders.length === 0
       ? undefined
-      : `${missing} is in ${holders.join(", ")} — "${qualifier}" is not one of them.`;
+      : { text: `${missing} is in ${holders.join(", ")} — "${qualifier}" is not one of them.`, answered: true };
   }
-  // Bounded: a wide table's whole column list would bury the sentence that carries it.
-  const named = table.columns.slice(0, 12).map((column) => nameForPrompt(column.name));
   /*
     And WHERE the column it wanted actually lives, when the inventory has it elsewhere.
     Measured: one model asked for `department.emp_no` twice in one run, having been told after
@@ -2207,8 +2216,21 @@ function columnsThatExist(message: string, snapshot: AgentInventory | null): str
     )
     .slice(0, 6)
     .map((entry) => nameForPrompt(entry.name));
+  // Nobody knows whether the table has the column, so neither it nor a join is ruled in or out.
+  if (table.columnsUnread === true) {
+    const found = elsewhere.length === 0 ? "" : ` ${missing} is in ${elsewhere.join(", ")}.`;
+    return {
+      text: `The columns of ${nameForPrompt(table.name)} were not read. A query for one row of it shows them.${found}`,
+      answered: elsewhere.length > 0,
+    };
+  }
+  // Bounded: a wide table's whole column list would bury the sentence that carries it.
+  const named = table.columns.slice(0, 12).map((column) => nameForPrompt(column.name));
   const found = elsewhere.length === 0 ? "" : ` ${missing} is in ${elsewhere.join(", ")} — join through one of those.`;
-  return `${quoteIdentifierForPrompt(table.name)} has no ${missing}. Its columns are ${named.join(", ")}.${found}`;
+  return {
+    text: `${quoteIdentifierForPrompt(table.name)} has no ${missing}. Its columns are ${named.join(", ")}.${found}`,
+    answered: true,
+  };
 }
 
 /**
@@ -2503,7 +2525,7 @@ export async function runAuditedAgentCall(
         ? studioRefused
           ? READ_ALLOWANCE_ADVICE
           : REFUSED_BEFORE_SEND_ADVICE
-        : (columns ??
+        : (columns?.text ??
           otherStatementAdvice(
             record.kind,
             message,
@@ -2511,7 +2533,7 @@ export async function runAuditedAgentCall(
             call.fingerprintSource,
             call.fingerprintLanguage ?? CURATED_CALL_LANGUAGE,
           ));
-    const answered = columns !== undefined;
+    const answered = columns?.answered === true;
     context.repairs.recordFailure(
       fingerprint,
       forServer ? "grounding-error" : answered ? "database-error-answered" : "database-error",
@@ -4301,8 +4323,14 @@ export function planTableProfile(
       resolved unqualified? — and, when it would, says so and gives the name to use.
     */
     const unqualified =
-      profilableNames !== null && inventoriedTable(profilableNames, undefined, parsed.value.table) !== null;
-    if (unqualified) return unavailable("TABLE_QUALIFIER_UNKNOWN");
+      profilableNames === null ? null : inventoriedTable(profilableNames, undefined, parsed.value.table);
+    if (snapshot !== null && unqualified !== null) {
+      // An inventory that lacks names may lack the table that was asked for, and the call without the schema would
+      // profile another one of its name.
+      return holdsEveryName(snapshot)
+        ? unavailable("TABLE_QUALIFIER_UNKNOWN")
+        : unavailable("TABLE_NOT_INVENTORIED", `it lists ${nameForPrompt(unqualified.entry.name)}`);
+    }
     // The third question, and it is asked over the WHOLE inventory: a name that resolves
     // there and not among the profilable ones is an object this run has been shown and may
     // not profile, which is a different thing to tell a model than "no such table". The
@@ -4325,6 +4353,7 @@ export function planTableProfile(
 
   const depth = parsed.value.depth ?? "basic";
   const from = parsed.value.fromColumn ?? 0;
+  if (target.entry.columnsUnread === true) return unavailable("TABLE_COLUMNS_UNREAD");
   if (from >= target.entry.columns.length) return unavailable("NO_COLUMNS_AT_OFFSET");
   // Bounded because the composed statement grows with the column count. A wider
   // table is profiled in more than one call, and `fromColumn` is how the model asks

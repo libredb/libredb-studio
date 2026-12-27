@@ -6,7 +6,8 @@ import {
   schemaBlock as schemaParts,
   type SchemaBlockOptions,
 } from "@/lib/agent/context/schema-block";
-import { shortType } from "@/lib/agent/context/table-line";
+import { shortType, tableLines } from "@/lib/agent/context/table-line";
+import { tableNames } from "@/lib/agent/context/tables";
 import type { AgentContextSnapshot, AgentInventoryObject } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import { platformTimeoutMs } from "../../../../helpers/platform-timeout";
@@ -412,6 +413,25 @@ describe("objects of several kinds", () => {
       "loose: no columns derivable from the stored definition",
     ]);
     expect(after).toBe("1 table, 1 view, 1 function and 1 object of no stated kind. All of them are described above.");
+  });
+
+  test("one whose columns were not read says so and nothing of indexes, however little room there is", () => {
+    const unread = (name: string, extra: Partial<AgentInventoryObject> = {}): AgentInventoryObject => ({
+      name: `public.${name}`,
+      kind: "table",
+      columns: [],
+      indexes: [],
+      columnsUnread: true,
+      ...extra,
+    });
+    const schema = snapshotOf([unread("invoices"), unread("ledgers", { partlyReadable: true })]);
+    const { inside } = partsOf(schemaBlock(schema, QUESTION, options(32_768)).text);
+    expect(inside.slice(2)).toEqual(["invoices: columns not read", "ledgers (partly readable): columns not read"]);
+
+    const lines = tableLines(schema, tableNames(schema));
+    const form = { types: true, indexes: true };
+    expect(lines.whole(schema.objects[0], form)).toBe("invoices: columns not read");
+    expect(lines.shortened(schema.objects[0], form, new Set(), 1)).toBe("invoices: columns not read");
   });
 
   test("the names stand under their kind", () => {

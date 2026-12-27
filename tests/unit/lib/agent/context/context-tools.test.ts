@@ -164,6 +164,14 @@ describe("search_schema", () => {
     }
   });
 
+  test("a search without a match says of how many tables no column could match", () => {
+    const [customers, orders] = smallSchema("customers; id int", "orders").objects;
+    const held = snapshotOf([customers, { ...orders, columnsUnread: true }]);
+    expect(search(["在庫"], undefined, undefined, held)[0]).toBe(
+      "No table name and no column name matches these words. This database holds 2 tables. The columns of 1 of them were not read, so a word of those finds nothing.",
+    );
+  });
+
   test("names of which not one fits are counted", () => {
     const names = Array.from({ length: 12 }, (_, at) => `${"long_".repeat(400)}${at}; id int`);
     expect(search(["long"], undefined, 819, smallSchema(...names))[0]).toStartWith("12 tables matched, 0 shown");
@@ -197,6 +205,27 @@ describe("describe_tables", () => {
       "customers(id int8 pk); indexes: unavailable",
       "notes(id int); no indexes",
     ]);
+  });
+
+  test("tables whose columns were not read are marked, and one sentence after the lines says how to see them", () => {
+    const unread = { columns: [], indexes: [], foreignKeys: [], columnsUnread: true } as const;
+    const held = snapshotOf([
+      shop.objects[2],
+      { ...shop.objects[1], ...unread },
+      ...["a.ledgers", "b.ledgers"].map((name) => ({ name, kind: "table", ...unread })),
+    ]);
+    const NOTE = "The columns of a table marked so were not read. A query for one row of it shows them.";
+    expect(describeAll(["customers", "notes"], undefined, held)).toEqual([
+      "public.customers: columns not read",
+      "public.notes(id int); no indexes",
+      NOTE,
+    ]);
+    expect(describeAll(["ledgers"], undefined, held).at(-1)).toBe(NOTE);
+    expect(describeAll(["notes"], undefined, held)).toEqual(["public.notes(id int); no indexes"]);
+    // It keeps its place in an answer that is full, before the names that are left out.
+    const wideAndUnread = snapshotOf([held.objects[1], wide(1_000)]);
+    const full = describeAll(["customers", "readings"], undefined, wideAndUnread);
+    expect(full).toContain(NOTE);
   });
 
   test("an unknown name gets the three nearest names", () => {

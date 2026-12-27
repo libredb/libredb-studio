@@ -3420,6 +3420,17 @@ describe("packOperationsInventory", () => {
     expect(packed).toContain('"public.events": no indexes');
   });
 
+  test("a table that stands by name only never reads as one without indexes, and the mark is no part of the identity", () => {
+    const table = { name: "public.events", columns: [], indexes: [], foreignKeys: [] };
+    const held = { connectionId: "conn-1", capturedAtMs: 1_000, objects: [{ ...table, columnsUnread: true as const }] };
+    const fingerprint = fingerprintInventory(held);
+
+    expect(packOperationsInventory({ ...held, fingerprint }, RELAYED_BY)).toContain(
+      '"public.events": columns and indexes not read',
+    );
+    expect(fingerprint).toBe(fingerprintInventory({ objects: [table] }));
+  });
+
   test("a table whose indexes are unavailable states the refusal sentence", () => {
     const packed = packOperationsInventory(
       {

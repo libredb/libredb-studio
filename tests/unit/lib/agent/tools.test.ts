@@ -5569,6 +5569,20 @@ describe("profileTableTool — the model names a table, the server decides the r
     expect(outcome.plan.target.entry.name).toBe("shop.sales.orders");
   });
 
+  test("where the inventory lacks names, the qualifier may be one of them, so the call is not told to drop it", () => {
+    const level = { label: "Schema", labelPlural: "Schemas" };
+    const profileIn = (leftOut: AgentContextSnapshot["leftOut"]) =>
+      planTableProfile(harness().context, { ...twoLevelRun, leftOut }, { schema: "audit", table: "orders" });
+
+    const kinds = [{ label: "Table", labelPlural: "Tables", count: 9, held: 0 }];
+    expect(profileIn({ level, containers: [{ container: "shop.audit", kinds }] })).toMatchObject({
+      kind: "unavailable",
+      reasonCode: "TABLE_NOT_INVENTORIED",
+      detail: "it lists shop.sales.orders",
+    });
+    expect(profileIn({ level, containers: [], columnsOf: 1 })).toMatchObject({ reasonCode: "TABLE_QUALIFIER_UNKNOWN" });
+  });
+
   test("the whole address resolves too, so the spelling the model was SHOWN still works", () => {
     const outcome = planTableProfile(harness().context, twoLevelRun, { schema: "shop.sales", table: "orders" });
 
@@ -5760,6 +5774,20 @@ describe("profileTableTool — the model names a table, the server decides the r
 
     if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
     expect(outcome.reasonCode).toBe("NO_COLUMNS_AT_OFFSET");
+  });
+
+  test("a table whose columns were not read is refused for that, whatever the offset", () => {
+    const [orders] = snapshot.objects;
+    const held = { ...snapshot, objects: [{ ...orders, columns: [], columnsUnread: true as const }] };
+    for (const input of [{ table: "orders" }, { table: "orders", fromColumn: 99 }]) {
+      const outcome = planTableProfile(harness().context, held, input);
+
+      if (outcome.kind !== "unavailable") throw new Error("expected unavailable");
+      expect(outcome.reasonCode).toBe("TABLE_COLUMNS_UNREAD");
+      expect(outcome.modelText).toContain(
+        "The columns of that table were not read, so there is nothing to compose a profile from. A query for one row of it shows them.",
+      );
+    }
   });
 
   test("a batch reports what it did NOT cover, so nothing silently claims the whole table", () => {
@@ -7956,6 +7984,27 @@ describe("a name Studio's own sentence takes from the inventory", () => {
     expect(text).toContain(`Its columns are id, ${shown("note")}, "unit price".`);
     expect(text).toContain(`amount is in ${shown("ledger")}`);
     expectNoLineInStudiosVoice(text);
+  });
+
+  test("a table whose columns were not read is not said to lack one, and that costs an attempt unless it is found elsewhere", async () => {
+    const unread = { ...table("public.orders", []), columnsUnread: true };
+    const told = "The columns of public.orders were not read. A query for one row of it shows them.";
+    for (const [objects, answered] of [
+      [[unread], false],
+      [[unread, table("public.items", ["amount"])], true],
+    ] as const) {
+      const h = harness({}, async () => {
+        throw new QueryError("no such column: orders.amount", "postgres");
+      });
+      // oxlint-disable-next-line no-await-in-loop -- two calls of one tool.
+      const outcome = await runReadQueryTool(h.context, { sql: "SELECT orders.amount FROM orders" }, runOver(objects));
+
+      expect(outcome.modelText).toContain(told);
+      expect(outcome.modelText.includes(`${told} amount is in public.items.`)).toBe(answered);
+      expect(outcome.modelText).not.toContain("has no amount");
+      expect(outcome.modelText).not.toContain("is not one of them");
+      expect(outcome.kind === "refused" && outcome.refusal).toMatchObject({ answered });
+    }
   });
 
   test("ordinary names read exactly as before", async () => {

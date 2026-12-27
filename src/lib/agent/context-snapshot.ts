@@ -378,7 +378,8 @@ function finalize(tables: ReadonlyMap<string, CapturedTable>): AgentInventoryObj
  *
  * Nor is an object's `partlyReadable`, for truncation's reason: it says what this
  * connection's grants let it read (#1089 4.7), a property of the READING and not of the
- * object.
+ * object. Nor its `columnsUnread`, for the same reason: it says that the reading has no
+ * description of it.
  */
 export function fingerprintInventory(inventory: AgentInventory): string {
   // Hashed table by table: the text of a whole schema is tens of megabytes. The bytes are those of one array of them.
@@ -1615,6 +1616,7 @@ export function packOperationsInventory(
  */
 function renderOperationsTable(table: AgentInventoryObject, inventory: AgentInventory): string {
   const name = `${quoteIdentifierForPrompt(displayName(table))}${kindLabel(table, inventory)}${readMark(table)}`;
+  if (table.columnsUnread === true) return `${name}: columns and indexes not read`;
   if (isIndexesUnavailable(table.indexes)) {
     return `${name}: indexes unavailable (${table.indexes.unavailable})`;
   }
