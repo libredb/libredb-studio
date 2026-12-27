@@ -240,6 +240,74 @@ describe("the connection dialog's List button", () => {
     expect(names()).toEqual(["crm"]);
   });
 
+  test("Arrow Down on the closed button reads the names, as a menu button opens its menu", async () => {
+    openTyped();
+    listButton().focus();
+    fireEvent.keyDown(listButton(), { key: "ArrowDown" });
+    expect(requests).toHaveLength(1);
+    await answer({ containers: ["crm"] });
+    expect(names()).toEqual(["crm"]);
+  });
+
+  test("a held key asks a server that refuses the login once, and the next press asks again", async () => {
+    for (const key of ["Enter", " ", "ArrowDown"]) {
+      openTyped();
+      const before = requests.length;
+      listButton().focus();
+      fireEvent.keyDown(listButton(), { key });
+      for (let repeats = 0; repeats < 3; repeats++) {
+        await answer({ error: "Authentication failed." }, 503);
+        // Prevented, or the browser would make a click of it.
+        expect([key, fireEvent.keyDown(listButton(), { key, repeat: true })]).toEqual([key, false]);
+      }
+      expect([key, requests.length - before]).toEqual([key, 1]);
+      fireEvent.keyDown(listButton(), { key });
+      expect([key, requests.length - before]).toEqual([key, 2]);
+      cleanup();
+    }
+  });
+
+  test("a held Tab leaves the button", () => {
+    openTyped();
+    listButton().focus();
+    expect(fireEvent.keyDown(listButton(), { key: "Tab", repeat: true })).toBe(true);
+  });
+
+  test("a key still held when the names open picks none of them", async () => {
+    for (const key of ["Enter", " "]) {
+      openTyped();
+      listButton().focus();
+      fireEvent.keyDown(listButton(), { key });
+      await answer({ containers: ["crm", "shop"] });
+      const first = screen.getByRole("menuitem", { name: "crm" });
+      first.focus();
+      fireEvent.keyDown(first, { key, repeat: true });
+      expect([key, names(), box("database").value]).toEqual([key, ["crm", "shop"], ""]);
+      fireEvent.keyDown(first, { key });
+      await settled();
+      expect([key, names(), box("database").value]).toEqual([key, [], "crm"]);
+      cleanup();
+    }
+  });
+
+  test("the line says that the names are being read, for a screen reader alone, and then what became of it", async () => {
+    openTyped();
+    const region = document.getElementById("database-list")!;
+    expect(region.textContent).toBe("");
+    press();
+    expect([region.textContent, region.classList.contains("sr-only")]).toEqual(["Reading...", true]);
+    // The box is not described by a word that is about to go.
+    expect(box("database").getAttribute("aria-describedby")).toBe("database-hint");
+    await answer({ error: "Authentication failed." }, 503);
+    // The same element throughout, or a screen reader would not announce the change.
+    expect(document.getElementById("database-list")).toBe(region);
+    expect([region.textContent, region.classList.contains("sr-only")]).toEqual(["Authentication failed.", false]);
+    press();
+    expect(region.textContent).toBe("Reading...");
+    await answer({ containers: ["crm"] });
+    expect([names(), region.textContent]).toEqual([["crm"], ""]);
+  });
+
   test("a press straight from a typed address reads the server it names, once the box has settled it", async () => {
     openTyped();
     box("host").focus();
@@ -266,6 +334,45 @@ describe("the connection dialog's List button", () => {
     await settled();
     expect(names()).toEqual(["crm", "shop"]);
     expect(requests).toHaveLength(1);
+  });
+
+  test("names that arrive while another control has the focus wait for the next press, which reads nothing", async () => {
+    const controls: Record<string, () => HTMLElement> = {
+      "Test Connection": () => screen.getByRole("button", { name: "Test Connection" }),
+      "the engine's Change": () => screen.getByRole("button", { name: "Change engine" }),
+      "a checkbox": () => screen.getAllByRole("checkbox")[0],
+    };
+    for (const [what, control] of Object.entries(controls)) {
+      openTyped();
+      const before = requests.length;
+      press();
+      control().focus();
+      await answer({ containers: ["crm", "shop"] });
+      expect([what, names(), line()]).toEqual([what, [], "2 found. Press List to choose."]);
+      expect(document.activeElement).toBe(control());
+      press();
+      await settled();
+      expect([what, names()]).toEqual([what, ["crm", "shop"]]);
+      expect(requests).toHaveLength(before + 1);
+      cleanup();
+    }
+  });
+
+  test("names open at once while the focus is on no control", async () => {
+    const places: Record<string, () => HTMLElement> = {
+      "the page's body": () => document.body,
+      "the dialog itself": () => document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!,
+    };
+    for (const [what, place] of Object.entries(places)) {
+      openTyped();
+      press();
+      listButton().blur();
+      if (place() !== document.body) place().focus();
+      expect([what, document.activeElement === place()]).toEqual([what, true]);
+      await answer({ containers: ["crm"] });
+      expect([what, names(), line()]).toEqual([what, ["crm"], null]);
+      cleanup();
+    }
   });
 
   test("names shown once are not kept: the press after the menu closed reads again", async () => {

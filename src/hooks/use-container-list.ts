@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useState } from "react";
 import { appFetch } from "@/lib/config/base-path";
 import { containerListKey } from "@/lib/container-list-key";
 import type { DatabaseConnection } from "@/lib/types";
@@ -14,7 +14,7 @@ export type ListDatabasesAnswer =
 type ListDatabases = (connection: DatabaseConnection) => Promise<ListDatabasesAnswer>;
 
 export interface ContainerList {
-  /** `waiting`: the names were read while someone typed, and the next press opens them. */
+  /** `waiting`: the names arrived while another control had the focus, and the next press opens them. */
   readonly status: "idle" | "reading" | "waiting" | "open" | "empty" | "failed";
   readonly names: readonly string[];
   /** What to say of a failure, whole. */
@@ -32,8 +32,14 @@ interface ListRecord extends Pick<ContainerList, "status" | "names" | "failure">
 
 const IDLE = { status: "idle", names: [], failure: null } as const;
 
-/** Where a menu that opened by itself would take the focus from someone who is typing or choosing. */
-const TYPING_IN = "input, textarea, select";
+/**
+ * Whether the focus is on a control other than `button`, from which a menu that opened by itself would take it. What
+ * holds the button, such as the dialog or the page, is no control.
+ */
+function focusIsElsewhere(button: HTMLButtonElement | null): boolean {
+  const focused = document.activeElement;
+  return focused !== null && !focused.contains(button);
+}
 
 /** Said after an answered failure where a name in the box took part, which may be the cause: the browser cannot tell. */
 const WAY_OUT = "If the name in the box is wrong, empty it and press List again.";
@@ -94,10 +100,14 @@ async function readNames(
   }
 }
 
-/** What the dialog shows for `answer` at the moment it arrives; `named`: a name in the box took part in the reading. */
+/**
+ * What the dialog shows for `answer` at the moment it arrives; `named`: a name in the box took part in the reading;
+ * `button`: List's own.
+ */
 function shownFor(
   answer: ListDatabasesAnswer | null,
   named: boolean,
+  button: HTMLButtonElement | null,
 ): Pick<ContainerList, "status" | "names" | "failure"> {
   if (answer === null) return { status: "failed", names: [], failure: "Network error - could not reach server" };
   if (!answer.success) {
@@ -109,8 +119,7 @@ function shownFor(
     return { status: "failed", names: [], failure: TOO_LONG };
   }
   if (answer.databases.length === 0) return { status: "empty", names: [], failure: null };
-  const typing = document.activeElement?.matches(TYPING_IN) === true;
-  return { status: typing ? "waiting" : "open", names: answer.databases, failure: null };
+  return { status: focusIsElsewhere(button) ? "waiting" : "open", names: answer.databases, failure: null };
 }
 
 /**
@@ -121,6 +130,7 @@ function shownFor(
 export function useContainerList({
   field,
   fieldLeftOut,
+  button,
   connection,
   refusal,
   onListDatabases,
@@ -128,6 +138,8 @@ export function useContainerList({
   readonly field: string;
   /** Whether the server reads the names without what `field` holds. */
   readonly fieldLeftOut: boolean;
+  /** The button that calls `press`, on which the names may open while it has the focus. */
+  readonly button: RefObject<HTMLButtonElement | null>;
   /** The connection as typed, as Test Connection would send it. */
   readonly connection: () => DatabaseConnection;
   /** Why the connection would not be sent, or undefined where it would. */
@@ -161,7 +173,7 @@ export function useContainerList({
     }
     setHeld({ ...next, status: "reading", names: [], failure: null });
     void readNames(typed, next.request.signal, onListDatabases).then((answer) => {
-      if (!next.request.signal.aborted) setHeld({ ...next, ...shownFor(answer, named) });
+      if (!next.request.signal.aborted) setHeld({ ...next, ...shownFor(answer, named, button.current) });
     });
   };
 

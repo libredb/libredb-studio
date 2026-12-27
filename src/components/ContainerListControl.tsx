@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactElement, useRef } from "react";
+import { type KeyboardEvent, type ReactElement, useRef } from "react";
 import { ConnectionFieldControl, type ConnectionFieldControlProps } from "@/components/ConnectionFieldControl";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,8 +14,24 @@ import { connectionFieldLabel } from "@/lib/db-ui-config";
 import type { DrawnField } from "@/lib/db/connection-field-layout";
 import { cn } from "@/lib/utils";
 
-/** The sentence under the box, empty while there is nothing to say. */
+/** The keys that press a name in the menu, and with Arrow Down the ones that press List. */
+const NAME_KEYS = ["Enter", " "];
+const LIST_KEYS = [...NAME_KEYS, "ArrowDown"];
+
+/**
+ * Stops the repeats of a held key of `keys`, so that it presses once: each press of List can send the login again, and
+ * a server may lock an account after a few it refused. The menu's own handlers skip an event that is prevented.
+ */
+function pressOnce(e: KeyboardEvent, keys: readonly string[]): void {
+  if (e.repeat && keys.includes(e.key)) e.preventDefault();
+}
+
+/** What the button shows while the names are read, and the line says to a screen reader, which the button's name hides. */
+const READING = "Reading...";
+
+/** The line under the box, empty while there is nothing to say. */
 function lineOf({ status, names, failure }: ContainerList): string {
+  if (status === "reading") return READING;
   if (status === "waiting") return `${names.length} found. Press List to choose.`;
   if (status === "empty") return "The server listed no name this account can see.";
   return failure ?? "";
@@ -30,12 +46,13 @@ export function ContainerListControl<Field extends DrawnField>({
   onPick,
   ...control
 }: Omit<ConnectionFieldControlProps<Field>, "beside" | "below" | "describedBy"> & {
-  readonly list: Omit<Parameters<typeof useContainerList>[0], "field" | "fieldLeftOut">;
+  readonly list: Omit<Parameters<typeof useContainerList>[0], "field" | "fieldLeftOut" | "button">;
   /** Called after a name chosen in the menu filled the box, which no change event says. */
   readonly onPick: () => void;
 }): ReactElement {
   const { config, field, descriptor, onChange } = control;
-  const list = useContainerList({ ...source, field, fieldLeftOut: config.containerFieldLeftOut === true });
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useContainerList({ ...source, field, fieldLeftOut: config.containerFieldLeftOut === true, button });
   /** Set by the pointer that closed the menu, until List is next pressed: a tap on List that did ends in its click. */
   const closingPress = useRef(false);
   const reading = list.status === "reading";
@@ -49,11 +66,13 @@ export function ContainerListControl<Field extends DrawnField>({
         if (list.status === "failed") list.close();
         onChange(changed, value);
       }}
-      describedBy={line === "" ? undefined : lineId}
+      // Not while the names are read: a box is not described by a word that is about to go.
+      describedBy={line === "" || reading ? undefined : lineId}
       beside={
         <DropdownMenu open={list.status === "open"} onOpenChange={(open) => (open ? list.press() : list.close())}>
           <DropdownMenuTrigger asChild>
             <Button
+              ref={button}
               type="button"
               variant="outline"
               aria-label={`List names for ${connectionFieldLabel(config, field, descriptor.label)}`}
@@ -65,9 +84,10 @@ export function ContainerListControl<Field extends DrawnField>({
                 e.preventDefault();
                 closingPress.current = false;
               }}
-              // Preventing it also cancels the press's own focus, and a focus left in the box typed in last would read
-              // as someone still typing when the names arrive. Taken before the click, so the box left has settled.
+              // Preventing it also cancels the press's own focus, and a focus left in the box typed in last would keep
+              // the names waiting when they arrive. Taken before the click, so the box left has settled.
               onPointerUp={(e) => e.currentTarget.focus()}
+              onKeyDown={(e) => pressOnce(e, LIST_KEYS)}
               onClick={(e) => {
                 // A click that no pointer made, such as a screen reader's, has a `detail` of 0 and closed nothing.
                 if (!closingPress.current || e.detail === 0) list.press();
@@ -75,7 +95,7 @@ export function ContainerListControl<Field extends DrawnField>({
               }}
               className="h-10 shrink-0 px-4 border-hairline-strong dark:border-hairline-strong text-fg-tertiary hover:text-fg-bright hover:bg-fill dark:hover:bg-fill text-xs font-medium"
             >
-              {reading ? "Reading..." : "List"}
+              {reading ? READING : "List"}
             </Button>
           </DropdownMenuTrigger>
           {/* No wider than the field's row, in the dialog and in the drawer of a narrow screen. */}
@@ -91,6 +111,8 @@ export function ContainerListControl<Field extends DrawnField>({
               <DropdownMenuItem
                 key={name}
                 title={name}
+                // The key that pressed List can still be held when the names open under it.
+                onKeyDown={(e) => pressOnce(e, NAME_KEYS)}
                 onSelect={() => {
                   onChange(field, name);
                   onPick();
@@ -108,7 +130,7 @@ export function ContainerListControl<Field extends DrawnField>({
         <output
           id={lineId}
           className={cn(
-            "block text-xs break-words not-empty:mt-2",
+            reading ? "sr-only" : "block text-xs break-words not-empty:mt-2",
             list.status === "failed" ? "text-danger" : "text-fg-muted",
           )}
         >
