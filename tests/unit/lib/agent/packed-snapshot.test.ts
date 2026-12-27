@@ -96,5 +96,8 @@ describe("a packed snapshot", () => {
       const read = unpackSnapshot({ ...packed, objects: { count: 50, deflated: damaged } });
       expect(await read.then(() => "read").catch(() => "refused")).toBe("refused");
     }
+    await expect(unpackSnapshot({ ...packed, objects: { count: 51, deflated } })).rejects.toThrow(
+      "the packed schema holds 50 whole objects and names 51",
+    );
   });
 });

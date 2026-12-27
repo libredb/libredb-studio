@@ -4613,7 +4613,7 @@ export async function inspectOperationsTool(context: AgentToolContext, input: un
  */
 export async function inspectPlanTool(
   context: AgentToolContext,
-  input: { readonly sql: string },
+  input: unknown,
   snapshot: AgentContextSnapshot | null = null,
 ): Promise<AgentToolOutcome> {
   const parsed = parseToolInput(REFERENCE_STATEMENT_DEFINITIONS.inspect_plan.inputSchema, input);

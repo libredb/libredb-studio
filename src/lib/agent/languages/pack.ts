@@ -336,9 +336,9 @@ export interface ProfileArmPlan {
 }
 
 /**
- * A profile arm: the selector its planning step parses, the planning step that resolves a name against the run's
- * inventory and composes and reaches nothing, and the read of what it planned. `run` is only ever handed the plan its own `plan` produced, which is what
- * lets each language's plan carry what that language's read needs.
+ * A profile arm: the selector its planning step parses, the planning step that resolves a name in the run's inventory
+ * and composes and reaches nothing, and the read of what it planned. `run` is only ever handed the plan its own `plan`
+ * produced, which is what lets each language's plan carry what that language's read needs.
  */
 export interface ProfileArm<Plan extends ProfileArmPlan = ProfileArmPlan> {
   readonly inputSchema: z.ZodType<unknown>;

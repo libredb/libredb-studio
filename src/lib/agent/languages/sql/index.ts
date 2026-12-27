@@ -2,9 +2,8 @@
  * SQL as one pack (#1821): its client and server facets and the arms the run loop executes. Execution tier, above
  * `tools.ts`, whose plan and profile tools the arms run.
  */
-import { type AgentToolContext, inspectPlanTool, planTableProfile, profileTableTool } from "../../tools";
+import { inspectPlanTool, planTableProfile, profileTableTool } from "../../tools";
 import { profileSelectorSchema } from "../../tool-contracts";
-import type { AgentContextSnapshot } from "../../types";
 import type { AgentModuleLanguagePack } from "../pack";
 import { SQL_CLIENT_PACK } from "./client";
 import { planStatementSchema } from "./definitions";
@@ -18,8 +17,7 @@ export const SQL_PACK = Object.freeze({
     arms: Object.freeze({
       inspect_plan: Object.freeze({
         inputSchema: planStatementSchema,
-        run: (context: AgentToolContext, input: unknown, snapshot?: AgentContextSnapshot | null) =>
-          inspectPlanTool(context, input as { sql: string }, snapshot),
+        run: inspectPlanTool,
       }),
       profile_table: Object.freeze({
         inputSchema: profileSelectorSchema,
