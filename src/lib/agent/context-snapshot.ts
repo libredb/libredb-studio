@@ -1450,9 +1450,9 @@ function unreadPartNote(inventory: AgentInventory, part: AgentUnreadPart): strin
       return `${said} were not read: listing them failed with ${reason}.`;
     case "describeMany":
       if (part.described !== undefined) {
-        return `The columns and indexes of ${formatCount(part.described)} of ${subject} were read, and those of the others were not: describing them failed with ${reason}. The others are listed below by name only.`;
+        return `The columns and indexes of ${formatCount(part.described)} of ${subject} were read, and those of the others were not: describing them failed with ${reason}. This inventory holds the others by name only.`;
       }
-      return `The columns and indexes of ${subject} were not read: describing them failed with ${reason}. They are listed below by name only.`;
+      return `The columns and indexes of ${subject} were not read: describing them failed with ${reason}. This inventory holds them by name only.`;
   }
 }
 
@@ -1505,7 +1505,7 @@ export function schemaNotes(
   const { noun, sampledFields, relations } = options;
   const { leftOut } = inventory;
   // The block takes the first of the forms it has room for, because losing this note whole would cost the numbers too.
-  const first = leftOut === undefined ? [] : [LEFT_OUT_NAMED.map((named) => leftOutNote(leftOut, named))];
+  const first = leftOut === undefined ? [] : [LEFT_OUT_NAMED.map((named) => leftOutNote(leftOut, named, noun))];
   const notes = inventoryNotes(inventory, inventory.objects);
   if (inventory.objects.length === 0) return [...first, ...notes, emptyInventorySentence(inventory, noun)];
   // A composed reading takes the primary keys from the indexes, so without them no key is marked in any line.
@@ -1568,7 +1568,7 @@ export function packOperationsInventory(
 
   // Without the time of the reading, for the reason `schemaBlock` gives.
   const header = `Schema inventory for this run — fingerprint ${snapshot.fingerprint}, ${snapshot.objects.length} ${noun.singular}(s). Names and the indexes on each; no columns and no relations are included.`;
-  const first = snapshot.leftOut === undefined ? [] : [leftOutNote(snapshot.leftOut, LEFT_OUT_NAMED[1])];
+  const first = snapshot.leftOut === undefined ? [] : [leftOutNote(snapshot.leftOut, LEFT_OUT_NAMED[1], noun)];
   if (snapshot.objects.length === 0) {
     // The same reason as the task packing: an empty inventory that TRUNCATED says so.
     return `${lead}${fenceUntrustedContent([header, ...first, ...inventoryNotes(snapshot, []), emptyInventorySentence(snapshot, noun)].join("\n"), source)}`;

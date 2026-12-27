@@ -2225,9 +2225,9 @@ describe("a walk whose time ends keeps what it read", () => {
     Other: { dbo: { table: { count: 1 } } },
   } as const;
   const never = new Promise<never>(() => {});
-  /** The capture of `DATABASES` where the read `hangs` names never answers. */
-  const hanging = (hangs: string) =>
-    walked(server(DATABASES, ["Sales", "erp"]), (harness) => {
+  /** The capture of `databases` where the read `hangs` names never answers. */
+  const hanging = (hangs: string, databases: Parameters<typeof server>[0] = DATABASES) =>
+    walked(server(databases, ["Sales", "erp"]), (harness) => {
       const [action, path, kind, limit] = hangs.split(" ");
       const { listContainers, countObjects, listObjects, describeObjects } = harness;
       const listing = listContainers.getMockImplementation()!;
@@ -2248,8 +2248,8 @@ describe("a walk whose time ends keeps what it read", () => {
       );
       return shortGrant(harness);
     });
-  const kept = async (hangs: string) => {
-    const { capture, reads, harness } = await hanging(hangs);
+  const kept = async (hangs: string, databases?: Parameters<typeof server>[0]) => {
+    const { capture, reads, harness } = await hanging(hangs, databases);
     if (capture.kind !== "captured") throw new Error(`expected a capture, got ${JSON.stringify(capture)}`);
     // Nothing is sent after the read that did not answer, and the run counts that one until it settles.
     expect(reads.at(-1)).toBe(hangs);
@@ -2324,6 +2324,15 @@ describe("a walk whose time ends keeps what it read", () => {
 
     expect(nameOnly(snapshot)).toEqual({ "Sales.erp table": 2 });
     expect(snapshot.leftOut).toMatchObject({ containers: [], columnsOf: 2 });
+  });
+
+  test("in the description of what has no columns: nothing is missing, so nothing was left out", async () => {
+    const snapshot = await kept("describeMany Sales.erp procedure 3", {
+      Sales: { erp: { table: { count: 2 }, procedure: { count: 3 } } },
+    });
+
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 2, "Sales.erp procedure": 3 });
+    expect(snapshot.leftOut).toBeUndefined();
   });
 
   test.each(["containers Sales", "count Sales.erp", "list Sales.erp table"])(

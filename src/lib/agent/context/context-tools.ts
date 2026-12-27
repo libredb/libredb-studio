@@ -8,7 +8,7 @@ import type { AgentColumnValues } from "@libredb/provider-sdk/agent";
 import { fenceUntrustedContent, oneLineForPrompt } from "@/lib/ai/untrusted-content";
 import { addressSegments } from "../inventory-address";
 import type { AgentInventoryNoun } from "../inventory-noun";
-import { inventoryGaps } from "../inventory-objects";
+import { holdsEveryName } from "../inventory-objects";
 import type { AgentContextSnapshot, AgentInventoryObject } from "../types";
 import { tokenWeight, weightWithin } from "./estimate";
 import { questionWords, rankTables, splitWords } from "./rank";
@@ -81,22 +81,6 @@ function pairsOf(text: string): ReadonlySet<string> {
 }
 
 /**
- * Whether the reading left something out that would be an object of this inventory. Then no absence here is one in the
- * database, and no count here is the database's. Unread keys or indexes leave no object out.
- */
-function isComplete(snapshot: AgentContextSnapshot): boolean {
-  const { unreadCatalogParts: _parts, ...objects } = snapshot;
-  const { named, notNamed } = inventoryGaps(objects);
-  return (
-    snapshot.truncated === undefined &&
-    snapshot.leftOut === undefined &&
-    snapshot.unreadContainers === undefined &&
-    named.length === 0 &&
-    notNamed === 0
-  );
-}
-
-/**
  * Finds the tables whose names share the most pairs of letters with a name, the nearest first. None where none shares
  * one. The names of the inventory are taken apart once, because one call can ask for many unknown names.
  */
@@ -160,7 +144,7 @@ function nothingFound(
     .slice(0, LARGEST_FAMILIES);
   const held = countOf(snapshot, snapshot.objects, noun);
   const start = `No ${noun.singular} name and no column name matches these words. ${
-    isComplete(snapshot)
+    holdsEveryName(snapshot)
       ? `This database holds ${held}.`
       : `This inventory holds ${held}. It is not complete, so a ${noun.singular} that is not in it may still exist.`
   }`;
@@ -244,7 +228,7 @@ export function describeTables(
   const names = tableNames(snapshot);
   const lines = tableLines(snapshot, names, options.values);
   const nearest = nearestTables(snapshot);
-  const complete = isComplete(snapshot);
+  const complete = holdsEveryName(snapshot);
   const answer = answerOf("describe_tables", snapshot, options);
   const form = { types: true, indexes: true };
   const costOf = (line: string): number => tokenWeight(line) + LINE_END_WEIGHT;

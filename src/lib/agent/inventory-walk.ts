@@ -373,7 +373,7 @@ class InventoryReading {
     const columnsOf = this.reached
       .flatMap(({ folders }) => folders)
       .reduce((sum, folder) => sum + folder.columnsLeft, 0);
-    if (partly.length === 0 && pending.length === 0 && columnsOf === 0 && ended === undefined) return undefined;
+    if (partly.length === 0 && pending.length === 0 && columnsOf === 0) return undefined;
     const levels = this.capabilities.containerLevels ?? [];
     const level = levels[containerDepth(this.capabilities) - 1];
     // Those that miss relations first, so procedures never take a name from a container without its tables.
@@ -765,11 +765,7 @@ type UnreadPartWhere = Omit<AgentUnreadPartRead, "reason"> & AgentUnreadPartAddr
 function recordFailedRead(unread: UnreadParts, error: unknown, where: UnreadPartWhere): void {
   const failed = unread.part(error);
   unread.first ??= failed;
-  recordUnreadPart(unread, where, failed.reason);
-}
-
-function recordUnreadPart(unread: UnreadParts, where: UnreadPartWhere, reason: string): void {
-  if (unread.named.length < UNREAD_PARTS_NAMED_MAX) unread.named.push({ ...where, reason });
+  if (unread.named.length < UNREAD_PARTS_NAMED_MAX) unread.named.push({ ...where, reason: failed.reason });
   else unread.notNamed += 1;
 }
 

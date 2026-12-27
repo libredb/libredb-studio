@@ -325,7 +325,7 @@ function leftOutSentence(leftOut: AgentInventoryLeftOut): string {
     if (container === undefined) return [];
     return `${kinds.some(({ held }) => held > 0) ? "part of " : ""}${nameTheModelWrote(container)}`;
   });
-  const others = leftOutCounts(leftOut, 3).map((count) =>
+  const others = leftOutCounts(leftOut, 3).whole.map((count) =>
     names.length > 0 && count.label === level?.label
       ? `${figure(count.count)} more`
       : levelCount(count, names.length > 0),

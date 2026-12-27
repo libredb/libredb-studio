@@ -1702,7 +1702,7 @@ describe("planning mode runs no statement of the user's", () => {
         /** One more than there is room for beside the two tables, and no more than a whole inventory holds. */
         const LEFT_OUT = { alsoCounts: { function: 9_999 } };
         const LEFT_OUT_PREFACE =
-          "This inventory does not hold the whole database: its first note names what is missing. You were not given that part, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part it needs.";
+          "This inventory does not hold the whole database: its first note says what is missing. You were not given that part, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part it needs.";
         const LEFT_OUT_NOTE =
           "This inventory does not hold the whole database. Not in it: the 9,999 Function Libraries.";
 

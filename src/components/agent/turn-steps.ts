@@ -88,7 +88,7 @@ function leftOutSteps(leftOut: AgentInventoryLeftOut): readonly AgentTurnStep[] 
       ...(none.length === 0 ? [] : [{ kind: "schema-left-out", container, kinds: none } as const]),
     ];
   });
-  const counts = leftOutCounts(leftOut, LEFT_OUT_LINES);
+  const counts = leftOutCounts(leftOut, LEFT_OUT_LINES).whole;
   return counts.length === 0
     ? lines
     : [...lines, { kind: "schema-left-out-more", counts, named: lines.length > 0 } as const];

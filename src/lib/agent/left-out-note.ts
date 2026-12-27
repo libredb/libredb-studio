@@ -4,13 +4,18 @@
  * The names are the database's own, so they are quoted and the note stands inside the fence with the inventory.
  */
 import { waitedSeconds } from "@/lib/db/errors";
-import type { AgentInventoryLeftOut, AgentLeftOutKind } from "./types";
+import type { AgentInventoryNoun } from "./inventory-noun";
+import { isHeldInPart, leavesNamesOut, leftOutCounts } from "./inventory-objects";
+import type { AgentInventoryLeftOut, AgentLeftOutCount, AgentLeftOutKind } from "./types";
 
 const formatCount = (count: number): string => count.toLocaleString("en-US");
 
 /** "5,200 Tables", with a floor called one. */
 const counted = ({ count, label, labelPlural, atLeast }: AgentLeftOutKind & { readonly count: number }): string =>
   `${atLeast === true ? "at least " : ""}${formatCount(count)} ${count === 1 ? label : labelPlural}`;
+
+const more = ({ count, label, labelPlural }: AgentLeftOutCount): string =>
+  `${formatCount(count)} more ${count === 1 ? label : labelPlural}`;
 
 const hasCount = (kind: AgentLeftOutKind): kind is AgentLeftOutKind & { readonly count: number } =>
   kind.count !== undefined;
@@ -20,10 +25,19 @@ const hasCount = (kind: AgentLeftOutKind): kind is AgentLeftOutKind & { readonly
  * the numbers and drops names.
  *
  * A container nothing is held of stands with everything it has. One that was read stands for the kinds it was read
- * without, and a kind that was read in part has a sentence of its own.
+ * without, and a kind that was read in part has a sentence of its own. Where every name is there and columns are not,
+ * the note says that alone.
  */
-export function leftOutNote(leftOut: AgentInventoryLeftOut, named: number): string {
-  const { endedAfterMs, level, containers, notNamed = 0, notReached = [] } = leftOut;
+export function leftOutNote(leftOut: AgentInventoryLeftOut, named: number, noun: AgentInventoryNoun): string {
+  const { endedAfterMs, level, containers, notReached = [], columnsOf = 0 } = leftOut;
+  const ended = endedAfterMs === undefined ? [] : [`Its reading ended after ${waitedSeconds(endedAfterMs)}.`];
+  const columns =
+    columnsOf === 0
+      ? []
+      : [
+          `The columns of ${formatCount(columnsOf)} of its ${noun.plural} were not read, and each of those says so: do not guess them.`,
+        ];
+  if (!leavesNamesOut(leftOut)) return [...ended, ...columns].join(" ");
   const missing: string[] = [];
   const inPart: string[] = [];
   // An engine without containers has one entry and no name in it to drop.
@@ -32,7 +46,7 @@ export function leftOutNote(leftOut: AgentInventoryLeftOut, named: number): stri
     const where =
       level === undefined || container === undefined ? "" : `the ${level.label} ${JSON.stringify(container)}`;
     const of = where === "" ? "" : ` of ${where}`;
-    if (where !== "" && kinds.every(({ held }) => held === 0)) {
+    if (where !== "" && !isHeldInPart({ kinds })) {
       const all = kinds.map((kind) => (hasCount(kind) ? counted(kind) : `${kind.labelPlural} that were not counted`));
       missing.push(`${where} (${all.join(", ")})`);
       continue;
@@ -47,23 +61,21 @@ export function leftOutNote(leftOut: AgentInventoryLeftOut, named: number): stri
       }
     }
   }
-  const ended = endedAfterMs !== undefined;
-  let others = notNamed + containers.length - told.length;
-  const more = (count: number, { label, labelPlural }: { readonly label: string; readonly labelPlural: string }) =>
-    `${formatCount(count)} more ${count === 1 ? label : labelPlural}`;
-  const unreached: string[] = [];
-  for (const at of notReached) {
-    // Where the time did not end, the walk stopped at the names it has room for, and the two are one number.
-    if (!ended && at.label === level?.label) others += at.count;
-    else unreached.push(`${more(at.count, at)}${ended ? ", not reached" : ""}`);
-  }
-  if (others > 0 && level !== undefined) missing.push(more(others, level));
-  missing.push(...unreached);
+  // Where the time did not end, the walk stopped at the names it has room for, and what it did not reach is one number
+  // with the containers that have no name here.
+  const isEnded = endedAfterMs !== undefined;
+  const others = leftOutCounts(isEnded ? { ...leftOut, notReached: [] } : leftOut, told.length);
+  missing.push(...others.whole.map(more));
+  if (isEnded) missing.push(...notReached.map((at) => `${more(at)}, not reached`));
   return [
     "This inventory does not hold the whole database.",
-    ...(ended ? [`Its reading ended after ${waitedSeconds(endedAfterMs)}.`] : []),
+    ...ended,
     ...(missing.length === 0 ? [] : [`Not in it: ${missing.join("; ")}.`]),
     ...inPart,
-    `${missing.length + inPart.length === 0 ? "Do" : "All of these exist, so do"} not read an absence below as an absence in the database.`,
+    ...(others.inPart === undefined
+      ? []
+      : [`${more(others.inPart)} ${others.inPart.count === 1 ? "is" : "are"} in it only in part.`]),
+    ...columns,
+    "Do not read an absence below as an absence in the database.",
   ].join(" ");
 }

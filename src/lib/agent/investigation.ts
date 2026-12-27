@@ -99,7 +99,7 @@ import { closedTurn, earlierResultsRule, filingRule, type ReadForm } from "./con
 import type { RankedQuestion } from "./context/rank";
 import { rememberedSchemaBlock } from "./context/schema-block";
 import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
-import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
+import { inventoryGaps, leavesNamesOut, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { windowRange } from "./context/window/ranges";
 import { agentModelTurnTimeoutMs, isThreadContextEnabled } from "./config";
 import { tuningProvenance } from "./model-tuning";
@@ -2022,11 +2022,11 @@ const unreadCatalogPartsSentence = (parts: readonly AgentUnreadCatalogPart[], no
 };
 
 /**
- * What a Plan run is told, in the server's voice, of an inventory that does not hold the whole database. The names are
- * database content and stand in the inventory's first note, inside the fence.
+ * What a Plan run is told, in the server's voice, of an inventory that does not hold every name of the database. Those it
+ * lacks are database content and stand in the inventory's first note, inside the fence.
  */
 const LEFT_OUT_SENTENCE =
-  "This inventory does not hold the whole database: its first note names what is missing. You were not given that part, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part it needs.";
+  "This inventory does not hold the whole database: its first note says what is missing. You were not given that part, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part it needs.";
 
 /** Which of the four sentences this snapshot has earned, and what it says of a partial reading. */
 const planningSnapshotPreface = (
@@ -2040,7 +2040,11 @@ const planningSnapshotPreface = (
     snapshot.unreadCatalogParts === undefined
       ? partialInventorySentence(snapshot)
       : unreadCatalogPartsSentence(snapshot.unreadCatalogParts, noun);
-  return [preface, snapshot.leftOut === undefined ? undefined : LEFT_OUT_SENTENCE, partial]
+  return [
+    preface,
+    snapshot.leftOut !== undefined && leavesNamesOut(snapshot.leftOut) ? LEFT_OUT_SENTENCE : undefined,
+    partial,
+  ]
     .filter((sentence) => sentence !== undefined)
     .join(" ");
 };

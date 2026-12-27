@@ -4380,7 +4380,7 @@ describe("the reads a walk could not make, as each packing tells them", () => {
     }
     for (const packed of packings(described)) {
       expect(packed).toContain(
-        `The columns and indexes of the Tables of the Database "shop" were not read: describing them failed with "slow". They are listed below by name only. ${CLOSING_ONE}`,
+        `The columns and indexes of the Tables of the Database "shop" were not read: describing them failed with "slow". This inventory holds them by name only. ${CLOSING_ONE}`,
       );
     }
     // A part of an engine with no container level is named by its kind alone.
@@ -4485,7 +4485,7 @@ describe("what a walk left out, as each packing tells it", () => {
   const views = (count: number, held = 0) => ({ label: "View", labelPlural: "Views", count, held });
   const SCHEMAS = { label: "Schema", labelPlural: "Schemas" };
   const DATABASES = { label: "Database", labelPlural: "Databases" };
-  const EXIST = "All of these exist, so do not read an absence below as an absence in the database.";
+  const ABSENCE = "Do not read an absence below as an absence in the database.";
   const snapshot = (
     leftOut: NonNullable<AgentContextSnapshot["leftOut"]>,
     inventory: Partial<AgentContextSnapshot> = {},
@@ -4521,12 +4521,14 @@ describe("what a walk left out, as each packing tells it", () => {
           { container: "Sales.erp", kinds: [tables(6_000, 5_000)] },
         ],
         notNamed: 10,
+        notNamedInPart: 2,
         notReached: [
           { count: 2, ...SCHEMAS },
           { count: 3, ...DATABASES },
         ],
+        columnsOf: 2_200,
       }),
-      `This inventory does not hold the whole database. Not in it: the Schema "Accounting.dbo" (5,200 Tables, 310 Views); the Schema "Accounting.audit" (40 Tables); 12 more Schemas; 3 more Databases. It holds 5,000 of the 6,000 Tables of the Schema "Sales.erp". ${EXIST}`,
+      `This inventory does not hold the whole database. Not in it: the Schema "Accounting.dbo" (5,200 Tables, 310 Views); the Schema "Accounting.audit" (40 Tables); 12 more Schemas; 3 more Databases. It holds 5,000 of the 6,000 Tables of the Schema "Sales.erp". 2 more Schemas are in it only in part. The columns of 2,200 of its tables were not read, and each of those says so: do not guess them. ${ABSENCE}`,
     );
   });
 
@@ -4551,7 +4553,7 @@ describe("what a walk left out, as each packing tells it", () => {
         ],
         notNamed: 1,
       }),
-      `This inventory does not hold the whole database. Not in it: the 310 Views of the Schema "Sales.erp"; the 1 View of the Schema "Sales.crm"; the Schema "Sales.ods" (Tables that were not counted, at least 9 Views); the Procedures of the Schema "Sales.old", which were not counted; 1 more Schema. It holds 500 of at least 700 Tables of the Schema "Sales.crm". ${EXIST}`,
+      `This inventory does not hold the whole database. Not in it: the 310 Views of the Schema "Sales.erp"; the 1 View of the Schema "Sales.crm"; the Schema "Sales.ods" (Tables that were not counted, at least 9 Views); the Procedures of the Schema "Sales.old", which were not counted; 1 more Schema. It holds 500 of at least 700 Tables of the Schema "Sales.crm". ${ABSENCE}`,
     );
   });
 
@@ -4566,12 +4568,16 @@ describe("what a walk left out, as each packing tells it", () => {
           { count: 1, ...DATABASES },
         ],
       }),
-      `This inventory does not hold the whole database. Its reading ended after 10 seconds. Not in it: the Schema "Sales.crm" (700 Tables); 12 more Schemas, not reached; 1 more Database, not reached. ${EXIST}`,
+      `This inventory does not hold the whole database. Its reading ended after 10 seconds. Not in it: the Schema "Sales.crm" (700 Tables); 12 more Schemas, not reached; 1 more Database, not reached. ${ABSENCE}`,
     );
-    // The description of the last folder was all that was left.
+  });
+
+  test("where nothing but columns is missing, no name is said to be", () => {
+    const COLUMNS = "The columns of 1 of its tables were not read, and each of those says so: do not guess them.";
+    expectFirstNote(snapshot({ level: SCHEMAS, containers: [], columnsOf: 1 }), COLUMNS);
     expectFirstNote(
-      snapshot({ endedAfterMs: 10_000, level: SCHEMAS, containers: [] }),
-      "This inventory does not hold the whole database. Its reading ended after 10 seconds. Do not read an absence below as an absence in the database.",
+      snapshot({ endedAfterMs: 10_000, level: SCHEMAS, containers: [], columnsOf: 1 }),
+      `Its reading ended after 10 seconds. ${COLUMNS}`,
     );
   });
 
@@ -4580,7 +4586,7 @@ describe("what a walk left out, as each packing tells it", () => {
       snapshot({
         containers: [{ kinds: [{ label: "Collection", labelPlural: "Collections", count: 12_000, held: 10_000 }] }],
       }),
-      `This inventory does not hold the whole database. It holds 10,000 of the 12,000 Collections. ${EXIST}`,
+      `This inventory does not hold the whole database. It holds 10,000 of the 12,000 Collections. ${ABSENCE}`,
     );
   });
 
@@ -4611,12 +4617,12 @@ describe("what a walk left out, as each packing tells it", () => {
       level: SCHEMAS,
       containers: Array.from({ length: 6 }, (_unused, at) => ({
         container: `${at}`.repeat(3_000),
-        kinds: [tables(9_000)],
+        kinds: [tables(9_000, at === 0 ? 1 : 0)],
       })),
     });
 
     expect(firstNote(schemaMessageOf(held, "which orders", RELAYED_BY, { window: AGENT_TESTED_WINDOW / 4 }))).toBe(
-      `This inventory does not hold the whole database. Not in it: 6 more Schemas. ${EXIST}`,
+      `This inventory does not hold the whole database. Not in it: 5 more Schemas. 1 more Schema is in it only in part. ${ABSENCE}`,
     );
   });
 
