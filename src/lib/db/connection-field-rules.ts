@@ -1,13 +1,13 @@
 /**
  * The one core module that evaluates each engine's connection field rules (`fieldRules` and `fieldShownWhen` of its
- * form entry in ./connection-form): the connection dialog reads it before Test Connection and Save send anything, the
- * test-connection path both post to reads it again, over the engine record's field rules, before it opens a tunnel or
+ * form entry in ./connection-form): the connection dialog reads it before Test Connection, Save and List send anything,
+ * the one-shot run each of them posts to reads it again, over the engine record's field rules, before it opens a tunnel or
  * anything else (`connectionFieldRefusal`, read by `withOneShotSession` in src/lib/api/one-shot-session.ts), and the open
  * check reads it before any session of any engine opens to connect, for the required secrets (`requiredSecretOf`, read
  * by `assertOpenable` in ./open-check). The seed load reads it over a seed entry of a provider package's engine
  * (`connectionFieldRuleRefusal`, read in src/lib/seed/types.ts), so a seed file is refused what the dialog refuses,
  * except a required field the entry's agent credential meets where its own login leaves a required secret blank
- * (`agentCredentialStandIn`): the load alone is handed that stand-in, since the dialog, the test-connection path and
+ * (`agentCredentialStandIn`): the load alone is handed that stand-in, since the dialog, the one-shot runs and
  * the open check of the editor's session read the connection's own login.
  * The rules themselves are data, the projection of each engine's declaration; this module only reads them, so every
  * reader answers the same refusal with the same sentence. It is also the one reader of a host an engine states as a
@@ -191,7 +191,7 @@ function agentFieldSet(value: unknown): value is string {
  * An incomplete or mis-formed credential stands in for nothing; the seed load refuses it by its own sentence. Only the
  * seed load is handed it (`refuseByFieldRules` in src/lib/seed/types.ts): the load opens nothing, and each session it
  * admits opens through the open check on the connection it opens with, the read-only sessions as the agent. The
- * dialog, the test-connection path and the open check of the editor's session read the connection's own login, which
+ * dialog, the one-shot runs and the open check of the editor's session read the connection's own login, which
  * an agent credential does not sign in.
  */
 export function agentCredentialStandIn(

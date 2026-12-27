@@ -247,7 +247,8 @@ async function releaseTunnelOfUnopenedProvider(
  * is read first, and one that names no engine, or an unavailable one, is
  * refused by name. A package engine's connection is tunnelled for the published library's session-backed provider,
  * whose open hands the package the tunnel's local end and far end (src/lib/provider-host/session-backed-provider.ts).
- * Test Connection runs the same scope over any engine's record through `withEngineOneShotTunnel`.
+ * Test Connection and the listing of a typed connection's names run the same scope over any engine's record through
+ * `withEngineOneShotTunnel`.
  */
 export async function withOneShotTunnel<T>(
   connection: DatabaseConnection,
@@ -328,7 +329,7 @@ export async function withEngineOneShotTunnel<C extends EngineConnection, T>(
  * `openCachedSession` for a session that may write, of an engine granted a single-writer file, `null` on every other
  * one, and absent on a session no cache holds (the published library's own,
  * src/lib/provider-host/session-backed-provider.ts). A read-only session is no writer, so it records none. The posture
- * is what Test Connection beside the session opens under (`singleWriterFileHolder`). A package's session renders no
+ * is what a one-shot run beside the session opens under (`singleWriterFileHolder`). A package's session renders no
  * text through a scrub: its failures are logged by kind and code.
  */
 type HeldSession = OpenedPackageSession & {
@@ -539,10 +540,10 @@ function fileIdentity(connection: EngineConnection): string | null {
  * file through one read-write handle per process (one such package shares one database per file and configuration and
  * refuses an open under another configuration while a session holds the file; its engine's former legacy provider kept
  * a second handle's own copy of the catalog and checkpointed it over the file when it closed, which lost the other
- * handle's committed rows on Linux and macOS and was refused outright on Windows). Test Connection opens its own
+ * handle's committed rows on Linux and macOS and was refused outright on Windows). A one-shot run opens its own
  * session under the holder's posture (`src/lib/api/one-shot-session.ts`), which a package of a single-writer file serves
  * from the database of the session that holds the file; a read-only open beside a writer is refused on some platforms
- * (Windows, for one such package), so the test asks for none.
+ * (Windows, for one such package), so the run asks for none.
  */
 export function singleWriterFileHolder(
   connection: EngineConnection,
@@ -1549,7 +1550,7 @@ async function openCachedSession(
   // engine's former legacy provider, given a second read-write handle, checkpointed its own catalog over the file when
   // it closed and lost the first handle's committed rows. The session state on a closed handle (temporary tables, SET
   // values) goes with it. A read-only session is no writer and does neither. The record keeps the posture the session
-  // opens under, which Test Connection beside it opens under (`singleWriterFileHolder`), so the package serves the test
+  // opens under, which a one-shot run beside it opens under (`singleWriterFileHolder`), so the package serves that run
   // from this session's database.
   const identity =
     engine.grants.singleWriterFile && place.execution.readOnly !== true ? fileIdentity(connection) : null;
@@ -1814,7 +1815,7 @@ function assertAgentCredentialFieldsDeclared(
  * `connection` itself where it states no agent credential, else a copy whose `password`,
  * and `user` where the credential holds one, are the seed's agent credential in place of the connection's own. Read by
  * `openPackageEntry` for every place whose policy is read-only, the read-only statement session and the read-only
- * metadata session, and for no other, so the editor's sessions and Test Connection open as the connection's own login.
+ * metadata session, and for no other, so the editor's sessions and the one-shot runs open as the connection's own login.
  * The library's one-shot open (`openEngineOnce`, which `createDatabaseProvider` of src/exports/providers.ts reaches
  * through the session-backed provider) reads none of it: an embedder's connection is handed as given under whatever
  * policy the embedder states.
