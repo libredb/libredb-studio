@@ -1,11 +1,14 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { contextBudget } from "@/lib/agent/context/budget";
 import { weightWithin } from "@/lib/agent/context/estimate";
 import { questionWords, rankTables, splitWords, type RankedQuestion } from "@/lib/agent/context/rank";
+import { schemaBlock } from "@/lib/agent/context/schema-block";
 import { tableLines } from "@/lib/agent/context/table-line";
 import { tableNames } from "@/lib/agent/context/tables";
 import type { AgentContextSnapshot } from "@/lib/agent/types";
 import { platformTimeoutMs } from "../../../../helpers/platform-timeout";
-import { rankingQuestions, rankingSchema, smallSchema } from "../../../../helpers/schema-ranking";
+import { placedIn, rankingQuestions, rankingSchema, smallSchema, snapshotOf } from "../../../../helpers/schema-ranking";
 
 // Ranking 1,173 tables takes up to a second here for one test, and CI's runner needs four times that.
 setDefaultTimeout(platformTimeoutMs(40_000));
@@ -240,5 +243,164 @@ describe("rankTables", () => {
     const schema = smallSchema("商品; 番号 int; 名称 text", "注文明細; 商品番号 int; 数量 int", "倉庫; 番号 int");
     expect(order(schema, "先月の注文はいくつですか？")[0]).toBe("注文明細");
     expect(rankTables(schema, { text: "倉庫ごとの数" }).tables[0].name).toBe("public.倉庫");
+  });
+});
+
+describe("a container the question names", () => {
+  /** The same tables in each container, a container written with a dot between its levels. */
+  const inEach = (containers: readonly string[], ...tables: readonly string[]) =>
+    snapshotOf(containers.flatMap((container) => placedIn(smallSchema(...tables), ...container.split("."))));
+  const INVOICES = "invoices; id int; paid_at date";
+
+  test("its table comes before one of the same name elsewhere", () => {
+    const schema = inEach(["crm", "erp", "ods"], INVOICES);
+    expect(order(schema, "which invoices are unpaid?")).toEqual(["crm.invoices", "erp.invoices", "ods.invoices"]);
+    expect(order(schema, "In ERP: which invoices are unpaid?")).toEqual([
+      "erp.invoices",
+      "crm.invoices",
+      "ods.invoices",
+    ]);
+  });
+
+  test("it decides between tables that match, and does not put its other tables before a match", () => {
+    const schema = inEach(["crm", "erp"], INVOICES, "zones; id int");
+    expect(order(schema, "each invoice in erp")).toEqual(["erp.invoices", "crm.invoices", "crm.zones", "erp.zones"]);
+  });
+
+  test("what the foreign keys add to a table counts twice with it", () => {
+    const schema = inEach(
+      ["crm", "erp"],
+      INVOICES,
+      "invoice_lines; invoice_id int > invoices.id; part_id int > parts.id",
+      "parts; id int",
+    );
+    const ranked = order(schema, "invoices in erp");
+    expect(ranked.indexOf("erp.parts")).toBeLessThan(ranked.indexOf("crm.parts"));
+  });
+
+  test("each level that is named counts", () => {
+    const schema = inEach(["Archive.crm", "Archive.erp", "Sales.crm", "Sales.erp"], INVOICES);
+    expect(order(schema, "invoices of erp in Sales")).toEqual([
+      "Sales.erp.invoices",
+      "Archive.erp.invoices",
+      "Sales.crm.invoices",
+      "Archive.crm.invoices",
+    ]);
+  });
+
+  test("a level the container shares with another takes nothing from the one that tells them apart", () => {
+    const zones = "zones; id int";
+    const schema = snapshotOf([
+      ...placedIn(smallSchema(INVOICES, zones), "Sales", "crm"),
+      ...placedIn(smallSchema("parts; invoice int; invoice_date date", zones), "Sales", "erp"),
+    ]);
+    const found = (question: string) => order(schema, question).slice(0, 2);
+    // Without a name the other table leads by more than half and less than twice the score.
+    expect(found("each invoice")).toEqual(["Sales.crm.invoices", "Sales.erp.parts"]);
+    expect(found("each invoice in erp")).toEqual(["Sales.erp.parts", "Sales.crm.invoices"]);
+    expect(found("each invoice in Sales erp")).toEqual(["Sales.erp.parts", "Sales.crm.invoices"]);
+  });
+
+  test("one the previous question named counts half", () => {
+    const schema = inEach(["app", "crm", "erp"], INVOICES);
+    expect(order(schema, { text: "and in erp?", previous: "invoices in crm" })).toEqual([
+      "erp.invoices",
+      "crm.invoices",
+      "app.invoices",
+    ]);
+  });
+
+  test("a name of two words is named by both, and counts as the lesser of them", () => {
+    const schema = inEach(["app", "erp", "old_sales"], INVOICES);
+    expect(order(schema, "invoices of the sales")[0]).toBe("app.invoices");
+    expect(order(schema, "invoices of the old sales")[0]).toBe("old_sales.invoices");
+    expect(order(schema, { text: "old invoices in erp", previous: "sales" })).toEqual([
+      "erp.invoices",
+      "old_sales.invoices",
+      "app.invoices",
+    ]);
+  });
+
+  test("a word that as many tables hold themselves names none", () => {
+    const shop = placedIn(smallSchema("products; id int; price int", "price_notes; product_id int"), "app");
+    const first = (...others: readonly string[]) => {
+      const side = placedIn(smallSchema("price_notes; id int", ...others), "product");
+      return order(snapshotOf([...shop, ...side]), "Which price notes does each product have?")[0];
+    };
+    expect(first("zones; id int")).toBe("app.price_notes");
+    expect(first("zones; id int", "cities; id int")).toBe("product.price_notes");
+  });
+
+  test("a name without a word in it is named by no question", () => {
+    const schema = inEach(["crm", "x"], INVOICES);
+    expect(order(schema, "invoices in x")).toEqual(["crm.invoices", "x.invoices"]);
+    expect(rankTables(schema, { text: "What is in x?" }).matched.size).toBe(0);
+  });
+
+  test("where every table sits in one container, its name changes nothing", () => {
+    const schema = inEach(["erp"], INVOICES, "lines; invoice_id int > invoices.id", "zones; id int");
+    expect(order(schema, "invoices in erp")).toEqual(order(schema, "invoices"));
+    expect(rankTables(schema, { text: "What is in erp?" }).matched.size).toBe(0);
+  });
+
+  test("where no table matches by itself, its tables match and come first, the most referred to before the others", () => {
+    const central = "customers; id int";
+    const crm = smallSchema(central, ...["a", "b", "c", "d"].map((name) => `${name}; up int > customers.id`));
+    const erp = smallSchema("areas; id int", "parts; id int", "stock; part_id int > parts.id");
+    const schema = snapshotOf([...placedIn(crm, "crm"), ...placedIn(erp, "erp")]);
+    const ranked = rankTables(schema, { text: "What is in erp?" });
+    const tables = ["erp.parts", "erp.areas", "erp.stock"];
+    expect(ranked.tables.slice(0, 4).map(({ name }) => name)).toEqual([...tables, "crm.customers"]);
+    expect([...ranked.matched].map(({ name }) => name).toSorted()).toEqual(tables.toSorted());
+  });
+
+  test("where a table matches by itself, the others of the container do not", () => {
+    const schema = inEach(["crm", "erp"], INVOICES, "zones; id int");
+    const { matched } = rankTables(schema, { text: "erp invoice", search: true });
+    expect([...matched].map(({ name }) => name)).toEqual(["crm.invoices", "erp.invoices"]);
+  });
+
+  test("tables written out and tables of earlier statements still come first", () => {
+    const schema = inEach(["crm", "erp"], INVOICES, "zones; id int");
+    expect(order(schema, "Does crm.zones say which erp invoice?", ["crm.invoices"]).slice(0, 3)).toEqual([
+      "crm.zones",
+      "crm.invoices",
+      "erp.invoices",
+    ]);
+    expect(order(schema, "What is in erp?", ["crm.zones"]).slice(0, 2)).toEqual(["crm.zones", "erp.invoices"]);
+  });
+});
+
+describe("a schema beside its copy", () => {
+  const ofbiz = rankingSchema("ofbiz");
+  const alone = [...placedIn(ofbiz, "Sales", "erp"), ...placedIn(ofbiz, "Sales", "legacy")];
+  const beside = snapshotOf([...placedIn(rankingSchema("gitlab"), "Sales", "crm"), ...alone]);
+  const questions = rankingQuestions("ofbiz").filter(({ language }) => language === "English");
+
+  // The code before containers counted described the tables of 3 questions and of 5.
+  test.each([
+    ["alone", snapshotOf(alone), 16_384, 5],
+    ["with GitLab's schema", beside, 32_768, 7],
+  ])("with its name, %s, a window describes every table of the questions", (_with, schema, window, least) => {
+    const options = {
+      budget: contextBudget(window),
+      relayedBy: "Example provider",
+      noun: { singular: "table", plural: "tables" },
+      tools: true,
+    };
+    const complete = questions.filter(({ question, tables }) => {
+      const { described } = schemaBlock(schema, { text: `In erp: ${question}` }, options);
+      const shown = new Set(described.map(({ name }) => name));
+      return tables.every((either) => either.some((table) => shown.has(`Sales.erp.${table}`)));
+    });
+    expect(complete.length).toBeGreaterThanOrEqual(least);
+  });
+
+  test("without its name, the order is the one from before containers counted", () => {
+    const every = [...rankingQuestions("gitlab"), ...rankingQuestions("ofbiz")];
+    const orders = every.map(({ question }) => order(beside, question));
+    expect(createHash("sha256").update(JSON.stringify(orders)).digest("hex")).toBe(
+      "a07cf19fba1da8614c7e56e00258b9d985b548331a1577e31f5a596b37778265",
+    );
   });
 });

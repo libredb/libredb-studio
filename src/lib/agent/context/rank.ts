@@ -2,14 +2,15 @@
  * Which tables of a schema a question is about (#3885).
  *
  * Words of the question are compared with the words of the table and column names (BM25F), then the foreign keys carry
- * a part of a good score to the tables beside it, and a table many others refer to stands a little higher. There is no
- * model and no embedding in it: the model reads the names in its own languages and searches with its own words.
+ * a part of a good score to the tables beside it, and a table many others refer to stands a little higher. The names of
+ * the containers a table sits in count too, where the question names one: they tell two tables of one name apart. There
+ * is no model and no embedding in it: the model reads the names in its own languages and searches with its own words.
  *
  * The weights were chosen on the 24 questions about GitLab's schema in tests/fixtures/agent/schema-ranking, so the
  * second schema there is only measured.
  */
 import type { AgentInventory, AgentInventoryObject } from "../types";
-import { addressSegments } from "../inventory-address";
+import { addressContainer, addressSegments } from "../inventory-address";
 import { byName, tableNames, type TableNames } from "./tables";
 
 const SATURATION = 1.2;
@@ -25,6 +26,13 @@ const JOINING_SHARE = 0.25;
 const REFERENCE_WEIGHT = 0.6;
 /** A follow-up often leaves out what the question before it named. */
 const PREVIOUS_QUESTION_WEIGHT = 0.5;
+/**
+ * What a table gains, in parts of its whole score, for each level of its container that the question names. The levels
+ * multiply, so naming the database too leaves a schema as far before its sibling as naming it alone. Chosen on
+ * the questions about OFBiz's schema beside a copy of it: 0.25 and 0.5 found fewer of the tables they need, and the
+ * tables of the named container before all others lost some where its name is a common word.
+ */
+const NAMED_LEVEL_SHARE = 1;
 
 /** Letters that a decomposition leaves whole, as the names of a schema usually write them. */
 const LETTERS: Readonly<Record<string, string>> = { ı: "i", ß: "ss", ø: "o", ł: "l", đ: "d" };
@@ -201,6 +209,9 @@ function entriesOf(inventory: AgentInventory, names: TableNames, asked: Readonly
   return entries;
 }
 
+/** Whether a word stands in the own name of a table or in a column of it. */
+const holds = (entry: Entry, word: string): boolean => entry.name.counts.has(word) || entry.columns.counts.has(word);
+
 const mean = (values: readonly number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length;
 
 /** The BM25F score of each entry for the words. */
@@ -210,7 +221,7 @@ function wordScores(entries: readonly Entry[], words: ReadonlyMap<string, number
   // Where no table has a column at all, no column matches either, so the length is never divided by.
   const columnLength = mean(entries.map((entry) => entry.columns.length));
   for (const [word, weight] of words) {
-    const holding = entries.filter((entry) => entry.name.counts.has(word) || entry.columns.counts.has(word));
+    const holding = entries.filter((entry) => holds(entry, word));
     const rarity = Math.log(1 + (entries.length - holding.length + 0.5) / (holding.length + 0.5));
     for (const entry of holding) {
       const inName = entry.name.counts.get(word) ?? 0;
@@ -259,6 +270,44 @@ function linkedScores(entries: readonly Entry[], own: ReadonlyMap<Entry, number>
   return scores;
 }
 
+/**
+ * The factor of each table for the levels of its container that the question names, each level by the least weight of
+ * the words of its name. A table whose container is not named is left out, and so is every table where all sit in one.
+ *
+ * A word names a container only where more tables hold it through their container than by themselves. Otherwise a small
+ * container called `product` would pass the tables about products in every question about them.
+ */
+function containerFactors(entries: readonly Entry[], words: ReadonlyMap<string, number>): ReadonlyMap<Entry, number> {
+  const containers = new Map<string, { readonly levels: readonly (readonly string[])[]; readonly entries: Entry[] }>();
+  for (const entry of entries) {
+    const container = addressContainer(entry.table);
+    const key = JSON.stringify(container);
+    const held = containers.get(key);
+    if (held === undefined) containers.set(key, { levels: container.map(splitWords), entries: [entry] });
+    else held.entries.push(entry);
+  }
+  const factors = new Map<Entry, number>();
+  if (containers.size < 2) return factors;
+
+  const naming = new Map<string, number>();
+  for (const [word, weight] of words) {
+    let inside = 0;
+    for (const { levels, entries: held } of containers.values()) {
+      if (levels.some((level) => level.includes(word))) inside += held.length;
+    }
+    if (inside > 0 && inside > entries.filter((entry) => holds(entry, word)).length) naming.set(word, weight);
+  }
+  for (const { levels, entries: held } of containers.values()) {
+    const factor = levels
+      // A name without a word in it, such as one of a single letter, is named by no question.
+      .filter((level) => level.length > 0)
+      .map((level) => Math.min(...level.map((word) => naming.get(word) ?? 0)))
+      .reduce((product, weight) => product * (1 + NAMED_LEVEL_SHARE * weight), 1);
+    if (factor > 1) for (const entry of held) factors.set(entry, factor);
+  }
+  return factors;
+}
+
 /** The names a question writes out: every run of letters, digits and underscores, with or without a container before it. */
 function writtenNames(question: string): readonly string[] {
   return [...question.matchAll(/[\p{L}\p{M}\p{N}_$]+(?:\.[\p{L}\p{M}\p{N}_$]+)*/gu)].map(([name]) =>
@@ -269,7 +318,10 @@ function writtenNames(question: string): readonly string[] {
 export interface RankedTables {
   /** Every table of the inventory, the best match first. */
   readonly tables: readonly AgentInventoryObject[];
-  /** The tables the question names, or matches by a word of their name or of a column. Empty where it does neither. */
+  /**
+   * The tables the question names, or matches by a word of their name or of a column. Where it does neither, the tables
+   * of the containers it names, and empty where it names none.
+   */
   readonly matched: ReadonlySet<AgentInventoryObject>;
   /** Whether a foreign key points from one table to another. Where none does, tables without a match are in the order of their names. */
   readonly anyReference: boolean;
@@ -281,6 +333,9 @@ export interface RankedTables {
  * `forced` holds names of tables that earlier statements of the conversation used. They come first whatever their
  * score is, after the tables the question itself names exactly: a follow-up such as "and only the open ones?" has no
  * word of the table it is about.
+ *
+ * A container the question names raises the score of its tables. Only where nothing else of the question matches do they
+ * stand before all others.
  */
 export function rankTables(
   inventory: AgentInventory,
@@ -291,7 +346,10 @@ export function rankTables(
   const words = questionWords(question);
   const entries = entriesOf(inventory, names, words);
   const own = wordScores(entries, words);
-  const compare = byScore(linkedScores(entries, own));
+  const scores = linkedScores(entries, own);
+  const named = containerFactors(entries, words);
+  for (const [entry, factor] of named) scores.set(entry, scores.get(entry)! * factor);
+  const compare = byScore(scores);
 
   const { texts, tables } = question.attached ?? { texts: [], tables: [] };
   const spelled = (spellings: readonly string[]): ReadonlySet<AgentInventoryObject> =>
@@ -307,9 +365,14 @@ export function rankTables(
     attached.has(table) || [ownName(table), table.name].some((name) => written.has(name.toLowerCase()));
   const earlier = spelled(forced);
   const first = (entry: Entry): number => (isWritten(entry) ? 2 : earlier.has(entry.table) ? 1 : 0);
+  const matching = entries.filter((entry) => own.get(entry)! > 0 || isWritten(entry));
+  const onlyContainers = matching.length === 0;
+  const place = (entry: Entry): number => (onlyContainers ? (named.get(entry) ?? 1) : 1);
   return {
-    tables: entries.toSorted((left, right) => first(right) - first(left) || compare(left, right)).map((e) => e.table),
-    matched: new Set(entries.filter((entry) => own.get(entry)! > 0 || isWritten(entry)).map((entry) => entry.table)),
+    tables: entries
+      .toSorted((left, right) => first(right) - first(left) || place(right) - place(left) || compare(left, right))
+      .map((entry) => entry.table),
+    matched: new Set((onlyContainers ? [...named.keys()] : matching).map((entry) => entry.table)),
     anyReference: entries.some((entry) => entry.references > 0),
   };
 }

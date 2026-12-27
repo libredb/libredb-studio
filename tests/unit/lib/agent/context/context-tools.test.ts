@@ -3,7 +3,7 @@ import { describeTables, searchSchema, type SchemaToolOptions } from "@/lib/agen
 import { budgetTokens } from "@/lib/agent/context/estimate";
 import type { AgentContextSnapshot, AgentInventoryObject } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
-import { rankingSchema, smallSchema, snapshotOf } from "../../../../helpers/schema-ranking";
+import { placedIn, rankingSchema, smallSchema, snapshotOf } from "../../../../helpers/schema-ranking";
 
 const GITLAB = rankingSchema("gitlab");
 
@@ -122,6 +122,29 @@ describe("search_schema", () => {
   test("lists no more than asked, and never more than 20", () => {
     expect(search(["project"], 3)).toHaveLength(4);
     expect(search(["project"], 500, 8_000)).toHaveLength(21);
+  });
+
+  describe("the name of a schema", () => {
+    const erp = Array.from({ length: 30 }, (_, at) => `part_${at}; id int`);
+    const schema = snapshotOf([
+      ...placedIn(smallSchema("invoices; id int", "customers; id int", "a; up int > customers.id"), "crm"),
+      ...placedIn(smallSchema("invoices; id int", ...erp), "erp"),
+    ]);
+
+    test("alone lists its tables and counts all of them", () => {
+      const [heading, ...lines] = search(["erp"], undefined, undefined, schema);
+      expect(heading).toBe("31 tables matched, 20 shown, the best match first, with the names of the columns:");
+      expect(lines).toHaveLength(20);
+      for (const line of lines) expect(line).toStartWith("erp.");
+    });
+
+    test("beside another word lists what that word matches, its own table first", () => {
+      expect(search(["erp", "invoice"], undefined, undefined, schema)).toEqual([
+        "2 tables matched, 2 shown, the best match first, with the names of the columns:",
+        "erp.invoices(id)",
+        "crm.invoices(id)",
+      ]);
+    });
   });
 
   test("without a match says so and gives the nearest names and the largest families", () => {
