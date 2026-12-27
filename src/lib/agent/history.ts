@@ -66,6 +66,8 @@ interface AgentHistoryLineBase {
   readonly workflowType: AgentRunWorkflowType;
   readonly mode: AgentRunMode;
   readonly connectionId: string;
+  /** The database of a connection that reaches a whole server. A line an earlier Studio wrote has none. */
+  readonly catalog?: string;
 }
 
 /**
@@ -110,6 +112,24 @@ export interface AgentIndexedConversation {
   readonly steps: readonly AgentIndexedQuestion[];
 }
 
+/** The database a conversation is about: its connection, and the one of its databases where that reaches many. */
+export interface AgentConversationDatabase {
+  readonly connectionId: string;
+  readonly catalog?: string;
+}
+
+/** The conversations about one database, or with `others` those about every other one. */
+export interface AgentHistoryFilter extends AgentConversationDatabase {
+  readonly others: boolean;
+}
+
+/** Which conversations of a person are listed: one page of them all, or of those `of` names. */
+export interface AgentHistoryQuery {
+  readonly limit?: number;
+  readonly cursor?: AgentHistoryCursor;
+  readonly of?: AgentHistoryFilter;
+}
+
 const TERMINAL_STATUSES: ReadonlySet<string> = new Set(["succeeded", "failed", "cancelled"]);
 const MODES: ReadonlySet<string> = new Set(["planning", "agent"]);
 const WORKFLOW_TYPES: ReadonlySet<string> = new Set([
@@ -149,7 +169,8 @@ export function parseHistoryEntry(line: string): AgentHistoryLine | null {
     typeof candidate.objective !== "string" ||
     !isWorkflowType(candidate.workflowType) ||
     !isMode(candidate.mode) ||
-    typeof candidate.connectionId !== "string"
+    typeof candidate.connectionId !== "string" ||
+    (candidate.catalog !== undefined && typeof candidate.catalog !== "string")
   ) {
     return null;
   }
@@ -163,6 +184,7 @@ export function parseHistoryEntry(line: string): AgentHistoryLine | null {
     workflowType: candidate.workflowType,
     mode: candidate.mode,
     connectionId: candidate.connectionId,
+    ...catalogOf(candidate.catalog),
   };
   if (parsed.kind === "history-opened") return { kind: "history-opened", ...shared };
 
@@ -170,6 +192,9 @@ export function parseHistoryEntry(line: string): AgentHistoryLine | null {
   if (typeof createdAtMs !== "number" || !isTerminalStatus(status) || !isAnswered(answered)) return null;
   return { kind: "history-finished", ...shared, createdAtMs, status, answered };
 }
+
+const catalogOf = (catalog: string | undefined): { readonly catalog?: string } =>
+  catalog === undefined ? {} : { catalog };
 
 function isTerminalStatus(value: unknown): value is AgentRunTerminalStatus {
   return typeof value === "string" && TERMINAL_STATUSES.has(value);
@@ -195,14 +220,33 @@ export function latestAtMs(conversation: AgentIndexedConversation): number {
   return conversation.steps.reduce((latest, { updatedAtMs }) => Math.max(latest, updatedAtMs), 0);
 }
 
+/**
+ * The database a conversation is about. All its questions are asked on one, so it is the one any of its lines names:
+ * those an earlier Studio wrote name none.
+ */
+export function conversationDatabase({ steps }: AgentIndexedConversation): AgentConversationDatabase {
+  return {
+    connectionId: steps[0].connectionId,
+    ...catalogOf(steps.find(({ catalog }) => catalog !== undefined)?.catalog),
+  };
+}
+
+/** Whether a conversation is one of those a filter names. */
+export function isListedBy({ connectionId, catalog, others }: AgentHistoryFilter) {
+  return (conversation: AgentIndexedConversation): boolean => {
+    const about = conversationDatabase(conversation);
+    return (about.connectionId === connectionId && about.catalog === catalog) !== others;
+  };
+}
+
 /** What a run's entry says about it; an opened one has no ending to tell. */
 function questionOf(entry: AgentHistoryLine): AgentIndexedQuestion {
-  const { runId, objective, workflowType, mode, connectionId, atMs } = entry;
+  const { runId, objective, workflowType, mode, connectionId, catalog, atMs } = entry;
   const ending =
     entry.kind === "history-finished"
       ? { status: entry.status, answered: entry.answered, createdAtMs: entry.createdAtMs }
       : { status: null, answered: null, createdAtMs: atMs };
-  return { runId, objective, workflowType, mode, connectionId, ...ending, updatedAtMs: atMs };
+  return { runId, objective, workflowType, mode, connectionId, ...catalogOf(catalog), ...ending, updatedAtMs: atMs };
 }
 
 /**
@@ -239,7 +283,8 @@ export function foldHistoryEntries(
     const known = steps.get(entry.runId);
     if (known !== undefined && (known.status !== null || entry.kind === "history-opened")) continue;
     // A Map keeps the place of a key that is set again, which is what keeps the order the questions were asked in.
-    steps.set(entry.runId, questionOf(entry));
+    // A run of an earlier Studio can end under this one, or the other way round, so either line may name its database.
+    steps.set(entry.runId, { ...catalogOf(known?.catalog), ...questionOf(entry) });
   }
 
   const summaries: AgentIndexedConversation[] = [];

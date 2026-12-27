@@ -76,6 +76,7 @@ const CLIENT_GRANT_KEYS = [
   "readRootsRequired",
   "readsSqlText",
   "reviewedGrammar",
+  "serverLevelAtCatalogChoice",
   "sshTunnel",
   "statementLanguage",
   "writeReach",

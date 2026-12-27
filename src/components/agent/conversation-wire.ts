@@ -142,6 +142,7 @@ const isConversationItem = (value: unknown): value is AgentConversationItem =>
   isRecord(value) &&
   typeof value.id === "string" &&
   typeof value.connectionId === "string" &&
+  (value.catalog === undefined || typeof value.catalog === "string") &&
   typeof value.question === "string" &&
   typeof value.questionCount === "number" &&
   typeof value.updatedAtMs === "number" &&
@@ -152,13 +153,20 @@ export interface ConversationPage {
   readonly nextCursor: string | null;
 }
 
+/** Which conversations are listed: all of them, or those about `place`, or those about every other database. */
+export type WantedConversations = "all" | { readonly place: ConversationPlace; readonly others: boolean };
+
 /** One page of the person's conversations. An item of another shape is left out and the rest stay. */
 export async function listConversations(
+  wanted: WantedConversations,
   cursor: string | null,
   signal?: AbortSignal,
 ): Promise<Answer<ConversationPage>> {
-  const query = cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`;
-  const answer = await answered(`/api/agent/conversations${query}`, { signal });
+  const query = new URLSearchParams({
+    ...(wanted === "all" ? {} : { ...wanted.place, ...(wanted.others ? { others: "true" } : {}) }),
+    ...(cursor === null ? {} : { cursor }),
+  });
+  const answer = await answered(`/api/agent/conversations${query.size === 0 ? "" : `?${query}`}`, { signal });
   if ("refusal" in answer) return answer;
   const { conversations, nextCursor } = isRecord(answer.value) ? answer.value : {};
   return {

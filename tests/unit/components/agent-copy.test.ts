@@ -484,8 +484,10 @@ describe("conversations", () => {
 
   test("a conversation of another day or connection says which", () => {
     expect(copy.continuesDay("Monday")).toBe("Continues the conversation of Monday.");
-    expect(copy.aboutConnection("crm")).toBe("This conversation is about crm.");
-    expect(copy.switchTo("crm")).toBe("Switch to crm");
+    expect(copy.aboutClosed(copy.placeName("server", "eu"))).toBe(
+      "This conversation is about server, database eu, which is not open.",
+    );
+    expect(copy.placeName("crm", undefined)).toBe("crm");
     expect(copy.BUTTONS.startNew).toBe("Start new");
   });
 
@@ -498,6 +500,8 @@ describe("conversations", () => {
       working: "Working",
       failed: "Failed",
       empty: "No conversations yet.",
+      emptyHere: "No conversations about this database yet.",
+      others: "Other databases",
       older: "Older conversations are not listed.",
       connectionGone: "connection no longer here",
       gone: "This conversation is no longer on this server.",
@@ -507,6 +511,16 @@ describe("conversations", () => {
     });
     expect(copy.conversationLine("shop_db", 3, "14:02")).toBe("shop_db, 3 questions, 14:02");
     expect(copy.conversationLine("shop_db", 1, "14:02")).toBe("shop_db, 1 question, 14:02");
+    expect(copy.conversationLine(null, 3, "14:02")).toBe("3 questions, 14:02");
+  });
+
+  test("a conversation that is not opened says what to do first", () => {
+    expect(copy.transactionOpenOn("server, database eu")).toBe(
+      "A transaction is open on server, database eu. Commit or roll it back, then open this conversation.",
+    );
+    expect(copy.rowsNotAppliedOn("shop")).toBe(
+      "Rows you changed on shop are not applied yet. Apply or discard them, then open this conversation.",
+    );
   });
 
   test("the buttons", () => {

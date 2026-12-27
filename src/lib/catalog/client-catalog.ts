@@ -46,7 +46,8 @@ import {
  * declares for itself (`connectionFieldClasses`, in declaration order), which the connection dialog reads to mask and
  * require a declared secret, empty for an engine that declares none; and the grants the standalone app's AI access
  * panel reads for a user's own connection (#3632): the agent credential's form, whether an agent read needs one, whether
- * the engine is read only beneath read roots, and whether it is offered to MCP clients.
+ * the engine is read only beneath read roots, and whether it is offered to MCP clients; and the server level at the
+ * choice of database, whose field tells a connection that reaches a whole server from one that names its own database.
  */
 export type ClientEngineGrants = Pick<
   EngineGrants,
@@ -65,6 +66,7 @@ export type ClientEngineGrants = Pick<
   | "agentCredentialRequired"
   | "readRootsRequired"
   | "exposable"
+  | "serverLevelAtCatalogChoice"
 >;
 
 /**

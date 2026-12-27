@@ -28,6 +28,7 @@ import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import {
   activationRowActionForKind,
   catalogOfPath,
+  declaresCatalogSessions,
   findKind,
   keyBrowserKind,
   kindHasContent,
@@ -62,8 +63,9 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useAgentCapability } from "@/hooks/use-agent-capability";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
 import { useAgentArtifact } from "@/components/agent/use-agent-artifact";
-import { connectionOfId } from "@/components/agent/agent-target";
+import { namesOwnDatabase, serverIdOf } from "@/components/agent/agent-target";
 import type { ConversationPlace } from "@/components/agent/conversation-wire";
+import { rowsNotAppliedOn, transactionOpenOn } from "@/components/agent/copy";
 import type { AgentTurnResult } from "@/components/agent/turn-types";
 import { useAgentEntries } from "@/components/agent/use-agent-entries";
 import { useAgentShell } from "@/components/agent/use-agent-shell";
@@ -840,7 +842,8 @@ export default function Studio() {
   /*
     A hydrated artifact is a view of what a RUN produced, so the user's own work takes
     the panel back: a new result on this tab, a new plan on it, or a different tab
-    altogether ends the view.
+    altogether ends the view, and so does another connection or another database, whose first
+    tab can have the id of the tab that was open.
 
     Keyed on the identity of what a run PRODUCES rather than on the calls that produce
     it, because the paths that execute a statement — the toolbar, the command palette,
@@ -853,7 +856,14 @@ export default function Studio() {
   const agentArtifactDismiss = agentArtifact.dismiss;
   useEffect(() => {
     agentArtifactDismiss();
-  }, [tabMgr.activeTabId, tabMgr.currentTab.result, tabMgr.currentTab.explainPlan, agentArtifactDismiss]);
+  }, [
+    conn.activeConnection?.id,
+    conn.activeCatalog,
+    tabMgr.activeTabId,
+    tabMgr.currentTab.result,
+    tabMgr.currentTab.explainPlan,
+    agentArtifactDismiss,
+  ]);
 
   // A run persists a connection ID and no credential, so the process that resumes it
   // re-resolves the connection server-side. Only a connection the server can rebuild
@@ -863,17 +873,19 @@ export default function Studio() {
   //
   // Memoized because the resolver answers a new object on every call, and the panel is
   // memoized: a fresh one per keystroke re-rendered the whole panel (X5).
+  const agentConnectionOf = useCallback(
+    (connection: DatabaseConnection) =>
+      resolveAgentRunConnectionId(
+        connection,
+        conn.servedSeeds,
+        declaredFieldNames(engineCatalog, connection.type),
+        conn.ownConnections,
+      ),
+    [conn.servedSeeds, engineCatalog, conn.ownConnections],
+  );
   const agentConnectionId = useMemo(
-    () =>
-      conn.activeConnection === null
-        ? null
-        : resolveAgentRunConnectionId(
-            conn.activeConnection,
-            conn.servedSeeds,
-            declaredFieldNames(engineCatalog, conn.activeConnection.type),
-            conn.ownConnections,
-          ),
-    [conn.activeConnection, conn.servedSeeds, engineCatalog, conn.ownConnections],
+    () => (conn.activeConnection === null ? null : agentConnectionOf(conn.activeConnection)),
+    [conn.activeConnection, agentConnectionOf],
   );
 
   // Read from the storage at each call, because the server's rules arrive there after the first render.
@@ -1558,16 +1570,39 @@ export default function Studio() {
     setActiveMobileTab("editor");
   });
 
-  /** Makes a conversation's database the open one. Its connection's own memory of a database is what a switch reads. */
-  const switchToAgentPlace = useStableCallback(({ connectionId, catalog }: ConversationPlace) => {
-    const connection = connectionOfId(conn.connections, connectionId);
-    if (connection === null) return;
-    if (connection.id === conn.activeConnection?.id) {
-      if (catalog !== undefined) conn.setActiveCatalog(catalog);
-      return;
+  /**
+   * Makes the database of a conversation the open one, as a click on it does, and answers null. Where that would end
+   * something the person began, it answers what they have to do first. Where no connection here opens that database, the
+   * open one stays and the conversation can only be read.
+   */
+  const openAgentPlace = useStableCallback(({ connectionId, catalog }: ConversationPlace): string | null => {
+    // More than one can open it: the server's own connection and a copy of it that nobody changed.
+    const opening = conn.connections.filter(
+      (connection) =>
+        engineRefusal(engineCatalog, connection.type) === null &&
+        serverIdOf(connection, agentConnectionOf(connection)) === connectionId,
+    );
+    const openId = conn.activeConnection?.id;
+    const connection =
+      opening.find(({ id }) => id === openId) ?? opening.find(({ managed }) => managed) ?? opening.at(0);
+    if (connection === undefined) return null;
+    const isOpen = connection.id === openId;
+    if (isOpen) {
+      // The conversation names none of its databases, or the connection names its own now.
+      if (catalog === undefined) return null;
+      if (metadata !== null && !declaresCatalogSessions(metadata.capabilities)) return null;
+    } else if (catalog !== undefined && namesOwnDatabase(connection, engineCatalog)) return null;
+
+    const open = agent.target?.name;
+    if (open !== undefined && txn.transactionActive) return transactionOpenOn(open);
+    if (open !== undefined && editing.pendingChanges.length > 0) return rowsNotAppliedOn(open);
+    if (!isOpen) conn.setActiveConnection(connection, catalog);
+    else if (catalog !== undefined) {
+      conn.setActiveCatalog(catalog);
+      // A connection the page opened by itself may wait for its first use before it reads anything.
+      conn.markActiveUsed();
     }
-    if (catalog !== undefined) storage.setActiveCatalog(connection.id, catalog);
-    conn.setActiveConnection(connection);
+    return null;
   });
   const signInAgain = useCallback(() => router.push(signInPath(currentAppPath())), [router]);
 
@@ -1594,6 +1629,7 @@ export default function Studio() {
         conversation={agent.conversation}
         rows={agent.rows}
         target={agent.target}
+        open={agent.open}
         place={agent.place}
         table={agentTable}
         host={agentHost}
@@ -1604,7 +1640,7 @@ export default function Studio() {
         onAttach={agentEntries.askAboutEditor}
         sheet={agentSheet}
         isPersonUnread={isUserUnread}
-        onSwitchTo={switchToAgentPlace}
+        openPlace={openAgentPlace}
         onSignIn={signInAgain}
       />
     ) : (

@@ -354,7 +354,8 @@ export const serverSettingsUnread = (connection: string): string =>
 export const ITS_CONNECTION = "the connection";
 export const GOES_TO_UNREAD = "Your next question still goes to this conversation.";
 export const PERSON_UNREAD = "Studio could not read who is signed in, so nothing can be sent. Reload the page.";
-export const CONNECTION_GONE = "The connection of this conversation is no longer here.";
+export const CONNECTION_GONE =
+  "The connection of this conversation is no longer here. You can only read the conversation.";
 
 export const WINDOW_UNREADABLE = "The context window could not be read.";
 export const READING_WINDOW = "Reading the window again.";
@@ -381,6 +382,8 @@ export const HISTORY = Object.freeze({
   working: WORKING,
   failed: "Failed",
   empty: "No conversations yet.",
+  emptyHere: "No conversations about this database yet.",
+  others: "Other databases",
   older: "Older conversations are not listed.",
   connectionGone: "connection no longer here",
   gone: "This conversation is no longer on this server.",
@@ -389,18 +392,22 @@ export const HISTORY = Object.freeze({
   unread: "The conversations could not be read.",
 });
 
-export const conversationLine = (connection: string, questions: number, time: string): string =>
-  `${connection}, ${counted(questions, "question")}, ${time}`;
+/** What stands under a conversation in the list. `about` is null where the heading says which database it is. */
+export const conversationLine = (about: string | null, questions: number, time: string): string =>
+  `${about === null ? "" : `${about}, `}${counted(questions, "question")}, ${time}`;
 
 export const continuesDay = (day: string): string =>
   `Continues the conversation of ${day === HISTORY.yesterday ? "yesterday" : day}.`;
-const placeName = (connection: string, database: string | undefined): string =>
+/** A connection, and which of its databases where it reaches a whole server. */
+export const placeName = (connection: string, database: string | undefined): string =>
   database === undefined ? connection : `${connection}, database ${database}`;
-export const aboutConnection = (connection: string, database?: string): string =>
-  `This conversation is about ${placeName(connection, database)}.`;
+export const aboutClosed = (place: string): string => `This conversation is about ${place}, which is not open.`;
 export const namesNoDatabase = (connection: string, open?: string): string =>
   `This conversation names no database. ${BUTTONS.new} starts one about ${placeName(connection, open)}.`;
-export const switchTo = (connection: string, database?: string): string =>
-  `Switch to ${placeName(connection, database)}`;
+/** Why a conversation about another database than the open one, `open`, is not opened. */
+export const transactionOpenOn = (open: string): string =>
+  `A transaction is open on ${open}. Commit or roll it back, then open this conversation.`;
+export const rowsNotAppliedOn = (open: string): string =>
+  `Rows you changed on ${open} are not applied yet. Apply or discard them, then open this conversation.`;
 
 export const withAttachments = (places: readonly string[]): string => `with ${listed(places)}`;

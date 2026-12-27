@@ -42,8 +42,10 @@ import { isSameSource } from "./turn-attachments";
 export interface ConversationSettings {
   /** Who is signed in, null until that is known: then nothing is remembered. */
   readonly person: string | null;
-  /** The database a new question is about, null while there is none that the server can open. */
+  /** The database that is open beside the panel, null while there is none that the server knows. */
   readonly place: ConversationPlace | null;
+  /** Whether something can be asked there. */
+  readonly asks: boolean;
   /** Sends this browser's pending changes to the server, which opens its own copy of a person's connection. */
   readonly saveOwnConnections: () => Promise<StorageFlushResult>;
   /** What a question on `place` asks for of the values of columns, null for none. Read as each question is sent. */
@@ -54,6 +56,10 @@ export interface ConversationSettings {
 /** How often in a row the entries are asked for again without a new one before the panel says that they are lost. */
 const FRUITLESS_READINGS_MAX = 3;
 
+/** The database a conversation the server told is about. */
+const placeOf = ({ connectionId, catalog }: AgentConversationView): ConversationPlace =>
+  catalog === undefined ? { connectionId } : { connectionId, catalog };
+
 export class ConversationStore {
   private shown: ConversationShown = NOTHING_SHOWN;
   private turns: HeldTurn[] = [];
@@ -63,6 +69,8 @@ export class ConversationStore {
   private visit = new AbortController();
   /** The latest following of a question, with the visit it belongs to, or null once nothing brings its entries. */
   private following: { readonly visit: AbortSignal } | null = null;
+  /** The conversation on the screen was chosen in History, so its database may only be about to open. */
+  private picked = false;
   private mounted = false;
   private readonly listeners = new Listeners();
   private readonly drafts = new Drafts();
@@ -93,10 +101,33 @@ export class ConversationStore {
     this.settings = settings;
     if (!this.mounted) return;
     const moved = !samePlace(before.place, settings.place);
+    if (moved && this.isArriving(before.place)) {
+      this.rememberShown();
+      this.drafts.tell();
+      return;
+    }
     const nowKnown = moved ? nowNamed(before.place, settings.place) : before.person !== settings.person;
     if (nowKnown && this.shown.id === null && !this.shown.sending) this.keepingWhatIsTyped(() => this.openRemembered());
     else if (moved) this.openRemembered();
     if (before.person !== settings.person) this.drafts.tell();
+  }
+
+  /**
+   * Whether the change of the open database from `before` is the one that brings the database of the conversation picked
+   * in History. A connection that reaches a whole server names its database a moment after it opened, and may name
+   * another one: the conversation is then there to be read, until the next database is opened.
+   */
+  private isArriving(before: ConversationPlace | null): boolean {
+    const { place } = this.settings;
+    const about = this.shown.place;
+    if (!this.picked || place === null || about?.connectionId !== place.connectionId) return false;
+    return samePlace(about, place) || before?.connectionId !== place.connectionId || nowNamed(before, place);
+  }
+
+  /** The conversation on the screen is the one that opens with its database, once that is the open one. */
+  private rememberShown(): void {
+    const { person, place } = this.settings;
+    if (place !== null && samePlace(this.shown.place, place)) rememberConversation(person, place, this.shown.id);
   }
 
   /** What is typed while it is not known yet which conversation is open goes with the one that opens. */
@@ -119,6 +150,7 @@ export class ConversationStore {
     this.visit = new AbortController();
     this.turns = [];
     this.continues = null;
+    this.picked = false;
     this.change({ ...NOTHING_SHOWN, place: this.settings.place, ...next });
     return this.visit.signal;
   }
@@ -156,16 +188,16 @@ export class ConversationStore {
 
   /** Shows what the server has of the conversation, and follows the question that is being answered. */
   private take(served: AgentConversationView, trouble: AgentTurnFailure | null = null): void {
-    const { id, connectionId, catalog } = served;
+    const { id } = served;
     const nowMs = Date.now();
     this.turns = served.turns.map((turn, index) => {
       const held = this.turns.find(({ runId }) => runId === turn.runId);
       return held === undefined ? new HeldTurn(turn, index === 0, nowMs) : held.reread(turn, index === 0, nowMs);
     });
     this.continues = id;
-    const place = catalog === undefined ? { connectionId } : { connectionId, catalog };
-    if (samePlace(place, this.settings.place)) rememberConversation(this.settings.person, place, id);
+    const place = placeOf(served);
     this.draw({ id, place, opening: false, trouble });
+    this.rememberShown();
     this.turns.forEach((turn, index) => {
       if (this.shown.turns[index].turn.state === "working") void this.follow(turn.runId, this.visit.signal);
     });
@@ -244,10 +276,10 @@ export class ConversationStore {
 
   /** Sends a question, and answers whether the server took it. A refused one stays in the box. */
   async send(asked: AskedQuestion): Promise<boolean> {
-    const { place, person, columnValues } = this.settings;
+    const { place, asks, person, columnValues } = this.settings;
     const question = asked.question.trim();
-    if (person === null || place === null || question === "" || this.isBusy() || !samePlace(place, this.shown.place))
-      return false;
+    if (person === null || place === null || !asks || question === "") return false;
+    if (this.isBusy() || !samePlace(place, this.shown.place)) return false;
     if (isTooLong(question, asked.attachments)) return this.refuse(failureOfCause("question-too-long"));
     const conversationId = this.continues;
     // The box belongs to the conversation on the screen, also where that one could not be read.
@@ -362,20 +394,27 @@ export class ConversationStore {
     this.leave({});
   };
 
-  /** Shows a conversation of the History, and answers why it cannot be shown, or null. The one shown stays until then. */
-  async open(id: string, signal: AbortSignal): Promise<AgentTurnFailure | null> {
+  /**
+   * Shows a conversation of the History, and answers why it cannot be shown, or null. The one shown stays until then.
+   * Where it is about another database than the open one, `openPlace` opens that, or answers why the open one has to
+   * stay. A reading that was given up is thrown.
+   */
+  async open(
+    id: string,
+    openPlace: (place: ConversationPlace) => string | null,
+    signal: AbortSignal,
+  ): Promise<AgentTurnFailure | null> {
     const answer = await readConversation(id, signal);
+    signal.throwIfAborted();
     if ("refusal" in answer) return answer.refusal;
+    const place = placeOf(answer.value);
+    const refusal = samePlace(place, this.settings.place) ? null : openPlace(place);
+    if (refusal !== null) return failureOfCause("refused", refusal);
     this.leave({});
+    this.picked = true;
     this.take(answer.value);
     return null;
   }
-
-  /** Opens this conversation again when its database is the open one, which the shell is about to make it. */
-  readonly keepForItsPlace = (): void => {
-    const { id, place } = this.shown;
-    if (id !== null && place !== null) rememberConversation(this.settings.person, place, id);
-  };
 
   /** Reads the conversation again, after it could not be read or its entries stopped arriving. */
   readonly readAgain = (): void => {

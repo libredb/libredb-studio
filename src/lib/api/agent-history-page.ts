@@ -1,5 +1,5 @@
 import { AGENT_HISTORY_PAGE_DEFAULT, AGENT_HISTORY_PAGE_MAX } from "@/lib/agent/execution-policy";
-import { type AgentHistoryCursor, decodeHistoryCursor } from "@/lib/agent/history";
+import { type AgentHistoryCursor, type AgentHistoryFilter, decodeHistoryCursor } from "@/lib/agent/history";
 
 /** Which page of the history a request asks for, or the sentence it is refused with. */
 export type HistoryPageRequest =
@@ -25,4 +25,24 @@ export function historyPageRequest(req: Request): HistoryPageRequest {
   if (rawCursor === null) return { limit };
   const cursor = decodeHistoryCursor(rawCursor);
   return cursor === null ? { refusal: "cursor is not a valid history cursor" } : { limit, cursor };
+}
+
+/**
+ * Reads `connectionId`, `catalog` and `others`, for the route that lists conversations: those about one database, or
+ * those about every other one. Without a connection it lists them all.
+ */
+export function historyFilterRequest(
+  req: Request,
+): { readonly refusal: string } | { readonly of?: AgentHistoryFilter } {
+  const { searchParams } = new URL(req.url);
+  const connectionId = searchParams.get("connectionId");
+  const catalog = searchParams.get("catalog");
+  const others = searchParams.get("others");
+  if (connectionId === null) {
+    return catalog === null && others === null ? {} : { refusal: "catalog and others need a connectionId" };
+  }
+  if (connectionId === "") return { refusal: "connectionId must not be empty" };
+  if (catalog === "") return { refusal: "catalog must not be empty" };
+  if (others !== null && others !== "true") return { refusal: "others must be true where it is given" };
+  return { of: { connectionId, ...(catalog === null ? {} : { catalog }), others: others !== null } };
 }

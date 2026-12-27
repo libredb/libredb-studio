@@ -1,0 +1,7 @@
+{
+  "version": "1",
+  "defaults": { "managed": true },
+  "connections": [
+    { "id": "agent-second", "name": "Second Database", "type": "sqlite", "database": ":memory:", "roles": ["*"] }
+  ]
+}

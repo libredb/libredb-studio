@@ -42,6 +42,7 @@ function clientGrantsOf(record: EngineRecord): ClientEngineGrants {
     agentCredentialRequired: grants.agentCredentialRequired,
     readRootsRequired: grants.readRootsRequired,
     exposable: grants.exposable,
+    serverLevelAtCatalogChoice: grants.serverLevelAtCatalogChoice,
   });
 }
 

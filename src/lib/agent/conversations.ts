@@ -6,8 +6,8 @@
  * question without an end has its ledger read.
  */
 import type { AgentAttachment } from "./attachments";
-import type { AgentHistoryCursor, AgentIndexedQuestion } from "./history";
-import { latestAtMs } from "./history";
+import type { AgentHistoryQuery, AgentIndexedQuestion } from "./history";
+import { conversationDatabase, latestAtMs } from "./history";
 import { lastResultNumber, numberedEvents } from "./result-ids";
 import { answerTextOf } from "./run-answer";
 import { type AgentQuestionStanding, isWorking, stateOfEnding, stateOfRun } from "./run-state";
@@ -18,6 +18,8 @@ import type { AgentPermission, AgentRunEvent, AgentRunNote, AgentRunRecord } fro
 export interface AgentConversationItem extends AgentQuestionStanding {
   readonly id: string;
   readonly connectionId: string;
+  /** Its database where the connection reaches a whole server, absent where only an earlier Studio recorded it. */
+  readonly catalog?: string;
   /** The first question, which is the conversation's title. */
   readonly question: string;
   readonly questionCount: number;
@@ -109,7 +111,7 @@ async function standingOf(
 export async function listConversationStates(
   store: AgentRunStore,
   sessionId: string,
-  options: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
+  options: AgentHistoryQuery,
   nowMs: number,
 ): Promise<AgentConversationPage> {
   const page = await store.listIndexedConversations(sessionId, options);
@@ -125,7 +127,7 @@ export async function listConversationStates(
     if (first === undefined || last === undefined) continue;
     conversations.push({
       id: conversation.threadId,
-      connectionId: first.question.connectionId,
+      ...conversationDatabase(conversation),
       ...last.standing,
       question: first.question.objective,
       questionCount: questions.length,
@@ -163,7 +165,7 @@ export async function readConversation(
     const run = await readRun(store, sessionId, runId);
     if (run.kind === "none") continue;
     if (run.kind === "unavailable") {
-      about ??= { connectionId };
+      about ??= conversationDatabase(indexed);
       turns.push({
         runId,
         question: objective,
@@ -235,9 +237,11 @@ export async function readConversationHead(
     if (run.kind === "read" && isWorking(run.view, nowMs)) workingRunId ??= question.runId;
   }
   if (last === undefined) return null;
+  // Where this Studio can read none of the runs, the index still says what they were asked on.
+  const catalog = about === null ? conversationDatabase(indexed).catalog : about.catalog;
   return {
     connectionId,
-    ...(about?.catalog === undefined ? {} : { catalog: about.catalog }),
+    ...(catalog === undefined ? {} : { catalog }),
     workingRunId,
     last,
   };

@@ -122,7 +122,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Ask from where you are:** a selection, a failed query, a plan, a result or a table goes to the agent with one press, and its query can replace the text you asked about as one undoable edit.
   What is attached is a copy of the text and, with a selection, of the tab around it, the failed query with its error, the query behind the plan or the result, or the table's name, and never the rows.
   Your text is replaced only when you press the button for it, and nothing runs then.
-- **Agent conversations:** History lists yours, and you can read an earlier one or go on with it.
+- **Agent conversations:** the panel goes with the database that is open, and History lists yours and opens an earlier one together with its database.
 - **Explain a plan:** an EXPLAIN plan described in plain language.
 - **Describe the schema:** AI Describe in the database documentation asks the model for a written account of the schema, and the Markdown export includes it.
 - **Unfinished setup:** with `LLM_PROVIDER` set and the key it needs missing, the risk analysis shows that configuration error instead of being left out as it is with no model configured.

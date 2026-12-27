@@ -51,7 +51,7 @@ import type { AgentStatementLanguageId } from "./agent-manifest";
 import type { AgentAttachment } from "./attachments";
 import type { AgentColumnValuesRequest } from "./column-values-request";
 import { type AgentGoalVerifierId, verifyRunGoal, withheldGoalRule } from "./goal-verifier";
-import type { AgentHistoryCursor, AgentHistoryPage } from "./history";
+import type { AgentHistoryCursor, AgentHistoryPage, AgentHistoryQuery } from "./history";
 import { servedClientPacks } from "./languages/server";
 import type { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import type { RunReadAllowance } from "@/lib/db/read-allowance";
@@ -838,10 +838,7 @@ export class AgentRunService {
   }
 
   /** The actor's conversations with the state of each, those being answered included; see `conversations.ts`. */
-  async conversations(
-    sessionId: string,
-    options: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
-  ): Promise<AgentConversationPage> {
+  async conversations(sessionId: string, options: AgentHistoryQuery): Promise<AgentConversationPage> {
     return listConversationStates(this.store, sessionId, options, this.clock());
   }
 
@@ -1080,6 +1077,7 @@ export class AgentRunService {
         workflowType: record.workflowType,
         mode: record.mode,
         connectionId: record.connectionId,
+        ...(record.catalog === undefined ? {} : { catalog: record.catalog }),
         createdAtMs: record.createdAtMs,
         status,
         answered: verdict === null ? null : verdict.outcome === "answered",
