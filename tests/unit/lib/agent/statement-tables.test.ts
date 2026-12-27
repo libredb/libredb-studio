@@ -370,7 +370,7 @@ describe("a name that is no table is not read as one", () => {
       ["SELECT * FROM #recent r\nJOIN hr.dept d ON true", ["hr.dept"]],
       ["SELECT * FROM #recent r\nLEFT JOIN hr.dept d ON true", ["hr.dept"]],
     ]);
-    const words = "WHERE GROUP HAVING ORDER UNION SET ON INNER LEFT RIGHT FULL CROSS NATURAL".split(" ");
+    const words = "WHERE GROUP HAVING ORDER UNION EXCEPT SET ON OUTER INNER LEFT RIGHT FULL CROSS NATURAL".split(" ");
     expectTables(words.map((word) => [`SELECT * FROM #recent r\n${word} x`, []]));
   });
 
@@ -485,6 +485,100 @@ describe("a hint, a column and a comment hold no table", () => {
       ["SELECT ... FROM shop.customers WHERE 1=1", ["shop.customers"]],
       ["SELECT t.from, t.to FROM film t", ["film"]],
       ["SELECT * FROM a JOIN b ON a.id = b.array JOIN c ON true", ["a", "b", "c"]],
+    ]);
+  });
+});
+
+describe("the forms a drafted statement often has", () => {
+  test("a definition may say whether it is materialized", () => {
+    expectTables([
+      ["WITH totals AS MATERIALIZED (SELECT 1 FROM film) SELECT * FROM totals", ["film"]],
+      ["WITH totals (n) AS NOT MATERIALIZED (SELECT 1 FROM film) SELECT * FROM totals", ["film"]],
+      ["SELECT 1 AS materialized FROM materialized", ["materialized"]],
+    ]);
+  });
+
+  test("an update of an alias names the table that has it", () => {
+    expectTables([
+      [
+        "UPDATE e SET e.salary = 1 FROM dbo.Employees e JOIN dbo.Dept d ON d.id = e.dept_id",
+        ["dbo.Employees", "dbo.Dept"],
+      ],
+      ["UPDATE E SET x = 1 FROM dbo.Employees AS [e] WHERE true", ["dbo.Employees"]],
+      ["UPDATE e SET x = 1 FROM dbo.Employees WITH (NOLOCK) e", ["dbo.Employees"]],
+      ["UPDATE e SET x = 1 FROM (dbo.Employees e JOIN dbo.Dept d ON true)", ["dbo.Employees", "dbo.Dept"]],
+      ["UPDATE t SET x = 1 FROM (SELECT 1 FROM film) t", ["film"]],
+      ["UPDATE film SET x = 1 FROM film_text t", ["film", "film_text"]],
+      ["UPDATE hr.e SET x = 1 FROM film e", ["hr.e", "film"]],
+      ["UPDATE film SET x = 1 FROM (SELECT 1 FROM actor film) t", ["film", "actor"]],
+      ["UPDATE film SET x = (SELECT 1 FROM actor film)", ["film", "actor"]],
+      ["UPDATE film SET x = 1; SELECT * FROM actor film", ["film", "actor"]],
+      ["SELECT * FROM actor film UPDATE film SET x = 1", ["actor", "film"]],
+    ]);
+  });
+
+  test("a column called table is no keyword", () => {
+    expectTables([
+      ["SELECT table AS t FROM system.parts", ["system.parts"]],
+      ["SELECT table, sum(rows) FROM system.parts GROUP BY table LIMIT 5", ["system.parts"]],
+      ["SELECT DISTINCT table name FROM system.parts", ["system.parts"]],
+      ["SELECT 1 FROM system.parts ORDER BY table DESC", ["system.parts"]],
+      ["SELECT 1 FROM system.parts WHERE table = 'x' AND (table LIKE 'x' OR table IS NULL)", ["system.parts"]],
+      ["SELECT 1 FROM system.parts p JOIN film f ON table IN ('x')", ["system.parts", "film"]],
+      ["UPDATE film SET x = 1 WHERE table IS NULL", ["film"]],
+      ["CREATE TABLE film (id int, table text)", ["film"]],
+      ["CREATE TABLE film (table text)", ["film"]],
+      ["ALTER TABLE film PARTITION BY table SETTINGS a = 1", ["film"]],
+    ]);
+  });
+
+  test("TABLE names a table as a query of its own and in a statement about one", () => {
+    const statements = [
+      "TABLE film",
+      "(TABLE film)",
+      "SELECT 1 UNION ALL TABLE film",
+      "SELECT 1 EXCEPT TABLE film",
+      "SELECT 1 WHERE 1 IN (TABLE film)",
+      "SELECT 1; TABLE film",
+      "CREATE TABLE film (id int)",
+      "CREATE OR REPLACE TABLE film (id int)",
+      "CREATE TEMPORARY TABLE film (id int)",
+      "ALTER TABLE film ADD x int",
+      "DROP TABLE film",
+      "TRUNCATE TABLE film",
+      "LOCK TABLE film IN SHARE MODE",
+      "COMMENT ON TABLE film IS 'x'",
+      "GRANT ALL ON TABLE film TO x",
+      "GRANT SELECT ON TABLE film TO x",
+      "CREATE PUBLICATION p FOR TABLE film",
+      "WITH one AS (SELECT 1) TABLE film",
+    ];
+    expectTables(statements.map((sql) => [sql, ["film"]]));
+  });
+
+  test("a word between a write and its table is stepped over, and is a name where no table follows", () => {
+    expectTables([
+      ["UPDATE OR IGNORE film SET x = 1", ["film"]],
+      ["UPDATE IGNORE film SET x = 1", ["film"]],
+      ["UPDATE LOW_PRIORITY IGNORE `film` SET x = 1", ["film"]],
+      ["UPDATE TOP (5) film SET x = 1", ["film"]],
+      ["UPDATE TOP (5) PERCENT film SET x = 1", ["film"]],
+      ["UPDATE TOP (ABS(5)) film SET x = 1", []],
+      ["UPDATE STATISTICS film", ["film"]],
+      ["UPDATE ignore SET x = 1", ["ignore"]],
+      ["UPDATE ignore AS i SET x = 1", ["ignore"]],
+      ["UPDATE top SET x = 1", ["top"]],
+      ["INSERT INTO TABLE film SELECT 1", ["film"]],
+      ["INSERT OVERWRITE TABLE film SELECT 1", ["film"]],
+      ["SELECT * INTO TEMP TABLE t2 FROM film", ["t2", "film"]],
+      ["SELECT * INTO TEMPORARY t2 FROM film", ["t2", "film"]],
+      ["SELECT * INTO UNLOGGED TABLE t2 FROM film", ["t2", "film"]],
+      ["INSERT INTO temp (a) VALUES (1)", ["temp"]],
+      ["ALTER TABLE statistics ADD x int", ["statistics"]],
+      ["SELECT * FROM film INTO OUTFILE '/x'", ["film"]],
+      ["SELECT * FROM film INTO DUMPFILE '/x'", ["film"]],
+      ["INSERT INTO FUNCTION file('x') SELECT * FROM film", ["film"]],
+      ["SELECT * FROM film WITH RS USE AND KEEP UPDATE LOCKS", ["film"]],
     ]);
   });
 });

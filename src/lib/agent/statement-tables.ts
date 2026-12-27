@@ -43,17 +43,29 @@ const ENDS_FROM: ReadonlySet<string> = new Set([
   "OPTION",
 ]);
 
-/** The keywords a write names its table after. */
-const WRITES: ReadonlySet<string> = new Set(["INTO", "UPDATE", "TABLE"]);
+/** Words after which UPDATE is no write: `FOR UPDATE`, `DUPLICATE KEY UPDATE`, `ON UPDATE CASCADE`, `KEEP UPDATE LOCKS`. */
+const NO_WRITE_AFTER: ReadonlySet<string> = new Set(["FOR", "KEY", "ON", "KEEP"]);
 
-/** Words after which UPDATE is no write: `FOR UPDATE`, `FOR NO KEY UPDATE`, `ON DUPLICATE KEY UPDATE`, `ON UPDATE CASCADE`. */
-const NO_WRITE_AFTER: ReadonlySet<string> = new Set(["FOR", "KEY", "ON"]);
+/** Words that may stand between such a keyword and its table. Where no name follows, the word is the name. */
+const BEFORE_A_TARGET: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["UPDATE", new Set(["IGNORE", "LOW_PRIORITY", "STATISTICS"])],
+  ["INTO", new Set(["TABLE", "TEMP", "TEMPORARY", "UNLOGGED"])],
+]);
+
+/** `UPDATE TOP (5) PERCENT film`: the number of rows, from the word behind TOP on. */
+const ROW_COUNT = /\s*\([^()]*\)(?:\s*PERCENT\b)?/iy;
+
+/** The words that join two queries, each of which can be `TABLE film`. */
+const JOINS_QUERIES: ReadonlySet<string> = new Set(["UNION", "INTERSECT", "EXCEPT", "MINUS"]);
+
+/** The words behind which a query names columns, so that `table` is one too. */
+const BEFORE_COLUMNS: ReadonlySet<string> = new Set(["SELECT", "FROM", "WHERE", "BY"]);
 
 /** Words that stand before a table and are none. */
 const BEFORE_A_TABLE: ReadonlySet<string> = new Set(["ONLY", "LATERAL"]);
 
 /** Names that take the place of a table without being one this database has. */
-const NOT_A_TABLE_NAME: ReadonlySet<string> = new Set(["UNNEST", "DUAL"]);
+const NOT_A_TABLE_NAME: ReadonlySet<string> = new Set(["UNNEST", "DUAL", "OUTFILE", "DUMPFILE", "FUNCTION"]);
 
 /** Words that are no table where the word beside them and parentheses follow: `ROWS FROM (`, `FINAL TABLE (`. */
 const BEFORE_A_KEYWORD: ReadonlyMap<string, string> = new Map([
@@ -77,9 +89,12 @@ const NEVER_A_NAME: ReadonlySet<string> = new Set([
   "HAVING",
   "ORDER",
   "UNION",
+  "EXCEPT",
   "SET",
+  "AS",
   "ON",
   "OF",
+  "OUTER",
   "JOIN",
   "INNER",
   "LEFT",
@@ -132,11 +147,24 @@ function readNextWord(sql: string, index: number): ReturnType<typeof readSqlWord
   return readSqlWord(sql, skipTrivia(sql, index));
 }
 
+/** Whether a name can start at `index`: a quoted one, or a word that is not one of `NEVER_A_NAME`. */
+function startsName(sql: string, index: number): boolean {
+  const word = readSqlWord(sql, index);
+  return word === null ? readNamePart(sql, index) !== null : !NEVER_A_NAME.has(word.text);
+}
+
 /** Where the `EXISTS` of `IF EXISTS` or `IF NOT EXISTS` ends, for the `IF` that ends at `end`, or `null` without one. */
 function readExistenceTest(sql: string, end: number): number | null {
   const next = readNextWord(sql, end);
   const exists = next?.text === "NOT" ? readNextWord(sql, next.end) : next;
   return exists?.text === "EXISTS" ? exists.end : null;
+}
+
+/** Whether the parentheses of a definition open behind the `AS` that ends at `end`: `AS (`, `AS [NOT] MATERIALIZED (`. */
+function opensDefinition(sql: string, end: number): boolean {
+  const next = readNextWord(sql, end);
+  const hint = next?.text === "NOT" ? readNextWord(sql, next.end) : next;
+  return sql[skipTrivia(sql, hint?.text === "MATERIALIZED" ? hint.end : end)] === "(";
 }
 
 /** One dot-separated part of a name: a bare word, or a quoted identifier. */
@@ -210,8 +238,28 @@ interface Level {
   readonly isHint: boolean;
   /** Whether a join opened the clause, so that `USING` names columns and no table. */
   isJoined?: boolean;
+  /** Whether nothing was read here yet, so that `TABLE film` can be the query of the parentheses. */
+  isFresh: boolean;
+  /** Whether the words here may be columns, `table` among them. */
+  namesColumns: boolean;
+  /** The aliases of the FROM clause, by which an UPDATE before it may name its table. */
+  aliases: Set<string>;
   /** The last name read here, for the `name AS (` shape. */
   name?: string;
+}
+
+/** Adds the alias of the table that ends at `end`, where one follows. */
+function readAlias(sql: string, end: number, into: Set<string>): void {
+  const next = skipTrivia(sql, end);
+  const word = readSqlWord(sql, next);
+  const alias = readNamePart(sql, word?.text === "AS" ? skipTrivia(sql, word.end) : next);
+  if (alias !== null) into.add(alias.text.toLowerCase());
+}
+
+/** Whether `(TABLE film)` stands around the TABLE that ends at `end`; `(table LIKE 'x')` is about a column. */
+function isWholeQuery(sql: string, end: number): boolean {
+  const name = readQualifiedName(sql, skipTrivia(sql, end));
+  return name !== null && sql[skipTrivia(sql, name.end)] === ")";
 }
 
 /** Whether the name that ends at `end`, read where a table is expected, is one. */
@@ -260,9 +308,20 @@ function isTable(sql: string, name: { readonly parts: readonly string[]; readonl
  * because the word before each means other things too.
  */
 export function readStatementNames(sql: string): readonly (readonly string[])[] {
-  const referenced: (readonly string[])[] = [];
+  /** The names in table positions, that of an UPDATE with the aliases it may be one of. */
+  const referenced: { readonly parts: readonly string[]; readonly aliases?: ReadonlySet<string> }[] = [];
   const defined = new Set<string>();
-  const levels: Level[] = [{ inFrom: false, expects: null, takesFrom: false, isHint: false }];
+  const levels: Level[] = [
+    {
+      inFrom: false,
+      expects: null,
+      takesFrom: false,
+      isHint: false,
+      isFresh: true,
+      namesColumns: false,
+      aliases: new Set(),
+    },
+  ];
   /** The word directly before the one being read, and the one before that; empty where something else stands between. */
   let last = "";
   let beforeLast = "";
@@ -298,21 +357,48 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
       i = afterTest;
       continue;
     }
+    if (expects === "target" && word !== null) {
+      const next = skipTrivia(sql, word.end);
+      const isOption = BEFORE_A_TARGET.get(last)?.has(word.text) === true && startsName(sql, next);
+      // `UPDATE OR IGNORE film`: the word behind OR says what to do with a conflict.
+      const conflict = last === "UPDATE" && word.text === "OR" ? readSqlWord(sql, next) : null;
+      if (isOption || conflict !== null) {
+        i = conflict?.end ?? word.end;
+        continue;
+      }
+      if (last === "UPDATE" && word.text === "TOP" && sql[next] === "(") {
+        ROW_COUNT.lastIndex = word.end;
+        const isRead = ROW_COUNT.test(sql);
+        if (!isRead) level.expects = null;
+        i = isRead ? ROW_COUNT.lastIndex : word.end;
+        continue;
+      }
+    }
+    const isFresh = level.isFresh;
+    level.isFresh = false;
     // Whatever stands where a table is expected takes its place, a name or not.
     level.expects = null;
 
+    let beginsAQuery = false;
     if (expects !== null) {
-      const beginsAQuery =
+      beginsAQuery =
         expects === "relation-or-query" &&
         word !== null &&
         BEGINS_A_QUERY.has(word.text) &&
         !ENDS_A_NAME.test(sql.charAt(skipTrivia(sql, word.end)));
       if (beginsAQuery || (word !== null && NEVER_A_NAME.has(word.text))) {
-        if (expects === "relation-or-query") level.inFrom = false;
+        if (expects === "relation-or-query") {
+          level.inFrom = false;
+          level.aliases = new Set();
+        }
       } else {
         const name = readQualifiedName(sql, i);
         if (name !== null) {
-          if (isTable(sql, name, expects === "target")) referenced.push(name.parts);
+          if (isTable(sql, name, expects === "target")) {
+            const { parts } = name;
+            referenced.push(last === "UPDATE" && parts.length === 1 ? { parts, aliases: level.aliases } : { parts });
+          }
+          if (expects !== "target") readAlias(sql, name.end, level.aliases);
           last = "";
           i = name.end;
           continue;
@@ -330,13 +416,22 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
           expects: inTheirPlace ? "relation-or-query" : null,
           takesFrom: TAKES_FROM.has(last),
           isHint: level.isHint || last === "OPTION",
+          isFresh: isFresh || last !== "",
+          namesColumns: true,
+          aliases: inTheirPlace ? level.aliases : new Set(),
         });
       } else if (sql[i] === ")") {
         if (levels.length > 1) levels.pop();
+        const around = levels[levels.length - 1];
+        if (around.inFrom) readAlias(sql, i + 1, around.aliases);
       } else if (sql[i] === ",") {
         if (level.inFrom) level.expects = "relation";
       } else if (sql[i] === ";" || sql.startsWith("|>", i)) {
         level.inFrom = false;
+        if (sql[i] === ";") {
+          level.namesColumns = false;
+          level.aliases = new Set();
+        }
       }
       last = "";
       if (sql[i] === ".") {
@@ -362,6 +457,7 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
     const start = i;
     i = word.end;
 
+    if (BEFORE_COLUMNS.has(word.text)) level.namesColumns = true;
     if (word.text === "FROM") {
       // What follows may be no table: an argument of such a function, what `IS [NOT] DISTINCT FROM` compares with, or
       // the end of a window.
@@ -397,24 +493,38 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
     if (word.text === "USING" && level.isJoined && sql[skipTrivia(sql, word.end)] !== "(") level.inFrom = false;
     // Directly before a comma such a word is an alias or a column.
     if (ENDS_FROM.has(word.text) && sql[skipTrivia(sql, word.end)] !== ",") level.inFrom = false;
-    if (WRITES.has(word.text) && !(word.text === "UPDATE" && NO_WRITE_AFTER.has(before))) {
+    const isWrite =
+      word.text === "TABLE"
+        ? beginsAQuery ||
+          !level.namesColumns ||
+          (isFresh && isWholeQuery(sql, word.end)) ||
+          // `GRANT SELECT ON TABLE film`, and not the condition of a join.
+          (before === "ON" && !level.inFrom) ||
+          JOINS_QUERIES.has(before) ||
+          (JOINS_QUERIES.has(beforeThat) && (before === "ALL" || before === "DISTINCT"))
+        : word.text === "INTO" || (word.text === "UPDATE" && !NO_WRITE_AFTER.has(before));
+    if (isWrite) {
+      if (word.text === "UPDATE") level.aliases = new Set();
       level.expects = "target";
       continue;
     }
 
-    if (word.text === "AS" && level.name !== undefined && sql[skipTrivia(sql, word.end)] === "(") {
+    if (word.text === "AS" && level.name !== undefined && opensDefinition(sql, word.end)) {
       defined.add(level.name.toLowerCase());
     }
     level.name = sql.slice(start, word.end);
   }
 
   const seen = new Set<string>();
-  return referenced.filter((parts) => {
-    const key = JSON.stringify(parts).toLowerCase();
-    if (seen.has(key) || (parts.length === 1 && defined.has(parts[0].toLowerCase()))) return false;
-    seen.add(key);
-    return true;
-  });
+  return referenced
+    .filter(({ parts, aliases }) => {
+      const only = parts.length === 1 ? parts[0].toLowerCase() : null;
+      const key = JSON.stringify(parts).toLowerCase();
+      if (seen.has(key) || (only !== null && (defined.has(only) || aliases?.has(only)))) return false;
+      seen.add(key);
+      return true;
+    })
+    .map(({ parts }) => parts);
 }
 
 /** The names of `readStatementNames`, each as one text: its parts joined with a dot. */
