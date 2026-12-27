@@ -46,6 +46,9 @@ const ENDS_FROM: ReadonlySet<string> = new Set([
 /** The keywords a write names its table after. */
 const WRITES: ReadonlySet<string> = new Set(["INTO", "UPDATE", "TABLE"]);
 
+/** Words after which UPDATE is no write: `FOR UPDATE`, `FOR NO KEY UPDATE`, `ON DUPLICATE KEY UPDATE`, `ON UPDATE CASCADE`. */
+const NO_WRITE_AFTER: ReadonlySet<string> = new Set(["FOR", "KEY", "ON"]);
+
 /** Words that stand before a table and are none. */
 const BEFORE_A_TABLE: ReadonlySet<string> = new Set(["ONLY", "LATERAL"]);
 
@@ -68,6 +71,7 @@ const NEVER_A_NAME: ReadonlySet<string> = new Set([
   "UNION",
   "SET",
   "ON",
+  "OF",
   "JOIN",
   "INNER",
   "LEFT",
@@ -320,7 +324,7 @@ export function readStatementNames(sql: string): readonly (readonly string[])[] 
     }
     // Directly before a comma such a word is an alias or a column.
     if (ENDS_FROM.has(word.text) && sql[skipTrivia(sql, word.end)] !== ",") level.inFrom = false;
-    if (WRITES.has(word.text)) {
+    if (WRITES.has(word.text) && !(word.text === "UPDATE" && NO_WRITE_AFTER.has(before))) {
       level.expects = "target";
       continue;
     }

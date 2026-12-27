@@ -381,6 +381,23 @@ describe("a name that is no table is not read as one", () => {
   });
 });
 
+describe("a word beside a keyword is no table", () => {
+  test("UPDATE writes nothing where it says how rows are locked or what a key does", () => {
+    expectTables([
+      ["SELECT * FROM film FOR UPDATE SKIP LOCKED", ["film"]],
+      ["SELECT * FROM film f FOR UPDATE OF f", ["film"]],
+      ["SELECT * FROM film FOR UPDATE NOWAIT", ["film"]],
+      ["SELECT * FROM film FOR UPDATE WAIT 5", ["film"]],
+      ["SELECT * FROM film FOR NO KEY UPDATE SKIP LOCKED", ["film"]],
+      ["INSERT INTO film VALUES (1) ON DUPLICATE KEY UPDATE x = 1", ["film"]],
+      ["CREATE TABLE film (a int REFERENCES actor ON UPDATE CASCADE)", ["film"]],
+      ["CREATE TRIGGER t AFTER UPDATE ON film", []],
+      ["CREATE TRIGGER t AFTER UPDATE OF title ON film", []],
+      ["UPDATE film SET x = 1", ["film"]],
+    ]);
+  });
+});
+
 test("a statement of 200,000 characters is read in linear time", () => {
   const statements = [
     `SELECT * FROM ${Array.from({ length: 12_000 }, (_, index) => `hr.table_${index} t`).join(", ")}`,
