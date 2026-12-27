@@ -15,7 +15,7 @@
 import type { InventoryReading } from "./inventory-objects";
 import type { AgentFollowedEntry } from "./run-follow";
 import type { AgentLedgerEntry } from "./run-store";
-import type { AgentContextSnapshot, AgentRunEvent, AgentRunRecord } from "./types";
+import type { AgentChosenContainers, AgentContextSnapshot, AgentRunEvent, AgentRunRecord } from "./types";
 
 /** A reading as the browser is sent it: with an empty list, and how many objects it lists. */
 const countedReading = (
@@ -64,12 +64,26 @@ export function readerEvent(event: AgentRunEvent, role: string): AgentRunEvent {
   return others;
 }
 
-/** `record` with each of its events as this reader may see it. */
+/**
+ * What a question was limited to, as a browser is told it: the chosen containers alone. The names of the others stay on
+ * the server, an administrator's too, because the agent's user can see a container the person's own connection does not.
+ */
+const readerChosen = ({
+  chosen,
+}: {
+  readonly chosen?: AgentChosenContainers;
+}): { readonly chosen?: AgentChosenContainers } =>
+  chosen === undefined ? {} : { chosen: { containers: chosen.containers } };
+
+/** `record` as this reader may see it, with each of its events. */
 export const readerRecord = (record: AgentRunRecord, role: string): AgentRunRecord => ({
   ...record,
+  ...readerChosen(record),
   events: record.events.map((event) => readerEvent(event, role)),
 });
 
 /** `entry` as this reader may see it. */
-export const readerEntry = (entry: AgentFollowedEntry, role: string): AgentFollowedEntry =>
-  entry.kind === "event" ? { ...entry, event: readerEvent(entry.event, role) } : entry;
+export function readerEntry(entry: AgentFollowedEntry, role: string): AgentFollowedEntry {
+  if (entry.kind === "event") return { ...entry, event: readerEvent(entry.event, role) };
+  return entry.kind === "run-opened" ? { ...entry, ...readerChosen(entry) } : entry;
+}

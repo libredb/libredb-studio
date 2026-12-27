@@ -2246,6 +2246,23 @@ export interface AgentThreadContext {
 export type AgentThreadHeader = Omit<AgentThreadContext, "threadId"> & { readonly threadId?: string };
 
 /**
+ * What a question was limited to, as the listing before the run answered it.
+ *
+ * A browser is told `containers` alone (`readerRecord`): the others are what the agent's user sees, which may be more
+ * than the person's own connection shows.
+ */
+export interface AgentChosenContainers {
+  /** The chosen containers, each path 1 to the engine's depth long. */
+  readonly containers: readonly (readonly string[])[];
+  /** The containers listed beside them and not chosen. Absent where no listing was read. */
+  readonly others?: readonly (readonly string[])[];
+  /** How many more there are than `others` names. */
+  readonly othersNotNamed?: number;
+  /** The container the session is in, as deep as a listing marked one. */
+  readonly session?: readonly string[];
+}
+
+/**
  * One run, whole. Everything a restarted process needs to continue, and nothing
  * a restarted process could not read: no client, no credential, no result set.
  */
@@ -2385,6 +2402,8 @@ export interface AgentRunRecord {
   readonly connectionIdentity?: string;
   /** The database a run on a server-level connection reads, fixed when it opens (#1530). */
   readonly catalog?: string;
+  /** What the person limited the question to; absent, it is about everything the connection reads. */
+  readonly chosen?: AgentChosenContainers;
   /** The user's own question, in their words. */
   readonly objective: string;
   /** What the person attached to the question, as it was when it was sent (#3890); absent where nothing was. */

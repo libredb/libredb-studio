@@ -12,7 +12,7 @@ import { lastResultNumber, numberedEvents } from "./result-ids";
 import { answerTextOf } from "./run-answer";
 import { type AgentQuestionStanding, isWorking, stateOfEnding, stateOfRun } from "./run-state";
 import { type AgentRunLedgerView, type AgentRunStore, AgentRunUnavailableError } from "./run-store";
-import type { AgentPermission, AgentRunEvent, AgentRunNote, AgentRunRecord } from "./types";
+import type { AgentChosenContainers, AgentPermission, AgentRunEvent, AgentRunNote, AgentRunRecord } from "./types";
 
 /** One conversation of the list. `state` is that of its last question. */
 export interface AgentConversationItem extends AgentQuestionStanding {
@@ -37,6 +37,8 @@ export interface AgentConversationTurn extends AgentQuestionStanding {
   readonly question: string;
   /** What the person attached to it. Empty also where this Studio cannot read the run. */
   readonly attachments: readonly AgentAttachment[];
+  /** The containers the question was limited to. Absent where it was not limited, and where the run cannot be read. */
+  readonly containers?: AgentChosenContainers["containers"];
   /** Null where the question was opened by mode and workflow, or by a Studio whose run this one cannot read. */
   readonly permission: AgentPermission | null;
   readonly askedAtMs: number;
@@ -190,6 +192,7 @@ export async function readConversation(
       runId,
       question: record.objective,
       attachments: record.attachments ?? [],
+      ...(record.chosen === undefined ? {} : { containers: record.chosen.containers }),
       permission: record.permission ?? null,
       askedAtMs: record.createdAtMs,
       ...stateOfRun(run.view, nowMs),

@@ -77,6 +77,7 @@ import type { AgentFollowedEntry } from "./run-follow";
 import type { AgentOperationId, AgentToolName } from "./tools";
 import { AGENT_TERMINAL_STATUSES } from "./types";
 import type {
+  AgentChosenContainers,
   AgentArtifactReference,
   AgentContextUse,
   AgentModelError,
@@ -249,6 +250,8 @@ export interface AgentRunStartInput {
   readonly connectionIdentity?: string;
   /** The database a server-level connection's run reads (#1530); see `AgentRunRecord.catalog`. */
   readonly catalog?: string;
+  /** What the person limited the question to; see `AgentRunRecord.chosen`. */
+  readonly chosen?: AgentChosenContainers;
   readonly objective: string;
   /** What the person attached to it; see `AgentRunRecord.attachments`. */
   readonly attachments?: readonly AgentAttachment[];
