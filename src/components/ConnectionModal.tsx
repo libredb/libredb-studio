@@ -48,8 +48,10 @@ import {
   DeclaredFieldHint,
   describedByHint,
 } from "@/components/ConnectionFieldControl";
+import { ContainerListControl } from "@/components/ContainerListControl";
 import { motion, AnimatePresence } from "framer-motion";
 import { CONNECTION_FORM_DEFAULTS, type ConnectionForm, useConnectionForm } from "@/hooks/use-connection-form";
+import type { ListDatabasesAnswer } from "@/hooks/use-container-list";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { ConnectionEnginePicker, type ConnectionEnginePickerHandle } from "@/components/ConnectionEnginePicker";
@@ -133,6 +135,12 @@ export interface ConnectionModalProps {
     connection: DatabaseConnection,
   ) => Promise<{ success: boolean; latency?: number; error?: string; fixStatement?: string }>;
   /**
+   * Optional API adapter: when provided, bypasses the built-in POST /api/db/connection-containers, which reads the names
+   * the List button beside the Database box offers. A host that passes `onTestConnection` passes this one as well to
+   * keep the button: without it that dialog draws none, since Studio's own route may not be there to ask.
+   */
+  onListDatabases?: (connection: DatabaseConnection) => Promise<ListDatabasesAnswer>;
+  /**
    * Optional API adapter: when provided, bypasses the built-in POST /api/connections/import for an import read on the
    * server. Handed the engine's type and the pasted text, it answers what that route answers.
    */
@@ -165,6 +173,7 @@ export function ConnectionModal({
   onConnect,
   editConnection,
   onTestConnection,
+  onListDatabases,
   onReadConnectionImport,
   onReadConnectionPaste,
   aiAccessPanel,
@@ -222,6 +231,14 @@ export function ConnectionModal({
    */
   const editNotice =
     editRefusal === null ? null : unavailableConnectionNotice({ name: editConnection?.name }, editRefusal.sentence);
+
+  /**
+   * Whether the server's names can be listed for this connection: not where a host answers Test Connection itself and
+   * lists none, and not for an editable copy of a seed (`seed:<id>`), whose fields the server reads from the operator's
+   * file, so its route refuses what is typed here.
+   */
+  const offersList =
+    (onListDatabases !== undefined || onTestConnection === undefined) && !editConnection?.id?.startsWith("seed:");
 
   /** The answer panel, so the press that produced it can bring it on screen (below). */
   const testResultRef = useRef<HTMLDivElement | null>(null);
@@ -393,7 +410,13 @@ export function ConnectionModal({
           />
 
           {type !== null && (
-            <ChosenEngineForm type={type} form={form} aiAccess={aiAccessPanel?.(form, editConnection ?? null)} />
+            <ChosenEngineForm
+              type={type}
+              form={form}
+              offersList={offersList}
+              onListDatabases={onListDatabases}
+              aiAccess={aiAccessPanel?.(form, editConnection ?? null)}
+            />
           )}
 
           {/*
@@ -606,10 +629,15 @@ export function ConnectionModal({
 function ChosenEngineForm({
   type,
   form,
+  offersList,
+  onListDatabases,
   aiAccess,
 }: {
   readonly type: string;
   readonly form: ConnectionForm;
+  /** Whether the field its engine lets the server's list fill gets the List button. */
+  readonly offersList: boolean;
+  readonly onListDatabases: ConnectionModalProps["onListDatabases"];
   /** The shell's AI access panel, drawn last for every engine; absent in the published library. */
   readonly aiAccess: ReactNode;
 }) {
@@ -674,6 +702,10 @@ function ChosenEngineForm({
     applyImported,
     readImportOnServer,
     credentialWarning,
+    buildConnection,
+    hostAddressRefusal,
+    fieldRulesRefusal,
+    withdrawResult,
   } = form;
   const engineCatalog = useEngineCatalog();
 
@@ -728,17 +760,29 @@ function ChosenEngineForm({
   }: {
     readonly field: DrawnField;
     readonly descriptor: BodyFieldDescriptor;
-  }) => (
-    <ConnectionFieldControl
-      key={field}
-      config={uiConfig}
-      field={field}
-      descriptor={descriptor}
-      value={isBodyConnectionField(field) ? fieldValues[field] : (declaredValues[field] ?? "")}
-      onChange={setFieldValue}
-      credentialWarning={credentialWarning}
-    />
-  );
+  }) => {
+    const control = {
+      config: uiConfig,
+      field,
+      descriptor,
+      value: isBodyConnectionField(field) ? fieldValues[field] : (declaredValues[field] ?? ""),
+      onChange: setFieldValue,
+      credentialWarning,
+    };
+    if (!offersList || field !== uiConfig.containerField) return <ConnectionFieldControl key={field} {...control} />;
+    return (
+      <ContainerListControl
+        key={field}
+        {...control}
+        list={{
+          connection: buildConnection,
+          refusal: () => hostAddressRefusal() ?? fieldRulesRefusal(),
+          onListDatabases,
+        }}
+        onPick={withdrawResult}
+      />
+    );
+  };
 
   return (
     <>
@@ -823,15 +867,14 @@ function ChosenEngineForm({
                     {databaseLabel} (optional override)
                   </Label>
                 </div>
+                {/* No engine hint: it says what an empty box opens, and here the string's path names that. */}
                 <Input
                   id="database"
                   value={database}
                   onChange={(e) => setDatabase(e.target.value)}
                   placeholder="Extracted from URI if not provided"
-                  aria-describedby={describedByHint(uiConfig, "database")}
                   className="h-10 bg-panel dark:bg-panel border-hairline focus:border-brand-tint/50 transition-all text-xs font-mono"
                 />
-                <DeclaredFieldHint config={uiConfig} field="database" />
               </div>
             </>
           ) : isFileBased(uiConfig) ? (

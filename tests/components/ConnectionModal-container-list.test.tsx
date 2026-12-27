@@ -1,0 +1,459 @@
+import "../setup-dom";
+
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { MotionGlobalConfig } from "framer-motion";
+
+import { ConnectionModal, type ConnectionModalProps } from "@/components/ConnectionModal";
+import type { DatabaseConnection } from "@/lib/types";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { type EditableEngine, type EditableManifest, withUrlForm } from "../helpers/package-catalog";
+import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { SCHEMA_MODEL } from "../helpers/server-level-package";
+
+/**
+ * The List button of the connection dialog, through the real dialog, the real form hook and the real composer, on a
+ * planted engine whose package states the field its server's names fill (`connection.dialog.containerField`). Only
+ * `fetch` is stood in for: each request to the list's route waits until the case answers it, so a case decides what the
+ * person does while the names are read.
+ */
+
+// The dialog's banners animate in; happy-dom cancels an animation still running when the test ends.
+MotionGlobalConfig.skipAnimations = true;
+
+const LISTED = "acmelisted";
+const LISTED_NAME = "Acme Listed";
+const UNLISTED_NAME = "Acme Unlisted";
+const HINT = "Leave it empty to open the login's default.";
+const LIST_ROUTE = "/api/db/connection-containers";
+const WAY_OUT = "If the name in the box is wrong, empty it and press List again.";
+
+/** An engine reached by host or by connection string, with a hint on its database and a rule on its user. */
+function dialogOf(name: string, lists: boolean): (engine: EditableEngine) => void {
+  return (engine) => {
+    (engine as Record<string, unknown>).displayName = name;
+    engine.objects = structuredClone(SCHEMA_MODEL) as never;
+    engine.connection.hostUriSchemes = ["https"];
+    engine.connection.tls = { modes: ["disable", "verify-full"] };
+    withUrlForm({ schemes: [[engine.id, 6543, null]] })(engine);
+    (engine.connection.connectionString as Record<string, unknown>).dialogOffersUri = true;
+    engine.connection.fieldRules = [
+      { field: "user", charRange: { min: 3, max: 16, sentence: "User is 3 to 16 characters." } },
+    ];
+    engine.connection.dialog = {
+      labels: [{ field: "database", text: "Vault" }],
+      hints: [{ field: "database", text: HINT }],
+      ...(lists ? { containerField: "database" } : {}),
+    };
+  };
+}
+
+function offersTree(manifest: EditableManifest): void {
+  (manifest.calls as Record<string, Record<string, unknown>>).objects.tree = "offered";
+}
+
+const CATALOG = plantedClientCatalog(
+  [LISTED, "acmeunlisted"],
+  [],
+  { [LISTED]: dialogOf(LISTED_NAME, true), acmeunlisted: dialogOf(UNLISTED_NAME, false) },
+  { [LISTED]: offersTree, acmeunlisted: offersTree },
+).client;
+
+interface ListRequest {
+  readonly body: { readonly connection: Record<string, unknown> };
+  readonly signal: AbortSignal | null | undefined;
+  readonly settle: PromiseWithResolvers<Response>;
+}
+
+/** Every request the dialog sent to the list's route, oldest first. */
+let requests: ListRequest[] = [];
+const nativeFetch = globalThis.fetch;
+
+beforeEach(() => {
+  requests = [];
+  globalThis.fetch = mock((input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input) !== LIST_ROUTE) return Promise.resolve(Response.json({ success: true }));
+    const settle = Promise.withResolvers<Response>();
+    requests.push({ body: JSON.parse(String(init?.body)), signal: init?.signal, settle });
+    return settle.promise;
+  }) as unknown as typeof fetch;
+});
+
+afterEach(() => {
+  cleanup();
+  globalThis.fetch = nativeFetch;
+});
+
+/** Lets every settled promise and the focus Radix hands back on a timer reach the dialog. */
+function settled(): Promise<void> {
+  return act(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));
+}
+
+/** Answers the newest request, whether or not the dialog still waits for it. */
+async function answer(json: unknown, status = 200): Promise<void> {
+  requests.at(-1)!.settle.resolve(Response.json(json, { status }));
+  await settled();
+}
+
+function open(props: Partial<ConnectionModalProps> = {}) {
+  const all = { isOpen: true, onClose: () => {}, onConnect: () => {}, ...props };
+  const view = render(<ConnectionModal {...all} />, { catalog: CATALOG });
+  return { show: (isOpen: boolean) => view.rerender(<ConnectionModal {...all} isOpen={isOpen} />) };
+}
+
+function box(id: string): HTMLInputElement {
+  return document.getElementById(id) as HTMLInputElement;
+}
+
+function type(id: string, value: string): void {
+  fireEvent.change(box(id), { target: { value } });
+}
+
+/** The dialog with the listing engine chosen and an address and a login typed. */
+function openTyped(props: Partial<ConnectionModalProps> = {}) {
+  const view = open(props);
+  fireEvent.click(screen.getByRole("button", { name: LISTED_NAME }));
+  type("host", "db.example.test");
+  type("port", "6543");
+  type("user", "reader");
+  type("password", randomUUID());
+  return view;
+}
+
+function listButton(): HTMLElement {
+  return screen.getByRole("button", { name: "List names for Vault" });
+}
+
+function press(): void {
+  fireEvent.pointerDown(listButton(), { button: 0, ctrlKey: false });
+}
+
+/** What the line under the box says; null while it says nothing. */
+function line(): string | null {
+  return document.getElementById("database-list")?.textContent || null;
+}
+
+function names(): string[] {
+  return screen.queryAllByRole("menuitem").map((item) => item.textContent ?? "");
+}
+
+/** Escape pressed where the focus is. */
+async function escape(): Promise<void> {
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await settled();
+}
+
+describe("the connection dialog's List button", () => {
+  test("nothing is sent until List is pressed, and a pick fills the box", async () => {
+    openTyped();
+    box("database").focus();
+    expect(requests).toEqual([]);
+    press();
+    await answer({ containers: ["shop", "crm"] });
+    // In the server's order.
+    expect(names()).toEqual(["shop", "crm"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "crm" }));
+    await settled();
+    expect(box("database").value).toBe("crm");
+    expect(names()).toEqual([]);
+    expect(document.activeElement).toBe(listButton());
+    expect(requests).toHaveLength(1);
+  });
+
+  test("the request carries the connection as typed, without the query timeout", async () => {
+    openTyped();
+    type("database", "shpo");
+    type("queryTimeout", "0");
+    press();
+    const { connection } = requests[0].body;
+    expect([connection.type, connection.host, connection.port, connection.user, connection.database]).toEqual([
+      LISTED,
+      "db.example.test",
+      6543,
+      "reader",
+      "shpo",
+    ]);
+    expect(connection.password).toBe(box("password").value);
+    expect("queryTimeout" in connection).toBe(false);
+  });
+
+  test("a pointer press takes the focus out of the box typed in last, so the names open at once", async () => {
+    openTyped();
+    box("password").focus();
+    press();
+    expect(document.activeElement).toBe(listButton());
+    expect([listButton().textContent, listButton().getAttribute("aria-busy")]).toEqual(["Reading...", "true"]);
+    expect((listButton() as HTMLButtonElement).disabled).toBe(false);
+    await answer({ containers: ["crm"] });
+    expect(names()).toEqual(["crm"]);
+    expect(line()).toBeNull();
+  });
+
+  test("names that arrive while someone types wait for the next press, which reads nothing", async () => {
+    openTyped();
+    press();
+    box("user").focus();
+    await answer({ containers: ["crm", "shop"] });
+    expect(line()).toBe("2 found. Press List to choose.");
+    expect(names()).toEqual([]);
+    expect(document.activeElement?.id).toBe("user");
+    expect(listButton().textContent).toBe("List");
+    press();
+    await settled();
+    expect(names()).toEqual(["crm", "shop"]);
+    expect(requests).toHaveLength(1);
+  });
+
+  test("names shown once are not kept: the press after the menu closed reads again", async () => {
+    openTyped();
+    press();
+    await answer({ containers: ["crm"] });
+    await escape();
+    expect([names(), line()]).toEqual([[], null]);
+    press();
+    expect(requests).toHaveLength(2);
+  });
+
+  test("names read for other fields are never offered", async () => {
+    openTyped();
+    press();
+    type("host", "other.example.test");
+    expect(requests[0].signal?.aborted).toBe(true);
+    await answer({ containers: ["crm", "shop"] });
+    expect([names(), line(), listButton().textContent]).toEqual([[], null, "List"]);
+    press();
+    expect(requests).toHaveLength(2);
+  });
+
+  test("names that wait are taken back when the login changes", async () => {
+    openTyped();
+    press();
+    box("user").focus();
+    await answer({ containers: ["crm"] });
+    expect(line()).toBe("1 found. Press List to choose.");
+    type("user", "writer");
+    expect(line()).toBeNull();
+    press();
+    expect(requests).toHaveLength(2);
+  });
+
+  test("a failure is said under the box, with a way out where a name was typed", async () => {
+    openTyped();
+    expect(box("database").getAttribute("aria-describedby")).toBe("database-hint");
+    type("database", "shpo");
+    press();
+    await answer({ error: "Authentication failed." }, 503);
+    expect(line()).toBe(`Authentication failed. ${WAY_OUT}`);
+    expect(box("database").getAttribute("aria-describedby")).toBe("database-hint database-list");
+    // Nothing of it is said in the result banner, which is Test Connection's.
+    expect(screen.queryByTestId("connection-test-result")).toBeNull();
+    press();
+    await answer({ error: "No such database: shpo" }, 503);
+    expect(line()).toBe(`No such database: shpo. ${WAY_OUT}`);
+  });
+
+  test("a failure with an empty box ends after the server's words", async () => {
+    openTyped();
+    press();
+    await answer({ error: "Authentication failed." }, 503);
+    expect(line()).toBe("Authentication failed.");
+  });
+
+  test("a server that cannot be reached is said as Test Connection says it", async () => {
+    openTyped();
+    press();
+    requests[0].settle.reject(new TypeError("fetch failed"));
+    await settled();
+    expect(line()).toBe("Network error - could not reach server");
+  });
+
+  test("an empty answer says that the server listed none", async () => {
+    openTyped();
+    press();
+    await answer({ containers: [] });
+    expect(line()).toBe("The server listed no name this account can see.");
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  test("a Host address or a field the engine refuses is said in the line, and nothing is sent", () => {
+    openTyped();
+    type("host", "https://db.example.test/path");
+    press();
+    const refused = line();
+    fireEvent.click(screen.getByRole("button", { name: "Test Connection" }));
+    // The sentence Test Connection says, from one place.
+    expect(refused).toBe(screen.getByTestId("connection-test-message").textContent);
+    type("host", "db.example.test");
+    type("user", "ab");
+    press();
+    expect(line()).toBe("User is 3 to 16 characters.");
+    expect(requests).toEqual([]);
+  });
+
+  test("a press while the same connection is being read sends nothing more", async () => {
+    openTyped();
+    press();
+    press();
+    // What only names the connection leaves the reading as it is.
+    type("name", "Sales");
+    press();
+    expect(requests).toHaveLength(1);
+    await answer({ containers: ["crm"] });
+    expect(names()).toEqual(["crm"]);
+  });
+
+  test("closing the dialog aborts the request, and its answer sets nothing", async () => {
+    const errors = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const view = openTyped();
+      press();
+      view.show(false);
+      expect(requests[0].signal?.aborted).toBe(true);
+      await answer({ containers: ["crm"] });
+      view.show(true);
+      fireEvent.click(screen.getByRole("button", { name: LISTED_NAME }));
+      expect([names(), line(), listButton().textContent]).toEqual([[], null, "List"]);
+      expect(errors).not.toHaveBeenCalled();
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  test("a pick withdraws the test result, as typing does", async () => {
+    openTyped();
+    fireEvent.click(screen.getByRole("button", { name: "Test Connection" }));
+    await screen.findByTestId("connection-test-result");
+    press();
+    await answer({ containers: ["crm"] });
+    expect(screen.queryByTestId("connection-test-result")).not.toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "crm" }));
+    await waitFor(() => expect(screen.queryByTestId("connection-test-result")).toBeNull());
+  });
+
+  test("a name longer than the menu carries its full text as a title", async () => {
+    openTyped();
+    const long = "a".repeat(200);
+    press();
+    await answer({ containers: [long] });
+    expect(screen.getByRole("menuitem").getAttribute("title")).toBe(long);
+  });
+});
+
+describe("the List button's menu lies above the dialog", () => {
+  for (const [shell, slot, width] of [
+    ["dialog", "dialog-content", 1280],
+    ["drawer of a narrow screen", "drawer-content", 390],
+  ] as const) {
+    test(`in the ${shell}, Escape closes the menu alone and gives the focus back to List`, async () => {
+      const viewport = (window as unknown as { happyDOM: { setViewport(size: { width: number }): void } }).happyDOM;
+      const before = window.innerWidth;
+      viewport.setViewport({ width });
+      try {
+        const onClose = mock(() => {});
+        openTyped({ onClose });
+        expect(document.querySelector(`[data-slot="${slot}"]`)).not.toBeNull();
+        fireEvent.click(screen.getByRole("button", { name: "Change engine" }));
+        press();
+        await answer({ containers: ["crm", "shop"] });
+        expect(names()).toEqual(["crm", "shop"]);
+        expect(screen.getByRole("menu").contains(document.activeElement)).toBe(true);
+
+        await escape();
+        expect(names()).toEqual([]);
+        expect(document.activeElement).toBe(listButton());
+        expect(screen.queryByRole("searchbox", { name: "Search engines" })).not.toBeNull();
+        expect(onClose).not.toHaveBeenCalled();
+
+        // With the menu gone, Escape is the dialog's again.
+        await escape();
+        expect(screen.queryByRole("searchbox", { name: "Search engines" })).toBeNull();
+        await escape();
+        expect(onClose).toHaveBeenCalledTimes(1);
+      } finally {
+        cleanup();
+        viewport.setViewport({ width: before });
+      }
+    });
+  }
+});
+
+describe("where the List button is not drawn", () => {
+  const drawn = () => screen.queryByRole("button", { name: /^List names/ }) !== null;
+  const edited = (id: string): DatabaseConnection => ({
+    id,
+    name: "Sales",
+    type: LISTED,
+    host: "db.example.test",
+    port: 6543,
+    createdAt: new Date(0),
+  });
+
+  test("for an engine whose package states no such field", () => {
+    open();
+    fireEvent.click(screen.getByRole("button", { name: UNLISTED_NAME }));
+    expect(box("database")).not.toBeNull();
+    expect(drawn()).toBe(false);
+  });
+
+  test("in connection string mode, whose Database box carries no engine hint either", () => {
+    openTyped();
+    expect(screen.queryByText(HINT)).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Connection String" }));
+    expect(box("connectionString")).not.toBeNull();
+    expect(drawn()).toBe(false);
+    expect(screen.queryByText(HINT)).toBeNull();
+    expect(box("database").hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  test("on an editable copy of a seed, whose fields the server reads from its own file", () => {
+    open({ editConnection: edited("seed:sales") });
+    expect(drawn()).toBe(false);
+    cleanup();
+    open({ editConnection: edited("c1") });
+    expect(drawn()).toBe(true);
+  });
+
+  test("a record a host hands with no id opens, with the button", () => {
+    const record: Partial<DatabaseConnection> = edited("c1");
+    delete record.id;
+    open({ editConnection: record as DatabaseConnection });
+    expect(drawn()).toBe(true);
+  });
+
+  test("for a host that answers Test Connection itself and lists no names", () => {
+    openTyped({ onTestConnection: async () => ({ success: true }) });
+    expect(drawn()).toBe(false);
+  });
+});
+
+describe("a host that lists the names itself", () => {
+  const onTestConnection = async () => ({ success: true });
+
+  test("is asked in the route's place", async () => {
+    const onListDatabases = mock<NonNullable<ConnectionModalProps["onListDatabases"]>>(async () => ({
+      success: true as const,
+      databases: ["crm"],
+    }));
+    openTyped({ onTestConnection, onListDatabases });
+    type("queryTimeout", "5000");
+    press();
+    await settled();
+    expect(names()).toEqual(["crm"]);
+    expect(requests).toEqual([]);
+    const [asked] = onListDatabases.mock.calls[0];
+    expect([asked.host, "queryTimeout" in asked]).toEqual(["db.example.test", false]);
+  });
+
+  test("fails in its own words, answered or thrown", async () => {
+    let list: () => Promise<{ success: false; error: string }> = async () => ({ success: false, error: "Not now." });
+    openTyped({ onTestConnection, onListDatabases: () => list() });
+    press();
+    await settled();
+    expect(line()).toBe("Not now.");
+    list = () => Promise.reject(new Error("The host is offline."));
+    press();
+    await settled();
+    expect(line()).toBe("The host is offline.");
+  });
+});
