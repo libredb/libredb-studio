@@ -266,6 +266,27 @@ describe("a declared language's inventory check", () => {
     expect(calls.executes).toHaveLength(1);
   });
 
+  test("a choice that covers all that is listed leaves nothing out, so the check reads the inventory as a whole one", async () => {
+    const { context } = run();
+    const calls = hooks();
+    const completeOf = async (chosen: AgentToolContext["chosen"], read: AgentContextSnapshot | null) => {
+      calls.checks.length = 0;
+      await runReadQueryTool({ ...context, chosen }, { statement: "get orders" }, read);
+      return [...new Set(calls.checks.map(({ inventory }) => (inventory as InventoryCheckInventory).complete))];
+    };
+    const limited = { ...ORDERS, onlyIn: [["shop"]] };
+    const containers = [["shop"]];
+    expect(await completeOf({ containers, others: [] }, limited)).toEqual([true]);
+    expect(await completeOf({ containers, others: [["crm"]] }, limited)).toEqual([false]);
+    expect(await completeOf({ containers, others: [], othersNotNamed: 1 }, limited)).toEqual([false]);
+    // Nothing was listed, so nothing says that the choice covers everything.
+    expect(await completeOf({ containers }, limited)).toEqual([false]);
+    expect(
+      await completeOf({ containers, others: [] }, { ...limited, truncated: { limit: 1, reason: "capped" } }),
+    ).toEqual([false]);
+    expect(await completeOf({ containers, others: [] }, null)).toEqual([]);
+  });
+
   test("a throwing inventory check refuses the request in Studio's sentence, and nothing is sent", async () => {
     const marker = randomUUID();
     const logged = spyOn(logger, "error").mockImplementation(() => undefined);

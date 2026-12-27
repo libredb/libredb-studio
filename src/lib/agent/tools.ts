@@ -3656,6 +3656,16 @@ function namesOf(
   return identifiers?.kind === "checked" ? identifiers.unknownTables.map((name) => [name]) : [];
 }
 
+/** `snapshot` as the inventory of an unlimited question where the choice covers every container that is listed. */
+function asWhole(
+  snapshot: AgentContextSnapshot | null,
+  chosen: AgentToolContext["chosen"],
+): AgentContextSnapshot | null {
+  if (snapshot === null || chosen?.others?.length !== 0 || chosen.othersNotNamed !== undefined) return snapshot;
+  const { onlyIn: _everything, ...whole } = snapshot;
+  return whole;
+}
+
 /**
  * One bounded read the model drafted, in the run's language. The statement guard is what bounds it.
  *
@@ -3682,12 +3692,13 @@ export async function runReadQueryTool(
   // shape advice (no `admit`), which the golden snapshot holds.
   const refusal = server.admit?.(statement) ?? null;
   if (refusal !== null) return unavailable("STATEMENT_NOT_ADMITTED", refusal.message);
-  const uncovered = outsideRefusal(context, () => namesOf(server, statement, snapshot), snapshot);
+  const checked = asWhole(snapshot, context.chosen);
+  const uncovered = outsideRefusal(context, () => namesOf(server, statement, checked), snapshot);
   if (uncovered !== null) return uncovered;
   // After the reader, so a malformed command meets the reader's sentence first; before the pipeline, because what it
   // catches the engine would answer with an empty result rather than an error. Studio's own sentence (the check failed)
   // is told as Studio's; the package's is its provider's text, scrubbed of the connection's secrets and fenced.
-  const problem = server.inventoryProblem?.(statement, snapshot) ?? null;
+  const problem = server.inventoryProblem?.(statement, checked) ?? null;
   if (problem?.author === "studio") return unavailable("STATEMENT_NOT_ADMITTED", problem.sentence);
   if (problem?.author === "package") {
     const sentence = scrubProviderText(runTextScrub(context), problem.sentence);
