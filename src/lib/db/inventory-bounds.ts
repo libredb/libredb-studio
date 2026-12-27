@@ -46,8 +46,8 @@ export const PAIR_TRUNCATION_REASON = "container and kind pair limit reached";
  * Twice the object browser's bound, because a schema of 6,000 tables is one people work in and a run needs all of its
  * names. The columns are bounded because they are what costs memory: a table of 60 columns costs about sixty times one
  * of a single column. Measured on a server of 512 MiB with a heap of 384, on 10,000 tables of 60 columns and with two
- * people who asked at the same time: with 300,000 columns the second question ended the server, with 240,000 it stood
- * at 486 MiB and with 200,000 at 459.
+ * people who asked at the same time: with 300,000 columns the second question ended the server, and with 200,000 it took
+ * 482 MiB at the highest.
  */
 export const AGENT_INVENTORY_LIMIT = 10_000;
 export const AGENT_INVENTORY_COLUMN_LIMIT = 200_000;
