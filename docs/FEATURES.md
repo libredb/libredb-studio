@@ -139,6 +139,6 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 ## Running Studio
 
 - **Install channels:** container image, Helm chart, operator, npx, Homebrew, deb and rpm, Snap, Windows packages and a desktop app ([distribution](DISTRIBUTION.md)).
-- **Storage:** connections and settings in the browser, or in SQLite or PostgreSQL on the server ([storage](STORAGE.md)).
+- **Storage:** connections and settings in the browser, or in SQLite, LibreDB or PostgreSQL on the server ([storage](STORAGE.md)).
 - **Embedding:** the `@libredb/studio` npm package renders the editor inside your own application ([embedding](EMBEDDING.md)).
 - **Themes:** light and dark ([theming](ui/theming.md)).

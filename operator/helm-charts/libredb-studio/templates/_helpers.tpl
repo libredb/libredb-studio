@@ -91,10 +91,10 @@ Return the PVC name (existing or generated)
 
 {{/*
 Determine if persistence should be enabled.
-Returns "true" if persistence.enabled OR storageProvider is sqlite.
+Returns "true" if persistence.enabled OR the store is a file (storageInFile).
 */}}
 {{- define "libredb-studio.persistenceEnabled" -}}
-{{- if or .Values.persistence.enabled (eq .Values.config.storageProvider "sqlite") }}
+{{- if or .Values.persistence.enabled (include "libredb-studio.storageInFile" .) }}
 {{- true }}
 {{- end }}
 {{- end }}
@@ -143,14 +143,35 @@ If postgresql subchart is enabled and storageProvider is "local", auto-switch to
 {{- end }}
 
 {{/*
+Whether the effective store is one file in the data directory: storageProvider sqlite or libredb.
+*/}}
+{{- define "libredb-studio.storageInFile" -}}
+{{- if has (include "libredb-studio.storageProvider" .) (list "sqlite" "libredb") }}
+{{- true }}
+{{- end }}
+{{- end }}
+
+{{/*
+Refuse libredb storage above one replica. One process at a time has a LibreDB store open, so a second
+pod never opens it. SQLite storage only warns, in NOTES.txt. autoscaling.enabled needs no guard here:
+it is ignored with a store in a file (autoscalingEnabled).
+*/}}
+{{- define "libredb-studio.libredbStorageGuard" -}}
+{{- if and (eq (include "libredb-studio.storageProvider" .) "libredb") (gt (int .Values.replicaCount) 1) }}
+{{- fail (printf "config.storageProvider=libredb needs replicaCount=1, not %d: one process at a time can open a LibreDB store, so sign-ins and storage requests would fail on every other pod; set replicaCount=1, or config.storageProvider=postgres to run more replicas" (int .Values.replicaCount)) }}
+{{- end }}
+{{- end }}
+
+{{/*
 Determine if autoscaling is effectively enabled. SQLite storage is
 single-writer, so a multi-replica HPA would corrupt the shared database
-file: autoscaling.enabled is ignored (the HPA is not rendered and the
-deployment falls back to replicaCount) when the effective storage provider
-is sqlite. NOTES.txt warns when this happens.
+file, and only one pod at a time can open a LibreDB store:
+autoscaling.enabled is ignored (the HPA is not rendered and the deployment
+falls back to replicaCount) when the effective store is a file
+(storageInFile). NOTES.txt warns when this happens.
 */}}
 {{- define "libredb-studio.autoscalingEnabled" -}}
-{{- if and .Values.autoscaling.enabled (ne (include "libredb-studio.storageProvider" .) "sqlite") }}
+{{- if and .Values.autoscaling.enabled (not (include "libredb-studio.storageInFile" .)) }}
 {{- true }}
 {{- end }}
 {{- end }}
@@ -473,7 +494,7 @@ rendering as before.
 {{/*
 Whether the governance release may run more than one pod: replicaCount above 1, or autoscaling.enabled
 as the operator set it. The raw value rather than autoscalingEnabled, because governance needs
-PostgreSQL storage, so the sqlite exception that helper makes never applies here.
+PostgreSQL storage, so the exception that helper makes for a store in a file never applies here.
 */}}
 {{- define "libredb-studio.governanceMultiReplica" -}}
 {{- if or .Values.autoscaling.enabled (gt (int .Values.replicaCount) 1) }}
@@ -1263,8 +1284,8 @@ chart raises neither value itself: the operator chooses the pod's size.
 {{- include "libredb-studio.providersScreenEnvGuards" . }}
 {{- if include "libredb-studio.providersScreenEnabled" . }}
 {{- $storage := include "libredb-studio.storageProvider" . }}
-{{- if not (has $storage (list "sqlite" "postgres")) }}
-{{- fail (printf "providers.screen.enabled keeps the provider set in Studio's server store, and the effective config.storageProvider is %q, which keeps none: set config.storageProvider to sqlite or postgres, or postgresql.enabled=true, or turn providers.screen.enabled off" $storage) }}
+{{- if not (has $storage (list "sqlite" "libredb" "postgres")) }}
+{{- fail (printf "providers.screen.enabled keeps the provider set in Studio's server store, and the effective config.storageProvider is %q, which keeps none: set config.storageProvider to sqlite, libredb or postgres, or postgresql.enabled=true, or turn providers.screen.enabled off" $storage) }}
 {{- end }}
 {{- if include "libredb-studio.providersInstallEnabled" . }}
 {{- fail "providers.screen.enabled refuses providers.install.enabled: the screen keeps the provider set in the server store and providers.install keeps it in values, and the server takes its set from one place; turn one of the two off" }}

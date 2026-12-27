@@ -2,6 +2,7 @@ import type { DatabaseConnection, QueryHistoryItem, SavedQuery, SchemaSnapshot, 
 import type { AuditEvent } from "../audit";
 import type { MaskingConfig } from "../data-masking";
 import type { ThresholdConfig } from "../monitoring-thresholds";
+import type { StorageProviderType } from "./provider-type";
 
 /**
  * All persistable collections and their data types.
@@ -78,7 +79,7 @@ export const STORAGE_COLLECTIONS: StorageCollection[] = [
 
 /**
  * Server-side storage provider interface.
- * Implements the Strategy Pattern — SQLite and PostgreSQL both implement this.
+ * Implements the Strategy Pattern: every store under ./providers implements this.
  */
 export interface ServerStorageProvider extends PasskeyStore, ProviderSetStore, OwnerClaimStore, SettingsStore {
   /** Create tables if they don't exist */
@@ -491,7 +492,7 @@ export interface StoredAccount {
 
 /** Storage config returned by /api/storage/config */
 export interface StorageConfigResponse {
-  provider: "local" | "sqlite" | "postgres";
+  provider: StorageProviderType;
   serverMode: boolean;
 }
 
@@ -645,8 +646,8 @@ export interface ProviderSetStore {
 }
 
 /**
- * The highest version Studio writes: the last number of PostgreSQL's INTEGER, and the same on SQLite, so both follow one
- * rule.
+ * The highest version Studio writes: the last number of PostgreSQL's INTEGER, and the same on every store, so all follow
+ * one rule.
  */
 export const HIGHEST_SETTINGS_VERSION = 2_147_483_647;
 

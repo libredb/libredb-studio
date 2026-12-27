@@ -20,9 +20,19 @@ describe("storage factory: isServerStorageEnabled", () => {
     process.env.STORAGE_PROVIDER = "postgres";
     expect(isServerStorageEnabled()).toBe(true);
   });
+
+  test("returns true for libredb", () => {
+    process.env.STORAGE_PROVIDER = "libredb";
+    expect(isServerStorageEnabled()).toBe(true);
+  });
 });
 
 describe("storage factory: getStorageConfig", () => {
+  test("returns correct shape for libredb", () => {
+    process.env.STORAGE_PROVIDER = "libredb";
+    expect(getStorageConfig()).toEqual({ provider: "libredb", serverMode: true });
+  });
+
   test("returns correct shape for local", () => {
     const config = getStorageConfig();
     expect(config).toEqual({ provider: "local", serverMode: false });

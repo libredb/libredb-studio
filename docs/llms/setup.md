@@ -5,7 +5,7 @@ The [roster](README.md) lists the models Studio measured.
 
 ## On the page
 
-The page can save settings when Studio keeps its data on the server: with `STORAGE_PROVIDER` set to `sqlite` or `postgres` ([STORAGE.md](../STORAGE.md)).
+The page can save settings when Studio keeps its data on the server: with `STORAGE_PROVIDER` set to `sqlite`, `libredb` or `postgres` ([STORAGE.md](../STORAGE.md)).
 
 1. Choose the provider: Google Gemini, OpenAI, Ollama, or any other server with an OpenAI-compatible API.
 2. Type what it needs: a key for Gemini and OpenAI, the address for an OpenAI-compatible server, and the model where the default is not the one you want.

@@ -266,7 +266,7 @@ export const BUCKETS: Record<Exclude<RateLimitBucket, "settings" | "anon">, Conf
   //
   // The storage family joined when AU1 moved it onto the shared 401 (2026-08-22), and that gave it
   // a limiter it never had. It belongs here rather than in a bucket of its own: under
-  // STORAGE_PROVIDER=sqlite or postgres these routes read and write a real database, which is what
+  // every STORAGE_PROVIDER but local these routes read and write a real database, which is what
   // this bucket meters. A bucket of its own would be one more configurable pair for a workload
   // that is debounced write-through sync, far under 120 requests a minute in normal use.
   query: {

@@ -134,7 +134,7 @@ The list of engines, with each one's connection fields, TLS modes, SSH tunnel, w
 - **Data visualization** - 8 chart types with aggregation and saved-chart dashboards.
 - **Data privacy & masking** - automatic sensitive-column detection, RBAC-enforced masking, export protection.
 - **Auth & SSO** - local email/password or OIDC (Auth0, Keycloak, Okta, Azure AD, Zitadel) with PKCE and role mapping.
-- **Settings page (admin)** - every setting of the server, with where its value comes from. With `sqlite` or `postgres` storage, the AI model, the agent, MCP, the rate limits and the file limits are changed there without a restart; a value set in the environment wins.
+- **Settings page (admin)** - every setting of the server, with where its value comes from. With `sqlite`, `libredb` or `postgres` storage, the AI model, the agent, MCP, the rate limits and the file limits are changed there without a restart; a value set in the environment wins.
 - **DBA toolkit (admin)** - live monitoring dashboard, threshold alerts, full audit trail, and one-click maintenance in each engine's own terms, with nothing offered where an engine declares no maintenance statement.
 
 <p align="center">
@@ -158,11 +158,12 @@ The list of engines, with each one's connection fields, TLS modes, SSH tunnel, w
 | `NEXT_PUBLIC_AUTH_PROVIDER` | ❌ | `local` (default) or `oidc` |
 | `OIDC_ISSUER` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | ❌ | OIDC SSO (required when `oidc`) |
 | `OIDC_ROLE_CLAIM` / `OIDC_ADMIN_ROLES` / `OIDC_SCOPE` | ❌ | OIDC role mapping & scope |
-| `LLM_PROVIDER` / `LLM_API_KEY` / `LLM_MODEL` / `LLM_API_URL` | ❌ | AI: `gemini`, `openai`, `ollama`, `custom`. With `sqlite` or `postgres` storage also on **Admin, Settings** |
+| `LLM_PROVIDER` / `LLM_API_KEY` / `LLM_MODEL` / `LLM_API_URL` | ❌ | AI: `gemini`, `openai`, `ollama`, `custom`. With `sqlite`, `libredb` or `postgres` storage also on **Admin, Settings** |
 | `LLM_MODEL_EFFORT` | No | Reasoning effort, `openai` only: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max` |
 | `LLM_CONTEXT_WINDOW` | No | How many tokens the agent may count on, such as `32768`; unset uses what the model server states |
-| `STORAGE_PROVIDER` | ❌ | `local` (default), `sqlite`, or `postgres` |
+| `STORAGE_PROVIDER` | ❌ | `local` (default), `sqlite`, `libredb`, or `postgres` |
 | `STORAGE_SQLITE_PATH` | ❌ | SQLite file path (e.g. `/app/data/libredb-storage.db`) |
+| `STORAGE_LIBREDB_PATH` | No | LibreDB file path (when `STORAGE_PROVIDER=libredb`); default `/app/data/libredb-storage.libredb` |
 | `STORAGE_POSTGRES_URL` | ❌ | PostgreSQL URL (when `STORAGE_PROVIDER=postgres`) |
 
 Health check endpoint: `GET /api/db/health` · Container HTTP port: `3000`.

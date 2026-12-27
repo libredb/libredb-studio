@@ -1,8 +1,8 @@
 /**
  * Studio's reserved paths taken under a scratch directory, for the tests of the local file core admits for a provider
  * package's engine before its open (`admittedFile` in src/lib/db/provider-files.ts):
- * the storage location (`STORAGE_SQLITE_PATH`), the providers directory (`LIBREDB_PROVIDERS_DIR`) and the
- * bundled providers directory (`LIBREDB_BUNDLED_PROVIDERS_DIR`) are set to paths in it and taken again, and `restore`
+ * the storage location (`STORAGE_SQLITE_PATH`, `STORAGE_LIBREDB_PATH`), the providers directory (`LIBREDB_PROVIDERS_DIR`)
+ * and the bundled providers directory (`LIBREDB_BUNDLED_PROVIDERS_DIR`) are set to paths in it and taken again, and `restore`
  * sets each variable back and forgets them, so nothing reads or writes the checkout's or the owner's data directory.
  *
  * The scratch directory is named by its real path, since macOS's temporary directory is a link, so every reserved path
@@ -27,7 +27,12 @@ import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
 import { removeScratch, scratchDirectory } from "./provider-artifacts";
 
 /** The variables the scratch sets, each read once per process until it is forgotten. */
-const VARIABLES = ["STORAGE_SQLITE_PATH", "LIBREDB_PROVIDERS_DIR", "LIBREDB_BUNDLED_PROVIDERS_DIR"] as const;
+const VARIABLES = [
+  "STORAGE_SQLITE_PATH",
+  "STORAGE_LIBREDB_PATH",
+  "LIBREDB_PROVIDERS_DIR",
+  "LIBREDB_BUNDLED_PROVIDERS_DIR",
+] as const;
 
 /** The reserved paths of a scratch taken by `takeReservedScratch`. */
 export interface ReservedScratch {
@@ -35,6 +40,8 @@ export interface ReservedScratch {
   readonly directory: string;
   /** Studio's storage database. */
   readonly storageFile: string;
+  /** Studio's LibreDB store file. */
+  readonly libredbFile: string;
   /** The providers directory. */
   readonly providersDirectory: string;
   /** The bundled providers directory. */
@@ -59,7 +66,9 @@ export function takeReservedScratch(prefix: string, providers?: string): Reserve
   const plainFile = path.join(directory, "plain-file");
   writeFileSync(plainFile, "");
   const storageFile = path.join(directory, "studio", "libredb-storage.db");
+  const libredbFile = path.join(directory, "store", "libredb-storage.libredb");
   process.env.STORAGE_SQLITE_PATH = storageFile;
+  process.env.STORAGE_LIBREDB_PATH = libredbFile;
   process.env.LIBREDB_PROVIDERS_DIR = providersDirectory;
   process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundledDirectory;
   forgetStorageLocation();
@@ -67,6 +76,7 @@ export function takeReservedScratch(prefix: string, providers?: string): Reserve
   return {
     directory,
     storageFile,
+    libredbFile,
     providersDirectory,
     bundledDirectory,
     plainFile,
@@ -91,13 +101,14 @@ export interface ReservedFileCase {
 
 /**
  * Each of core's refusals of a local file, on an engine whose declaration accepts a connection string: Studio's storage
- * file, a file in the providers directory, its lock, a file in the bundled providers directory, a NUL byte, a name
- * that is not text, a connection string that names no file after its scheme, and, off Windows, a path through a regular
- * file, whose components hold a marker generated at run time.
+ * file, its LibreDB store file, a file in the providers directory, its lock, a file in the bundled providers directory,
+ * a NUL byte, a name that is not text, a connection string that names no file after its scheme, and, off Windows, a path
+ * through a regular file, whose components hold a marker generated at run time.
  */
 export function reservedFileCases(scratch: ReservedScratch): readonly ReservedFileCase[] {
   return [
     { label: "the storage file", fields: { database: scratch.storageFile }, sentence: RESERVED_STORAGE_PATH },
+    { label: "the LibreDB store file", fields: { database: scratch.libredbFile }, sentence: RESERVED_STORAGE_PATH },
     {
       label: "a file in the providers directory",
       fields: { database: path.join(scratch.providersDirectory, "acme", "1.0.0", "index.mjs") },

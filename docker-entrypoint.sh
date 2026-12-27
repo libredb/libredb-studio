@@ -38,7 +38,8 @@ fi
 HOSTNAME="$RESOLVED"
 export HOSTNAME
 
-# Make the storage file's data directory writable by the non-root app user.
+# Make the storage file's data directory writable by the non-root app user, and
+# the directory of STORAGE_LIBREDB_PATH too when that names another one.
 #
 # Some platforms (e.g. Railway) mount persistent volumes owned by root, which
 # the non-root `nextjs` user cannot write to, causing the storage file to fail
@@ -50,6 +51,13 @@ if [ "$(id -u)" = "0" ]; then
   DATA_DIR="$(dirname "${STORAGE_SQLITE_PATH:-/app/data/libredb-storage.db}")"
   mkdir -p "$DATA_DIR"
   chown -R nextjs:nodejs "$DATA_DIR" || true
+  if [ -n "${STORAGE_LIBREDB_PATH:-}" ]; then
+    LIBREDB_DIR="$(dirname "$STORAGE_LIBREDB_PATH")"
+    if [ "$LIBREDB_DIR" != "$DATA_DIR" ]; then
+      mkdir -p "$LIBREDB_DIR"
+      chown -R nextjs:nodejs "$LIBREDB_DIR" || true
+    fi
+  fi
   exec gosu nextjs:nodejs "$@"
 fi
 

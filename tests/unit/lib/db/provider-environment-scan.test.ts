@@ -215,12 +215,13 @@ describe("control 3.44: the operator's CA bundle is read by core alone, and only
 });
 
 // Core owns Studio's storage location and the state directory an engine declares the same way (FND-2 slice 3, the
-// provider plugins design section 0.1): `src/lib/data-dir.ts` reads STORAGE_SQLITE_PATH, `src/lib/db/provider-files.ts`
-// reads a declared state directory's variable by the declaration alone, never by a name of its own, and the legacy
-// adapter's open hands a provider the file it admitted, and every build the root of the state directory its record
-// declares, so no provider reads Studio's storage setting. The one
+// provider plugins design section 0.1): `src/lib/data-dir.ts` reads STORAGE_SQLITE_PATH and STORAGE_LIBREDB_PATH,
+// `src/lib/db/provider-files.ts` reads a declared state directory's variable by the declaration alone, never by a name
+// of its own, and the legacy adapter's open hands a provider the file it admitted, and every build the root of the state
+// directory its record declares, so no provider reads Studio's storage setting. The one
 // place a legacy engine names its variable is its engine facets row, beside its provider.
 const STORAGE_VARIABLE = "STORAGE_SQLITE_PATH";
+const STORE_FILE_VARIABLE = "STORAGE_LIBREDB_PATH";
 const STORAGE_READER = "src/lib/data-dir.ts";
 const STATE_READER = "src/lib/db/provider-files.ts";
 /** The VS Code host's fork options, which name the backend's storage file, and so its data directory. */
@@ -348,9 +349,14 @@ describe("control 3.45: Studio's storage location and a declared state directory
     expect(await readersOtherThan(STORAGE_READER, STORAGE_VARIABLE)).toEqual([STORAGE_LAUNCHER]);
   });
 
-  test("src/lib/data-dir.ts reads STORAGE_SQLITE_PATH", async () => {
+  test("no source file under src/ or vscode-extension/src/ other than src/lib/data-dir.ts reads STORAGE_LIBREDB_PATH", async () => {
+    expect(await readersOtherThan(STORAGE_READER, STORE_FILE_VARIABLE)).toEqual([]);
+  });
+
+  test("src/lib/data-dir.ts reads STORAGE_SQLITE_PATH and STORAGE_LIBREDB_PATH", async () => {
     const source = readFileSync(join(process.cwd(), STORAGE_READER), "utf8");
     expect(await readsTheSetting(source, STORAGE_READER, STORAGE_VARIABLE)).toBe(true);
+    expect(await readsTheSetting(source, STORAGE_READER, STORE_FILE_VARIABLE)).toBe(true);
   });
 
   test("src/lib/db/provider-files.ts reads process.env by the declaration's environment member", async () => {

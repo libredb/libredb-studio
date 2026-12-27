@@ -182,11 +182,13 @@ describe("an enabled render", () => {
     expect(rendered.main.startupProbe?.periodSeconds).toBe(2);
   });
 
-  test("declares the data directory persistent on a claim, and with sqlite storage, which claims one", () => {
+  test("declares the data directory persistent on a claim, and with sqlite or libredb storage, which claims one", () => {
     const claimed = render([...ENABLED, "--set", "persistence.enabled=true"]);
     expect(claimed.env).toContainEqual({ name: "LIBREDB_DATA_PERSISTENCE", value: "persistent" });
-    const sqlite = render([...ENABLED, "--set", "config.storageProvider=sqlite"]);
-    expect(sqlite.env).toContainEqual({ name: "LIBREDB_DATA_PERSISTENCE", value: "persistent" });
+    for (const provider of ["sqlite", "libredb"]) {
+      const stored = render([...ENABLED, "--set", `config.storageProvider=${provider}`]);
+      expect(stored.env).toContainEqual({ name: "LIBREDB_DATA_PERSISTENCE", value: "persistent" });
+    }
   });
 
   test("accepts local storage that the bundled PostgreSQL turns into postgres", () => {
@@ -232,7 +234,7 @@ describe("an enabled render with grants", () => {
 describe("the render fails, naming the value", () => {
   test("for local storage, which keeps no server store", () => {
     expect(refusal([...ENABLED, "--set", "config.storageProvider=local"])).toContain(
-      'providers.screen.enabled keeps the provider set in Studio\'s server store, and the effective config.storageProvider is "local", which keeps none: set config.storageProvider to sqlite or postgres, or postgresql.enabled=true, or turn providers.screen.enabled off',
+      'providers.screen.enabled keeps the provider set in Studio\'s server store, and the effective config.storageProvider is "local", which keeps none: set config.storageProvider to sqlite, libredb or postgres, or postgresql.enabled=true, or turn providers.screen.enabled off',
     );
   });
 

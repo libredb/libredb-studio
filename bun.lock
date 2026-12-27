@@ -6,6 +6,7 @@
       "name": "libredb-studio",
       "dependencies": {
         "@grpc/grpc-js": "1.14.7",
+        "@libredb/libredb": "0.3.0",
         "@libredb/provider-sdk": "0.10.1",
         "@monaco-editor/react": "^4.7.0",
         "@radix-ui/react-alert-dialog": "^1.2.4",
@@ -301,6 +302,8 @@
     "@js-sdsl/ordered-map": ["@js-sdsl/ordered-map@4.4.2", "", {}, "sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw=="],
 
     "@levischuck/tiny-cbor": ["@levischuck/tiny-cbor@0.2.13", "", {}, "sha512-cGi6gJbe8/gC11KLNeBSUlq6jyuPTO4xQWka+8xn3m3JROdW062nu/x156z/7N4TnhMMBKSNOOpNw7++prLr5Q=="],
+
+    "@libredb/libredb": ["@libredb/libredb@0.3.0", "", { "bin": { "libredb": "dist/cli/main.js" } }, "sha512-qhu33hRl4pFNzDIbdcWSkLuXzBb1b6140MpjFo9LE2NxAiN43TrNHAp4JTmNyOGVz7UOhacrHDfffihxNXr0EQ=="],
 
     "@libredb/provider-loader": ["@libredb/provider-loader@file:src/lib/provider-loader", {}],
 

@@ -383,7 +383,7 @@ describe("the storage", () => {
       source: "environment",
       value: "postgress",
       problem:
-        "Studio does not know this storage and uses local instead; the ones it knows are local, sqlite, postgres.",
+        "Studio does not know this storage and uses local instead; the ones it knows are local, sqlite, libredb, postgres.",
     });
   });
 });

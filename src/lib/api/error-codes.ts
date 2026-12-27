@@ -127,7 +127,7 @@ export const ApiErrorCode = {
   AUTH_REQUIRED: "AUTH_REQUIRED",
 
   /**
-   * The server account store (STORAGE_PROVIDER=sqlite or postgres) could not be read during
+   * The server account store (any STORAGE_PROVIDER but local) could not be read during
    * session verification or MCP token check (503). Distinct from AUTH_REQUIRED: the client keeps
    * its session cookie or MCP token and retries (#1942).
    */

@@ -42,7 +42,7 @@ import {
   resealSetting,
   VERSION_TWO_NOT_RECORDED,
 } from "./envelope-settings";
-import { getStorageProviderType } from "./provider-type";
+import { getStorageProviderType, SERVER_STORES } from "./provider-type";
 import { resealStore } from "./reseal";
 
 /**
@@ -115,7 +115,7 @@ export async function resealStoreAtBoot(): Promise<boolean> {
     return refuse([
       ` LibreDB Studio cannot start: ${variable} is set, but STORAGE_PROVIDER is local`,
       ` There is no server store. Remove ${variable}, or set STORAGE_PROVIDER`,
-      " to sqlite or postgres.",
+      ` to ${SERVER_STORES}.`,
     ]);
   }
   if (requireV2) {
@@ -133,7 +133,7 @@ export async function resealStoreAtBoot(): Promise<boolean> {
  */
 async function checkVersionTwoAtBoot(): Promise<boolean> {
   try {
-    // Not null: the provider type is sqlite or postgres here.
+    // Not null: the storage provider names a server store here.
     const provider = (await getStorageProvider())!;
     if ((await provider.readEnvelopeState()) !== "v1-retired") throw new Error(VERSION_TWO_NOT_RECORDED);
     return true;
@@ -148,7 +148,7 @@ async function checkVersionTwoAtBoot(): Promise<boolean> {
 /** The re-seal itself; true when it succeeded or the store was retired already. */
 async function resealAtBoot(leaveUnopened: boolean): Promise<boolean> {
   try {
-    // Not null: the provider type is sqlite or postgres here.
+    // Not null: the storage provider names a server store here.
     const provider = (await getStorageProvider())!;
     const report = await resealStore(provider, new Date(), { leaveUnopened });
     if (report.kind === "already-retired") {
@@ -193,8 +193,8 @@ async function resealAtBoot(leaveUnopened: boolean): Promise<boolean> {
       " failure before it (opening the store, reading its state, the key, the backup) changed no stored credential.",
       " A database connection lost at the commit may have lost only the answer to a commit that happened.",
       " Fix the cause and start again with STORAGE_ENCRYPTION_RESEAL still set: that run reports the",
-      " store's state, retired already or re-sealed now. A SQLite run that stopped after its backup",
-      " leaves that copy of the store beside the store file.",
+      " store's state, retired already or re-sealed now. Where the store is a file, a run that stopped",
+      " after its backup leaves that copy of the store beside the store file.",
     ]);
   }
 }

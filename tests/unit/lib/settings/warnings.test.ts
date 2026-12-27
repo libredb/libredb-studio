@@ -5,6 +5,7 @@ import * as fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { bootstrapAuth, forgetAuthSecretOrigins } from "@/lib/auth-bootstrap";
+import * as dataDir from "@/lib/data-dir";
 import * as loader from "@/lib/seed/operator-loader";
 import { settingsWarnings } from "@/lib/settings/warnings";
 
@@ -195,6 +196,35 @@ test("a key beside the store it opens: only for a store that is a file, and a ke
   process.env.STORAGE_PROVIDER = "sqlite";
   boot(randomUUID());
   expect(await sentences()).toEqual([]);
+});
+
+describe("a LibreDB store, whose file may lie outside the data directory", () => {
+  const data = path.resolve("data");
+  const place = (libredbFile: string) =>
+    spyOn(dataDir, "storageLocation").mockReturnValue({
+      storageFile: path.join(data, "libredb-storage.db"),
+      dataDirectory: data,
+      libredbFile,
+    });
+
+  test.each([
+    ["in it", path.join(data, "libredb-storage.libredb"), [KEY_BESIDE, EPHEMERAL], [EPHEMERAL]],
+    ["in a directory of it", path.join(data, "..stores", "s.libredb"), [KEY_BESIDE, EPHEMERAL], [EPHEMERAL]],
+    ["elsewhere", path.resolve("stores", "s.libredb"), [EPHEMERAL], []],
+    ["in a directory whose name starts the same", path.join(`${data}-2`, "s.libredb"), [EPHEMERAL], []],
+  ])("%s", async (_where, file, withItsKey, withoutIt) => {
+    const location = place(file);
+    try {
+      process.env.STORAGE_PROVIDER = "libredb";
+      process.env.LIBREDB_DATA_PERSISTENCE = "ephemeral";
+      boot(undefined);
+      expect(await sentences()).toEqual(withItsKey);
+      process.env.STORAGE_ENCRYPTION_KEY = randomUUID();
+      expect(await sentences()).toEqual(withoutIt);
+    } finally {
+      location.mockRestore();
+    }
+  });
 });
 
 describe("a data directory that may not last", () => {

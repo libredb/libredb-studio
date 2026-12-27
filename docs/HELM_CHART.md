@@ -39,6 +39,9 @@ Under `governance.enabled` the chart moves the default readiness path to `/api/r
 - **local** (default): the browser's localStorage only, no server-side persistence.
 - **sqlite**: the chart creates a volume claim.
   SQLite is single-writer, so the HPA is not rendered with it, and the install notes warn.
+- **libredb**: the chart creates a volume claim, for a LibreDB database file.
+  One process at a time can open the store, so the HPA is not rendered with it either, and `replicaCount` above 1 fails the render (`libredbStorageGuard` in `_helpers.tpl`), where SQLite only warns: a second pod could never open the store.
+  It needs an application image after 2.7.0, and the chart README says what to do with the lock file a lost pod leaves.
 - **postgres**: `postgresql.enabled=true` deploys the Bitnami subchart and writes `STORAGE_POSTGRES_URL` for it, or `secrets.storagePostgresUrl` names an external database.
 
 `postgresql.enabled` with `config.storageProvider` left at `local` makes the effective provider `postgres` (`_helpers.tpl`), so enabling the subchart is enough.
@@ -72,6 +75,7 @@ Most non-sensitive configuration reaches the container through a ConfigMap:
 | `AUTH_BOOTSTRAP` | `config.authBootstrap` | When non-empty (chart default: `""`, omitted) |
 | `STORAGE_PROVIDER` | The effective provider (section 3) | Always |
 | `STORAGE_SQLITE_PATH` | `config.storageSqlitePath` | When sqlite |
+| `STORAGE_LIBREDB_PATH` | `config.storageLibredbPath` | When libredb |
 | `PASSKEY_ORIGIN` | `config.passkeyOrigin` | When non-empty |
 | `SEED_CONFIG_PATH` / `SEED_CACHE_TTL_MS` | `seedConnections.*`, set on the Deployment, not in the ConfigMap | `SEED_CONFIG_PATH` when `seedConnections.enabled`; `SEED_CACHE_TTL_MS` then or with Kubernetes discovery on, and never in openshift sign-in mode |
 | `LLM_PROVIDER/MODEL/API_URL` | `config.llm*` | When set |
@@ -93,7 +97,7 @@ The bootstrap behaviour itself is documented once, in the [chart README](../char
 
 The pod template carries `checksum/config` and `checksum/secret` annotations over the rendered ConfigMap and Secret, so a changed value rolls the pods.
 
-With a volume claim on `/app/data` (`persistence.enabled`, or `config.storageProvider=sqlite`, which turns it on) and one replica, the Deployment gets `maxSurge: 0` and `maxUnavailable: 1`: the old pod stops before the new one starts.
+With a volume claim on `/app/data` (`persistence.enabled`, or `config.storageProvider` `sqlite` or `libredb`, which turns it on) and one replica, the Deployment gets `maxSurge: 0` and `maxUnavailable: 1`: the old pod stops before the new one starts.
 The Kubernetes default keeps the old pod until the new one is ready, and the new one can never mount an exclusive claim the old one holds (a ReadWriteOnce volume attached to another node, or a ReadWriteOncePod claim), so the rollout would wait until `helm --wait` gives up.
 Every Rancher-mode install has that shape.
 The cost is a short outage on each upgrade or restart.
@@ -297,17 +301,17 @@ It is off by default, and a default render has no variable, volume, ConfigMap or
 **Objects.** Enabled, the chart renders in Studio's container:
 
 - `LIBREDB_PROVIDER_INSTALL=store` and `LIBREDB_PROVIDER_INSTALL_DIR=/providers`;
-- `LIBREDB_DATA_PERSISTENCE`, `persistent` when `/app/data` is a claim (`persistence.enabled`, or SQLite storage) and `ephemeral` otherwise, which the screen's restart cost reads;
+- `LIBREDB_DATA_PERSISTENCE`, `persistent` when `/app/data` is a claim (`persistence.enabled`, or SQLite or LibreDB storage) and `ephemeral` otherwise, which the screen's restart cost reads;
 - the emptyDir `providers` (`providers.screen.directory.sizeLimit`, `64Mi`), mounted read-write at `/providers`, where each pod installs into `/providers/<pod name>/`;
 - with `providers.screen.grants`, the ConfigMap `<fullname>-provider-grants` holding `grants.json`, mounted read-only at `/etc/libredb-provider-grants`, `LIBREDB_PROVIDER_GRANTS_FILE` naming it, and the pod annotation `checksum/provider-grants`.
 
 No volume claim is offered: every boot installs afresh and trusts no directory an earlier boot left, so a volume would save no registry read.
 The screen never writes grants; the values are their only source.
 
-**Render guards.** `providersScreenGuards` in `_helpers.tpl` fails the render, naming the value, for an effective storage provider other than `sqlite` or `postgres`, since the set is kept in the server store; `providers.install.enabled` or `governance.enabled` beside it; an image tag at or below 2.0.0, by the tag rule of section 16; `resources.limits.memory` below `1088Mi` in a form the chart parses (an integer with `Ki`, `Mi`, `Gi`, `Ti`, `K`, `M`, `G`, `T` or none; another form and no limit are accepted); no `startupProbe`, or `failureThreshold` times `periodSeconds` below 180 s; and with the screen on, an `extraEnv` entry `LIBREDB_PROVIDERS_DIR` or `LIBREDB_DATA_PERSISTENCE`.
+**Render guards.** `providersScreenGuards` in `_helpers.tpl` fails the render, naming the value, for an effective storage provider other than `sqlite`, `libredb` or `postgres`, since the set is kept in the server store; `providers.install.enabled` or `governance.enabled` beside it; an image tag at or below 2.0.0, by the tag rule of section 16; `resources.limits.memory` below `1088Mi` in a form the chart parses (an integer with `Ki`, `Mi`, `Gi`, `Ti`, `K`, `M`, `G`, `T` or none; another form and no limit are accepted); no `startupProbe`, or `failureThreshold` times `periodSeconds` below 180 s; and with the screen on, an `extraEnv` entry `LIBREDB_PROVIDERS_DIR` or `LIBREDB_DATA_PERSISTENCE`.
 In every render it also fails for an `extraEnv` entry `LIBREDB_PROVIDER_INSTALL`, `LIBREDB_PROVIDER_INSTALL_DIR` or `LIBREDB_PROVIDER_GRANTS_FILE`, which only `providers.screen` writes, and `LIBREDB_PROVIDER_INSTALLER`, which is the image's own.
 The chart raises neither the memory limit nor the startup probe: the operator sizes the pod.
-More than one replica needs no rule of its own: each pod has its own emptyDir, and the chart's rules for the JWT secret and SQLite's single replica already apply.
+More than one replica needs no rule of its own: each pod has its own emptyDir, and the chart's rules for the JWT secret and the single replica of SQLite and LibreDB storage already apply.
 
 **Measured floors.** The memory floor is 1.5 times the highest measured peak, rounded up to a multiple of 64 Mi; the size limit is 1.5 times the highest measured size on disk, rounded up; the startup floor is 1.5 times the longest measured boot, but never under 180 s, the installer's 120 s deadline plus the 60 s the default probe gives a boot ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)).
 

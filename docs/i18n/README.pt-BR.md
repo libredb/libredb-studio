@@ -44,7 +44,7 @@ O LibreDB Studio é listado pelo projeto PostgreSQL e nas páginas de documenta�
 
 ## Recursos
 
-- Conexões por TLS e túnel SSH onde o motor oferece suporte, guardadas no navegador ou no servidor, em SQLite ou PostgreSQL ([armazenamento](../STORAGE.md)).
+- Conexões por TLS e túnel SSH onde o motor oferece suporte, guardadas no navegador ou no servidor, em SQLite, LibreDB ou PostgreSQL ([armazenamento](../STORAGE.md)).
 - Um editor Monaco com autocompletar que conhece o esquema, abas e consultas salvas, além de planos EXPLAIN visuais onde o motor oferece suporte.
 - Uma grade de resultados virtualizada com filtros por coluna, tabela dinâmica, gráficos e exportação em CSV, JSON ou SQL, além de edição inline onde o motor oferece suporte.
 - Diagramas ER, diff de esquema com DDL de migração e uma linha do tempo de snapshots, onde o motor oferece suporte.

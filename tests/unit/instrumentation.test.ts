@@ -1435,6 +1435,7 @@ describe("control 0.6: instrumentation register()", () => {
             route: "storage-location",
             storageFile: path.join(tmpDir, "libredb-storage.db"),
             dataDirectory: tmpDir,
+            libredbFile: path.join(tmpDir, "libredb-storage.libredb"),
           },
         ],
       ]);

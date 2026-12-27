@@ -807,7 +807,7 @@ A restart retries the copy; a sample whose file exists is never copied again.
 | `copy-failed` | The data directory could not take the copy; the sentence names the code, such as `EACCES`, `EROFS` or `ENOSPC`. Fix access or space and restart |
 | `copy-defect` | The copy met an error it does not know, a defect in Studio; the server log shows it as an unhandled rejection. Report it with that log |
 | `target-unreadable` | The path could not be checked (`EACCES`, `ENOTDIR`, `ELOOP`): correct the `_PATH` override or the data directory and restart |
-| `target-reserved` | The path names the storage database, a sidecar of it or the bootstrap credentials file, in any letter case or Unicode normalization form. Point it elsewhere |
+| `target-reserved` | The path names Studio's SQLite or LibreDB store file, a file its engine keeps beside it or the bootstrap credentials file, in any letter case or Unicode normalization form. Point it elsewhere |
 | `target-conflict` | The path is another sample's, or differs from it only in letter case or Unicode normalization form, which name one file on macOS or Windows. Give each sample its own |
 | `target-lost` | The file was in place and a later request could not find or check it. Restore access, or restart to copy it again |
 | `provider-refused` | The provider package of an engine `distribution/sample-order.json` lists was refused at boot, shown to admins only as `Sample (<engine id>)` with the refusal codes. Find the refusal in the server log, correct or reinstall the package and restart |
