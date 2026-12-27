@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactElement, useRef } from "react";
+import { type ReactElement, useCallback, useRef } from "react";
 import { ConnectionFieldControl, type ConnectionFieldControlProps } from "@/components/ConnectionFieldControl";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,8 +36,11 @@ export function ContainerListControl<Field extends DrawnField>({
 }): ReactElement {
   const { config, field, descriptor, onChange } = control;
   const list = useContainerList({ ...source, field });
-  /** Set by the pointer that closed the menu, until the next one: such a tap on List ends in a click of the button. */
+  /** Set by the pointer that closed the menu, until its press ends: such a tap on List ends in a click of the button. */
   const closingPress = useRef(false);
+  const endClosingPress = useCallback(() => {
+    closingPress.current = false;
+  }, []);
   const reading = list.status === "reading";
   const line = lineOf(list);
   const lineId = `${field}-list`;
@@ -63,14 +66,13 @@ export function ContainerListControl<Field extends DrawnField>({
               // touch that scrolls the form begins; it skips an event that is prevented.
               onPointerDown={(e) => {
                 e.preventDefault();
-                closingPress.current = false;
+                endClosingPress();
               }}
               // Preventing it also cancels the press's own focus, and a focus left in the box typed in last would read
               // as someone still typing when the names arrive. Taken before the click, so the box left has settled.
               onPointerUp={(e) => e.currentTarget.focus()}
               onClick={() => {
                 if (!closingPress.current) list.press();
-                closingPress.current = false;
               }}
               className="h-10 shrink-0 px-4 border-hairline-strong dark:border-hairline-strong text-fg-tertiary hover:text-fg-bright hover:bg-fill dark:hover:bg-fill text-xs font-medium"
             >
@@ -80,8 +82,14 @@ export function ContainerListControl<Field extends DrawnField>({
           {/* No wider than the field's row, in the dialog and in the drawer of a narrow screen. */}
           <DropdownMenuContent
             align="end"
-            onPointerDownOutside={() => {
+            onPointerDownOutside={({ detail }) => {
+              // A menu that closed and still animates out reports a press too, which closes nothing, and only a press of
+              // the main button ends in a click.
+              if (list.status !== "open" || detail.originalEvent.button !== 0) return;
               closingPress.current = true;
+              // On the document, so the button's own handler has read the mark by then.
+              document.addEventListener("click", endClosingPress, { once: true });
+              document.addEventListener("pointercancel", endClosingPress, { once: true });
             }}
             className="max-w-[min(27rem,calc(100vw-2rem))] max-h-[min(18rem,var(--radix-dropdown-menu-content-available-height))]"
           >

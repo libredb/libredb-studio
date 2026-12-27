@@ -30,6 +30,7 @@ const UNLISTED_NAME = "Acme Unlisted";
 const HINT = "Leave it empty to open the login's default.";
 const LIST_ROUTE = "/api/db/connection-containers";
 const WAY_OUT = "If the name in the box is wrong, empty it and press List again.";
+const TOO_LONG = "The list is too long to show here. Type the name.";
 
 /** An engine reached by host or by connection string, with a hint on its database and a rule on its user. */
 function dialogOf(name: string, lists: boolean): (engine: EditableEngine) => void {
@@ -132,6 +133,16 @@ function press(): void {
   fireEvent.pointerDown(listButton(), { button: 0, ctrlKey: false });
   fireEvent.pointerUp(listButton(), { button: 0 });
   fireEvent.click(listButton());
+}
+
+/** A press outside the open menu, whose pointer goes down on the page behind and closes the menu. */
+async function pressOutside(ending: "click" | "pointercancel" | "contextmenu"): Promise<void> {
+  fireEvent.pointerDown(document.body, { button: ending === "contextmenu" ? 2 : 0 });
+  await settled();
+  expect(names()).toEqual([]);
+  if (ending === "click") fireEvent.click(document.body);
+  else if (ending === "pointercancel") fireEvent.pointerCancel(document.body);
+  else fireEvent.contextMenu(document.body);
 }
 
 /** What the line under the box says; null while it says nothing. */
@@ -268,6 +279,52 @@ describe("the connection dialog's List button", () => {
     expect(requests).toHaveLength(2);
   });
 
+  test("a click with no pointer reads, however the menu was closed before it", async () => {
+    // A screen reader and speech control click the button without a pointer going down on it.
+    const closings: Record<string, () => unknown> = {
+      "a press elsewhere": () => pressOutside("click"),
+      "a press elsewhere that became a scroll": () => pressOutside("pointercancel"),
+      "a press elsewhere of the right button": () => pressOutside("contextmenu"),
+      Escape: escape,
+      "a pick": () => fireEvent.click(screen.getByRole("menuitem", { name: "crm" })),
+    };
+    openTyped();
+    for (const [closing, close] of Object.entries(closings)) {
+      const before = requests.length;
+      press();
+      await answer({ containers: ["crm"] });
+      expect([closing, names()]).toEqual([closing, ["crm"]]);
+      await close();
+      await settled();
+      expect([closing, names()]).toEqual([closing, []]);
+      fireEvent.click(listButton());
+      expect([closing, requests.length - before]).toEqual([closing, 2]);
+      await answer({ containers: [] });
+    }
+  });
+
+  test("a press on List while the closed menu still animates out reads again", async () => {
+    // A host's stylesheet can animate the menu, which keeps it mounted after it closed.
+    const style = document.createElement("style");
+    style.textContent = '[role="menu"][data-state="closed"] { animation-name: menu-out; }';
+    document.head.append(style);
+    try {
+      openTyped();
+      // The mounted menu hides the rest of the page from the roles it is found by.
+      const button = listButton();
+      press();
+      await answer({ containers: ["crm"] });
+      await escape();
+      expect(document.querySelector('[role="menu"]')?.getAttribute("data-state")).toBe("closed");
+      fireEvent.pointerDown(document.body, { button: 0 });
+      fireEvent.click(button);
+      expect(requests).toHaveLength(2);
+    } finally {
+      cleanup();
+      style.remove();
+    }
+  });
+
   test("names read for other fields are never offered", async () => {
     openTyped();
     press();
@@ -373,6 +430,37 @@ describe("the connection dialog's List button", () => {
     press();
     await answer({ error: "Authentication failed." }, 503);
     expect(line()).toBe("Authentication failed.");
+  });
+
+  test("a list too long to draw, or with a name too long to read, opens no menu and is said in the line", async () => {
+    const tooLong = [Array.from({ length: 10_001 }, (_, n) => `db${n}`), ["crm", "a".repeat(1025)]];
+    for (const name of ["", "shpo"]) {
+      for (const containers of tooLong) {
+        openTyped();
+        type("database", name);
+        press();
+        await answer({ containers });
+        expect([names().length, line()]).toEqual([0, TOO_LONG]);
+        type("database", `${name}x`);
+        expect(line()).toBeNull();
+        press();
+        await answer({ containers });
+        expect(line()).toBe(TOO_LONG);
+        press();
+        await answer({ containers: ["crm"] });
+        expect(names()).toEqual(["crm"]);
+        cleanup();
+      }
+    }
+  });
+
+  test("a list and a name at the bound are offered", async () => {
+    openTyped();
+    press();
+    // Typed in meanwhile, so the names are counted and not drawn, which takes happy-dom seconds.
+    box("user").focus();
+    await answer({ containers: ["a".repeat(1024), ...Array.from({ length: 9_999 }, (_, n) => `db${n}`)] });
+    expect(line()).toBe("10000 found. Press List to choose.");
   });
 
   test("a server that cannot be reached is said as Test Connection says it, whatever the box holds", async () => {
@@ -576,6 +664,22 @@ describe("a host that lists the names itself", () => {
     press();
     await settled();
     expect(line()).toBe(`The host is offline. ${WAY_OUT}`);
+  });
+
+  test("is held to the same bound on what the menu draws", async () => {
+    let databases: readonly string[] = [];
+    openTyped({ onTestConnection, onListDatabases: async () => ({ success: true, databases }) });
+    type("database", "shpo");
+    for (const given of [Array.from({ length: 10_001 }, (_, n) => `db${n}`), ["a".repeat(1025)]]) {
+      databases = given;
+      press();
+      await settled();
+      expect([names().length, line()]).toEqual([0, TOO_LONG]);
+    }
+    databases = ["a".repeat(1024)];
+    press();
+    await settled();
+    expect(names()).toEqual([...databases]);
   });
 
   test("that answers in no shape of the prop's, or throws no words, reads as a failed connection", async () => {

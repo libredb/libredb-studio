@@ -38,6 +38,14 @@ const TYPING_IN = "input, textarea, select";
 /** Said after an answered failure where the box holds a name, which may be the cause: the browser cannot tell. */
 const WAY_OUT = "If the name in the box is wrong, empty it and press List again.";
 
+/** Names a menu draws: 10,000 opened in 0.7 s and moved in 0.15 s per Arrow Down, headless Chromium, 2026-12-27. */
+const MAX_NAMES = 10_000;
+
+/** Characters of one name. */
+const MAX_NAME_LENGTH = 1024;
+
+const TOO_LONG = "The list is too long to show here. Type the name.";
+
 /** What `connection` holds in `field`, whose name is the engine's own. */
 function nameIn(connection: DatabaseConnection, field: string): string {
   return String((connection as unknown as Readonly<Record<string, unknown>>)[field] ?? "");
@@ -96,6 +104,9 @@ function shownFor(
     const { error } = answer;
     const failure = name.trim() === "" ? error : `${error}${error.endsWith(".") ? "" : "."} ${WAY_OUT}`;
     return { status: "failed", names: [], failure };
+  }
+  if (answer.databases.length > MAX_NAMES || answer.databases.some((listed) => listed.length > MAX_NAME_LENGTH)) {
+    return { status: "failed", names: [], failure: TOO_LONG };
   }
   if (answer.databases.length === 0) return { status: "empty", names: [], failure: null };
   const typing = document.activeElement?.matches(TYPING_IN) === true;
