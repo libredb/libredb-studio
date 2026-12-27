@@ -15,9 +15,9 @@ const LOCATION_HEADINGS: Readonly<Record<EngineLocation, string>> = { external: 
 
 export interface ConnectionEnginePickerHandle {
   /**
-   * Escape pressed on `target`: undoes the search text when `target` is inside the picker, else closes a list Change
-   * opened and drops its search text, wherever in the dialog `target` is, and answers true; false when neither is there
-   * to undo. A focus outside the picker stays where it is.
+   * Escape pressed on `target`: clears a search text, else closes a list Change opened, and answers true; false when
+   * neither is there to undo. Closing the list gives the focus to Change only where `target` is inside the picker; a
+   * focus elsewhere stays where it is.
    */
   escape(target: EventTarget | null): boolean;
 }
@@ -81,14 +81,13 @@ export function ConnectionEnginePicker({
 
   useImperativeHandle(ref, () => ({
     escape(target) {
-      const inside = target instanceof Node && pickerRef.current?.contains(target) === true;
-      if (inside && query !== "") {
+      if (query !== "") {
         setQuery("");
         return true;
       }
       if (!reopened) return false;
       // A focus in another box, or on the dialog itself after a click on blank space, loses nothing: it stays there.
-      if (inside) closeReopened();
+      if (target instanceof Node && pickerRef.current?.contains(target)) closeReopened();
       else closeList();
       return true;
     },

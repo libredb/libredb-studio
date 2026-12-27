@@ -335,7 +335,7 @@ describe("the connection dialog's chosen engine", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  test("Escape in another box closes the reopened list with its search, keeps the focus there, then closes the dialog", () => {
+  test("Escape in another box undoes the search, then the reopened list, then closes the dialog, and the focus stays there", () => {
     const onClose = mock(() => {});
     open(undefined, undefined, onClose);
     choose("PostgreSQL");
@@ -345,22 +345,30 @@ describe("the connection dialog's chosen engine", () => {
     name.focus();
 
     fireEvent.keyDown(name, { key: "Escape" });
-    expect(groups()).toEqual([]);
-    expect(chosen()).toBe("PostgreSQL");
-    expect(onClose).not.toHaveBeenCalled();
+    expect(search().value).toBe("");
+    expect(pressed()).toEqual(["PostgreSQL"]);
     expect(document.activeElement).toBe(name);
     fireEvent.keyDown(name, { key: "Escape" });
+    expect(groups()).toEqual([]);
+    expect(chosen()).toBe("PostgreSQL");
+    expect(document.activeElement).toBe(name);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(name, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
-    // The search went with the list.
-    fireEvent.click(changeButton());
-    expect(search().value).toBe("");
   });
 
-  test("Escape outside a new connection's first list closes the dialog, whatever the search holds", () => {
+  test("Escape outside a new connection's first list undoes the search, keeps the focus there, then closes the dialog", () => {
     const onClose = mock(() => {});
     open(undefined, undefined, onClose);
     fireEvent.change(search(), { target: { value: "mari" } });
-    fireEvent.keyDown(document.getElementById("name")!, { key: "Escape" });
+    const name = document.getElementById("name")!;
+    name.focus();
+
+    fireEvent.keyDown(name, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(search().value).toBe("");
+    expect(document.activeElement).toBe(name);
+    fireEvent.keyDown(name, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

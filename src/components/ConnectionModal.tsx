@@ -252,8 +252,7 @@ export function ConnectionModal({
   };
 
   /**
-   * Escape undoes a search typed in the engine picker while the focus is inside it, else closes a list Change opened,
-   * wherever the focus is, else closes the dialog, as over a new connection's first list with the focus outside it.
+   * Escape clears a search typed in the engine picker, else closes a list Change opened, else closes the dialog.
    * Asked here, on the shell's own prop: Radix listens on the document in the capture phase, so a key handler inside the
    * picker would run after the dialog closed.
    */
