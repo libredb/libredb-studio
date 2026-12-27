@@ -26,6 +26,7 @@ import { onTouchKeyboard } from "./touch-keyboard";
 
 /** What the next questions are asked about, beside the permission menu, and the dialog that changes it. */
 export function ContainerChooser({
+  about,
   containers,
   choice,
   locked,
@@ -34,6 +35,8 @@ export function ContainerChooser({
   onOpenChange,
   onChoose,
 }: {
+  /** The open database. What the dialog has read is of this one, so another one is read anew. */
+  readonly about: string;
   readonly containers: ClientAgentContainers;
   /** What the next question covers, or the one that is being answered. */
   readonly choice: ContainerChoice;
@@ -79,6 +82,7 @@ export function ContainerChooser({
           }}
         >
           <Chooser
+            key={about}
             containers={containers}
             choice={choice}
             label={label}

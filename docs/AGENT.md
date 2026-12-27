@@ -34,7 +34,7 @@ Three settings hold the agent off whatever else is set, and the switch for users
 
 The agent runs only in the standalone app.
 The npm package's library surface carries no agent, and `tests/unit/agent-package-boundary.test.ts` holds that.
-In the app, the browser loads the panel and asks only `GET /api/agent/config`, `GET /api/agent/window` and the conversation it had open until the user sends a question.
+In the app, the browser loads the panel and asks only `GET /api/agent/config`, `GET /api/agent/window` and the conversation it had open until the user sends a question or opens the dialog that schemas are chosen in.
 The ledger, the run service, the tools and the model adapter are server-only, and the panel imports nothing from them but types.
 
 `GET /api/agent/config` is the diagnosis.
@@ -587,6 +587,8 @@ Every route needs a signed-in session.
 | --- | --- | --- |
 | `/api/agent/config` | GET | Whether the agent runs here, and why not. Not rate limited. |
 | `/api/agent/window` | GET | The configured model and its context window. Not rate limited; the answer is kept for 5 seconds. |
+| `/api/agent/containers` | POST | The schemas or databases a question can be limited to, as the agent's own user is listed them. Starts no run. |
+| `/api/agent/containers/counts` | POST | How many tables and views some of them hold. Starts no run. |
 | `/api/agent/conversations` | GET | The caller's conversations with the state of each, from the moment the first question is asked, newest first: all of them, those about one database, or those about every other one. |
 | `/api/agent/conversations/<conversationId>` | GET | One conversation with its turns. The id is the id of its first run. |
 | `/api/agent/runs` | GET | The finished conversations of the caller, newest first, from the history index alone and without the state of each: for a script that wants only what has ended. The panel reads `/api/agent/conversations`. |

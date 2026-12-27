@@ -56,8 +56,8 @@ export type AgentActions = Partial<
   Readonly<Record<Exclude<AgentFailureAction, "details">, () => void | Promise<boolean>>>
 >;
 
-/** An action that asks a new question or leaves the panel happens once; checking a server can be tried again. */
-const REPEATABLE: ReadonlySet<AgentFailureAction> = new Set(["check-again"]);
+/** An action that asks a new question or leaves the panel happens once; the others can be pressed again. */
+const REPEATABLE: ReadonlySet<AgentFailureAction> = new Set(["check-again", "choose-again"]);
 
 function ActionButton({
   action,

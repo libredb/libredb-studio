@@ -79,6 +79,7 @@ function chooser({
     const [open, setOpen] = useState(false);
     return (
       <ContainerChooser
+        about="seed:shop"
         containers={containers}
         choice={choice}
         locked={working}

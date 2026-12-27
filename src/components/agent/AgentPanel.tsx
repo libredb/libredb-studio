@@ -17,7 +17,11 @@ import { operationsWorkflowOpens } from "@/lib/agent/agent-manifest";
 import type { AgentAttachment } from "@/lib/agent/attachments";
 import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import { type AgentEntry, entryDecision } from "@/lib/agent/entry-points";
+import type { ClientAgentContainers } from "@/lib/catalog/client-catalog";
+import { AGENT_CHOSEN_CONTAINERS_MAX } from "@/lib/db/inventory-bounds";
+import { objectPathLabel } from "@/lib/db/object-path";
 import type { AgentTarget } from "./agent-target";
+import { type ContainerChoice, outsideChoice, toggled } from "./chosen-containers";
 import { Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { ConversationList } from "./ConversationList";
@@ -25,6 +29,7 @@ import type { ConversationStore } from "./conversation-store";
 import { type AskedQuestion, type ConversationPlace, failureOfCause, nowNamed, samePlace } from "./conversation-wire";
 import {
   aboutClosed,
+  alsoCover,
   askedAt,
   boxPlaceholder,
   BUTTONS,
@@ -36,7 +41,9 @@ import {
   HISTORY,
   ITS_CONNECTION,
   namesNoDatabase,
+  nameTheModelWrote,
   NO_CONNECTION,
+  outsideTheChoice,
   PERSON_UNREAD,
   placeName,
   TOO_MANY_ATTACHED,
@@ -67,24 +74,74 @@ export interface AgentPanelHandle {
 /** What the panel calls a model whose name it could not read. */
 const SOME_MODEL = "the model";
 
+/** What a question here can be limited to, what it is, and the dialog that changes it. */
+interface Limits {
+  readonly containers: ClientAgentContainers;
+  readonly choice: ContainerChoice;
+  readonly isChoosing: boolean;
+  readonly onChoosing: (isChoosing: boolean) => void;
+}
+
 /** The box of the conversation. It alone draws again when somebody types. */
 function Ask({
   conversation,
+  place,
+  limits,
   ...box
-}: { readonly conversation: ConversationStore; readonly onSend: (asked: AskedQuestion) => void } & Omit<
-  Parameters<typeof Composer>[0],
-  "draft" | "onChange" | "onChoose" | "onSend"
->) {
+}: {
+  readonly conversation: ConversationStore;
+  readonly place: ConversationPlace;
+  /** Null where a question cannot be limited. */
+  readonly limits: Limits | null;
+  readonly onSend: (asked: AskedQuestion) => void;
+} & Omit<Parameters<typeof Composer>[0], "draft" | "chooser" | "onChange" | "onChoose" | "onSend">) {
   const draft = useDraft(conversation);
-  const { onSend, permission } = box;
+  const { onSend, permission, working } = box;
+  const outside =
+    limits === null || working
+      ? []
+      : outsideChoice(limits.choice, draft.attachments, place, limits.containers.levels.length);
   return (
-    <Composer
-      {...box}
-      draft={draft}
-      onChange={conversation.writeDraft}
-      onChoose={conversation.choose}
-      onSend={() => onSend({ question: draft.text, permission, attachments: draft.attachments })}
-    />
+    <>
+      {limits !== null &&
+        outside.map(({ name, container }) => {
+          const above = nameTheModelWrote(objectPathLabel(container));
+          const wider = toggled(limits.choice, container);
+          return (
+            <Line key={above} says={outsideTheChoice(nameTheModelWrote(objectPathLabel(name)), above)}>
+              {(wider?.length ?? 0) <= AGENT_CHOSEN_CONTAINERS_MAX && (
+                <LineButton
+                  label={alsoCover(above)}
+                  onPress={() => {
+                    conversation.chooseContainers(wider);
+                    box.box.current?.focus();
+                  }}
+                />
+              )}
+            </Line>
+          );
+        })}
+      <Composer
+        {...box}
+        draft={draft}
+        chooser={
+          limits === null
+            ? undefined
+            : {
+                about: `${place.connectionId} ${place.catalog ?? ""}`,
+                containers: limits.containers,
+                choice: limits.choice,
+                open: limits.isChoosing,
+                reads: conversation,
+                onOpenChange: limits.onChoosing,
+                onChoose: conversation.chooseContainers,
+              }
+        }
+        onChange={conversation.writeDraft}
+        onChoose={conversation.choose}
+        onSend={() => onSend({ question: draft.text, permission, attachments: draft.attachments })}
+      />
+    </>
   );
 }
 
@@ -135,6 +192,8 @@ export const AgentPanel = memo(function AgentPanel({
 }) {
   const shown = useShownConversation(conversation);
   const chosen = useSyncExternalStore(conversation.subscribeToDraft, () => conversation.permission());
+  const choice = useSyncExternalStore(conversation.subscribeToDraft, conversation.containers);
+  const [isChoosing, setChoosing] = useState(false);
   const isKnown = useSyncExternalStore(conversation.subscribeToDraft, conversation.knowsPerson);
   const last = shown.turns.at(-1);
   const window = useModelWindow(last === undefined ? "" : `${last.turn.runId} ${last.turn.state}`);
@@ -176,6 +235,10 @@ export const AgentPanel = memo(function AgentPanel({
   // While a question is answered the menu says what that one may do, and is changed for the next one after it.
   const asked = last?.turn.permission;
   const permission = working ? permissionInForce(choices, asked, chosen) : permissionInForce(choices, chosen, asked);
+  // The server's activity is read without the schema.
+  const containers = isAsking && permission !== "server-activity" ? (engine?.agentContainers ?? null) : null;
+  // Closed for good, as the menu beside it: it would come back over what the person does after the answer.
+  if (isChoosing && (containers === null || working)) setChoosing(false);
   const canSend = isKnown && !shown.sending && !shown.opening && !window.tooSmall;
   const connection = shown.place === null ? null : nameOf(shown.place.connectionId);
   const about = connection === null ? null : placeName(connection, shown.place?.catalog);
@@ -228,10 +291,11 @@ export const AgentPanel = memo(function AgentPanel({
       ...(isKnown ? { "ask-again": askAgain } : {}),
       "suggest-only": suggestOnly,
       "sign-in": onSignIn,
+      ...(containers === null ? {} : { "choose-again": () => setChoosing(true) }),
       // The notice above the box has the button while the window is too small.
       ...(tooSmall ? {} : { "check-again": checkAgain }),
     };
-  }, [isAsking, isKnown, askAgain, suggestOnly, onSignIn, tooSmall, checkAgain]);
+  }, [isAsking, isKnown, askAgain, suggestOnly, onSignIn, containers, tooSmall, checkAgain]);
   const correct = useStableCallback(() => {
     setCorrected(last?.turn.runId ?? null);
     focusBox();
@@ -321,7 +385,8 @@ export const AgentPanel = memo(function AgentPanel({
         {isAsking && refusals.length === 0 && shown.id === null && (
           <FirstOpen
             connection={target.name}
-            table={table}
+            // The table it would name may be outside what was chosen.
+            table={containers === null || choice === null ? table : null}
             permission={permission}
             hasActivity={engine !== null && operationsWorkflowOpens(engine)}
             model={model}
@@ -378,6 +443,17 @@ export const AgentPanel = memo(function AgentPanel({
           <WindowNotice id={reason} view={window} onRoom={focusBox} />
           <Ask
             conversation={conversation}
+            place={place}
+            limits={
+              containers === null
+                ? null
+                : {
+                    containers,
+                    choice: working ? (last?.turn.containers ?? null) : choice,
+                    isChoosing,
+                    onChoosing: setChoosing,
+                  }
+            }
             box={box}
             placeholder={
               corrected !== null && corrected === last?.turn.runId

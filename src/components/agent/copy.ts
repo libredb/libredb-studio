@@ -371,6 +371,13 @@ export const threeNames = (names: readonly string[]): string =>
 export const wholeOf = (name: string): string => `all of ${name}`;
 export const onlyIn = (names: string, above: string): string => `${names} in ${above}`;
 
+/** What stands under a question that was limited. */
+export const onlyThese = (names: string): string => `Only ${names}`;
+/** Of an attached object the question does not cover, and the button that lets it cover the schema it is in. */
+export const outsideTheChoice = (name: string, container: string): string =>
+  `${name} is in ${container}, which your question does not cover.`;
+export const alsoCover = (container: string): string => `Add ${container}`;
+
 /** What a question that is not limited covers. */
 export const everythingOf = ({ labelPlural }: LevelWords, reads: "all" | "default"): string =>
   reads === "all" ? `All ${labelPlural.toLowerCase()}` : `Default ${labelPlural.toLowerCase()} only`;

@@ -7,6 +7,7 @@ import type { AgentPermission } from "@/lib/agent/types";
 import type { Draft } from "./conversation-memory";
 import { ATTACH, BUTTONS, NAMES, removeAttachment, sendName, WAITING_TO_SEND } from "./copy";
 import type { EditorDesk } from "./editor-desk";
+import { ContainerChooser } from "./ContainerChooser";
 import { PermissionMenu } from "./PermissionMenu";
 import type { PermissionChoice } from "./permissions";
 import { onTouchKeyboard } from "./touch-keyboard";
@@ -52,6 +53,7 @@ export function Composer({
   placeholder,
   choices,
   permission,
+  chooser,
   working,
   stopping,
   canSend,
@@ -68,6 +70,8 @@ export function Composer({
   readonly placeholder: string;
   readonly choices: readonly PermissionChoice[];
   readonly permission: AgentPermission;
+  /** What the question is about, left out where it cannot be limited. */
+  readonly chooser?: Omit<Parameters<typeof ContainerChooser>[0], "locked">;
   /** A question is being answered, so the button stops it and the text waits. */
   readonly working: boolean;
   readonly stopping: boolean;
@@ -164,7 +168,10 @@ export function Composer({
         </p>
       )}
       <div className="flex items-center justify-between gap-2">
-        <PermissionMenu choices={choices} permission={permission} locked={working} onChange={onChoose} />
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <PermissionMenu choices={choices} permission={permission} locked={working} onChange={onChoose} />
+          {chooser !== undefined && <ContainerChooser {...chooser} locked={working} />}
+        </div>
         {working ? (
           <Button
             type="button"

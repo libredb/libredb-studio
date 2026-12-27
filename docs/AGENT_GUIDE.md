@@ -77,6 +77,31 @@ With **Only suggests queries** the model is also sent the estimates the database
 
 Where the agent cannot read a database, the menu says so and the agent can still write a query that you run.
 
+## Which schemas a question covers
+
+On an engine with schemas, databases or keyspaces, a second button under the box says what your next question is about.
+At first it says **All schemas**, in the engine's own word.
+On an engine where the agent reads only the schema your connection opens on, it says **Default schemas only**; choose a schema there to ask about another one.
+
+Press it to choose.
+The dialog lists what the agent's user can see, with the number of tables in each.
+Where a database holds schemas, tick the database for all of it, or open it and tick single schemas.
+**Search** finds a name, and offers to look into the databases that are not open yet.
+You can choose at most 100.
+**All schemas** takes the choice away again.
+
+- From the next question on, the agent reads only what you chose.
+  A query about another schema is not sent, and the agent is told why.
+- Under each question that was limited stands what it covered, for example **Only erp, ods**.
+- Your browser remembers the choice for each database.
+  It also counts when you go on with an older conversation about that database.
+- A table you attach from a schema you did not choose is named above the box, with a button that adds its schema.
+- If a chosen schema is gone, your question stays in the box and **Choose again** opens the dialog.
+
+The choice is not a permission.
+What the agent may read at all is decided by the rights of its user in the database.
+**Reads server activity** reads no schema, so the button is not there with it.
+
 ## What an answer holds
 
 ![The agent's panel with a question, the answer in text, a card with five of the 200 rows it read and the opened line of its steps; the grid beside it holds all 200 rows](../public/screenshots/agent-answer.png)

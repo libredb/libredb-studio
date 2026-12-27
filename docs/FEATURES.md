@@ -110,6 +110,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
   The answer is text, with the first rows it read in a card below it; all of them open in the results grid.
   The line under an answer lists the queries that ran, and says when none did.
 - **What the agent may do:** under the box you choose whether it reads data with read-only queries or only suggests queries that you run yourself.
+- **Which schemas a question covers:** beside it you choose the schemas or databases your questions are about, and your browser remembers them for each database ([how](./AGENT_GUIDE.md#which-schemas-a-question-covers)).
   Where the only reading an engine allows is what its server reports about itself, the choice is that one.
   None of them lets it change anything.
 - **Column values for the agent:** a tick in a connection's AI access, off by default, sends the model the values of columns with few different values with the schema, where the engine's provider package declares how to read them.
