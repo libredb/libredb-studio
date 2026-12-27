@@ -1,7 +1,7 @@
 import "../setup-dom";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { MotionGlobalConfig } from "framer-motion";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -391,6 +391,39 @@ describe("the connection dialog's chosen engine", () => {
       expect(onClose).not.toHaveBeenCalled();
       fireEvent.keyDown(changeButton(), { key: "Escape" });
       expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      cleanup();
+      viewport.setViewport({ width });
+    }
+  });
+
+  test("a half-typed form survives the change between the dialog and the drawer of a narrow screen", () => {
+    const viewport = (window as unknown as { happyDOM: { setViewport(size: { width: number }): void } }).happyDOM;
+    const width = window.innerWidth;
+    const resize = (to: number) => act(() => viewport.setViewport({ width: to }));
+    /** What the shell drawn as `slot` shows, read inside it; the other shell is gone. */
+    const shown = (slot: "dialog-content" | "drawer-content") => {
+      const shells = [...document.querySelectorAll('[data-slot="dialog-content"], [data-slot="drawer-content"]')];
+      expect(shells.map((shell) => shell.getAttribute("data-slot"))).toEqual([slot]);
+      const box = (id: string) => shells[0].querySelector<HTMLInputElement>(`#${id}`)?.value;
+      return {
+        engine: shells[0].querySelector('[data-testid="connection-engine-chosen-name"]')?.textContent,
+        host: box("host"),
+        user: box("user"),
+      };
+    };
+    const typed = { engine: "PostgreSQL", host: "db.example.test", user: "reader" };
+    try {
+      resize(1280);
+      open();
+      choose("PostgreSQL");
+      type("host", typed.host);
+      type("user", typed.user);
+      expect(shown("dialog-content")).toEqual(typed);
+      resize(400);
+      expect(shown("drawer-content")).toEqual(typed);
+      resize(1280);
+      expect(shown("dialog-content")).toEqual(typed);
     } finally {
       cleanup();
       viewport.setViewport({ width });
