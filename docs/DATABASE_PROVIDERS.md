@@ -454,7 +454,7 @@ Notes on Firestore:
 | :--- | :--- |
 | Type id | `libredb` |
 | Package | [`@libredb/provider-libredb`](https://www.npmjs.com/package/@libredb/provider-libredb) |
-| Document | [`providers/libredb/docs/libredb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-libredb@0.1.9/providers/libredb/docs/libredb.md) |
+| Document | [`providers/libredb/docs/libredb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-libredb@0.2.0/providers/libredb/docs/libredb.md) |
 | Location | `embedded` |
 | Connection fields | `database` |
 | Default host | none |
@@ -468,7 +468,7 @@ Notes on Firestore:
 
 | Product | Versions | Tested |
 | :--- | :--- | :--- |
-| LibreDB | 0.2.2 | 0.2.2 |
+| LibreDB | 0.3.0 | 0.3.0 |
 
 ## libSQL
 
