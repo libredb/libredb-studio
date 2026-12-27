@@ -44,6 +44,10 @@ export function pathKey(path: readonly string[]): string {
   return path.join(SEGMENT_SEPARATOR);
 }
 
+/** Whether `path` is `above` or lies in it, part by part. A part that is not known, undefined, equals no name. */
+export const isWithin = (path: readonly (string | undefined)[], above: readonly string[]): boolean =>
+  above.every((part, at) => part === path[at]);
+
 /**
  * The query parameter an object ADDRESS travels under, repeated once per segment.
  *

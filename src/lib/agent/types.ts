@@ -989,6 +989,11 @@ export interface AgentInventory {
   /** What the walk left out. Absent where it read everything it was to read. */
   readonly leftOut?: AgentInventoryLeftOut;
   /**
+   * The chosen containers the reading was limited to (`AgentChosenContainers.containers`). Then a name it does not hold
+   * may exist in another one. Absent where the reading was of everything.
+   */
+  readonly onlyIn?: readonly (readonly string[])[];
+  /**
    * The containers a scoped walk did not read (`ProviderCapabilities.agentWalkScope`), counted and named by the
    * deepest container level's own words, beside the dotted paths of the ones it did read: a read that lists no
    * object names no container through its entries. Absent means the scope left no container out.

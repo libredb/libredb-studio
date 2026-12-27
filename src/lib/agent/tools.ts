@@ -177,7 +177,7 @@ import {
 import { type ProfileTargetResolution, type ResolvedProfileTarget, resolveProfileTarget } from "./inventory-address";
 import { addressableObjects, holdsEveryName } from "./inventory-objects";
 import { AgentSchemaReadTimeout, type PartFailure, unlistedReason, walkObjectInventory } from "./inventory-walk";
-import type { AgentInventory } from "./types";
+import type { AgentChosenContainers, AgentInventory } from "./types";
 import { composeCatalogRead, composeEstimatingExplain, composeStatisticsAvailabilityProbe } from "./composed-sql";
 import {
   type AgentCatalogKind,
@@ -425,6 +425,8 @@ export interface AgentToolContext {
   readonly actor: AgentRunActor;
   /** The run's connection, of any engine the server serves; the engine's record is read by its type (`runEngine`). */
   readonly connection: EngineConnection;
+  /** What the person limited the question to, from the run record. Absent, it is about everything. */
+  readonly chosen?: AgentChosenContainers;
   /** The engine's facts the run reads, its package's declaration of it (`agentEngineDeclarations`). */
   readonly capabilities: AgentEngineCapabilities;
   /**
@@ -3218,6 +3220,7 @@ export async function readObjectInventoryForGrounding(context: AgentToolContext)
             declared,
             { scrub, ownWords: engine.grants.ownWords, route: OBJECT_INVENTORY_ROUTE },
             unreadPartRule(answers, raised, scrub),
+            context.chosen?.containers,
           );
           inventory = walked.inventory;
           defaultContainer = walked.defaultContainer;

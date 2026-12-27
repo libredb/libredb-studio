@@ -27,7 +27,7 @@ import {
   AGENT_LISTED_CONTAINERS_MAX,
 } from "@/lib/db/inventory-bounds";
 import { containerDepth, declaredLevels } from "@/lib/db/object-kinds";
-import { objectPathLabel, pathKey } from "@/lib/db/object-path";
+import { isWithin, objectPathLabel, pathKey } from "@/lib/db/object-path";
 import { type ProviderTextScrub, providerSentence } from "@/lib/db/operations/provider-text";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import type { Container } from "@/lib/db/types";
@@ -51,10 +51,6 @@ function refusable<T extends object>(check: () => T): T | Refusal {
     return { refusal: error.message };
   }
 }
-
-/** Whether `path` is `above` or lies in it. */
-const isWithin = (path: readonly string[], above: readonly string[]): boolean =>
-  above.length <= path.length && above.every((part, at) => part === path[at]);
 
 /**
  * The containers `body` names, without a repeat and without one that lies in another chosen one, or why the request is

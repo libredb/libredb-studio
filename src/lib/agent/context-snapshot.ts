@@ -84,7 +84,7 @@ import { tableNames } from "./context/tables";
 import { namedList } from "./engine-support";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
 import { UNREAD_CATALOG_PART_NAMES, unlistedInventoryReason, unreadPartSubject } from "./inventory-objects";
-import { unlistedReason } from "./inventory-walk";
+import { NOT_LISTED_ANY_MORE, unlistedReason } from "./inventory-walk";
 import { leftOutNote } from "./left-out-note";
 import { engineServerDialect } from "./package-dialect";
 import { packSnapshot, unpackSnapshot } from "./packed-snapshot";
@@ -379,7 +379,7 @@ function finalize(tables: ReadonlyMap<string, CapturedTable>): AgentInventoryObj
  * Nor is an object's `partlyReadable`, for truncation's reason: it says what this
  * connection's grants let it read (#1089 4.7), a property of the READING and not of the
  * object. Nor its `columnsUnread`, for the same reason: it says that the reading has no
- * description of it.
+ * description of it. Nor `onlyIn`, which says what the question was limited to.
  */
 export function fingerprintInventory(inventory: AgentInventory): string {
   // Hashed table by table: the text of a whole schema is tens of megabytes. The bytes are those of one array of them.
@@ -1449,6 +1449,7 @@ function unreadPartNote(inventory: AgentInventory, part: AgentUnreadPart): strin
   const reason = JSON.stringify(part.reason);
   switch (part.read) {
     case "containers":
+      if (part.reason === NOT_LISTED_ANY_MORE) return `${said} was not read: ${NOT_LISTED_ANY_MORE}.`;
       return `${said} was not read: listing what it holds failed with ${reason}.`;
     case "count":
       return `${said} was not read: counting its objects failed with ${reason}.`;

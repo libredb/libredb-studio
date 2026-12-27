@@ -31,7 +31,7 @@ import {
   kindHasColumns,
   kindNamesWithheld,
 } from "@/lib/db/object-kinds";
-import { pathKey } from "@/lib/db/object-path";
+import { isWithin, pathKey } from "@/lib/db/object-path";
 import { type ProviderWords, providerSentence } from "@/lib/db/operations/provider-text";
 import type { Container, DatabaseObject, ObjectDetail } from "@/lib/db/types";
 import { isHeldInPart } from "./inventory-objects";
@@ -447,10 +447,48 @@ function objectsWithin(room: number, details: readonly ObjectDetail[]): number {
   return columns === 0 ? Number.POSITIVE_INFINITY : Math.floor((room * details.length) / columns);
 }
 
-/** The containers of one listing to be read, the one the session is in first. The others keep the order they came in. */
-function sessionFirst(level: readonly Container[], parentIsOwn: boolean): readonly PendingContainer[] {
+/** The containers a question was limited to, undefined where it is about everything. */
+type ChosenPaths = readonly (readonly string[])[] | undefined;
+
+/** Why a chosen container the listing before the run held is not among the objects. */
+export const NOT_LISTED_ANY_MORE = "it is not listed any more";
+
+/**
+ * Records each chosen container that `level`, the containers of `parent`, should lead to and does not. The database
+ * answered, so it is an unread part and no failure of the walk.
+ */
+function recordNotListed(
+  unread: UnreadParts,
+  chosen: ChosenPaths,
+  parent: readonly string[],
+  level: readonly Container[],
+  labelAt: (depth: number) => string,
+): void {
+  for (const path of chosen ?? []) {
+    if (path.length <= parent.length || !isWithin(path, parent)) continue;
+    if (level.some((container) => isWithin(path, container.path))) continue;
+    nameUnread(unread, {
+      read: "containers",
+      container: path.join("."),
+      containerLabel: labelAt(path.length),
+      reason: NOT_LISTED_ANY_MORE,
+    });
+  }
+}
+
+/**
+ * The containers of one listing to be read, the one the session is in first. The others keep the order they came in.
+ * With a choice those are the ones in a chosen container, and the ones above it on the way there.
+ */
+function sessionFirst(
+  level: readonly Container[],
+  parentIsOwn: boolean,
+  chosen: ChosenPaths,
+): readonly PendingContainer[] {
   const own = sessionDefaultContainer(level);
-  const pending = level.map(({ path, kinds }) => ({ path, kinds, own: parentIsOwn && path === own }));
+  const pending = level
+    .filter(({ path }) => chosen === undefined || chosen.some((one) => isWithin(path, one) || isWithin(one, path)))
+    .map(({ path, kinds }) => ({ path, kinds, own: parentIsOwn && path === own }));
   const isFirst = ({ path }: PendingContainer): boolean => path === own;
   return [...pending.filter(isFirst), ...pending.filter((container) => !isFirst(container))];
 }
@@ -462,6 +500,10 @@ function sessionFirst(level: readonly Container[], parentIsOwn: boolean): readon
  * `declared` is `enumerableKinds()` and never `declaredKinds()`: a kind only the Keys panel
  * enumerates is declared so its Source tab and edit resolve, and walking it would put one entry per
  * key in the capture and in plan mode's prompt (#1089 3.4, E13).
+ *
+ * A CHOICE (`chosen`) changes what is wanted of a listing and nothing else: only the chosen containers and those above
+ * them are read, in this same order and under the same bounds, and the engine's scope is not asked. One that is not
+ * listed any more is an unread part.
  *
  * THE ORDER. At each level the container the session is in comes first, and what a container holds is listed when its
  * turn comes, so another database that is slow or broken is asked for nothing before the open one's tables are read.
@@ -493,12 +535,14 @@ export async function walkObjectInventory(
   declared: readonly ObjectKindView[],
   words: ProviderWords,
   part: PartFailure,
+  chosen?: ChosenPaths,
 ): Promise<{ readonly inventory: AgentInventory; readonly defaultContainer?: readonly string[] }> {
   // The walk's first read, where the engine declares a container level (U189): a provider whose inventory is
   // configuration the connection lacks lists no container and says why on that top-level listing, and that empty
   // answer is no answer about what the engine holds. Every kind then carries the provider's sentence as
   // `unavailable`, the note a refused kind already has, and `context-snapshot.ts` says nothing was listed.
   const top = await topLevelListing(tree, capabilities);
+  const limited = chosen === undefined ? {} : { onlyIn: chosen };
   const needs = top.needsConfiguration;
   if (needs !== undefined) {
     return {
@@ -507,6 +551,7 @@ export async function walkObjectInventory(
         kinds: declared.map((spec) =>
           inventoryKind(spec, capabilities, { unavailable: providerSentence(words, needs) }),
         ),
+        ...limited,
       },
     };
   }
@@ -516,14 +561,16 @@ export async function walkObjectInventory(
   const depth = containerDepth(capabilities);
   const levels = capabilities.containerLevels ?? [];
   const scoped =
-    // An engine without containers has its one root, which no scope leaves out.
-    capabilities.agentWalkScope === undefined || depth === 0
+    // An engine without containers has its one root, which no scope leaves out. A choice takes the place of the scope.
+    capabilities.agentWalkScope === undefined || depth === 0 || chosen !== undefined
       ? undefined
       : await scopedContainers(tree, capabilities, unread, top.containers);
   /** The containers still to be read, the next one last. */
   const pending: PendingContainer[] = (
-    scoped?.containers ?? (depth === 0 ? [{ path: [], own: true }] : sessionFirst(top.containers, true))
+    scoped?.containers ?? (depth === 0 ? [{ path: [], own: true }] : sessionFirst(top.containers, true, chosen))
   ).toReversed();
+  const labelAt = (deep: number): string => levels[deep - 1].label;
+  recordNotListed(unread, chosen, [], top.containers, labelAt);
   /** The containers of the deepest level that were listed, which say where the session is. */
   const deepest: Container[] = depth === 1 ? [...top.containers] : [];
   let ended: AgentSchemaReadTimeout | undefined;
@@ -544,16 +591,18 @@ export async function walkObjectInventory(
         try {
           // oxlint-disable-next-line no-await-in-loop -- as above.
           children = (await tree.containers(next.path)).containers;
+          recordNotListed(unread, chosen, next.path, children, labelAt);
         } catch (error) {
           recordFailedRead(unread, error, {
             read: "containers",
             container: next.path.join("."),
-            containerLabel: levels[next.path.length - 1].label,
+            containerLabel: labelAt(next.path.length),
           });
         }
-        if (next.path.length === depth - 1) deepest.push(...children);
+        // Of a walk that lists chosen databases alone, only the session's own says where it is: each marks a default.
+        if (next.path.length === depth - 1 && (chosen === undefined || next.own)) deepest.push(...children);
         pending.pop();
-        for (const child of sessionFirst(children, next.own).toReversed()) pending.push(child);
+        for (const child of sessionFirst(children, next.own, chosen).toReversed()) pending.push(child);
         continue;
       }
       // oxlint-disable-next-line no-await-in-loop -- as above.
@@ -593,6 +642,7 @@ export async function walkObjectInventory(
     kinds: reading.kinds,
     ...(truncated === undefined ? {} : { truncated }),
     ...(leftOut === undefined ? {} : { leftOut }),
+    ...limited,
     ...(scoped === undefined || (scoped.unread === 0 && scoped.unlistedParents.length === 0)
       ? {}
       : {
@@ -765,7 +815,12 @@ type UnreadPartWhere = Omit<AgentUnreadPartRead, "reason"> & AgentUnreadPartAddr
 function recordFailedRead(unread: UnreadParts, error: unknown, where: UnreadPartWhere): void {
   const failed = unread.part(error);
   unread.first ??= failed;
-  if (unread.named.length < UNREAD_PARTS_NAMED_MAX) unread.named.push({ ...where, reason: failed.reason });
+  nameUnread(unread, { ...where, reason: failed.reason });
+}
+
+/** Names a part in `unread` while there is room, and counts it past that. */
+function nameUnread(unread: UnreadParts, part: AgentUnreadPart): void {
+  if (unread.named.length < UNREAD_PARTS_NAMED_MAX) unread.named.push(part);
   else unread.notNamed += 1;
 }
 

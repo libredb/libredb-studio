@@ -7,7 +7,7 @@
  * schema that is answered from another one.
  */
 import { nameForPrompt } from "@/lib/ai/untrusted-content";
-import { pathKey } from "@/lib/db/object-path";
+import { isWithin, pathKey } from "@/lib/db/object-path";
 import type { AgentChosenContainers } from "./types";
 
 type Path = readonly string[];
@@ -32,10 +32,6 @@ const NAMED_MAX = 3;
 const COVERED_NAMED_MAX = 10;
 
 const folded = (path: Path): Path => path.map((part) => part.toLowerCase());
-
-/** Whether `container` is `above` or lies in it. An unknown part, undefined, equals no name. */
-const isWithin = (container: readonly (string | undefined)[], above: Path): boolean =>
-  above.every((part, at) => part === container[at]);
 
 /** What the names are held to, compared without case. */
 interface Known {
