@@ -9,13 +9,10 @@ import { ATTACH, BUTTONS, NAMES, removeAttachment, sendName, WAITING_TO_SEND } f
 import type { EditorDesk } from "./editor-desk";
 import { PermissionMenu } from "./PermissionMenu";
 import type { PermissionChoice } from "./permissions";
+import { onTouchKeyboard } from "./touch-keyboard";
 
 /** Safari ends a composition before the Enter that ended it, and still marks that Enter with this code. */
 const COMPOSING_KEY_CODE = 229;
-
-/** A keyboard on the glass has no Shift+Enter, so its Enter adds the line and the button sends. */
-const TOUCH_KEYBOARD = "(hover: none) and (pointer: coarse)";
-const onTouchKeyboard = (): boolean => window.matchMedia(TOUCH_KEYBOARD).matches;
 
 /**
  * Attaches the text of the open tab, or the part of it that is selected, and names it as it is now. It is not there while
@@ -91,6 +88,7 @@ export function Composer({
   const { text, attachments } = draft;
   const isBlank = text.trim() === "";
   const waits = working && !isBlank;
+  // Its Enter adds the line, and the button sends.
   const touch = onTouchKeyboard();
 
   const send = (): void => {

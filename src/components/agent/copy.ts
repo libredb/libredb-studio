@@ -6,6 +6,7 @@
  * a database or a provider package said is never written here: the components show it as a quotation.
  */
 import { AGENT_MAX_ATTACHMENTS } from "@/lib/agent/attachments";
+import type { AgentContainerCounts } from "@/lib/agent/container-lists";
 import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
 import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import { waitedSeconds } from "@/lib/db/errors";
@@ -62,6 +63,7 @@ export const BUTTONS = Object.freeze({
   closePanel: "Close the agent",
   showOlder: "Show older",
   readAgain: "Read the rows again",
+  done: "Done",
 });
 
 /** Names for somebody who does not see the panel, and what its box and its status say to them. */
@@ -69,6 +71,7 @@ export const NAMES = Object.freeze({
   panel: "Agent",
   conversation: "Conversation",
   permission: "What the agent may do",
+  containers: "What the agent is asked about",
   attached: "Attached to your question",
   enterSends: "Enter sends. Shift and Enter add a line.",
   buttonSends: "The Send button sends.",
@@ -93,9 +96,10 @@ export const SUGGESTIONS = Object.freeze({
   health: "Is anything wrong with this server?",
 });
 
-/** The name of the menu while a question is answered: that one keeps what it was asked with. */
+/** The name of a menu while a question is answered: that one keeps what it was asked with. */
+export const lockedWhileAnswered = (name: string): string => `${name}. You can change it when this answer is done.`;
 export const permissionLocked = (permission: AgentPermission): string =>
-  `${PERMISSIONS[permission].name}. You can change it when this answer is done.`;
+  lockedWhileAnswered(PERMISSIONS[permission].name);
 
 export function sendName(permission: AgentPermission): string {
   const { name } = PERMISSIONS[permission];
@@ -372,6 +376,75 @@ export const everythingOf = ({ labelPlural }: LevelWords, reads: "all" | "defaul
   reads === "all" ? `All ${labelPlural.toLowerCase()}` : `Default ${labelPlural.toLowerCase()} only`;
 export const choiceOf = ({ label, labelPlural }: LevelWords, count: number, names: string): string =>
   `${count === 1 ? label : labelPlural}: ${names}`;
+
+/** The texts of the dialog that schemas are chosen in, in the engine's own words for its levels, outermost first. */
+export interface ChooserWords {
+  readonly title: string;
+  readonly about: string;
+  readonly search: string;
+  readonly isDefault: string;
+  readonly notFound: string;
+  readonly noMatch: string;
+  /** Of the list at a level: that it is being read, that it could not be, and that nothing is in it. */
+  readonly reading: (level: number) => string;
+  readonly failed: (level: number) => string;
+  readonly empty: (level: number) => string;
+  /** The name of the button that shows what is in `name`. */
+  readonly below: (name: string) => string;
+  readonly holds: (count: number) => string;
+  readonly chosen: (count: number) => string;
+  readonly shown: (drawn: number, total: number) => string;
+  readonly full: (most: number) => string;
+  readonly lookIn: (count: number) => string;
+  readonly lookingIn: (count: number) => string;
+  readonly unreadable: (count: number) => string;
+}
+
+export function chooserWords(levels: readonly LevelWords[]): ChooserWords {
+  const words = levels.map(({ label, labelPlural }) => [label.toLowerCase(), labelPlural.toLowerCase()] as const);
+  const [upper, upperPlural] = words[0];
+  const [deepest, deepestPlural] = words[words.length - 1];
+  return {
+    title: `${levels[levels.length - 1].labelPlural} to ask about`,
+    about:
+      "From the next question on, the agent reads only what you choose. What it may read at all is decided by the database.",
+    search: `Search ${listed(words.map(([, plural]) => plural))}`,
+    isDefault: "default",
+    notFound: "not found",
+    noMatch: "No name here has this text.",
+    reading: (level) => `Reading the ${words[level][1]}.`,
+    failed: (level) => `The ${words[level][1]} could not be listed.`,
+    empty: (level) => `The agent sees no ${words[level][1]} here.`,
+    below: (name) => `${levels[levels.length - 1].labelPlural} in ${name}`,
+    holds: (count) => counted(count, deepest, deepestPlural),
+    chosen: (count) => `${figure(count)} chosen`,
+    shown: (drawn, total) => `${figure(drawn)} of ${figure(total)} are shown. Search to find the others.`,
+    full: (most) => `You can choose at most ${figure(most)}.`,
+    lookIn: (count) => `Look in ${counted(count, `more ${upper}`, `more ${upperPlural}`)}`,
+    lookingIn: (count) => `Looking in ${counted(count, `more ${upper}`, `more ${upperPlural}`)}.`,
+    unreadable: (count) => `${counted(count, upper, upperPlural)} could not be read.`,
+  };
+}
+
+/** "1,000 tables, 40 views", null where nothing of it was counted. An empty one says so in its first kind. */
+export function containerHolds(counts: AgentContainerCounts): string | null {
+  if ("failure" in counts) return null;
+  const known = counts.kinds.filter(({ count }) => count !== undefined);
+  const some = known.filter(({ count }) => count !== 0);
+  return known.length === 0 ? null : (some.length === 0 ? known.slice(0, 1) : some).map(kindCount).join(", ");
+}
+
+/** The line that says why some rows have no number, or none where each has one. `refused` ended the counting. */
+export function uncounted(
+  counts: readonly AgentContainerCounts[],
+  refused: { readonly sentence: string | null } | null,
+): readonly string[] {
+  const without = counts.filter((each) => containerHolds(each) === null);
+  if (without.length === 0 && refused === null) return [];
+  const failure = without.flatMap((each) => ("failure" in each ? [each.failure] : [])).at(0);
+  const reason = failure ?? refused?.sentence ?? null;
+  return [reason === null ? "Some were not counted." : `Some were not counted: ${reason}`];
+}
 
 export const replaced = (tab: string): string => `Replaced in ${tab}. Undo brings the old text back.`;
 export const alreadyThere = (tab: string): string => `${tab} already has this text.`;
