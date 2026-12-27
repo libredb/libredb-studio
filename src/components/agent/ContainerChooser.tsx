@@ -132,7 +132,9 @@ function Chooser({
   const drawn = rows.filter((row) => row.kind === "container");
   useEffect(() => {
     lists.count(
-      rows.flatMap((row) => (row.kind === "container" && !row.isGone && row.path.length === depth ? [row.path] : [])),
+      rows.flatMap((row) =>
+        row.kind === "container" && row.missing !== "gone" && row.path.length === depth ? [row.path] : [],
+      ),
     );
   }, [lists, rows, depth]);
 
@@ -223,7 +225,7 @@ function Chooser({
               row={row}
               choice={choice}
               notes={notesOf(row, choice, words, read.counts.get(pathKey(row.path)))}
-              isIndented={!row.isGone && row.path.length > 1}
+              isIndented={row.missing === undefined && row.path.length > 1}
               hasOpeners={depth > 1}
               words={words}
               onChoose={onChoose}
@@ -275,14 +277,14 @@ type ContainerRowShown = Extract<ContainerRow, { kind: "container" }>;
 
 /** What stands beside a name: that it is the default or gone, and what is in it. */
 function notesOf(
-  { path, isDefault, isGone, holds }: ContainerRowShown,
+  { path, isDefault, missing, holds }: ContainerRowShown,
   choice: ContainerChoice,
   words: ChooserWords,
   counts: Parameters<typeof containerHolds>[0] | undefined,
 ): string {
   const inside = holds?.isOpen === false ? (choice ?? []).filter((chosen) => isBelow(chosen, path)).length : 0;
   return [
-    isGone ? words.notFound : null,
+    missing === "gone" ? words.notFound : null,
     isDefault ? words.isDefault : null,
     holds === undefined || holds.count === null ? null : words.holds(holds.count),
     inside === 0 ? null : words.chosen(inside),
@@ -293,7 +295,7 @@ function notesOf(
 }
 
 function ContainerLine({
-  row: { path, isGone, holds },
+  row: { path, missing, holds },
   choice,
   notes,
   isIndented,
@@ -311,7 +313,8 @@ function ContainerLine({
   readonly onChoose: (choice: ContainerChoice) => void;
   readonly onOpen: (isOpen: boolean) => void;
 }) {
-  const name = nameTheModelWrote(isGone ? objectPathLabel(path) : (path.at(-1) as string));
+  const isAlone = missing !== undefined || path.length === 1;
+  const name = nameTheModelWrote(isAlone ? objectPathLabel(path) : (path.at(-1) as string));
   const isTicked = isChosen(choice, path);
   const covered = isCovered(choice, path);
   const next = toggled(choice, path);
@@ -320,12 +323,10 @@ function ContainerLine({
     <Row
       name={name}
       // Two databases can hold schemas of one name, and the list tells a screen reader nothing of what is above.
-      spokenName={
-        isGone || path.length === 1 ? undefined : onlyIn(name, nameTheModelWrote(objectPathLabel(path.slice(0, -1))))
-      }
+      spokenName={isAlone ? undefined : onlyIn(name, nameTheModelWrote(objectPathLabel(path.slice(0, -1))))}
       notes={notes}
       isTicked={isTicked || covered}
-      isLocked={covered || !hasRoom || (isGone && !isTicked)}
+      isLocked={covered || !hasRoom || (missing === "gone" && !isTicked)}
       onPress={() => onChoose(next)}
       isIndented={isIndented}
       opener={

@@ -14,8 +14,8 @@ export type ContainerRow =
       readonly kind: "container";
       readonly path: Path;
       readonly isDefault: boolean;
-      /** Chosen, and not listed any more. */
-      readonly isGone: boolean;
+      /** Chosen, and in none of the lists: gone where its list was read whole, else unnamed, as it may still be there. */
+      readonly missing?: "gone" | "unnamed";
       /** Present on a container with others below it: whether they are shown, and how many there are once read. */
       readonly holds?: { readonly isOpen: boolean; readonly count: number | null };
     }
@@ -43,11 +43,16 @@ export interface ContainerRowsOf {
   readonly pressed: ReadonlyMap<string, boolean>;
 }
 
-/** Whether a list was read whole and does not name `path`. */
-const lacks = (list: ContainerList, path: Path): boolean =>
-  list.state === "read" &&
-  list.notNamed === 0 &&
-  !list.containers.some((container) => pathKey(container.path) === pathKey(path));
+function missingFrom(read: ReadContainers, chosen: Path): "gone" | "unnamed" | undefined {
+  for (let depth = 1; depth <= chosen.length; depth += 1) {
+    const path = chosen.slice(0, depth);
+    const list = depth === 1 ? read.top : belowOf(read, path.slice(0, -1));
+    if (list.state !== "read") return "unnamed";
+    if (list.containers.some((container) => pathKey(container.path) === pathKey(path))) continue;
+    return list.notNamed === 0 ? "gone" : "unnamed";
+  }
+  return undefined;
+}
 
 export function containerRows({ read, depth, first, search, pressed }: ContainerRowsOf): ContainerRows {
   const { top } = read;
@@ -60,15 +65,13 @@ export function containerRows({ read, depth, first, search, pressed }: Container
     stoodChosen(path) ? 0 : isDefault === true ? 1 : 2;
   const inOrder = (containers: readonly AgentListedContainer[]) =>
     containers.toSorted((one, other) => rank(one) - rank(other));
-  const rowOf = ({ path, isDefault = false }: { path: Path; isDefault?: boolean }, isGone = false) =>
-    ({ kind: "container", path, isDefault, isGone }) as const;
+  const rowOf = ({ path, isDefault }: AgentListedContainer) =>
+    ({ kind: "container", path, isDefault: isDefault === true }) as const;
 
-  const gone = (first ?? []).filter(
-    (path) =>
-      holdsText(path) &&
-      (lacks(top, path.slice(0, 1)) || (path.length > 1 && lacks(belowOf(read, path.slice(0, 1)), path))),
-  );
-  const rows: ContainerRow[] = gone.map((path) => rowOf({ path }, true));
+  const rows: ContainerRow[] = (first ?? []).filter(holdsText).flatMap((path) => {
+    const missing = missingFrom(read, path);
+    return missing === undefined ? [] : [{ ...rowOf({ path }), missing }];
+  });
   let notListed = top.notNamed;
   const unread: Path[] = [];
   let unreadable = 0;
@@ -92,7 +95,8 @@ export function containerRows({ read, depth, first, search, pressed }: Container
     });
     if (!isOpen) continue;
     rows.push(...below.map((each) => rowOf(each)));
-    if (list.state !== "read" || list.containers.length === 0) rows.push({ kind: "list", parent: path, list });
+    if (list.state !== "read" || list.containers.length + list.notNamed === 0)
+      rows.push({ kind: "list", parent: path, list });
   }
   const total = rows.filter(({ kind }) => kind === "container").length;
   return { rows: rows.slice(0, CONTAINER_ROWS_MAX), total, notListed, unread, unreadable };

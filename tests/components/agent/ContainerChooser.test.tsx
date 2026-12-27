@@ -223,8 +223,12 @@ describe("one level", () => {
     const cut: Lists = () => [{ ...listing([], "crm"), notNamed: 311 } as AgentContainerListing];
     const view = chooser({ lists: cut, choice: [["old"]] });
     await view.open();
-    expect(view.rows()).toEqual(["- All schemas", "- crm1 table"]);
+    // It may be one of the rest, so it has a row to be taken out with, and can be chosen again.
+    expect(view.rows()).toEqual(["- All schemas", "x old1 table", "- crm1 table"]);
     expect(view.says()).toBe("311 more were not listed, so a search does not find them.");
+    await view.press("old");
+    await view.press("old");
+    expect(view.chosen).toEqual([null, [["old"]]]);
     await view.search("nothing");
     expect(view.says()).toBe("311 more were not listed, so a search does not find them.");
   });
@@ -254,6 +258,32 @@ describe("two levels", () => {
     expect(view.reads.listContainers.mock.calls.map(([parents]) => parents)).toEqual([null, [["Accounting"]]]);
     await view.user.click(view.dialog().getByRole("button", { name: "Schemas in Wide" }));
     expect(view.dialog().getByText("The agent sees no schemas here.")).toBeTruthy();
+  });
+
+  test("one whose names had no room in the answer is not called empty", async () => {
+    const lists: Lists = () => [listing([], "Sales*"), { ...listing(["Sales"]), notNamed: 3 } as AgentContainerListing];
+    const view = chooser({ containers: TWO, lists });
+    await view.open();
+    expect(view.rows()).toEqual(["x All schemas", "- Salesdefault, 3 schemas"]);
+    expect(view.dialog().queryByText("The agent sees no schemas here.")).toBeNull();
+    expect(view.says()).toBe("3 more were not listed, so a search does not find them.");
+  });
+
+  test("the list is shown once the databases that hold a chosen one are read, so that no row moves", async () => {
+    const accounting = Promise.withResolvers<void>();
+    const view = chooser({
+      containers: TWO,
+      choice: [["Accounting", "gone"]],
+      lists: async (parents) => {
+        if (parents !== null) await accounting.promise;
+        return PLANT(parents) as readonly AgentContainerListing[];
+      },
+    });
+    await view.open();
+    expect(view.rows()).toEqual(["- All schemas"]);
+    expect(view.dialog().getByText("Reading the databases.")).toBeTruthy();
+    await act(async () => accounting.resolve());
+    expect(view.rows().slice(1, 3)).toEqual(["x Accounting.gonenot found", "- Accounting2 schemas"]);
   });
 
   test("a lower one is named with its database, and drawn without it", async () => {
@@ -335,11 +365,11 @@ describe("two levels", () => {
     await view.open();
     expect(view.dialog().getByText("The schemas could not be listed.")).toBeTruthy();
     expect(view.dialog().getByText("no right to list").tagName).toBe("BLOCKQUOTE");
-    // Nothing says that the chosen one is gone.
-    expect(view.rows().join()).not.toContain("not found");
+    // Nothing says that the chosen one is gone, and it can still be taken out.
+    expect(view.rows()[1]).toBe("x Accounting.ledger1 table");
     failing = false;
     await view.user.click(view.dialog().getByRole("button", { name: "Check again" }));
-    expect(view.rows()).toContain("x ledger1 table");
+    expect(view.rows().filter((row) => row.includes("ledger"))).toEqual(["x ledger1 table"]);
     expect(document.activeElement).toBe(view.dialog().getByRole("textbox"));
   });
 });
