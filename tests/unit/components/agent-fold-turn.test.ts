@@ -695,7 +695,12 @@ describe("queries nobody ran", () => {
       onlyIn: [["crm"], ["erp"]],
     });
     expect(fold([driver, reused, finished({ answerText: "Yes.", answerFacts: [] })]).facts).toEqual([
-      { kind: "schema-left-out", leftOut, noun: { singular: "table", plural: "tables" }, inPart: true },
+      {
+        kind: "schema-left-out",
+        leftOut,
+        noun: { singular: "table", plural: "tables" },
+        onlyIn: [["crm"], ["erp"]],
+      },
     ]);
   });
 

@@ -153,7 +153,7 @@ export class TurnSteps {
               kind: "schema-left-out",
               leftOut,
               noun: this.noun,
-              ...(onlyIn === undefined ? {} : { inPart: true as const }),
+              ...(onlyIn === undefined ? {} : { onlyIn }),
             } as const,
           ]),
       ...named.map(({ part }) => ({ kind: "schema-incomplete", part }) as const),

@@ -7,6 +7,7 @@ import type { AgentQuestionState } from "@/lib/agent/run-state";
 import type {
   AgentChartSpec,
   AgentContextUse,
+  AgentInventory,
   AgentInventoryLeftOut,
   AgentLeftOutCount,
   AgentLeftOutKind,
@@ -65,20 +66,22 @@ export type AgentTurnFact =
   | { readonly kind: "unknown-result" }
   | { readonly kind: "reply-cut" }
   | { readonly kind: "schema-incomplete"; readonly part: string }
-  /** The database is larger than one reading holds, or its reading took too long, or both. */
-  /** `inPart` where the question covers a part of the database, which then is what did not fit. */
+  /**
+   * The database is larger than one reading holds, or its reading took too long, or both. `onlyIn` is what the question
+   * was limited to, which then is what did not fit.
+   */
   | {
       readonly kind: "schema-left-out";
       readonly leftOut: AgentInventoryLeftOut;
       readonly noun: AgentInventoryNoun;
-      readonly inPart?: true;
+      readonly onlyIn?: AgentInventory["onlyIn"];
     }
   | { readonly kind: "names-compared" }
   | { readonly kind: "not-checked" }
   | { readonly kind: "not-run" }
-  /** `inPart` where the names were compared with an inventory that does not hold every name. */
   /** Names a suggested query uses that the question did not cover. */
   | { readonly kind: "outside-names"; readonly names: readonly string[] }
+  /** `inPart` where the names were compared with an inventory that does not hold every name. */
   | { readonly kind: "unknown-names"; readonly names: readonly string[]; readonly inPart?: true };
 
 /** One line of the fold under an answer. */

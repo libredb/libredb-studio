@@ -12,7 +12,7 @@ import { nameForPrompt } from "@/lib/ai/untrusted-content";
 import { waitedSeconds } from "@/lib/db/errors";
 import { type ModelWindow, windowSentence } from "@/lib/agent/context/window/model-window";
 import { isHeldInPart, leavesNamesOut, leftOutCounts } from "@/lib/agent/inventory-objects";
-import type { AgentLeftOutCount, AgentLeftOutKind, AgentPermission } from "@/lib/agent/types";
+import type { AgentInventoryLeftOut, AgentLeftOutCount, AgentLeftOutKind, AgentPermission } from "@/lib/agent/types";
 import { PERMISSIONS } from "./permission-labels";
 import { isFailedQuery } from "./turn-steps";
 import type {
@@ -329,6 +329,32 @@ const kindCount = ({ count, atLeast, label, labelPlural }: AgentLeftOutKind): st
 const levelCount = ({ count, label, labelPlural }: AgentLeftOutCount, more: boolean): string =>
   counted(count, `${more ? "more " : ""}${label.toLowerCase()}`, `${more ? "more " : ""}${labelPlural.toLowerCase()}`);
 
+type LimitedTo = readonly (readonly string[])[];
+
+const didNotFit = (onlyIn: LimitedTo | undefined): string =>
+  `${onlyIn === undefined ? "This database" : "What this question covers"} did not fit into one reading, so the model did not get`;
+
+/**
+ * What a person can do about it, in the engine's own word. A question that covers one schema alone cannot cover fewer,
+ * and an engine without a level has nothing to choose.
+ */
+function chooseUnderTheBox(level: LevelWords | undefined, onlyIn: LimitedTo | undefined, coversMore: boolean): string {
+  if (level === undefined || (onlyIn !== undefined && !coversMore)) return "";
+  const noun = level.labelPlural.toLowerCase();
+  return ` Choose ${onlyIn === undefined ? `the ${noun} you need` : `fewer ${noun}`} under the question box.`;
+}
+
+/**
+ * Whether a limited question covers more than one schema, as far as its reading tells: more than one was chosen, or
+ * what was left out lies in the chosen one and is not it.
+ */
+function coversMoreThanOne(onlyIn: LimitedTo, { containers, notReached = [] }: AgentInventoryLeftOut): boolean {
+  if (onlyIn.length > 1) return true;
+  const chosen = onlyIn[0].join(".");
+  const count = notReached.reduce((sum, level) => sum + level.count, containers.length);
+  return count > 1 || containers.some(({ container }) => container !== chosen);
+}
+
 /**
  * What the model did not get of a database: at most three names, how many more there are, and the columns. One sentence
  * for a database that is too large and one whose reading took too long, because one reading can be both.
@@ -336,11 +362,10 @@ const levelCount = ({ count, label, labelPlural }: AgentLeftOutCount, more: bool
 function leftOutSentence({
   leftOut,
   noun,
-  inPart: isPart,
+  onlyIn: chosen,
 }: Extract<AgentTurnFact, { kind: "schema-left-out" }>): string {
   const { containers, level, columnsOf } = leftOut;
-  const read = isPart === true ? "What this question covers" : "This database";
-  const start = `${read} did not fit into one reading, so the model did not get`;
+  const start = didNotFit(chosen);
   if (level === undefined && leavesNamesOut(leftOut)) return `${start} all of it.`;
   const names = containers
     .slice(0, 3)
@@ -356,7 +381,7 @@ function leftOutSentence({
     ...(inPart === undefined ? [] : [`part of ${figure(inPart.count)} more`]),
     ...whole.filter((count) => !isSame(count)).map((count) => levelCount(count, isNamed)),
     ...(columnsOf === undefined ? [] : [`the columns of ${counted(columnsOf, noun.singular, noun.plural)}`]),
-  ])}.${level === undefined ? "" : ` Choose the ${level.labelPlural.toLowerCase()} you need under the question box.`}`;
+  ])}.${chooseUnderTheBox(level, chosen, chosen !== undefined && coversMoreThanOne(chosen, leftOut))}`;
 }
 
 /** A level of an engine's containers in its own words: "Schema", "Schemas". */

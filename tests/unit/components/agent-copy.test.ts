@@ -366,15 +366,6 @@ describe("rows and queries", () => {
     const CHOOSE = " Choose the schemas you need under the question box.";
     const START = "This database did not fit into one reading, so the model did not get";
 
-    expect(
-      copy.factSentence({
-        kind: "schema-left-out",
-        leftOut: { level: SCHEMAS, containers: [schema("crm")] },
-        noun: TABLES,
-        inPart: true,
-      }),
-    ).toBe("What this question covers did not fit into one reading, so the model did not get crm.");
-
     const two = [schema("Accounting.dbo"), schema("Accounting.audit")];
     expect(say({ level: SCHEMAS, containers: two, notReached: [{ count: 25, ...SCHEMAS }] })).toBe(
       `${START} Accounting.dbo, Accounting.audit and 25 more.${CHOOSE}`,
@@ -412,6 +403,36 @@ describe("rows and queries", () => {
     expect(say({ containers: [], columnsOf: 2 })).toBe(`${START} the columns of 2 tables.`);
     // An engine without containers has no name for what is missing.
     expect(say({ containers: [{ kinds: schema("", 5_000).kinds }], columnsOf: 2 })).toBe(`${START} all of it.`);
+  });
+
+  test("after a limited question the advice is to choose fewer, where it covers more than one", () => {
+    const SCHEMAS = { label: "Schema", labelPlural: "Schemas" };
+    const kinds = [{ label: "Table", labelPlural: "Tables", count: 6_000, held: 0 }];
+    const say = (onlyIn: string[][], leftOut: Partial<AgentInventoryLeftOut>, level = SCHEMAS): string =>
+      copy.factSentence({
+        kind: "schema-left-out",
+        leftOut: { level, containers: [], ...leftOut },
+        noun: TABLES,
+        onlyIn,
+      });
+    const START = "What this question covers did not fit into one reading, so the model did not get";
+    const crm = { containers: [{ container: "crm", kinds }] };
+    const FEWER = " Choose fewer schemas under the question box.";
+
+    expect(say([["crm"]], crm)).toBe(`${START} crm.`);
+    expect(say([["crm"]], { columnsOf: 9 })).toBe(`${START} the columns of 9 tables.`);
+    expect(say([["Sales", "erp"]], { containers: [{ container: "Sales.erp", kinds }] })).toBe(`${START} Sales.erp.`);
+    expect(say([["erp"], ["crm"]], crm)).toBe(`${START} crm.${FEWER}`);
+    expect(say([["erp"], ["crm"]], { columnsOf: 9 })).toBe(`${START} the columns of 9 tables.${FEWER}`);
+    // One database, of which a schema was left out.
+    expect(say([["Sales"]], { containers: [{ container: "Sales.erp", kinds }] })).toBe(`${START} Sales.erp.${FEWER}`);
+    expect(say([["Sales"]], { notReached: [{ count: 12, ...SCHEMAS }] })).toBe(`${START} 12 schemas.${FEWER}`);
+    // The one chosen database itself, which the reading never came to.
+    const database = { count: 1, label: "Database", labelPlural: "Databases" };
+    expect(say([["Sales"]], { notReached: [database] })).toBe(`${START} 1 database.`);
+    expect(say([["a"], ["b"]], crm, { label: "Keyspace", labelPlural: "Keyspaces" })).toEndWith(
+      " Choose fewer keyspaces under the question box.",
+    );
   });
 });
 
