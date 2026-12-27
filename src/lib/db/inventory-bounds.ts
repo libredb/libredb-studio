@@ -65,8 +65,18 @@ export const AGENT_LEFT_OUT_NAMED_MAX = 30;
 export const AGENT_CHOSEN_CONTAINERS_MAX = 100;
 export const AGENT_CHOSEN_CONTAINER_NAME_MAX_CHARACTERS = 1_000;
 
-/** How many of the containers beside the chosen ones a run records by name. Further ones are counted. */
+/**
+ * How many of the containers beside the chosen ones a run records by name, and how many one answer of the panel's lists
+ * names. Further ones are counted.
+ */
 export const AGENT_LISTED_CONTAINERS_MAX = 10_000;
+
+/**
+ * How many containers one request of the panel's lists looks below, and how many it counts the objects of. Each is a
+ * read of its own, one after the other, so the bound is what one request may cost.
+ */
+export const AGENT_CONTAINER_PARENTS_MAX = 20;
+export const AGENT_COUNTED_CONTAINERS_MAX = 10;
 
 /**
  * The most rows ONE catalog read of a run's grounding answers: its tables with their columns, its foreign keys or its
