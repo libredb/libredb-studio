@@ -87,11 +87,13 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * to the grant's hold first, so the run counts the read in flight until it settles; the walk sends no further read.
  * Its containers read answers the whole answer, so the walk reads the configuration question on its first read.
  *
- * MCP'S SCHEMA READS. `objectTreeWithinCall` is the facade of MCP's tree reads: inspect_schema's container
- * listings, relation listings and descriptions, and the database choice's listing. An MCP call holds ONE deadline, its
- * start plus `timeout_ms`, which already bounds every step of the call, so the facade takes that deadline and the
- * request's signal, reads its target's session, and builds one signal that aborts at the deadline or when the request
- * leaves, when it is called; each read takes a fresh context on both. A read the request left answers
+ * THE READS OF A CALL WITH ONE DEADLINE. `objectTreeWithinCall` is the facade of MCP's tree reads, inspect_schema's
+ * container listings, relation listings and descriptions and the database choice's listing, and of the one listing of
+ * a typed connection's names (`connectionContainers` in src/lib/api/connection-containers.ts). Such a call holds ONE
+ * deadline, an MCP call's start plus `timeout_ms` or the connect budget the listing shares with its open, which
+ * already bounds every step of the call, so the facade takes that deadline and the request's signal, reads its
+ * target's session, and builds one signal that aborts at the deadline or when the request leaves, when it is called;
+ * each read takes a fresh context on both. A read the request left answers
  * `QueryCancelledError`; a read the deadline stopped, or one refused at its start because the deadline passed, answers
  * the call's own time refusal (`timeRefusal`), so only the caller's own reads can answer its timeout. Nothing is held:
  * a stopped read's provider promise keeps the host's rejection handler, and a later failure is logged under the call's
@@ -402,22 +404,22 @@ function sessionReads(
   };
 }
 
-/** What an MCP call hands its tree: its one deadline, the request's signal, its own time refusal and its route. */
+/** What a call with one deadline hands its tree: it, the request's signal, the call's own time refusal and its route. */
 interface TreeCallWithin {
-  /** The call's one deadline, its start plus `timeout_ms`. */
+  /** The call's one deadline. */
   readonly deadline: number;
   /** The request's signal: a read it ended is the caller leaving. */
   readonly caller: AbortSignal;
-  /** The call's own refusal of a read its deadline ended, built fresh for each read. */
+  /** The call's own refusal of a read its deadline ended, asked for at each such read. */
   readonly timeRefusal: () => Error;
   /** The route a read's failure after the call stopped waiting is logged under. */
   readonly route: string;
 }
 
 /**
- * The object tree of `target`'s session within one MCP call. Each read is one host core tree call with a fresh request
- * and a fresh context of the call's one deadline, a signal that aborts at it or when `call.caller` does, released once
- * the read settled, and the target's environment. A read the caller left throws
+ * The object tree of `target`'s session within one call that holds one deadline. Each read is one host core tree call
+ * with a fresh request and a fresh context of the call's one deadline, a signal that aborts at it or when `call.caller`
+ * does, released once the read settled, and the target's environment. A read the caller left throws
  * `QueryCancelledError`; one the deadline ended, or refused at its start because the deadline passed, throws
  * `call.timeRefusal()`; a later failure is logged under `call.route` by action, kind and code.
  *

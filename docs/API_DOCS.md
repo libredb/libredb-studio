@@ -55,6 +55,7 @@ An error is answered with a JSON body and the HTTP status:
 A route that reaches a database takes the connection as an inline `connection` record or as a `connectionId`.
 A `connectionId` is `seed:<id>`, a connection from the operator's seed file ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md)), or `own:<id>`, the connection with that `id` in the signed-in user's own server storage.
 An inline record whose `id` is in either namespace is resolved by that id, and its own fields are ignored.
+`/api/db/connection-containers` takes only an inline record outside both namespaces, and answers any other with 400.
 
 An `own:` id is opened only from the caller's own storage row, while `GET /api/connections/policy` answers `ownConnections.available: true`:
 
@@ -111,6 +112,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/connections/import` | POST | session | Reads connections from an imported file's text. |
 | `/api/connections/paste` | POST | session | Reads one connection from a pasted connection string. |
 | `/api/db/test-connection` | POST | session | Opens a connection once and reports whether it works. |
+| `/api/db/connection-containers` | POST | session | Opens a typed connection once and answers the names its container field can take. |
 | `/api/db/health` | GET, POST | GET public, POST session | GET is liveness; POST checks one connection's database. |
 | `/api/db/provider-meta` | POST | session | A connection's engine facts, without opening it. |
 | `/api/db/query` | POST | session | Runs a statement in the editor's session and answers one page of rows. |

@@ -16,7 +16,8 @@
  * the record offers one (`openCachedSession`). The sweep, a removal, the close of the caches and
  * `getProviderCacheStats` read every entry alike; an entry is closed under a cleanup context with no rollback step
  * (`teardownContractSession` in @/lib/provider-host/core/contract-session), under the teardown's deadlines.
- * `openEngineOnce` is the same open without the cache, for Test Connection and the published library.
+ * `openEngineOnce` is the same open without the cache, for Test Connection, the listing of a typed connection's names
+ * and the published library.
  * `getOrCreateMetadataSession` is the metadata cache's open of any record in the same way, with the metadata session's
  * pool. The execution-profile cache holds the read-only statement sessions
  * `getOrCreateReadOnlyStatementSession` opens and the read-only metadata sessions
@@ -216,7 +217,8 @@ async function releaseTunnelOfUnopenedProvider(
  * tunnel unconditionally.
  *
  * This is the transport for a caller that opens a session outside the caches: Test Connection, which
- * `POST /api/db/test-connection` and the VS Code extension's `connection/test` share, inside `withOneShotSession`
+ * `POST /api/db/test-connection` and the VS Code extension's `connection/test` share, and the listing of a typed
+ * connection's names (`POST /api/db/connection-containers`), each inside `withOneShotSession`
  * (src/lib/api/one-shot-session.ts), through the one-shot open (`openEngineOnce`) where the engine's record offers a
  * tunnel. Before #457 it connected to the raw database host, so a tunnelled connection could never
  * be tested and therefore never be saved at all (the dialog gates its only save button on a
@@ -1619,10 +1621,11 @@ async function openCachedSession(
 }
 
 /**
- * Opens `engine` for `connection` once, never cached, for Test Connection and the published library's own session
+ * Opens `engine` for `connection` once, never cached, for the runs of `withOneShotSession`, Test Connection and the
+ * listing of a typed connection's names, and for the published library's own session
  * (`sessionBackedProvider` in src/lib/provider-host/session-backed-provider.ts): the one open function, which runs the
  * one ordered open check first, with the open's deadline and the signal that stops it, `within`, the caller's own, and
- * the statement timeout the caller states, `statementTimeoutMs` (`EngineOpen.statementTimeoutMs`): Test Connection's
+ * the statement timeout the caller states, `statementTimeoutMs` (`EngineOpen.statementTimeoutMs`): those runs'
  * own, the library's the connection's. `serverLevel` (`EngineOpen.serverLevel`) is stated only by a run of
  * `withOneShotSession` (src/lib/api/one-shot-session.ts) that opens the server's own session. It answers the package's
  * connected session, its open handed that statement timeout, and a session the package answers after the stop is

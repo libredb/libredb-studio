@@ -72,7 +72,8 @@ export function sessionOwner(session: { idpSubject?: string }): string | undefin
  *
  * Built from the VERIFIED session role and the RESOLVED connection, never from the request body, so a
  * caller cannot widen what the provider is allowed to do. The db routes pass the result to
- * `getOrCreateProvider` (and the factory's one-shot open, `openEngineOnce`, on Test Connection, which opens its own),
+ * `getOrCreateProvider` (and the factory's one-shot open, `openEngineOnce`, on Test Connection and the listing of a
+ * typed connection's names, each of which opens its own),
  * which hands it to the provider and folds it into the handle cache key.
  *
  * The embedded file engines read the field it sets. An engine whose drivers cannot confine statement-level file

@@ -112,6 +112,7 @@ export const ROUTE_HELPER_OPENERS: Readonly<Record<string, readonly string[]>> =
   "src/lib/api/maintenance-route.ts": ["handleMaintenanceRequest"],
   "src/lib/api/one-shot-session.ts": ["withOneShotSession"],
   "src/lib/api/test-connection.ts": ["testConnection"],
+  "src/lib/api/connection-containers.ts": ["connectionContainers"],
 };
 
 /**

@@ -6,7 +6,7 @@
  * session, so one connection is refused by one sentence whichever package serves
  * its engine. Every cached session of a package's record (`openPackageEntry` in ./factory) also runs it before its cache
  * key and before its SSH tunnel opens, on the context it then opens with, as `assertOpenableBeforeTunnel`, which takes a
- * tunnel that is on and not yet opened, since the caller opens it next. Test Connection's one-shot open
+ * tunnel that is on and not yet opened, since the caller opens it next. The one-shot open
  * (`openEngineOnce` in ./factory, read by `withOneShotSession` in src/lib/api/one-shot-session.ts) runs it through the one
  * open function before the open, and, for a record that offers an SSH tunnel, inside the one-shot tunnel scope
  * (`withEngineOneShotTunnel` in ./factory) after the tunnel opens.

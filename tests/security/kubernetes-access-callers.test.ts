@@ -176,6 +176,8 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/app/api/db/query/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/schema-migration/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/statement/analyze/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
+    "src/app/api/db/connection-containers/route.ts":
+      "refuses a connectionId and an inline id in the seed: or own: namespace first, so it resolves only a connection the caller typed, never a reviewed one",
     "src/app/api/db/test-connection/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/transaction/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/lib/agent/run-connection.ts":
@@ -430,10 +432,16 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   withOneShotSession: {
     "src/lib/api/test-connection.ts":
       "testConnection opens the connection its caller hands it, and its one caller in src, POST /api/db/test-connection, resolved it through resolveServedConnection first",
+    "src/lib/api/connection-containers.ts":
+      "connectionContainers opens the connection its caller hands it, and its one caller, POST /api/db/connection-containers, resolved it through resolveServedConnection first",
   },
   testConnection: {
     "src/app/api/db/test-connection/route.ts":
       "the Test Connection route resolves its body through resolveServedConnection before it hands the connection to testConnection",
+  },
+  connectionContainers: {
+    "src/app/api/db/connection-containers/route.ts":
+      "the route refuses a stored connection, then resolves the typed one through resolveServedConnection before it hands it to connectionContainers",
   },
 };
 

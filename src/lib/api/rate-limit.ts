@@ -200,15 +200,18 @@ export const BUCKETS: Record<Exclude<RateLimitBucket, "settings" | "anon">, Conf
   // slot however many ranges it reads, and how many one account runs at once is bounded beside it
   // (src/lib/api/object-download.ts).
   //
-  // FIFTY-FIVE route files today, and there are four ways in, which is why one grep under-counts.
-  // Directly, thirty-seven route files that pass bucket: "query" to guardRoute themselves, with one
+  // RE-COUNTED 2026-12-27, when db/connection-containers joined: one more direct call site.
+  //
+  // FIFTY-SIX route files today, and there are four ways in, which is why one grep under-counts.
+  // Directly, thirty-eight route files that pass bucket: "query" to guardRoute themselves, with one
   // call site in each but auth/passkey and auth/totp, which have one per method, two
-  // each, so thirty-nine call sites: admin/accounts, admin/accounts/[email], admin/discovery,
+  // each, so forty call sites: admin/accounts, admin/accounts/[email], admin/discovery,
   // admin/fleet-health, admin/governance, admin/providers, admin/providers/catalog,
   // admin/providers/packages/[name], admin/providers/plans, admin/providers/plans/[id]/apply,
   // admin/providers/rollout, admin/seed-sources, admin/storage-owners, agent/conversations,
   // agent/conversations/[conversationId], agent/runs (its GET), auth/passkey, auth/totp, db/cancel,
-  // db/disconnect, db/health, db/maintenance, db/maintenance/preview, db/monitoring, db/multi-query,
+  // db/connection-containers, db/disconnect, db/health, db/maintenance, db/maintenance/preview,
+  // db/monitoring, db/multi-query,
   // db/pool-stats, db/profile, db/provider-meta, db/query, db/schema-migration, db/statement/analyze,
   // db/test-connection, db/transaction, mcp/token, and the
   // three storage routes (storage, storage/[collection], storage/owner). Note db/health: only its
@@ -219,7 +222,7 @@ export const BUCKETS: Record<Exclude<RateLimitBucket, "settings" | "anon">, Conf
   // Through accessAgentRun, which takes the bucket from the route, the four files under
   // agent/runs/[runId]: the run itself (its GET and its DELETE, which is Stop), stream, artifacts and
   // results/[resultId]/read. So grep -rl 'bucket: "query"' src/app/api/ answers
-  // forty-one files. The last one reaches the person's database; the others read the ledger.
+  // forty-two files. The last one reaches the person's database; the others read the ledger.
   // Indirectly, the ELEVEN object routes under db/objects (containers, counts, list, describe,
   // search, inventory, source, content, edit-plan, edit-apply, request), which reach this bucket through
   // handleObjectRequest in object-route.ts and so carry no bucket literal of their own. Counted
