@@ -121,7 +121,234 @@ describe("the tables a statement names are read from its own code", () => {
   });
 
   test("a keyword that is not a name ends the reading rather than becoming one", () => {
-    expect(readStatementTables("SELECT * FROM ONLY film")).toEqual([]);
     expect(readStatementTables("SELECT 1 FROM")).toEqual([]);
   });
+});
+
+/** Each statement with the tables it names, so a failure shows the statement. */
+function expectTables(cases: readonly (readonly [sql: string, tables: readonly string[]])[]) {
+  expect(cases.map(([sql]) => [sql, readStatementTables(sql)])).toEqual(cases.map(([sql, tables]) => [sql, tables]));
+}
+
+describe("every table of a FROM clause is read", () => {
+  test("a word that stands before a table is stepped over", () => {
+    expectTables([
+      ["SELECT * FROM ONLY film", ["film"]],
+      ["SELECT * FROM ONLY hr.employee e, hr.dept", ["hr.employee", "hr.dept"]],
+      ["SELECT * FROM ONLY (hr.employee), hr.dept", ["hr.employee", "hr.dept"]],
+      ["SELECT * FROM hr.a JOIN ONLY hr.b ON true", ["hr.a", "hr.b"]],
+      ["SELECT * FROM hr.a, LATERAL (SELECT 1 FROM hr.b) x, hr.c", ["hr.a", "hr.b", "hr.c"]],
+      ["SELECT * FROM hr.a, LATERAL unnest_all(a.id) x, hr.c", ["hr.a", "hr.c"]],
+    ]);
+  });
+
+  test("STRAIGHT_JOIN is a join in a FROM clause and an option of the query before one", () => {
+    expectTables([
+      ["SELECT * FROM a STRAIGHT_JOIN hr.employee", ["a", "hr.employee"]],
+      ["SELECT STRAIGHT_JOIN a, b FROM t", ["t"]],
+      ["SELECT DISTINCT STRAIGHT_JOIN a, b FROM t", ["t"]],
+      ["SELECT * FROM t UNION SELECT STRAIGHT_JOIN a, b FROM u", ["t", "u"]],
+    ]);
+  });
+
+  test("a function takes the place of a table and does not end the list", () => {
+    expectTables([
+      ["SELECT * FROM generate_series(1, 3) g, hr.employee", ["hr.employee"]],
+      ["SELECT * FROM hr.fn(1, a) WITH ORDINALITY AS g (id, n), hr.employee", ["hr.employee"]],
+      ["SELECT * FROM hr.a JOIN hr.fn(b, c) f ON true, hr.d", ["hr.a", "hr.d"]],
+      ["SELECT * FROM t, TABLE(f(1)) g, u", ["t", "u"]],
+      ["SELECT * FROM t, UNNEST(t.ids, t.names) g, u", ["t", "u"]],
+      ["SELECT * FROM dual, hr.a", ["hr.a"]],
+    ]);
+  });
+
+  test("what stands behind a table does not end the list", () => {
+    expectTables([
+      ["SELECT * FROM hr.employee WITH (NOLOCK), hr.dept", ["hr.employee", "hr.dept"]],
+      ["SELECT * FROM hr.employee PARTITION (p0, p1) e, hr.dept", ["hr.employee", "hr.dept"]],
+      ["SELECT * FROM hr.employee TABLESAMPLE SYSTEM (10), hr.dept", ["hr.employee", "hr.dept"]],
+      ["SELECT * FROM hr.employee e (id, name), hr.dept", ["hr.employee", "hr.dept"]],
+      ["SELECT * FROM hr.employee USE INDEX (i1, i2), hr.dept", ["hr.employee", "hr.dept"]],
+      ["SELECT * FROM hr.employee [e], hr.dept", ["hr.employee", "hr.dept"]],
+      ["SELECT * FROM hr.sale PIVOT (SUM(x) FOR y IN (1, 2)) p, hr.dept", ["hr.sale", "hr.dept"]],
+    ]);
+  });
+
+  test("a table in parentheses and a join in parentheses are read", () => {
+    expectTables([
+      ["SELECT * FROM (hr.employee), hr.dept", ["hr.employee", "hr.dept"]],
+      [
+        "SELECT * FROM (hr.employee e JOIN hr.dept d ON d.id = e.dept_id) JOIN x ON true",
+        ["hr.employee", "hr.dept", "x"],
+      ],
+      [
+        "SELECT * FROM hr.a JOIN (hr.b JOIN (hr.c, hr.d) ON true) ON true, hr.e",
+        ["hr.a", "hr.b", "hr.c", "hr.d", "hr.e"],
+      ],
+      ["SELECT * FROM ((hr.a))", ["hr.a"]],
+    ]);
+  });
+
+  test("a list goes on after a join and its condition", () => {
+    expectTables([
+      ["SELECT * FROM hr.a JOIN hr.b ON b.id = a.id, hr.c", ["hr.a", "hr.b", "hr.c"]],
+      ["SELECT * FROM hr.a JOIN hr.b USING (id, name), hr.c", ["hr.a", "hr.b", "hr.c"]],
+      ["SELECT * FROM hr.a JOIN hr.b ON b.id IS NOT DISTINCT FROM a.id, hr.c", ["hr.a", "hr.b", "hr.c"]],
+      ["SELECT * FROM hr.a JOIN hr.b ON b.format = a.limit AND b.id = 1, hr.c", ["hr.a", "hr.b", "hr.c"]],
+      ["SELECT * FROM hr.a JOIN hr.b ON b . /* its */ start = a.id, hr.c", ["hr.a", "hr.b", "hr.c"]],
+      ["UPDATE hr.a SET x = 1 FROM hr.b, hr.c WHERE true", ["hr.a", "hr.b", "hr.c"]],
+    ]);
+  });
+
+  test("APPLY names a table or a function as a join does", () => {
+    expectTables([
+      ["SELECT * FROM hr.a CROSS APPLY hr.fn(a.id) f, hr.dept", ["hr.a", "hr.dept"]],
+      ["SELECT * FROM hr.a OUTER APPLY (SELECT 1 FROM hr.dept) d", ["hr.a", "hr.dept"]],
+      ["SELECT * FROM hr.a CROSS APPLY hr.b", ["hr.a", "hr.b"]],
+      ["SELECT * FROM hr.a OUTER APPLY hr.b", ["hr.a", "hr.b"]],
+      ["SELECT * FROM hr.a apply WHERE apply.id = 1", ["hr.a"]],
+    ]);
+  });
+
+  test("a value takes the place of a table, and the list goes on behind it", () => {
+    expectTables([
+      ["SELECT * FROM 'file.csv' f, hr.dept", ["hr.dept"]],
+      ["SELECT * FROM @rows r, hr.dept", ["hr.dept"]],
+      ["SELECT * FROM $1 r, hr.dept", ["hr.dept"]],
+      ["SELECT * FROM :rows r, hr.dept", ["hr.dept"]],
+      ["SELECT * FROM 1 r, hr.dept", ["hr.dept"]],
+    ]);
+  });
+
+  test("subqueries, unions and conditions are read each at their own depth", () => {
+    expectTables([
+      ["SELECT * FROM hr.a, (SELECT x, y FROM hr.b WHERE x IN (1, 2)) s, hr.c", ["hr.a", "hr.b", "hr.c"]],
+      ["SELECT * FROM ((SELECT 1 FROM hr.a) UNION (SELECT 2 FROM hr.b)) s, hr.c", ["hr.a", "hr.b", "hr.c"]],
+      ["SELECT * FROM hr.a WHERE EXISTS (SELECT 1 FROM hr.b, hr.c) ORDER BY x, y", ["hr.a", "hr.b", "hr.c"]],
+      ["SELECT * FROM (FROM hr.a, hr.b UNION ALL FROM hr.c) s, hr.d", ["hr.a", "hr.b", "hr.c", "hr.d"]],
+      ["SELECT * FROM (TABLE hr.a) s, hr.b", ["hr.a", "hr.b"]],
+      ["SELECT * FROM (TABLE(f(1)) g JOIN hr.a ON true) s, hr.b", ["hr.a", "hr.b"]],
+      [
+        "SELECT * FROM (WITH one AS (SELECT 1), two AS (SELECT 2 FROM hr.a) SELECT * FROM two) s, hr.b",
+        ["hr.a", "hr.b"],
+      ],
+      ["SELECT 1 FROM hr.a; SELECT x, y FROM hr.b", ["hr.a", "hr.b"]],
+    ]);
+  });
+
+  test("a word that begins a clause elsewhere is a name where a table is expected, and an alias before a comma", () => {
+    expectTables([
+      ["SELECT * FROM settings s, format f", ["settings", "format"]],
+      ["SELECT * FROM window, option", ["window", "option"]],
+      ['SELECT * FROM orders AS "limit", users', ["orders", "users"]],
+      ["SELECT * FROM orders AS start, users", ["orders", "users"]],
+      ["SELECT * FROM orders format, users", ["orders", "users"]],
+      ['SELECT * FROM "join", [select], `where`', ["join", "select", "where"]],
+    ]);
+  });
+});
+
+describe("a name that is no table is not read as one", () => {
+  test("the clauses after FROM hold no tables", () => {
+    const clauses = [
+      "WHERE a, b",
+      "PREWHERE a, b",
+      "GROUP BY a, b",
+      "HAVING a, b",
+      "ORDER BY a, b",
+      "LIMIT a, b",
+      "OFFSET a, b",
+      "FETCH a, b",
+      "FOR a, b",
+      "WINDOW a, b",
+      "QUALIFY a, b",
+      "UNION a, b",
+      "INTERSECT a, b",
+      "EXCEPT a, b",
+      "MINUS a, b",
+      "CONNECT a, b",
+      "START a, b",
+      "SELECT a, b",
+      "SET a, b",
+      "RETURNING a, b",
+      "SETTINGS a, b",
+      "FORMAT a, b",
+      "OPTION a, b",
+      "OUTPUT a, b",
+      "VALUES a, b",
+      "CLUSTER BY a, b",
+      "INTO @a, b",
+      "UPDATE @a, b",
+      "ARRAY JOIN a, b",
+      "LEFT ARRAY JOIN a, b",
+      "LATERAL VIEW explode(m) t AS k, v",
+      "|> EXTEND a, b",
+      "; a, b",
+    ];
+    expectTables(clauses.map((clause) => [`SELECT * FROM film f ${clause}`, ["film"]]));
+    expectTables(clauses.map((clause) => [`SELECT * FROM film f ${clause} JOIN actor ON true`, ["film", "actor"]]));
+  });
+
+  test("an operator behind a name makes it a value, whatever clause holds it", () => {
+    const operators = ["=", "<", ">", "!=", "+", "-", "*", "/", "%", "||", "&", "^", "~", "::", "[1] +"];
+    expectTables(operators.map((operator) => [`SELECT * FROM film ANYTHING x = 1, b${operator} 2`, ["film"]]));
+    expectTables([
+      ["SELECT * FROM film f SETTINGS a = 1, b = 2", ["film"]],
+      ["FROM film |> SELECT a, b", ["film"]],
+    ]);
+  });
+
+  test("arguments, value lists and column lists hold no tables", () => {
+    expectTables([
+      ["SELECT f(a, b), (c, d) FROM film WHERE (a, b) IN ((1, 2), (c, d))", ["film"]],
+      ["INSERT INTO film (a, b) VALUES (c, d), (e, f)", ["film"]],
+      ["SELECT * FROM (VALUES (1, true), (2, false)) v (id, ok), hr.b", ["hr.b"]],
+      ["SELECT * FROM VALUES (a, b), (c, d)", []],
+      ["SELECT EXTRACT(YEAR FROM d), x FROM film", ["film"]],
+      ["SELECT a IS DISTINCT FROM x, y FROM film", ["film"]],
+      ["SELECT NTH_VALUE(a, 2) FROM FIRST OVER (ORDER BY b), c FROM film", ["film"]],
+      ["SELECT NTH_VALUE(a, 2) FROM LAST IGNORE NULLS OVER w, c FROM film", ["film"]],
+      ["SELECT * FROM first, last", ["first", "last"]],
+      ["SELECT * FROM (PIVOT film ON year, month USING SUM(x)) p", []],
+    ]);
+  });
+
+  test("a hint that is for a join joins nothing", () => {
+    expectTables([["SELECT * FROM film USE INDEX FOR JOIN (i1, i2) WHERE true", ["film"]]]);
+  });
+
+  test("a clause that follows no readable table is still a clause", () => {
+    expectTables([
+      ["SELECT * FROM #recent r\nWHERE a = 1", []],
+      ["SELECT * FROM #recent r\nJOIN hr.dept d ON true", ["hr.dept"]],
+      ["SELECT * FROM #recent r\nLEFT JOIN hr.dept d ON true", ["hr.dept"]],
+    ]);
+  });
+
+  test("only a name of one part is taken away by a definition of the statement", () => {
+    expectTables([
+      ["WITH recent AS (SELECT 1 FROM hr.a) SELECT * FROM hr.recent, recent", ["hr.a", "hr.recent"]],
+      ['WITH "a""b" AS (SELECT 1) SELECT * FROM "a""b", film', ["film"]],
+      ['WITH recent AS (SELECT 1) SELECT * FROM "hr.recent"', ["hr.recent"]],
+    ]);
+  });
+});
+
+test("a statement of 200,000 characters is read in linear time", () => {
+  const statements = [
+    `SELECT * FROM ${Array.from({ length: 12_000 }, (_, index) => `hr.table_${index} t`).join(", ")}`,
+    `SELECT * FROM ${"(".repeat(100_000)}film${")".repeat(100_000)}`,
+    `SELECT ${"(".repeat(100_000)}1${")".repeat(100_000)} FROM film`,
+    `SELECT * FROM film${" ".repeat(200_000)}, actor`,
+    `SELECT * FROM film${".".repeat(200_000)}`,
+    `SELECT * FROM film f WHERE ${"a.b = 'x' AND ".repeat(14_000)} true`,
+    `SELECT * FROM film ${"/* x */ FORMAT ".repeat(13_000)}`,
+  ];
+  const began = performance.now();
+  const counts = statements.map((sql) => readStatementTables(sql).length);
+  const elapsed = performance.now() - began;
+
+  expect(counts).toEqual([12_000, 1, 1, 2, 1, 1, 1]);
+  // Milliseconds on any machine; reading each part again for the next one takes minutes.
+  expect(elapsed).toBeLessThan(3_000);
 });
