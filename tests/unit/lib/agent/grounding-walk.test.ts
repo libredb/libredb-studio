@@ -1383,7 +1383,8 @@ describe("an object with no columns", () => {
           ? [{ path: [...container, "orders"], name: "orders", kind }]
           : [{ path: [...container, "pod/web"], name: "pod/web", kind }],
       describe: (container, kind) => ({
-        details: kind === "tables" ? [{ path: [...container, "orders"], columns: [] }] : [],
+        details:
+          kind === "tables" ? [{ path: [...container, "orders"], columns: [], indexes: [], foreignKeys: [] }] : [],
       }),
     });
     // The schema block's lines: the operations packer lists names and indexes only, never columns.
