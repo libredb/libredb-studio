@@ -421,8 +421,9 @@ The grounding walk that builds a run's schema inventory holds at most 10,000 obj
 It reads the database and schema the connection has open first, and the tables and views of every container before any other kind, such as procedures.
 An object kind of one container whose names do not fit what is left is left out whole, and the walk goes on with the next one; only one that no inventory could hold gives its first names.
 The names of all schemas of a database are read before their columns, except those of the open schema, and then the columns from the smallest schema to the largest, until the first table whose columns do not fit.
-That table and those after it are in the inventory by name, and each is marked as one whose columns were not read.
-When the time of the walk ends, the run keeps what was read before, and the next question on the connection reads again.
+A schema of more than 500 tables is taken to be as wide as its first 500, so the columns also end where that estimate reaches the bound.
+The tables after that point are in the inventory by name, and each is marked as one whose columns were not read.
+When the time of the walk ends, the run keeps what was read before, but such a reading is not kept for later questions.
 The inventory's first note then names what is missing: at most 30 containers with how many objects of each kind they hold, the number of the others, how many tables stand by name only, and that the reading ended where it did.
 A smaller context window gets fewer of the names, and at the smallest none, but always the number of containers and of tables without columns.
 The panel says the same under the answer, and a name of a suggested query that is not in such an inventory is listed as not in the part that was read, not as unknown.
