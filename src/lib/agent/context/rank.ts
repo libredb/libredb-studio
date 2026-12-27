@@ -343,7 +343,7 @@ interface NamedContainers {
   /** What the score of a table is multiplied by. A table without a level that is named is left out. */
   readonly factors: ReadonlyMap<Entry, number>;
   /** The words of the question that stand outside the names of containers. */
-  readonly others: ReadonlySet<string>;
+  readonly others: readonly string[];
 }
 
 /**
@@ -406,7 +406,7 @@ function namedContainers(
     return rest + plain.slice(at);
   };
   const previous = read(question.previous ?? "", PREVIOUS_QUESTION_WEIGHT);
-  const others = new Set(questionWords({ ...question, previous, text: read(question.text, 1) }).keys());
+  const others = [...questionWords({ ...question, previous, text: read(question.text, 1) }).keys()];
 
   const factors = new Map<Entry, number>();
   const isShared = (level: number): boolean => every.every(({ path }) => path[level] === every[0].path[level]);
@@ -464,9 +464,10 @@ export function rankTables(
   const { factors, others } = namedContainers(entries, question, words);
   const factorOf = (entry: Entry): number => factors.get(entry) ?? 1;
   for (const [entry, factor] of factors) scores.set(entry, scores.get(entry)! * factor);
+  const equal = byScore(scores);
   // A score of nothing stays nothing however often it counts, so the container also decides between equal scores.
   const compare = (left: Entry, right: Entry): number =>
-    scores.get(right)! - scores.get(left)! || factorOf(right) - factorOf(left) || byScore(scores)(left, right);
+    scores.get(right)! - scores.get(left)! || factorOf(right) - factorOf(left) || equal(left, right);
 
   const { texts, tables } = question.attached ?? { texts: [], tables: [] };
   const spelled = (spellings: readonly string[]): ReadonlySet<AgentInventoryObject> =>
@@ -478,15 +479,19 @@ export function rankTables(
     );
   const written = new Set([question.text, ...texts].flatMap(writtenNames));
   const attached = spelled(tables);
-  const isWritten = ({ table }: Entry) =>
-    attached.has(table) || [ownName(table), table.name].some((name) => written.has(name.toLowerCase()));
+  const writtenOut = new Set(
+    entries.filter(
+      ({ table }) =>
+        attached.has(table) || [ownName(table), table.name].some((name) => written.has(name.toLowerCase())),
+    ),
+  );
   const earlier = spelled(forced);
-  const first = (entry: Entry): number => (isWritten(entry) ? 2 : earlier.has(entry.table) ? 1 : 0);
+  const first = (entry: Entry): number => (writtenOut.has(entry) ? 2 : earlier.has(entry.table) ? 1 : 0);
   const onlyContainers =
-    factors.size > 0 && !entries.some((entry) => isWritten(entry) || [...others].some((word) => holds(entry, word)));
+    factors.size > 0 && writtenOut.size === 0 && !entries.some((entry) => others.some((word) => holds(entry, word)));
   const place = (entry: Entry): number => (onlyContainers ? factorOf(entry) : 1);
   const isMatch = (entry: Entry): boolean =>
-    own.get(entry)! > 0 || isWritten(entry) || (onlyContainers && factors.has(entry));
+    own.get(entry)! > 0 || writtenOut.has(entry) || (onlyContainers && factors.has(entry));
   return {
     tables: entries
       .toSorted((left, right) => first(right) - first(left) || place(right) - place(left) || compare(left, right))
