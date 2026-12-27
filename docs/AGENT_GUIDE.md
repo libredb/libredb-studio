@@ -95,9 +95,9 @@ You can choose at most 100.
 
 - From the next question on, the agent is given the tables of what you chose and no others.
   A query that names a table of another schema is not sent, as far as Studio can tell ([how it does](./AGENT.md#a-question-about-chosen-schemas)).
-  A suggested query can still name one, and a line under it says so.
+  With **Only suggests queries**, the query it writes can still name one, and a line under it says so.
 - Under each question that was limited stands what it covered, for example **Only erp, ods**.
-- Your browser remembers the choice for each database.
+- Your browser remembers the choice for each connection, and for each database of a connection that reaches a whole server.
   It also counts when you go on with an older conversation about that database.
 - A table you attach from a schema you did not choose is named above the box, with a button that adds its schema.
 - If a chosen schema is gone, your question stays in the box and **Choose again** opens the dialog.
@@ -181,7 +181,7 @@ Each connection has its own open conversation, and so has each database of a con
 **New** starts another one; when you open another connection or database, the panel shows the conversation of that one, and the rows of an answer under the editor close.
 On a connection that reaches a whole server, the panel names the database beside the connection.
 After a reload the same conversation is there, also while an answer is being written.
-Your browser remembers which conversation was open, the permission of each connection, the schemas you chose for each database and the text you have not sent, and signing out forgets all of it.
+Your browser remembers which conversation was open, the permission of each connection, the schemas you chose and the text you have not sent, and signing out forgets all of it.
 
 ![The list of conversations in the panel, under a box to find one: first those about the open database, each with its first question, its number of questions and its time, then one about another database, with the name of its connection](../public/screenshots/agent-history.png)
 
