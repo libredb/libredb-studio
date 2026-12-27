@@ -973,6 +973,8 @@ describe("control 3.43: a scoped walk over two levels where a catalog's namespac
             columns: [],
             indexes: [],
             foreignKeys: [],
+            // The stub describes nothing.
+            columnsUnread: true,
             label: "ORDERS",
           },
         ],
@@ -1643,6 +1645,13 @@ function heldBy(snapshot: AgentContextSnapshot): Readonly<Record<string, number>
   return held;
 }
 
+/** How many objects of each container and kind stand by name only. */
+const nameOnly = (snapshot: AgentContextSnapshot): Readonly<Record<string, number>> =>
+  heldBy({ ...snapshot, objects: snapshot.objects.filter(({ columnsUnread }) => columnsUnread === true) });
+
+const columnCount = (snapshot: AgentContextSnapshot): number =>
+  snapshot.objects.reduce((sum, { columns }) => sum + columns.length, 0);
+
 describe("the open database is read first", () => {
   const ONE_TABLE: SchemaOf = { table: { count: 1 } };
 
@@ -1824,7 +1833,7 @@ describe("what one reading holds", () => {
     expect(snapshot.truncated).toBeUndefined();
   });
 
-  test("a folder larger than one reading is read as far as the bound goes, and keeps the objects that were described", async () => {
+  test("a folder larger than one reading is held by its first names, and a description of other names costs them nothing", async () => {
     const stubbed = server({ Sales: { erp: tables(10_400) } }, ["Sales", "erp"]);
     const { snapshot, reads } = await walkedSnapshot({
       ...stubbed,
@@ -1844,50 +1853,115 @@ describe("what one reading holds", () => {
       "describeMany Sales.erp table 10000",
     ]);
     expect(snapshot.objects).toHaveLength(10_000);
-    expect(snapshot.objects.every(({ columns }) => columns.length === 1)).toBe(true);
-    expect(snapshot.objects.some(({ path }) => path?.[2] === "table_0")).toBe(false);
-    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [schema("Sales.erp", kindOf(10_400, 10_000))] });
+    expect(snapshot.objects.some(({ path }) => Number(path?.[2].slice("table_".length)) >= 10_000)).toBe(false);
+    expect(nameOnly(snapshot)).toEqual({ "Sales.erp table": 400 });
+    expect(snapshot.leftOut).toEqual({
+      level: SCHEMAS,
+      containers: [schema("Sales.erp", kindOf(10_400, 10_000))],
+      columnsOf: 400,
+    });
     // The bound was this reading's own, so it is not said as one the package has.
     expect(snapshot.truncated).toBeUndefined();
   });
 
-  test("a wide folder that would fit an empty inventory is left out, and a narrow one after it is read", async () => {
+  test("schemas of one database: all names first, then the columns from the smallest to the largest", async () => {
     const { snapshot, reads } = await walkedSnapshot(
-      server({ Sales: { erp: tables(600, 300), crm: tables(600, 300), ods: tables(600, 2) } }, ["Sales", "erp"]),
+      server({ Sales: { crm: tables(1_000, 60), erp: tables(6_000, 60), ods: tables(200, 60) } }, ["Sales", "none"]),
     );
 
-    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 600, "Sales.ods table": 600 });
-    expect(reads.filter((read) => read.includes("Sales.crm"))).toEqual([
-      "count Sales.crm",
-      "list Sales.crm table",
+    expect(reads.slice(2)).toEqual([
+      ...["crm", "erp", "ods"].flatMap((name) => [`count Sales.${name}`, `list Sales.${name} table`]),
+      "describeMany Sales.ods table 200",
       "describeMany Sales.crm table 500",
+      "describeMany Sales.crm table 1000",
+      "describeMany Sales.erp table 500",
+      "describeMany Sales.erp table 2133",
     ]);
-    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [schema("Sales.crm", kindOf(600, 0))] });
+    expect(heldBy(snapshot)).toEqual({ "Sales.crm table": 1_000, "Sales.erp table": 6_000, "Sales.ods table": 200 });
+    expect(nameOnly(snapshot)).toEqual({ "Sales.erp table": 3_867 });
+    expect(columnCount(snapshot)).toBe(199_980);
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [], columnsOf: 3_867 });
   });
 
-  test("a folder wider than one reading is read as far as its columns fit", async () => {
+  test("the session's own schema has its columns first, also where it is the largest", async () => {
     const { snapshot, reads } = await walkedSnapshot(
-      server({ Sales: { erp: tables(800, 500), crm: tables(3) } }, ["Sales", "erp"]),
+      server({ Sales: { ods: tables(200, 60), erp: tables(6_000, 60) } }, ["Sales", "erp"]),
     );
 
-    expect(reads).toContain("describeMany Sales.erp table 600");
-    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 600 });
-    // The columns are used up, so a folder of tables is not asked for at all.
-    expect(reads.at(-1)).toBe("count Sales.crm");
-    expect(snapshot.leftOut).toEqual({
-      level: SCHEMAS,
-      containers: [schema("Sales.erp", kindOf(800, 600)), schema("Sales.crm", kindOf(3, 0))],
-    });
+    expect(reads.slice(2)).toEqual([
+      "count Sales.erp",
+      "list Sales.erp table",
+      "describeMany Sales.erp table 500",
+      "describeMany Sales.erp table 3333",
+      "count Sales.ods",
+      "list Sales.ods table",
+    ]);
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [], columnsOf: 2_867 });
   });
 
-  test("where the first 500 tables alone pass what is left, those that fit are kept and no second description is sent", async () => {
+  test("the next database is asked for nothing before the columns of the one before it were read", async () => {
+    const { reads } = await walkedSnapshot(
+      server({ Other: { b: tables(2), a: tables(1) }, Sales: { erp: tables(1), crm: tables(3), ods: tables(2) } }, [
+        "Sales",
+        "erp",
+      ]),
+    );
+
+    expect(reads.slice(4).filter((read) => !read.startsWith("count"))).toEqual([
+      "describeMany Sales.erp table 1",
+      "list Sales.crm table",
+      "list Sales.ods table",
+      "describeMany Sales.ods table 2",
+      "describeMany Sales.crm table 3",
+      "containers Other",
+      "list Other.b table",
+      "list Other.a table",
+      "describeMany Other.a table 1",
+      "describeMany Other.b table 2",
+    ]);
+  });
+
+  test("columns that fit the bound exactly are all read, and no folder is described after them", async () => {
+    for (const [count, wide] of [
+      [500, 400],
+      [1_000, 200],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one walk at a time, as a run makes them.
+      const { snapshot, reads } = await walkedSnapshot(
+        server({ Sales: { erp: tables(count, wide), crm: tables(3) } }, ["Sales", "erp"]),
+      );
+
+      expect(columnCount(snapshot)).toBe(200_000);
+      expect(nameOnly(snapshot)).toEqual({ "Sales.crm table": 3 });
+      expect(reads.at(-1)).toBe("list Sales.crm table");
+      expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [], columnsOf: 3 });
+    }
+  });
+
+  test("one column too many costs its table the columns, and every table after it", async () => {
+    const stubbed = server({ Sales: { erp: tables(500, 400), crm: tables(3) } }, ["Sales", "erp"]);
+    const { snapshot, reads } = await walkedSnapshot({
+      ...stubbed,
+      describe: (container, kind, limit) => ({
+        details: stubbed.describe!(container, kind, limit).details.map((detail, at) =>
+          at === 498 ? { ...detail, columns: width(801) } : detail,
+        ),
+      }),
+    });
+
+    expect(columnCount(snapshot)).toBe(498 * 400);
+    expect(nameOnly(snapshot)).toEqual({ "Sales.erp table": 2, "Sales.crm table": 3 });
+    expect(reads.at(-1)).toBe("list Sales.crm table");
+  });
+
+  test("where the first 500 tables alone pass what is left, no second description is sent", async () => {
     const { snapshot, reads } = await walkedSnapshot(server({ Sales: { erp: tables(700, 1_000) } }, ["Sales", "erp"]));
 
     expect(reads.at(-1)).toBe("describeMany Sales.erp table 500");
-    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [schema("Sales.erp", kindOf(700, 300))] });
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [], columnsOf: 500 });
   });
 
-  test("tables wider than the first 500 are kept only as far as their columns fit", async () => {
+  test("tables wider than the first 500 have their columns only as far as these fit", async () => {
     const stubbed = server({ Sales: { erp: tables(1_000) } }, ["Sales", "erp"]);
     const { snapshot } = await walkedSnapshot({
       ...stubbed,
@@ -1898,20 +1972,114 @@ describe("what one reading holds", () => {
       }),
     });
 
-    // 500 of 1 column and 299 of 1,000 are 299,500.
-    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [schema("Sales.erp", kindOf(1_000, 799))] });
+    // 500 of 1 column and 199 of 1,000 are 199,500.
+    expect(columnCount(snapshot)).toBe(199_500);
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [], columnsOf: 301 });
   });
 
-  test("a folder of at most 500 tables is described at once while there is room for a column", async () => {
-    const { snapshot, reads } = await walkedSnapshot(
-      server({ Sales: { erp: tables(500, 599), crm: tables(500, 10) } }, ["Sales", "erp"]),
+  test("a folder of exactly 10,000 would fit an empty inventory, so it is left out where it does not fit", async () => {
+    const { snapshot } = await walkedSnapshot(
+      server({ Sales: { erp: tables(1), crm: tables(10_000) } }, ["Sales", "erp"]),
     );
 
-    expect(reads.filter((read) => read.startsWith("describeMany"))).toEqual([
-      "describeMany Sales.erp table 500",
-      "describeMany Sales.crm table 500",
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 1 });
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [schema("Sales.crm", kindOf(10_000, 0))] });
+  });
+
+  test("a folder of more than 10,000 has as many names as there is room for, however little there is for columns", async () => {
+    const { snapshot, reads } = await walkedSnapshot(
+      server({ Sales: { erp: tables(500, 390), crm: tables(10_400, 10) } }, ["Sales", "erp"]),
+    );
+
+    expect(reads.at(-1)).toBe("describeMany Sales.crm table 500");
+    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 500, "Sales.crm table": 9_500 });
+    expect(snapshot.leftOut).toEqual({
+      level: SCHEMAS,
+      containers: [schema("Sales.crm", kindOf(10_400, 9_500))],
+      columnsOf: 9_000,
+    });
+  });
+
+  test("a package's own lower bound is recorded also on a folder that was described in part", async () => {
+    const stubbed = server({ Sales: { erp: tables(10_400) } }, ["Sales", "erp"]);
+    const { snapshot } = await walkedSnapshot({
+      ...stubbed,
+      describe: (container, kind) => ({
+        details: stubbed.describe!(container, kind, 100).details,
+        truncated: { limit: 100, reason: "one page" },
+      }),
+    });
+
+    expect(snapshot.truncated).toEqual({ limit: 100, reason: "one page" });
+    expect(nameOnly(snapshot)).toEqual({ "Sales.erp table": 9_900 });
+    // The package was asked for them, so they are no loss of this reading's own bounds.
+    expect(snapshot.leftOut).toEqual({ level: SCHEMAS, containers: [schema("Sales.erp", kindOf(10_400, 10_000))] });
+  });
+
+  test("a table is marked where nothing described it, never where it has no columns or its kind has none", async () => {
+    const stubbed = server({ Sales: { erp: { table: { count: 3, columns: 0 }, procedure: { count: 1 } } } }, [
+      "Sales",
+      "erp",
+    ]);
+    const { snapshot } = await walkedSnapshot({
+      ...stubbed,
+      describe: (container, kind) => ({
+        details: kind === "table" ? stubbed.describe!(container, kind).details.slice(0, 2) : [],
+      }),
+    });
+
+    expect(snapshot.objects.map(({ path, columnsUnread }) => [path?.[2], columnsUnread])).toEqual([
+      ["procedure_0", undefined],
+      ["table_0", undefined],
+      ["table_1", undefined],
+      ["table_2", true],
     ]);
     expect(snapshot.leftOut).toBeUndefined();
+  });
+
+  test("a description that fails marks its tables and is an unread part, and nothing was left out", async () => {
+    for (const [count, read] of [
+      [3, undefined],
+      [700, 500],
+    ] as const) {
+      const stubbed = server({ Sales: { erp: tables(count), crm: tables(1) } }, ["Sales", "erp"]);
+      // oxlint-disable-next-line no-await-in-loop -- one walk at a time, as a run makes them.
+      const { snapshot } = await walkedSnapshot({
+        ...stubbed,
+        describe: (container, kind, limit) => {
+          if (container[1] === "erp" && limit === count) throw providerError("query", { message: "no such page" });
+          return stubbed.describe!(container, kind, limit);
+        },
+      });
+
+      expect(nameOnly(snapshot)).toEqual({ "Sales.erp table": count - (read ?? 0) });
+      expect(snapshot.unreadParts).toEqual([
+        {
+          read: "describeMany",
+          container: "Sales.erp",
+          containerLabel: "Schema",
+          kind: "table",
+          ...(read === undefined ? {} : { described: read }),
+          reason: "no such page",
+        },
+      ]);
+      expect(snapshot.leftOut).toBeUndefined();
+    }
+  });
+
+  test("a refused listing is an unread part, and nothing was left out", async () => {
+    const stubbed = server({ Sales: { erp: { table: { count: 2 }, procedure: { count: 5 } } } }, ["Sales", "erp"]);
+    const { snapshot } = await walkedSnapshot({
+      ...stubbed,
+      objects: (container, kind) => {
+        if (kind === "procedure") throw providerError("query", { message: "permission denied" });
+        return stubbed.objects!(container, kind);
+      },
+    });
+
+    expect(snapshot.unreadParts).toMatchObject([{ read: "list", kind: "procedure", reason: "permission denied" }]);
+    expect(snapshot.leftOut).toBeUndefined();
+    for (const packed of packings(snapshot)) expect(packed).not.toContain("does not hold the whole database");
   });
 
   test("where the count was refused or is a floor the length of the listing decides", async () => {
@@ -1971,6 +2139,43 @@ describe("what one reading holds", () => {
     expect(snapshot.leftOut?.containers.at(-1)?.container).toBe("Sales.p0");
     expect(snapshot.leftOut?.notReached).toBeUndefined();
     expect(snapshot.leftOut?.notNamed).toBe(2);
+  });
+
+  test("a container that misses tables is named before those that miss only other kinds", async () => {
+    const both: SchemaOf = { ...tables(1_900), procedure: { count: 1_000 } };
+    const names = ["s0", "s1", "s2", "s3", "s4", "s5"];
+    const { snapshot } = await walkedSnapshot(
+      server({ Sales: Object.fromEntries(names.map((name) => [name, both])) }, ["Sales", "s0"]),
+    );
+
+    expect(snapshot.leftOut?.containers.map(({ container }) => container)).toEqual(
+      ["s5", "s0", "s1", "s2", "s3", "s4"].map((name) => `Sales.${name}`),
+    );
+  });
+
+  test("past the 30 those held in part are counted apart from those nothing is held of", async () => {
+    const schemas: Record<string, SchemaOf> = { big: tables(3_000), none: { procedure: { count: 9_999 } } };
+    for (let index = 0; index < 34; index += 1) {
+      schemas[`s${index}`] = { ...tables(200), procedure: { count: 300 } };
+    }
+    const { snapshot } = await walkedSnapshot(server({ Sales: schemas }, ["Sales", "big"]));
+
+    // 9,800 names are tables, so no procedures fit. The 34 and "none" miss them, and "none" is the first of the 35.
+    expect(snapshot.leftOut?.containers).toHaveLength(30);
+    expect(snapshot.leftOut?.notNamed).toBeUndefined();
+    expect(snapshot.leftOut?.notNamedInPart).toBe(5);
+  });
+
+  test("an engine without container levels reads its one root, also where it states a scope", async () => {
+    const { snapshot } = await walkedSnapshot({
+      kinds: [TABLE_KIND],
+      extra: { containerLevels: [], agentWalkScope: { mode: "session-default" } },
+      counts: () => ({ table: { count: 1 } }),
+      objects: (_container, kind) => [{ path: ["t"], name: "t", kind }],
+    });
+
+    expect(snapshot.objects.map(({ name }) => name)).toEqual(["t"]);
+    expect(snapshot.unreadContainers).toBeUndefined();
   });
 
   test("an engine without container levels names the kinds alone", async () => {
@@ -2092,39 +2297,33 @@ describe("a walk whose time ends keeps what it read", () => {
     });
   });
 
-  test("in the first description of a folder: its names are kept, and its columns are an unread part", async () => {
-    const snapshot = await kept("describeMany Sales.crm table 500");
+  test.each([
+    ["first", "describeMany Sales.crm table 500", 700],
+    ["second", "describeMany Sales.crm table 700", 200],
+  ])(
+    "in the %s description of a folder: its names are there, and what has no columns is counted",
+    async (_which, hangs, left) => {
+      const snapshot = await kept(hangs);
 
-    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 2, "Sales.crm table": 700 });
-    expect(snapshot.objects.filter(({ columns }) => columns.length > 0)).toHaveLength(2);
-    expect(snapshot.unreadParts).toEqual([
-      {
-        read: "describeMany",
-        container: "Sales.crm",
-        containerLabel: "Schema",
-        kind: "table",
-        reason: "the reading ended after 0.3 seconds",
-      },
-    ]);
-    expect(snapshot.leftOut).toEqual({
-      level: SCHEMAS,
-      endedAfterMs: 250,
-      containers: [crm({ ...TABLES_OF_CRM, held: 700 }, PROCEDURES_OF_CRM)],
-      notReached: [ONE_DATABASE],
-    });
-  });
+      expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 2, "Sales.crm table": 700 });
+      expect(nameOnly(snapshot)).toEqual({ "Sales.crm table": left });
+      // Nothing failed.
+      expect(snapshot.unreadParts).toBeUndefined();
+      expect(snapshot.leftOut).toEqual({
+        level: SCHEMAS,
+        endedAfterMs: 250,
+        containers: [crm({ ...TABLES_OF_CRM, held: 700 }, PROCEDURES_OF_CRM)],
+        notReached: [ONE_DATABASE],
+        columnsOf: left,
+      });
+    },
+  );
 
-  test("in the second description of a folder: the columns of the first 500 are kept, and the note says so", async () => {
-    const snapshot = await kept("describeMany Sales.crm table 700");
+  test("in the description of the open schema: its names are the inventory", async () => {
+    const snapshot = await kept("describeMany Sales.erp table 2");
 
-    expect(heldBy(snapshot)).toEqual({ "Sales.erp table": 2, "Sales.crm table": 700 });
-    expect(snapshot.objects.filter(({ columns }) => columns.length > 0)).toHaveLength(502);
-    expect(snapshot.unreadParts).toMatchObject([{ read: "describeMany", described: 500 }]);
-    for (const packed of packings(snapshot)) {
-      expect(packed).toContain(
-        'The columns and indexes of 500 of the Tables of the Schema "Sales.crm" were read, and those of the others were not: describing them failed with "the reading ended after 0.3 seconds". The others are listed below by name only.',
-      );
-    }
+    expect(nameOnly(snapshot)).toEqual({ "Sales.erp table": 2 });
+    expect(snapshot.leftOut).toMatchObject({ containers: [], columnsOf: 2 });
   });
 
   test.each(["containers Sales", "count Sales.erp", "list Sales.erp table"])(

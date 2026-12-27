@@ -484,7 +484,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [agent("inventory-walk.ts"), "walkObjectInventory", "providerSentence"],
   [agent("inventory-walk.ts"), "count", "providerSentence"],
   [agent("inventory-walk.ts"), "describe", "providerSentence"],
-  [agent("inventory-walk.ts"), "keep", "providerSentence"],
+  [agent("inventory-walk.ts"), "putInPlace", "providerSentence"],
   [agent("investigation.ts"), "describeSettled", "scrubProviderText"],
   [agent("context-snapshot.ts"), "scrubSnapshotSentences", "scrubProviderText"],
   [agent("investigation.ts"), "describeSettled", "fenceProviderText"],
@@ -758,7 +758,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${agent("inventory-walk.ts")}: count: this.tree.countObjects`]:
     "the grounding's counts, read through the host core's tree call, whose sentences the walk reads under the record's grant of its words with providerSentence",
   [`${agent("inventory-walk.ts")}: describe: this.tree.describeObjects`]:
-    "a batch read through the host core's tree call, whose sentences the walk reads field by field (describe, keep) under the record's grant of its words with providerSentence",
+    "a batch read through the host core's tree call, whose sentences the walk reads field by field (describe, putInPlace) under the record's grant of its words with providerSentence",
   [`${mcp("tools", "inspect-schema.ts")}: inspectTable: tree.describeObject`]:
     "a description of which inspectTable answers only the index sentence, through engineMessage, which scrubs it",
   [`${mcp("tools", "list-connections.ts")}: listed: refusal.message`]: ENGINE_CATALOG_REFUSAL,

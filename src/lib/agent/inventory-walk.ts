@@ -13,7 +13,6 @@ import {
   sessionDefaultContainer,
 } from "@/lib/db/container-walk";
 import { machineColumns } from "@/lib/db/detailed-object";
-import { waitedSeconds } from "@/lib/db/errors";
 import {
   AGENT_INVENTORY_COLUMN_LIMIT,
   AGENT_INVENTORY_LIMIT,
@@ -35,11 +34,13 @@ import {
 import { pathKey } from "@/lib/db/object-path";
 import { type ProviderWords, providerSentence } from "@/lib/db/operations/provider-text";
 import type { Container, DatabaseObject, ObjectDetail } from "@/lib/db/types";
+import { isHeldInPart } from "./inventory-objects";
 import type {
   AgentInventory,
   AgentInventoryKind,
   AgentInventoryLeftOut,
   AgentInventoryObject,
+  AgentLeftOutContainer,
   AgentLeftOutCount,
   AgentUnlistedParent,
   AgentUnlistedParentsNotNamed,
@@ -72,7 +73,11 @@ interface Folder {
   count?: number;
   /** The provider counted from a bounded read, so the number is a floor and decides nothing before the listing. */
   readonly atLeast: boolean;
+  /** How many of them the inventory holds: `objects` from the place `from` on. */
   held: number;
+  from: number;
+  /** How many of those stand by name only because this walk had no room or no time for their columns. */
+  columnsLeft: number;
   /** Its listing failed, which is an unread part and nothing the walk left out. */
   failed?: true;
 }
@@ -84,7 +89,10 @@ interface ReachedContainer {
 }
 
 /** A container still to be read. One above the deepest level is replaced by its children when its turn comes. */
-type PendingContainer = Pick<Container, "path" | "kinds">;
+interface PendingContainer extends Pick<Container, "path" | "kinds"> {
+  /** The session is in it, and in each container above it. */
+  readonly own: boolean;
+}
 
 const isRelation = ({ spec }: Folder): boolean => spec.role === "relation";
 
@@ -109,7 +117,11 @@ class InventoryReading {
    * nothing of its own where that listing fails.
    */
   answered = false;
+  /** The folders whose names were read and whose columns were not. */
+  private readonly waiting: { readonly path: readonly string[]; readonly folder: Folder }[] = [];
   private columns = 0;
+  /** An object was met whose columns do not fit any more, so none after it is read. */
+  private columnsFull = false;
   private listings = 0;
   /** The provider's sentence for what it counted each floor from. */
   private readonly floors = new Map<string, string>();
@@ -157,7 +169,7 @@ class InventoryReading {
    * sends no listing and carries the provider's sentence as the kind's `unavailable`, which
    * `inventoryNotes` in `context-snapshot.ts` tells the run.
    */
-  async count({ path, kinds }: PendingContainer): Promise<ReachedContainer | undefined> {
+  async count({ path, kinds }: Pick<PendingContainer, "path" | "kinds">): Promise<ReachedContainer | undefined> {
     let counts: Awaited<ReturnType<GrantedObjectTree["countObjects"]>>;
     try {
       counts = await this.tree.countObjects(path);
@@ -193,12 +205,12 @@ class InventoryReading {
           this.refusedCounts.set(spec.id, providerSentence(this.words, count.unavailable));
           continue;
         }
-        folders.push({ spec, atLeast: false, held: 0 });
+        folders.push({ spec, atLeast: false, held: 0, from: 0, columnsLeft: 0 });
         continue;
       }
       const atLeast = isCountSampled(count);
       if (atLeast) this.floors.set(spec.id, providerSentence(this.words, count.sampledFrom));
-      folders.push({ spec, count: count.count, atLeast, held: 0 });
+      folders.push({ spec, count: count.count, atLeast, held: 0, from: 0, columnsLeft: 0 });
     }
     const container = {
       path,
@@ -209,13 +221,14 @@ class InventoryReading {
   }
 
   /**
-   * Reads a folder, or leaves it out: whole where it fits what is left of the bounds, not at all where it does not and
-   * an empty inventory would hold it, since a later one may fit, and as far as the bounds go where no inventory would.
+   * Reads the names of a folder, or leaves it out: whole where it fits what is left of the bound, not at all where it
+   * does not and an empty inventory would hold it, since a later one may fit, and its first names as far as the bound
+   * goes where no inventory would. A name is never left out for the sake of columns.
    */
-  async readFolder(path: readonly string[], folder: Folder): Promise<void> {
+  async readNames(path: readonly string[], folder: Folder): Promise<void> {
     const { spec } = folder;
     const counted = folder.atLeast ? undefined : folder.count;
-    if (counted !== undefined && this.wanted(spec, counted) === 0) return;
+    if (counted !== undefined && this.wanted(counted) === 0) return;
     if (this.listings >= INVENTORY_PAIR_LIMIT) return;
     this.listings += 1;
     let listed: readonly DatabaseObject[];
@@ -228,140 +241,120 @@ class InventoryReading {
     }
     this.answered = true;
     folder.count = listed.length;
-    const wanted = this.wanted(spec, listed.length);
+    folder.from = this.objects.length;
+    folder.held = this.wanted(listed.length);
+    const named = listed.slice(0, folder.held);
+    const byNameOnly = mayHaveColumns(spec);
+    if (byNameOnly) folder.columnsLeft = folder.held;
+    for (const object of named) this.objects.push(inventoryObject(object, byNameOnly));
     // A folder that named nothing is not described: that would buy a round trip for an empty answer.
-    if (wanted > 0) await this.describeFolder(path, folder, listed, wanted);
+    if (folder.held > 0) this.waiting.push({ path, folder });
   }
 
-  /** How many of the `count` objects of a folder the inventory takes, before their columns are known. */
-  private wanted(spec: ObjectKindView, count: number): number {
-    if (this.columns >= AGENT_INVENTORY_COLUMN_LIMIT && mayHaveColumns(spec)) return 0;
+  /** How many names of a folder of `count` objects the inventory takes. */
+  private wanted(count: number): number {
     const room = AGENT_INVENTORY_LIMIT - this.objects.length;
     return count <= room || count > AGENT_INVENTORY_LIMIT ? Math.min(count, room) : 0;
   }
 
+  /** Reads the columns of every folder that waits, the smallest first, so the most of them have theirs whole. */
+  async describeWaiting(): Promise<void> {
+    const folders = this.waiting
+      .splice(0)
+      .toSorted((left, right) => (left.folder.count ?? 0) - (right.folder.count ?? 0));
+    for (const { path, folder } of folders) {
+      // oxlint-disable-next-line no-await-in-loop -- one folder at a time, because each leaves less room for the next.
+      await this.readColumns(path, folder);
+    }
+  }
+
   /**
-   * Describes `wanted` of the `listed` objects of a folder and keeps them.
+   * Describes a folder and puts the columns, keys and indexes of its objects in place, as far as the bound on columns
+   * goes.
    *
    * How wide a folder is shows only in its description, so one of more than `AGENT_INVENTORY_SAMPLE` objects is
-   * described for that many first, and the rest is taken to be as wide. The first N a package describes need not be
-   * the first N it listed, so of a folder read in part the described ones are kept.
-   *
-   * A description that fails keeps the names the listing answered, with the detail of the sample where that was read.
-   * So does one the time of the walk ended in, which then ends the walk.
+   * described for that many first, and the rest is taken to be as wide. A description has no offset, so the second one
+   * brings the first ones again.
    */
-  private async describeFolder(
-    path: readonly string[],
-    folder: Folder,
-    listed: readonly DatabaseObject[],
-    wanted: number,
-  ): Promise<void> {
-    const { spec } = folder;
-    let details: ReadonlyMap<string, ObjectDetail> = new Map();
-    let limit = wanted;
-    const sampled = wanted > AGENT_INVENTORY_SAMPLE && mayHaveColumns(spec);
+  private async readColumns(path: readonly string[], folder: Folder): Promise<void> {
+    const { spec, held, from, count = held } = folder;
+    if (mayHaveColumns(spec) && (this.columnsFull || this.columns >= AGENT_INVENTORY_COLUMN_LIMIT)) return;
+    const places = new Map(
+      this.objects.slice(from, from + held).map(({ path: at = [] }, index) => [pathKey(at), from + index]),
+    );
+    const room = AGENT_INVENTORY_COLUMN_LIMIT - this.columns;
+    const sampled = held > AGENT_INVENTORY_SAMPLE && mayHaveColumns(spec);
+    let limit = sampled ? AGENT_INVENTORY_SAMPLE : held;
     try {
-      if (sampled) {
-        details = await this.describe(path, spec, AGENT_INVENTORY_SAMPLE, listed.length);
-        limit = this.columnsAllow(details, listed.length, wanted);
-        if (limit === 0) return;
+      let details = await this.describe(path, spec, limit, count);
+      this.putInPlace(folder, places, details);
+      if (sampled && !this.columnsFull) {
+        limit = Math.min(held, objectsWithin(room, details));
+        if (limit > AGENT_INVENTORY_SAMPLE) {
+          details = await this.describe(path, spec, limit, count);
+          this.putInPlace(folder, places, details);
+        }
       }
-      if (!sampled || limit > details.size) details = await this.describe(path, spec, limit, listed.length);
+      if (limit < held) this.columnsFull = true;
+      // What the package was asked for and did not answer is no loss of this walk's.
+      else if (!this.columnsFull && (limit >= count || details.length < limit)) folder.columnsLeft = 0;
     } catch (error) {
-      const where = {
+      if (error instanceof AgentSchemaReadTimeout) throw error;
+      const described = held - folder.columnsLeft;
+      recordFailedRead(this.unread, error, {
         read: "describeMany",
         ...this.addressOf(path),
         kind: spec.id,
-        ...(details.size === 0 ? {} : { described: details.size }),
-      } as const;
-      if (!(error instanceof AgentSchemaReadTimeout)) recordFailedRead(this.unread, error, where);
-      else recordUnreadPart(this.unread, where, `the reading ended after ${waitedSeconds(error.grantedMs)}`);
-      this.keep(folder, chosenOf(listed, details, limit), details);
-      if (error instanceof AgentSchemaReadTimeout) throw error;
-      return;
+        ...(sampled && described > 0 ? { described } : {}),
+      });
+      folder.columnsLeft = 0;
     }
-    const chosen = chosenOf(listed, details, limit);
-    this.keep(folder, sampled ? this.withinColumns(chosen, details) : chosen, details);
   }
 
-  /** The described objects of a folder by path, at most `limit` of the `count` it has. */
+  /** What a package answers of at most `limit` of the `count` objects of a folder. */
   private async describe(
     path: readonly string[],
     { id }: ObjectKindView,
     limit: number,
     count: number,
-  ): Promise<ReadonlyMap<string, ObjectDetail>> {
+  ): Promise<readonly ObjectDetail[]> {
     const { details, truncated } = await this.tree.describeObjects(path, id, limit);
     // A package reports the limit it was asked for as a bound, and that one is this walk's own, said as `leftOut`. Its
     // own bound is reported even when the listing fitted, because a complete list of objects whose columns were cut is
-    // still an incomplete reading, and a model told otherwise reads a missing column as an absent one.
+    // still an incomplete reading, and a model told otherwise reads a missing column as an absent one. A package that
+    // reports both in one `truncated` loses its own here in a folder described in part.
     if (truncated !== undefined && !(limit < count && truncated.limit >= limit)) {
       this.truncated ??= { limit: truncated.limit, reason: providerSentence(this.words, truncated.reason) };
     }
-    return new Map(
-      details.map((detail) => [
-        pathKey(detail.path),
-        // A column the engine only inferred from sampled data is named by the data, so it never enters the
-        // inventory a model is grounded on.
-        { ...detail, columns: machineColumns(detail.columns) },
-      ]),
-    );
+    return details;
   }
 
-  /** How many of the `wanted` objects of a folder to describe, where all of them are as wide as the `sample`. */
-  private columnsAllow(sample: ReadonlyMap<string, ObjectDetail>, count: number, wanted: number): number {
-    const columns = [...sample.values()].reduce((sum, detail) => sum + detail.columns.length, 0);
-    const width = sample.size === 0 ? 0 : columns / sample.size;
-    const room = AGENT_INVENTORY_COLUMN_LIMIT - this.columns;
-    if (width * wanted <= room) return wanted;
-    const fitsAnEmptyInventory = count <= AGENT_INVENTORY_LIMIT && width * count <= AGENT_INVENTORY_COLUMN_LIMIT;
-    return fitsAnEmptyInventory ? 0 : Math.floor(room / width);
-  }
-
-  /** The objects up to the first whose columns do not fit any more: a sample can be narrower than what follows it. */
-  private withinColumns(
-    chosen: readonly DatabaseObject[],
-    details: ReadonlyMap<string, ObjectDetail>,
-  ): readonly DatabaseObject[] {
-    let room = AGENT_INVENTORY_COLUMN_LIMIT - this.columns;
-    const end = chosen.findIndex((object) => {
-      room -= details.get(pathKey(object.path))?.columns.length ?? 0;
-      return room < 0;
-    });
-    return end === -1 ? chosen : chosen.slice(0, end);
-  }
-
-  private keep(folder: Folder, chosen: readonly DatabaseObject[], details: ReadonlyMap<string, ObjectDetail>): void {
-    folder.held = chosen.length;
-    for (const object of chosen) {
-      const detail = details.get(pathKey(object.path));
-      // Empty rather than absent where the folder answered no detail for this object, which
-      // is a true reading on both of its arms: a kind that has no columns at all, and a
-      // bulk read that ended before it reached this object. Neither may be shown
-      // to a model as a column list that was read and found empty, which is why `truncated`
-      // and `unreadParts` travel with the inventory.
-      const columns = detail?.columns ?? [];
+  /** Replaces the objects of `folder` that stand by name only with what `details` say, up to the first that does not fit. */
+  private putInPlace(folder: Folder, places: ReadonlyMap<string, number>, details: readonly ObjectDetail[]): void {
+    for (const detail of details) {
+      const place = places.get(pathKey(detail.path));
+      if (place === undefined) continue;
+      const { columnsUnread, ...object } = this.objects[place];
+      if (mayHaveColumns(folder.spec) && columnsUnread !== true) continue;
+      // A column the engine only inferred from sampled data is named by the data, so it never enters the
+      // inventory a model is grounded on.
+      const columns = machineColumns(detail.columns);
+      if (this.columns + columns.length > AGENT_INVENTORY_COLUMN_LIMIT) {
+        this.columnsFull = true;
+        return;
+      }
       this.columns += columns.length;
-      this.objects.push({
-        path: object.path,
-        name: object.name,
-        kind: object.kind,
+      if (columnsUnread === true) folder.columnsLeft -= 1;
+      this.objects[place] = {
+        ...object,
         columns,
         // A refused index read carries the provider's sentence, read under the record's grant of its words like every
         // other provider sentence here (`providerSentence`).
-        indexes: isIndexesUnavailable(detail?.indexes)
+        indexes: isIndexesUnavailable(detail.indexes)
           ? { unavailable: providerSentence(this.words, detail.indexes.unavailable) }
-          : (detail?.indexes ?? []),
-        foreignKeys: detail?.foreignKeys ?? [],
-        // `rowCount` and `sizeBytes` are deliberately NOT carried, and the reason is the
-        // fingerprint: a snapshot's identity is over the schema, so a row estimate on it
-        // would change identity every time somebody inserted a row, and a resumed run
-        // could no longer tell whether it was looking at the schema its earlier claims
-        // were made about. Each engine means something different by the number anyway.
-        // The ranges a grant reads are NOT carried either, since a piece may name a key (E13): only
-        // the mark that they do not cover the object, so plan mode does not draft a read of all of it.
-        ...(object.readRanges === undefined ? {} : { partlyReadable: true }),
-      });
+          : (detail.indexes ?? []),
+        foreignKeys: detail.foreignKeys ?? [],
+      };
     }
   }
 
@@ -377,10 +370,33 @@ class InventoryReading {
     ended: AgentSchemaReadTimeout | undefined,
   ): AgentInventoryLeftOut | undefined {
     const partly = this.reached.filter(isLeftOut);
-    if (partly.length === 0 && pending.length === 0 && ended === undefined) return undefined;
+    const columnsOf = this.reached
+      .flatMap(({ folders }) => folders)
+      .reduce((sum, folder) => sum + folder.columnsLeft, 0);
+    if (partly.length === 0 && pending.length === 0 && columnsOf === 0 && ended === undefined) return undefined;
     const levels = this.capabilities.containerLevels ?? [];
     const level = levels[containerDepth(this.capabilities) - 1];
-    const notNamed = partly.length - AGENT_LEFT_OUT_NAMED_MAX;
+    // Those that miss relations first, so procedures never take a name from a container without its tables.
+    const missesRelations = ({ path, folders }: ReachedContainer): boolean =>
+      isLeftOut({ path, folders: folders.filter(isRelation) });
+    const containers = [
+      ...partly.filter(missesRelations),
+      ...partly.filter((container) => !missesRelations(container)),
+    ].map(({ path, folders }): AgentLeftOutContainer => ({
+      ...(level === undefined ? {} : { container: path.join(".") }),
+      kinds: folders
+        .filter(({ count, failed }) => failed !== true && count !== 0)
+        .map(({ spec, count, atLeast, held }) => ({
+          label: spec.label,
+          labelPlural: spec.labelPlural,
+          ...(count === undefined ? {} : { count }),
+          ...(atLeast ? { atLeast } : {}),
+          held,
+        })),
+    }));
+    const others = containers.slice(AGENT_LEFT_OUT_NAMED_MAX);
+    const notNamedInPart = others.filter(isHeldInPart).length;
+    const notNamed = others.length - notNamedInPart;
     // The deepest level first, which is the order the containers would have been read in.
     const notReached = levels
       .map(({ label, labelPlural }, at): AgentLeftOutCount => {
@@ -392,42 +408,51 @@ class InventoryReading {
     return {
       ...(ended === undefined ? {} : { endedAfterMs: ended.grantedMs }),
       ...(level === undefined ? {} : { level: { label: level.label, labelPlural: level.labelPlural } }),
-      containers: partly.slice(0, AGENT_LEFT_OUT_NAMED_MAX).map(({ path, folders }) => ({
-        ...(level === undefined ? {} : { container: path.join(".") }),
-        kinds: folders
-          .filter(({ count, failed }) => failed !== true && count !== 0)
-          .map(({ spec, count, atLeast, held }) => ({
-            label: spec.label,
-            labelPlural: spec.labelPlural,
-            ...(count === undefined ? {} : { count }),
-            ...(atLeast ? { atLeast } : {}),
-            held,
-          })),
-      })),
-      ...(notNamed <= 0 ? {} : { notNamed }),
+      containers: containers.slice(0, AGENT_LEFT_OUT_NAMED_MAX),
+      ...(notNamed === 0 ? {} : { notNamed }),
+      ...(notNamedInPart === 0 ? {} : { notNamedInPart }),
       ...(notReached.length === 0 ? {} : { notReached }),
+      ...(columnsOf === 0 ? {} : { columnsOf }),
     };
   }
 }
 
-/** At most `limit` of the listed objects: those a description answered, and the first of the others where it fell short. */
-function chosenOf(
-  listed: readonly DatabaseObject[],
-  details: ReadonlyMap<string, ObjectDetail>,
-  limit: number,
-): readonly DatabaseObject[] {
-  if (limit >= listed.length) return listed;
-  const described = listed.filter((object) => details.has(pathKey(object.path))).slice(0, limit);
-  if (described.length === limit) return described;
-  const others = listed.filter((object) => !details.has(pathKey(object.path)));
-  return [...described, ...others.slice(0, limit - described.length)];
+/** An object as its listing answered it. `columnsUnread` until a description is put in its place. */
+function inventoryObject(
+  { path, name, kind, readRanges }: DatabaseObject,
+  columnsUnread: boolean,
+): AgentInventoryObject {
+  return {
+    path,
+    name,
+    kind,
+    columns: [],
+    indexes: [],
+    foreignKeys: [],
+    // `rowCount` and `sizeBytes` are deliberately NOT carried, and the reason is the
+    // fingerprint: a snapshot's identity is over the schema, so a row estimate on it
+    // would change identity every time somebody inserted a row, and a resumed run
+    // could no longer tell whether it was looking at the schema its earlier claims
+    // were made about. Each engine means something different by the number anyway.
+    // The ranges a grant reads are NOT carried either, since a piece may name a key (E13): only
+    // the mark that they do not cover the object, so plan mode does not draft a read of all of it.
+    ...(readRanges === undefined ? {} : { partlyReadable: true }),
+    ...(columnsUnread ? { columnsUnread } : {}),
+  };
 }
 
-/** `level` with the container the session is in first. The others keep the order they were listed in. */
-function sessionFirst(level: readonly Container[]): readonly Container[] {
-  const path = sessionDefaultContainer(level);
-  const own = level.find((container) => container.path === path);
-  return own === undefined ? level : [own, ...level.filter((container) => container !== own)];
+/** How many objects as wide as the described ones have their columns within `room`. */
+function objectsWithin(room: number, details: readonly ObjectDetail[]): number {
+  const columns = details.reduce((sum, detail) => sum + detail.columns.length, 0);
+  return columns === 0 ? Number.POSITIVE_INFINITY : Math.floor((room * details.length) / columns);
+}
+
+/** The containers of one listing to be read, the one the session is in first. The others keep the order they came in. */
+function sessionFirst(level: readonly Container[], parentIsOwn: boolean): readonly PendingContainer[] {
+  const own = sessionDefaultContainer(level);
+  const pending = level.map(({ path, kinds }) => ({ path, kinds, own: parentIsOwn && path === own }));
+  const isFirst = ({ path }: PendingContainer): boolean => path === own;
+  return [...pending.filter(isFirst), ...pending.filter((container) => !isFirst(container))];
 }
 
 /**
@@ -444,8 +469,13 @@ function sessionFirst(level: readonly Container[]): readonly Container[] {
  * states a walk scope is listed first, because the containers outside its scope are counted, and then read in this
  * order.
  *
+ * NAMES BEFORE COLUMNS. A name says that a table exists and costs little, and columns are what an inventory has no room
+ * for. So the columns of a container are read once the names of all containers beside it, those of the same parent, are
+ * there, from the smallest folder to the largest. The session's own container has its columns at once.
+ *
  * WHAT IS LEFT OUT is recorded, never dropped in silence (`AgentInventoryLeftOut`): a folder the bounds have no room
- * for, and what the walk had not read when its time ended, which costs nothing that was read before. Past
+ * for, the columns they have no room for, and what the walk had not read when its time ended, which costs nothing that
+ * was read before. Past
  * `AGENT_LEFT_OUT_NAMED_MAX` such containers no further one is counted, so a server of thousands of them does not spend
  * the time on numbers nobody reads.
  *
@@ -486,26 +516,33 @@ export async function walkObjectInventory(
   const depth = containerDepth(capabilities);
   const levels = capabilities.containerLevels ?? [];
   const scoped =
-    capabilities.agentWalkScope === undefined
+    // An engine without containers has its one root, which no scope leaves out.
+    capabilities.agentWalkScope === undefined || depth === 0
       ? undefined
       : await scopedContainers(tree, capabilities, unread, top.containers);
   /** The containers still to be read, the next one last. */
   const pending: PendingContainer[] = (
-    scoped?.containers ?? (depth === 0 ? [{ path: [] }] : sessionFirst(top.containers))
+    scoped?.containers ?? (depth === 0 ? [{ path: [], own: true }] : sessionFirst(top.containers, true))
   ).toReversed();
   /** The containers of the deepest level that were listed, which say where the session is. */
   const deepest: Container[] = depth === 1 ? [...top.containers] : [];
   let ended: AgentSchemaReadTimeout | undefined;
   try {
     let named = 0;
+    /** The container above those whose names were read last. */
+    let parent = pathKey([]);
     while (named < AGENT_LEFT_OUT_NAMED_MAX) {
       // Taken off only once it was read, so the one the time ended in is still among those that were not reached.
       const next = pending.at(-1);
       if (next === undefined) break;
+      const above = pathKey(next.path.slice(0, -1));
+      // oxlint-disable-next-line no-await-in-loop -- the walk reads in order and stops reading when its grant ends, so the loop's order is the behaviour.
+      if (above !== parent) await reading.describeWaiting();
+      parent = above;
       if (next.path.length < depth) {
         let children: readonly Container[] = [];
         try {
-          // oxlint-disable-next-line no-await-in-loop -- the walk reads in order and stops reading when its grant ends, so the loop's order is the behaviour.
+          // oxlint-disable-next-line no-await-in-loop -- as above.
           children = (await tree.containers(next.path)).containers;
         } catch (error) {
           recordFailedRead(unread, error, {
@@ -516,7 +553,7 @@ export async function walkObjectInventory(
         }
         if (next.path.length === depth - 1) deepest.push(...children);
         pending.pop();
-        for (const child of sessionFirst(children).toReversed()) pending.push(child);
+        for (const child of sessionFirst(children, next.own).toReversed()) pending.push(child);
         continue;
       }
       // oxlint-disable-next-line no-await-in-loop -- as above.
@@ -526,14 +563,20 @@ export async function walkObjectInventory(
       const relations = container.folders.filter(isRelation);
       for (const folder of relations) {
         // oxlint-disable-next-line no-await-in-loop -- as above.
-        await reading.readFolder(container.path, folder);
+        await reading.readNames(container.path, folder);
       }
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      if (next.own) await reading.describeWaiting();
       if (isLeftOut({ path: container.path, folders: relations })) named += 1;
     }
+    await reading.describeWaiting();
     for (const { path, folders } of reading.reached) {
       for (const folder of folders) {
+        if (isRelation(folder)) continue;
         // oxlint-disable-next-line no-await-in-loop -- as above.
-        if (!isRelation(folder)) await reading.readFolder(path, folder);
+        await reading.readNames(path, folder);
+        // oxlint-disable-next-line no-await-in-loop -- as above.
+        await reading.describeWaiting();
       }
     }
   } catch (error) {
@@ -661,11 +704,13 @@ async function scopedContainers(
     parentDefault,
   );
   const { defaultContainer, containers, containerKinds } = enumeration;
-  const pending = containers.map((path, at): PendingContainer => ({ path, kinds: containerKinds?.[at] }));
-  const isOwn = ({ path }: PendingContainer): boolean =>
-    defaultContainer !== undefined && pathKey(path) === pathKey(defaultContainer);
+  const pending = containers.map((path, at): PendingContainer => ({
+    path,
+    kinds: containerKinds?.[at],
+    own: defaultContainer !== undefined && pathKey(path) === pathKey(defaultContainer),
+  }));
   return {
-    containers: [...pending.filter(isOwn), ...pending.filter((container) => !isOwn(container))],
+    containers: [...pending.filter(({ own }) => own), ...pending.filter(({ own }) => !own)],
     unread: outOfScope,
     ...(defaultContainer === undefined ? {} : { defaultContainer }),
     unlistedParents,

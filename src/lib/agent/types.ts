@@ -751,6 +751,11 @@ export interface AgentInventoryObject {
    * the walk derives this from them and copies none of them (E13).
    */
   readonly partlyReadable?: true;
+  /**
+   * Its kind may have columns and no description of it was kept, so the empty `columns`, `indexes` and `foreignKeys`
+   * say nothing about it. Absent on an object that was described and has none.
+   */
+  readonly columnsUnread?: true;
 }
 
 /**
@@ -846,12 +851,22 @@ export interface AgentInventoryLeftOut {
   readonly endedAfterMs?: number;
   /** The words of the containers' level. Absent where the engine has none, and `containers` then holds one at most. */
   readonly level?: { readonly label: string; readonly labelPlural: string };
-  /** The first `AGENT_LEFT_OUT_NAMED_MAX` containers that were reached and not read whole, in reading order. */
+  /**
+   * The first `AGENT_LEFT_OUT_NAMED_MAX` containers that were reached and whose names are not all in the inventory:
+   * those that miss relations, then those that miss only other kinds, each group in reading order.
+   */
   readonly containers: readonly AgentLeftOutContainer[];
-  /** How many more of them there are. */
+  /** How many more of them there are of which the inventory holds nothing. */
   readonly notNamed?: number;
+  /** How many more of them there are of which it holds a part. */
+  readonly notNamedInPart?: number;
   /** The containers the walk never came to, by level: those it did not count and those whose children it did not list. */
   readonly notReached?: readonly AgentLeftOutCount[];
+  /**
+   * How many objects of the inventory stand by name only (`AgentInventoryObject.columnsUnread`) because the bound or the
+   * time left no room for their columns. Those of a failed description are an unread part and not counted here.
+   */
+  readonly columnsOf?: number;
 }
 
 /**

@@ -36,6 +36,7 @@ import type {
   AgentInventoryGaps,
   AgentInventoryLeftOut,
   AgentInventoryObject,
+  AgentLeftOutContainer,
   AgentLeftOutCount,
   AgentUnreadCatalogPart,
   AgentUnreadPart,
@@ -124,6 +125,9 @@ export function inventoryGaps(inventory: AgentInventory): AgentInventoryGaps {
     notNamed: (inventory.unreadContainers?.unlistedParentsNotNamed?.count ?? 0) + (inventory.unreadPartsNotNamed ?? 0),
   };
 }
+
+/** Whether an inventory holds something of a container that was left out or read in part. */
+export const isHeldInPart = ({ kinds }: AgentLeftOutContainer): boolean => kinds.some(({ held }) => held > 0);
 
 /**
  * The containers a reader of `leftOut` gives no name, by level, where it names the first `named`: the others that were
