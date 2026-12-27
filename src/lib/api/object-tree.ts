@@ -77,7 +77,7 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * by the route's open, before any session opens in it. The agent's and MCP's facades are never handed such a target.
  *
  * THE GROUNDING WALK. `grantedObjectTree` is the facade of the agent's grounding inventory walk
- * (`walkObjectInventory` in src/lib/agent/tools.ts). The walk holds ONE deadline, the time its call was granted, and
+ * (`walkObjectInventory` in src/lib/agent/inventory-walk.ts). The walk holds ONE deadline, the time its call was granted, and
  * not one per read as the editor's walks do: the run granted the walk that time, so no read of it may outlast it. The
  * walk reads one target's session, whose bridged session its caller built handed the run's billed-read allowance by
  * reference (`providerTreeTarget`'s second input), and each read takes a fresh context of that one deadline, its signal's

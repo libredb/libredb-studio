@@ -8,8 +8,7 @@
  * Studio hands the package's check two values and reads back a form the SDK holds: the text as written, and Studio's
  * deep-frozen view of the run's inventory (`inventoryCheckView`), the objects a statement can name
  * (`addressableObjects` in ../inventory-objects.ts), each its name, path, kind and columns' names and types, and
- * whether the inventory claims to be complete, false where the capture says a bound cut its listing (`truncated`),
- * the walk left something out (`leftOut`), a container went unread (`unreadContainers`) or a read of the walk was refused or failed (`unreadParts`), so the package
+ * whether the inventory claims to be complete, false where the capture says that something is not in it, so the package
  * never reads an absence from a partial inventory as an absence in the database. No engine knowledge is here: what a
  * name is, and when a read would answer nothing, is the package's.
  *

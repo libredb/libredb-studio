@@ -54,8 +54,8 @@ import type {
  * A sentinel rather than a refusal code, for the same reason `AgentCuratedReadError`
  * is one: `executeAuditedOperation` owns the invoke callback's result type and there
  * is no seam for a second outcome. It is raised INSIDE the callback, propagates
- * through the audited pipeline untouched — it is not a `DatabaseError`, so the phase
- * gate rethrows it rather than offering the model a repair — and is caught by the one
+ * through the audited pipeline untouched, since it is not a `DatabaseError` and the phase
+ * gate rethrows it rather than offering the model a repair, and is caught by the one
  * function below.
  */
 export class AgentSchemaReadTimeout extends Error {
@@ -111,9 +111,10 @@ class InventoryReading {
   answered = false;
   private columns = 0;
   private listings = 0;
-  private readonly sampledFrom = new Map<string, string>();
+  /** The provider's sentence for what it counted each floor from. */
+  private readonly floors = new Map<string, string>();
   /** The provider's sentence for each `countIsListing` kind whose count was refused, never listed. */
-  private readonly unavailable = new Map<string, string>();
+  private readonly refusedCounts = new Map<string, string>();
   /** What each kind whose names are withheld counted, summed over the containers read; none of it is listed. */
   private readonly withheld = new Map<string, number>();
   /** The kinds whose names are withheld that some container read answered no count for. */
@@ -129,11 +130,11 @@ class InventoryReading {
 
   /** The declared kinds with what this reading learned of each. */
   get kinds(): readonly AgentInventoryKind[] {
-    const { sampledFrom, unavailable, withheld, withheldUncounted } = this;
+    const { floors, refusedCounts, withheld, withheldUncounted } = this;
     return this.declared.map((spec) =>
       inventoryKind(spec, this.capabilities, {
-        ...(sampledFrom.has(spec.id) ? { sampledFrom: sampledFrom.get(spec.id) } : {}),
-        ...(unavailable.has(spec.id) ? { unavailable: unavailable.get(spec.id) } : {}),
+        ...(floors.has(spec.id) ? { sampledFrom: floors.get(spec.id) } : {}),
+        ...(refusedCounts.has(spec.id) ? { unavailable: refusedCounts.get(spec.id) } : {}),
         ...(withheld.has(spec.id) ? { withheldCount: withheld.get(spec.id) } : {}),
         ...(withheldUncounted.has(spec.id) ? { withheldUncounted: true as const } : {}),
       }),
@@ -179,24 +180,24 @@ class InventoryReading {
       if (kindNamesWithheld(spec)) {
         if (count === undefined) this.withheldUncounted.add(spec.id);
         else if (isCountUnavailable(count)) {
-          this.unavailable.set(spec.id, providerSentence(this.words, count.unavailable));
+          this.refusedCounts.set(spec.id, providerSentence(this.words, count.unavailable));
         } else {
           this.answered = true;
           this.withheld.set(spec.id, (this.withheld.get(spec.id) ?? 0) + count.count);
-          if (isCountSampled(count)) this.sampledFrom.set(spec.id, providerSentence(this.words, count.sampledFrom));
+          if (isCountSampled(count)) this.floors.set(spec.id, providerSentence(this.words, count.sampledFrom));
         }
         continue;
       }
       if (count === undefined || isCountUnavailable(count)) {
         if (count !== undefined && kindCountIsListing(this.capabilities, spec.id)) {
-          this.unavailable.set(spec.id, providerSentence(this.words, count.unavailable));
+          this.refusedCounts.set(spec.id, providerSentence(this.words, count.unavailable));
           continue;
         }
         folders.push({ spec, atLeast: false, held: 0 });
         continue;
       }
       const atLeast = isCountSampled(count);
-      if (atLeast) this.sampledFrom.set(spec.id, providerSentence(this.words, count.sampledFrom));
+      if (atLeast) this.floors.set(spec.id, providerSentence(this.words, count.sampledFrom));
       folders.push({ spec, count: count.count, atLeast, held: 0 });
     }
     const container = {
