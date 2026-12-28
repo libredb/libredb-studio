@@ -206,7 +206,7 @@ describe("the window the panel asks for", () => {
     expect(WINDOW_ANSWER_TTL_MS).toBe(5_000);
   });
 
-  test("callers share a failed reading and the next request retries immediately", async () => {
+  test("callers share a failed reading, and it is kept for five seconds as an answer is", async () => {
     routes["GET /v1/models"] = list({ max_model_len: 32_768 });
     const failure = new Error("window read failed");
     const read = spyOn(resolveAgentProviderAdapter("custom"), "readWindow").mockRejectedValueOnce(failure);
@@ -216,12 +216,19 @@ describe("the window the panel asks for", () => {
         { status: "rejected", reason: failure },
         { status: "rejected", reason: failure },
       ]);
+      await expect(modelWindowAnswer()).rejects.toBe(failure);
       expect(read).toHaveBeenCalledTimes(1);
     } finally {
       read.mockRestore();
     }
 
-    expect(await modelWindowAnswer()).toMatchObject({ window: { total: 32_768 } });
+    const realNow = Date.now;
+    try {
+      Date.now = () => realNow() + WINDOW_ANSWER_TTL_MS + 1;
+      expect(await modelWindowAnswer()).toMatchObject({ window: { total: 32_768 } });
+    } finally {
+      Date.now = realNow;
+    }
     expect(asked).toEqual(["GET /v1/models"]);
   });
 

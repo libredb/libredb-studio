@@ -70,8 +70,8 @@ export type ModelWindowAnswer = {
 /**
  * The answer of `GET /api/agent/window`, which never loads a model.
  *
- * Callers at the same moment share one reading, and it is kept for `WINDOW_ANSWER_TTL_MS` from when it arrived, as the
- * ledger check in `config.ts` is and for its reason: the route is outside the rate limit.
+ * Callers at the same moment share one reading, and it is kept for `WINDOW_ANSWER_TTL_MS` from when it arrived, a failed
+ * one too, as the ledger check in `config.ts` is and for its reason: the route is outside the rate limit.
  *
  * @throws LLMConfigError when `LLM_CONTEXT_WINDOW` is no number of tokens
  */
@@ -96,12 +96,9 @@ export async function modelWindowAnswer(): Promise<ModelWindowAnswer> {
   });
   keptAnswer = { key, expiresAt: Number.POSITIVE_INFINITY, answer };
   try {
-    await answer;
-  } catch (error) {
-    if (keptAnswer?.answer === answer) keptAnswer = null;
-    throw error;
+    return await answer;
+  } finally {
+    // Only while this answer still holds the place: another configuration may have taken it meanwhile.
+    if (keptAnswer?.answer === answer) keptAnswer = { key, expiresAt: Date.now() + WINDOW_ANSWER_TTL_MS, answer };
   }
-  // Only while this answer still holds the place: another configuration may have taken it meanwhile.
-  if (keptAnswer?.answer === answer) keptAnswer = { key, expiresAt: Date.now() + WINDOW_ANSWER_TTL_MS, answer };
-  return answer;
 }
