@@ -6,7 +6,7 @@
  *
  * The golden files hold what the schema diff writes from the rows; this file holds the composition itself: a refused
  * form as its line and no wrapper, naming no function; a written form with its wrapper, its CREATE TABLE
- * form and its nine writers, each bound at its own slot or refused by name; and every row and record frozen. A package
+ * form and its ten writers, each bound at its own slot or refused by name; and every row and record frozen. A package
  * engine's form, under an id generated at run time, binds Studio's shared functions by their vocabulary names and
  * writes each declined change's line.
  */

@@ -4,7 +4,7 @@
  * name a declaration gives to the function Studio's own source holds for that slot, for every engine alike.
  *
  * A refused form is its refusal line and no wrapper, and names no function; a written form is its
- * transaction wrapper, its CREATE TABLE form and its nine statement writers, each bound through the table.
+ * transaction wrapper, its CREATE TABLE form and its ten statement writers, each bound through the table.
  *
  * The schema diff reads no row by type: it reads an engine's row from its catalog entry with `migrationDdlOf`, which
  * composes the entry's declared migration DDL once per entry under the engine's id: an entry names only Studio's shared
@@ -230,7 +230,7 @@ function modifyColumnOf(
 
 /**
  * The written row `entry` declares: its wrapper a frozen `{ begin, commit }` or null, its CREATE TABLE by
- * `createTableOf`, its nine writers bound by `bound`, `columnDef` and `modifyColumn` by `columnDefOf` and
+ * `createTableOf`, its ten writers bound by `bound`, `columnDef` and `modifyColumn` by `columnDefOf` and
  * `modifyColumnOf` where a slot states the data Studio writes it from.
  */
 function writtenOf(id: string, entry: WrittenEntry, own: PackageMigrationDdlFunctions): TableDdlWritten {
