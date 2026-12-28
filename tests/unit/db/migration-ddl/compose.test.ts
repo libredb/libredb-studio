@@ -90,6 +90,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       "dropForeignKey",
       "addColumn",
       "dropColumn",
+      "dropConstrainedColumn",
       "modifyColumn",
       "dropTable",
     ]);
@@ -345,6 +346,20 @@ describe("a package engine's migration DDL, composed from shared names and decli
       "-- Acme: Cannot create a table.",
     );
     expect(frozenThrough(row)).toBe(true);
+  });
+
+  test("a declined drop of a constrained column writes its line, and is null where the engine declares none", () => {
+    const id = plantedEngineId();
+    const row = writtenComposed(id, {
+      ...sharedEntry(),
+      dropConstrainedColumn: { decline: '-- Acme: Cannot drop column "{name}", which a constraint covers.' },
+    });
+    expect(row.dropConstrainedColumn?.(column("c", "removed"))).toBe(
+      '-- Acme: Cannot drop column "c", which a constraint covers.',
+    );
+    // The drop of any other column keeps the function the entry names for it.
+    expect(row.dropColumn).toBe(writtenComposed(id, sharedEntry()).dropColumn);
+    expect(writtenComposed(id, sharedEntry()).dropConstrainedColumn).toBeNull();
   });
 
   test("a fill is replaced once with its line breaks made spaces, whatever the name holds", () => {
