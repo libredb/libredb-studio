@@ -1,7 +1,7 @@
 "use client";
 
 import { appFetch, withBasePath } from "@/lib/config/base-path";
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -108,8 +108,13 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
   // The agent half of the mobile summary. Pulled from the hero's claims rather than retyped, so
   // the mobile line states exactly what the desktop figure states about the two modes.
   const agentClaimDetail = claims.find((claim) => claim.key === "agent")?.detail ?? "";
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  /**
+   * The two credential fields keep their own text, and a submit reads it from them. The server draws them, so a person or
+   * a password manager can fill them before the scripts run, and React tells no change of that: a copy in state would stay
+   * empty, and the next render would write it over what was typed.
+   */
+  const emailField = useRef<HTMLInputElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
   const [totp, setTotp] = useState("");
   /**
    * Set once the server has answered `mfaRequired` for these credentials. The form never guesses
@@ -126,6 +131,15 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
   const passkeyShown = useSyncExternalStore(
     noSubscription,
     () => passkey !== null && passkeysUsableHere(passkey.origin),
+    () => false,
+  );
+  /**
+   * False in the server's drawing and true once this page can answer a submit. Before that the browser would send the form
+   * itself, which loads the page again and loses what was typed; a disabled submit button stops the click and the Enter key.
+   */
+  const isLive = useSyncExternalStore(
+    noSubscription,
+    () => true,
     () => false,
   );
   const router = useRouter();
@@ -151,6 +165,8 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
   const handleLogin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
 
+    const email = emailField.current?.value;
+    const password = passwordField.current?.value;
     if (!email || !password) {
       toast.error("Please enter email and password");
       return;
@@ -500,11 +516,8 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
                           autoComplete="username"
                           placeholder="Enter your email"
                           className="pl-10 h-11 transition-all focus:ring-2 focus:ring-primary/20"
-                          value={email}
-                          onChange={(e) => {
-                            setEmail(e.target.value);
-                            resetMfa();
-                          }}
+                          ref={emailField}
+                          onChange={resetMfa}
                           required
                         />
                       </div>
@@ -519,11 +532,8 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
                           autoComplete="current-password"
                           placeholder="Enter your password"
                           className="pl-10 h-11 transition-all focus:ring-2 focus:ring-primary/20"
-                          value={password}
-                          onChange={(e) => {
-                            setPassword(e.target.value);
-                            resetMfa();
-                          }}
+                          ref={passwordField}
+                          onChange={resetMfa}
                           required
                         />
                       </div>
@@ -568,7 +578,7 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
                     <Button
                       className="w-full h-11 text-base font-medium shadow-lg shadow-primary/20 active:scale-[0.98] transition-all"
                       type="submit"
-                      disabled={isLoading}
+                      disabled={!isLive || isLoading}
                     >
                       {isLoading ? "Authenticating..." : mfaRequired ? "Verify code" : "Sign in"}
                     </Button>

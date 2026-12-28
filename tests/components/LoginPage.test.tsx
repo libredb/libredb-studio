@@ -1,6 +1,7 @@
 import "../setup-dom";
 import React from "react";
 import { loginCatalogFacts } from "@/lib/catalog/served-client-catalog";
+import ReactDOMServer from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { parse as parseYaml } from "yaml";
 import {
@@ -301,6 +302,53 @@ describe("LoginPage", () => {
     await waitFor(() => {
       expect(queryByText("Sign in")).not.toBeNull();
     });
+  });
+});
+
+describe("LoginPage before the page's scripts run", () => {
+  const loginForm = () => <LoginForm authProvider="local" passkey={null} catalog={loginCatalogFacts()} />;
+
+  /** The page as the server draws it, which stands on screen until the scripts have arrived. */
+  function serverDrawn() {
+    const container = document.createElement("div");
+    container.innerHTML = ReactDOMServer.renderToString(loginForm());
+    document.body.append(container);
+    const field = (id: string) => container.querySelector<HTMLInputElement>(`#${id}`)!;
+    return { container, email: field("email"), password: field("password") };
+  }
+
+  afterEach(() => {
+    cleanup();
+    // `cleanup` knows no container that was never hydrated.
+    document.body.replaceChildren();
+  });
+
+  test("the sign-in button is off in the server's drawing and on once the page is live", () => {
+    const { container } = serverDrawn();
+    const button = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(button.textContent).toBe("Sign in");
+    expect(button.disabled).toBe(true);
+
+    render(loginForm(), { container, hydrate: true });
+    expect(button.isConnected).toBe(true);
+    expect(button.disabled).toBe(false);
+  });
+
+  test("signs in with what was typed before the page was live", async () => {
+    const mockFetch = mock(() => Promise.resolve(new Response(JSON.stringify({ success: true, role: "admin" }))));
+    globalThis.fetch = mockFetch as never;
+    const { container, email, password } = serverDrawn();
+    email.value = "admin@libredb.org";
+    password.value = "LibreDB.2026";
+
+    const { getByRole } = render(loginForm(), { container, hydrate: true });
+    expect(email.value).toBe("admin@libredb.org");
+    expect(password.value).toBe("LibreDB.2026");
+    fireEvent.click(getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    const [, options] = mockFetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(options.body as string)).toEqual({ email: "admin@libredb.org", password: "LibreDB.2026" });
   });
 });
 
