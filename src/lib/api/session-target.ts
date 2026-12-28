@@ -550,7 +550,8 @@ const READ_ONLY_OVER_PAGE_SENTENCE = `The statement's result is more than the ${
 
 /**
  * The result of the page of values `record` holds on a provider package's session, under `columns`, the first result's columns
- * the package answered: the page's rows as records keyed by their column names, each cell in Studio's row
+ * the package answered, and those the page's rows brought (`pageColumns` in ./page-rows): the page's rows as records
+ * keyed by their column names, each cell in Studio's row
  * form (`packageRows` in ./package-rows), a non-finite number left a number for each reader to write, its fields, the
  * declared types and vector shapes of the columns that state them (`packageColumnChannels`
  * in ./package-result-columns), the package's own row count where the page

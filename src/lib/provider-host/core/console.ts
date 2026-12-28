@@ -41,7 +41,8 @@
  * held to them too: right after that check, before the abort check and the pump, `checkMetadataOnlyColumns` answers
  * the stated operation whose columns the first result's are, and an answer with no first result or with columns of no
  * stated operation is refused as a `refusedAnswer`; right after the pump, `checkMetadataOnlyRows` reads every cell of
- * the page against that operation's kinds, and a cell outside them is refused as a record, `called` true, the slot
+ * the page against that operation's kinds, and a cell outside them, or a column that the rows brought beside the
+ * operation's, is refused as a record, `called` true, the slot
  * released and the other results closed once, a close that fails riding on the record as `closeFailures`. The page
  * record then carries the fresh frozen rows the check read, never the package's own row arrays, and the operation's
  * column names as `metadataColumns`, never the package's own column objects. A taker the limits name is handed those
@@ -244,7 +245,7 @@ export interface PageRecord {
   readonly rowsRead?: number;
   /**
    * Set when the first result stated sparse rows, as `checkExecuteAnswer` read it and the pump measured the page under
-   * it: a row's own cell of the page whose value is `undefined` is then a member the row lacks.
+   * it: a cell of the page whose value is `undefined`, or which its row ends before, is then a member the row lacks.
    */
   readonly sparseRows?: true;
   /**

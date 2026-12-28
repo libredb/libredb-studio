@@ -2070,6 +2070,163 @@
       ]
     },
     {
+      "id": "chirpstack",
+      "displayName": "ChirpStack",
+      "governable": true,
+      "notGovernable": [],
+      "serverLevelField": null,
+      "tlsModes": [
+        "disable",
+        "require",
+        "verify-system",
+        "verify-ca",
+        "verify-full"
+      ],
+      "definition": [
+        {
+          "path": "host",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Host & Instance"
+          },
+          "rules": {
+            "required": "nonEmpty",
+            "host": {
+              "form": "bare"
+            }
+          }
+        },
+        {
+          "path": "port",
+          "domain": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "control": {
+            "kind": "integer",
+            "label": "Port",
+            "default": 8080
+          }
+        },
+        {
+          "path": "database",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Tenant ID"
+          }
+        },
+        {
+          "path": "allowInsecureAuth",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Send the password without TLS"
+          }
+        },
+        {
+          "path": "skipObjectScan",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Skip object scan"
+          }
+        },
+        {
+          "path": "ssl.mode",
+          "domain": {
+            "type": "string",
+            "enum": [
+              "disable",
+              "require",
+              "verify-system",
+              "verify-ca",
+              "verify-full"
+            ]
+          },
+          "control": {
+            "kind": "select",
+            "label": "SSL Mode",
+            "choices": [
+              {
+                "value": "disable",
+                "label": "disable"
+              },
+              {
+                "value": "require",
+                "label": "require"
+              },
+              {
+                "value": "verify-system",
+                "label": "verify-system"
+              },
+              {
+                "value": "verify-ca",
+                "label": "verify-ca"
+              },
+              {
+                "value": "verify-full",
+                "label": "verify-full"
+              }
+            ]
+          }
+        },
+        {
+          "path": "ssl.rejectUnauthorized",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Reject unauthorized certificates"
+          }
+        },
+        {
+          "path": "ssl.caCert",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "pem",
+            "label": "CA Certificate (PEM)"
+          }
+        }
+      ],
+      "credentials": [
+        {
+          "key": "password",
+          "control": {
+            "kind": "secret",
+            "label": "API key"
+          }
+        },
+        {
+          "key": "sslClientKey",
+          "control": {
+            "kind": "pem",
+            "label": "Client Private Key (PEM)"
+          }
+        },
+        {
+          "key": "sslClientCert",
+          "control": {
+            "kind": "pem",
+            "label": "Client Certificate (PEM)"
+          }
+        }
+      ]
+    },
+    {
       "id": "clickhouse",
       "displayName": "ClickHouse",
       "governable": true,
@@ -2387,6 +2544,55 @@
           "control": {
             "kind": "pem",
             "label": "Client Certificate (PEM)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "d1",
+      "displayName": "Cloudflare D1",
+      "governable": true,
+      "notGovernable": [],
+      "serverLevelField": null,
+      "tlsModes": [],
+      "definition": [
+        {
+          "path": "accountId",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Account ID"
+          }
+        },
+        {
+          "path": "database",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Database ID"
+          }
+        },
+        {
+          "path": "skipObjectScan",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Skip object scan"
+          }
+        }
+      ],
+      "credentials": [
+        {
+          "key": "password",
+          "control": {
+            "kind": "secret",
+            "label": "API Token"
           }
         }
       ]
@@ -3344,6 +3550,180 @@
           "control": {
             "kind": "secret",
             "label": "Service-account key, ADC JSON or access token"
+          }
+        }
+      ]
+    },
+    {
+      "id": "gnmi",
+      "displayName": "gNMI",
+      "governable": true,
+      "notGovernable": [],
+      "serverLevelField": null,
+      "tlsModes": [
+        "disable",
+        "require",
+        "verify-system",
+        "verify-ca",
+        "verify-full"
+      ],
+      "definition": [
+        {
+          "path": "host",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Host & Instance"
+          },
+          "rules": {
+            "required": "nonEmpty",
+            "host": {
+              "form": "bare"
+            }
+          }
+        },
+        {
+          "path": "port",
+          "domain": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "control": {
+            "kind": "integer",
+            "label": "Port",
+            "default": 9339
+          }
+        },
+        {
+          "path": "pathOrigin",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Path origin"
+          }
+        },
+        {
+          "path": "prefixTarget",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Target name"
+          }
+        },
+        {
+          "path": "allowInsecureAuth",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Send the password without TLS"
+          }
+        },
+        {
+          "path": "skipObjectScan",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Skip object scan"
+          }
+        },
+        {
+          "path": "ssl.mode",
+          "domain": {
+            "type": "string",
+            "enum": [
+              "disable",
+              "require",
+              "verify-system",
+              "verify-ca",
+              "verify-full"
+            ]
+          },
+          "control": {
+            "kind": "select",
+            "label": "SSL Mode",
+            "choices": [
+              {
+                "value": "disable",
+                "label": "disable"
+              },
+              {
+                "value": "require",
+                "label": "require"
+              },
+              {
+                "value": "verify-system",
+                "label": "verify-system"
+              },
+              {
+                "value": "verify-ca",
+                "label": "verify-ca"
+              },
+              {
+                "value": "verify-full",
+                "label": "verify-full"
+              }
+            ]
+          }
+        },
+        {
+          "path": "ssl.rejectUnauthorized",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Reject unauthorized certificates"
+          }
+        },
+        {
+          "path": "ssl.caCert",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "pem",
+            "label": "CA Certificate (PEM)"
+          }
+        }
+      ],
+      "credentials": [
+        {
+          "key": "user",
+          "control": {
+            "kind": "text",
+            "label": "Username"
+          }
+        },
+        {
+          "key": "password",
+          "control": {
+            "kind": "secret",
+            "label": "Password"
+          }
+        },
+        {
+          "key": "sslClientKey",
+          "control": {
+            "kind": "pem",
+            "label": "Client Private Key (PEM)"
+          }
+        },
+        {
+          "key": "sslClientCert",
+          "control": {
+            "kind": "pem",
+            "label": "Client Certificate (PEM)"
           }
         }
       ]
@@ -7851,6 +8231,182 @@
       "tlsModes": [],
       "definition": [],
       "credentials": []
+    },
+    {
+      "id": "thethingsstack",
+      "displayName": "The Things Stack",
+      "governable": true,
+      "notGovernable": [],
+      "serverLevelField": null,
+      "tlsModes": [
+        "disable",
+        "require",
+        "verify-system",
+        "verify-ca",
+        "verify-full"
+      ],
+      "definition": [
+        {
+          "path": "host",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Host"
+          },
+          "rules": {
+            "required": "nonEmpty",
+            "host": {
+              "form": "bare"
+            }
+          }
+        },
+        {
+          "path": "port",
+          "domain": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "control": {
+            "kind": "integer",
+            "label": "Port",
+            "default": 443
+          }
+        },
+        {
+          "path": "identityServerHost",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Identity Server host"
+          }
+        },
+        {
+          "path": "apiPath",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Path prefix"
+          },
+          "rules": {
+            "format": {
+              "pattern": "^(?:\\/|(?:\\/(?!api(?:\\/|$))(?!\\.{1,2}(?:\\/|$))[A-Za-z0-9._~-]+)+\\/?)$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "path": "allowInsecureAuth",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Send the API key without TLS"
+          }
+        },
+        {
+          "path": "skipObjectScan",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Skip object scan"
+          }
+        },
+        {
+          "path": "ssl.mode",
+          "domain": {
+            "type": "string",
+            "enum": [
+              "disable",
+              "require",
+              "verify-system",
+              "verify-ca",
+              "verify-full"
+            ]
+          },
+          "control": {
+            "kind": "select",
+            "label": "SSL Mode",
+            "choices": [
+              {
+                "value": "disable",
+                "label": "disable"
+              },
+              {
+                "value": "require",
+                "label": "require"
+              },
+              {
+                "value": "verify-system",
+                "label": "verify-system"
+              },
+              {
+                "value": "verify-ca",
+                "label": "verify-ca"
+              },
+              {
+                "value": "verify-full",
+                "label": "verify-full"
+              }
+            ]
+          }
+        },
+        {
+          "path": "ssl.rejectUnauthorized",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Reject unauthorized certificates"
+          }
+        },
+        {
+          "path": "ssl.caCert",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "pem",
+            "label": "CA Certificate (PEM)"
+          }
+        }
+      ],
+      "credentials": [
+        {
+          "key": "password",
+          "control": {
+            "kind": "secret",
+            "label": "API key"
+          },
+          "rules": {
+            "required": "nonBlank"
+          }
+        },
+        {
+          "key": "sslClientKey",
+          "control": {
+            "kind": "pem",
+            "label": "Client Private Key (PEM)"
+          }
+        },
+        {
+          "key": "sslClientCert",
+          "control": {
+            "kind": "pem",
+            "label": "Client Certificate (PEM)"
+          }
+        }
+      ]
     },
     {
       "id": "trino",

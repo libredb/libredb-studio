@@ -140,6 +140,9 @@ describe("the login showcase", () => {
       "spark",
       // Behind Spark and ahead of libSQL (#1566): the third vector database on the page, and the newest name.
       "weaviate",
+      // Behind Weaviate and ahead of libSQL: the hosted SQLite of a team on Cloudflare Workers, beside the other
+      // hosted SQLite, so only libSQL, the embedded store and the names behind it move.
+      "d1",
       "libsql",
       "libredb",
       // Last (rank 37), behind the embedded store: an industrial address space is the least recognisable
@@ -155,6 +158,11 @@ describe("the login showcase", () => {
       // Last, behind SNMP (#1720): the industrial payload carried over MQTT, the narrowest name on the page, at the
       // place it held before its move into a provider package.
       "sparkplug",
+      // Last, behind Sparkplug B: the newest interface of the network devices NETCONF and SNMP already stand for, then
+      // the two LoRaWAN network servers, the better known of them first.
+      "gnmi",
+      "thethingsstack",
+      "chirpstack",
     ]);
     expect([...order].sort()).toEqual(
       shippedEngines()
