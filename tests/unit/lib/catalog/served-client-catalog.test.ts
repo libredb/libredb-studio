@@ -38,6 +38,7 @@ import {
   installServerCatalog,
   type EngineRecord,
   servedEngines,
+  servedPackage,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
@@ -147,6 +148,7 @@ describe("served client catalog", () => {
         "client",
         "declaredCatalogCapture",
         "declaredColumnValues",
+        "declaredObjectTree",
         "grants",
         "id",
         "presentation",
@@ -240,6 +242,22 @@ describe("served client catalog", () => {
       { ...record, grants: { ...record.grants, statementLanguage: null } },
     ]);
     expect(statedOf(new Map(ungranted))).toEqual([]);
+  });
+
+  test("an entry states the object tree exactly where the engine's package offers it", () => {
+    const { engines, unavailable } = publishedServerCatalog();
+    const stated = clientCatalogOf(engines, unavailable, () => null).engines.map(
+      ({ id, declaredObjectTree }): [string, boolean] => [id, declaredObjectTree],
+    );
+    const offered = [...engines.values()].map((record): [string, boolean] => [
+      record.id as string,
+      servedPackage(record).manifest.calls.objects?.tree === "offered",
+    ]);
+    expect(stated).toEqual(offered);
+    // Both answers are among the published engines, one with an object model and no tree included.
+    expect(new Set(stated.map(([, tree]) => tree))).toEqual(new Set([true, false]));
+    const modelled = stated.filter(([id, tree]) => !tree && engines.get(id)?.client.objectModel !== null);
+    expect(modelled.length).toBeGreaterThan(0);
   });
 
   describe("what a question to the agent can be limited to", () => {

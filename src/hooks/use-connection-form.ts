@@ -786,9 +786,9 @@ export function useConnectionForm({
   /**
    * Read no catalog when this connection opens (#765).
    *
-   * Engine-independent, unlike the per-engine fields above: every engine has a catalog and any
-   * of them can hold an owner too big to scan on connect, so this is not gated on `type`
-   * and is not behind the Advanced accordion.
+   * Drawn, and written by `buildConnection`, only for an engine whose package offers the object tree
+   * (`declaredObjectTree`): elsewhere there is no list to leave unread. Any engine that lists objects can hold
+   * an owner too big to scan on connect, so it is not behind the Advanced accordion.
    */
   const [skipObjectScan, setSkipObjectScan] = useState(D.skipObjectScan);
   /**
@@ -1306,7 +1306,8 @@ export function useConnectionForm({
         : {}),
       // Written only when it says something, like every other optional field here: a
       // stored `false` is noise on every connection ever saved.
-      ...(skipObjectScan ? { skipObjectScan } : {}),
+      // Only for an engine that lists objects, which is where the box is drawn: a type switch keeps it.
+      ...(skipObjectScan && servedEngine(engineCatalog, engine).declaredObjectTree ? { skipObjectScan } : {}),
       // Only for an engine whose write paths are gated (#1089), the rule the tunnel follows above: a type switch keeps
       // the box's state, the factory refuses `readOnly: true` where a path is open, and where Studio has no write
       // path the field changes no write. Written only when true, like the no-scan choice: `false` and absent are one
@@ -1907,6 +1908,8 @@ export function useConnectionForm({
     setShowAdvanced,
     skipObjectScan,
     setSkipObjectScan,
+    /** Whether the dialog draws the no-scan choice: only for a chosen engine that lists objects. */
+    offersObjectScanChoice: type !== null && servedEngine(engineCatalog, type).declaredObjectTree,
     readOnly,
     setReadOnly,
     allowInsecureAuth,
