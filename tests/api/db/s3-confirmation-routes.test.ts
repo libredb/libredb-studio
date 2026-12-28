@@ -189,6 +189,12 @@ describe("real bundled S3 connection-aware confirmation routes (#3939)", () => {
     expect(legacy.query).toEqual(restricted.query);
     expect(legacy.transaction).toEqual(restricted.query);
     expect(legacy.analyze).toEqual(restricted.analyze);
-    expect(recordedEvents).toEqual([]);
+
+    // Each refused write leaves a query event on the query route: restricted, `ask-as-result`, restricted again,
+    // read-only and legacy. The writable run was asked about and leaves none.
+    expect(
+      recordedEvents.map(({ source, status, errorCode, statement }) => [source, status, errorCode, statement]),
+    ).toEqual(Array.from({ length: 5 }, () => ["editor", "refused", ApiErrorCode.STATEMENT_REFUSED, command]));
+    expect(JSON.stringify(recordedEvents)).not.toContain(secret);
   });
 });

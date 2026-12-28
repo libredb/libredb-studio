@@ -27,6 +27,7 @@ import { queryEventStart } from "@/lib/query-events/build";
 import {
   queryEventRequest,
   recordExecutedUnit,
+  recordGateRefusal,
   recordRefusedRequest,
   requestedConnectionId,
 } from "@/lib/query-events/route-events";
@@ -250,8 +251,8 @@ export async function POST(req: NextRequest) {
 
     // The server's confirmation gate, one for every engine, reading the statement with the reader the engine's record
     // offers: after every field check and after the database override, so a token binds the connection that runs, and
-    // before the admission gate and any open, so a request it answers opens nothing, runs nothing and records no
-    // query event.
+    // before the admission gate and any open, so a request it answers opens nothing and runs nothing, and records a
+    // query event only where the gate refused the statement.
     const gate = await gateHttpRun({
       route: "query",
       issuer: runConfirmationIssuerForSession(guard.session),
@@ -270,7 +271,10 @@ export async function POST(req: NextRequest) {
               ? "by-request-unrun"
               : "by-request",
     });
-    if (gate.kind === "answer") return NextResponse.json(gate.body, { status: gate.status });
+    if (gate.kind === "answer") {
+      recordGateRefusal(events, { connection, statement: submitted, started, body: gate.body });
+      return NextResponse.json(gate.body, { status: gate.status });
+    }
 
     // Before the open: a request the gate refuses opens nothing and runs nothing.
     stage = "admission";

@@ -4,10 +4,13 @@
  * without it.
  *
  * A route makes one `QueryEventRequest` per request, then records each unit that ran with `recordExecutedUnit()`, or
- * the request Studio turned away before anything ran with `recordRefusedRequest()`. Every function here only reads
- * what the route already holds and never throws, so recording cannot change an answer.
+ * the request Studio turned away before anything ran with `recordRefusedRequest()`, or with `recordGateRefusal()` where
+ * the run gate refused its statement. Every function here only reads what the route already holds and never throws, so
+ * recording cannot change an answer.
  */
 import { clientAddress } from "@/lib/api/client-address";
+import { ApiErrorCode } from "@/lib/api/error-codes";
+import type { HttpRunGateDecision } from "@/lib/api/run-confirmation";
 import type { Role } from "@/lib/auth";
 import { errorCode as recordCode } from "@/lib/db/error-record";
 import { isDatabaseError, isQueryCancelledError } from "@/lib/db/errors";
@@ -148,14 +151,43 @@ export function recordRefusedRequest(request: QueryEventRequest, refused: Refuse
     if (id === undefined || contractConnectionId(id) === null) return;
     connection = { id, name: null, engine: null, accessLevel: null };
   }
+  recordRefusal(request, connection, refused, errorCode(refused.error));
+}
+
+/** A request the run gate answered (`gateHttpRun`) instead of letting its statement run. */
+export interface GateAnsweredRequest {
+  readonly connection: EngineConnection;
+  readonly statement: string | null;
+  readonly started: QueryEventStart;
+  /** The gate's answer. */
+  readonly body: Extract<HttpRunGateDecision, { kind: "answer" }>["body"];
+}
+
+/**
+ * Records one `refused` event where the run gate refused the request's statement (`STATEMENT_REFUSED`), with the
+ * resolved connection's engine and level. Any other answer leaves no row: one that asks for a confirmation, or says why
+ * the one sent does not hold, refuses no statement, and the same statement can be sent again.
+ */
+export function recordGateRefusal(request: QueryEventRequest, answered: GateAnsweredRequest): void {
+  if (!("code" in answered.body) || answered.body.code !== ApiErrorCode.STATEMENT_REFUSED) return;
+  recordRefusal(request, resolvedConnection(answered.connection), answered, answered.body.code);
+}
+
+/** One `refused` event of `request` on `connection`, with the refusal's `code`. */
+function recordRefusal(
+  request: QueryEventRequest,
+  connection: QueryEventConnection,
+  { statement, started }: Pick<RefusedRequest, "statement" | "started">,
+  code: string | undefined,
+): void {
   recordQueryEvent({
     source: request.source,
     principal: request.principal,
     clientIp: request.clientIp,
     connection,
-    statement: refused.statement,
-    started: refused.started,
+    statement,
+    started,
     status: "refused",
-    errorCode: errorCode(refused.error),
+    errorCode: code,
   });
 }
