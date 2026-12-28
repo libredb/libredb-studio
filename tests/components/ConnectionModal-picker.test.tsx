@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ConnectionModal } from "@/components/ConnectionModal";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
+import { servedPackage } from "@/lib/db/server-catalog";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { PACKAGE_ENGINE_ICON } from "@/lib/engine-presentation";
 import type { DatabaseConnection } from "@/lib/types";
@@ -16,7 +17,12 @@ import { changeEngine } from "../helpers/connection-dialog";
 import { defaultClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 import { type EditableManifest, withDeclaredRelative } from "../helpers/package-catalog";
-import { plantedClientCatalog, publishedPlantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
+import {
+  plantedClientCatalog,
+  publishedPlantedClientCatalog,
+  publishedServerCatalog,
+  withGrants,
+} from "../helpers/planted-client-catalog";
 
 /**
  * The connection dialog's engine picker, through the real dialog and the real form hook: it lists the engines the
@@ -577,6 +583,45 @@ describe("the connection's settings in the dialog", () => {
     expect(value("queryTimeout")).toBe("120000");
     expect(box("skipObjectScan").checked).toBe(true);
     expect(box("readOnly").checked).toBe(true);
+  });
+
+  describe("the choice not to read the object list on connect", () => {
+    /** The published engines whose package offers the object tree, or those whose package does not, by display name. */
+    const engines = (offer: "offered" | "not-offered") =>
+      [...publishedServerCatalog().engines.values()]
+        .filter((record) => servedPackage(record).session.calls.objects.tree === offer)
+        .map((record): [string, string] => [record.client.displayName, record.id as string]);
+    const hint = () => screen.queryByText("The editor still works. The object panel offers a load action instead.");
+
+    test.each(engines("not-offered"))(
+      "%s lists no objects, so neither a new nor an edited connection has it",
+      (name, id) => {
+        const view = open();
+        choose(name);
+        expect(document.getElementById("queryTimeout")).not.toBeNull();
+        expect([document.getElementById("skipObjectScan"), hint()]).toEqual([null, null]);
+        view.unmount();
+
+        open(undefined, { id: "c", name: "Stored", type: id, skipObjectScan: true, createdAt: new Date(0) });
+        expect(document.getElementById("queryTimeout")).not.toBeNull();
+        expect([document.getElementById("skipObjectScan"), hint()]).toEqual([null, null]);
+      },
+    );
+
+    test("an engine that lists objects has it, and keeps the tick through an engine that does not", () => {
+      const [[without]] = engines("not-offered");
+      expect(engines("offered").map(([name]) => name)).toContain("PostgreSQL");
+      open();
+      choose("PostgreSQL");
+      expect(hint()).not.toBeNull();
+      fireEvent.click(box("skipObjectScan"));
+
+      changeEngine(without);
+      expect(document.getElementById("skipObjectScan")).toBeNull();
+
+      changeEngine("PostgreSQL");
+      expect(box("skipObjectScan").checked).toBe(true);
+    });
   });
 
   test("an edited connection shows its saved settings after its fields", () => {

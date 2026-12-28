@@ -62,6 +62,7 @@ import { useStableCallback } from "@/hooks/use-stable-callback";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { onlyAppendsTo } from "@/lib/results/append-page";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
+import { cellOf } from "@/lib/export/csv";
 import { binaryCellsAsHex, jsonText } from "@/lib/export/json";
 import { exactJson } from "@/lib/results/json-texts";
 import { sameEditedRow } from "@/lib/results/same-row";
@@ -565,7 +566,7 @@ export function ResultsGridView({
       );
     return result.rows.filter((row) => {
       for (const [col, folded, maskPattern] of wanted) {
-        const value = row[col];
+        const value = cellOf(row, col);
         const shown =
           maskPattern && value !== null && value !== undefined ? maskValueByPattern(value, maskPattern) : value;
         if (foldFilterCase(String(shown ?? "")).includes(folded)) continue;
@@ -629,7 +630,7 @@ export function ResultsGridView({
 
   const getDisplayedCellValue = useCallback(
     (rowIndex: number, row: Record<string, unknown>, field: string): { value: unknown; isMasked: boolean } => {
-      const value = row[field];
+      const value = cellOf(row, field);
       const pattern = sensitiveColumns.get(field);
       const isRevealed = revealedCells.has(`${rowIndex}:${field}`);
 
@@ -672,14 +673,10 @@ export function ResultsGridView({
       if (effectiveMaskingEnabled && sensitiveColumns.size > 0) {
         const maskedRow = { ...row };
         for (const field of result.fields) {
+          const value = cellOf(row, field);
           const pattern = sensitiveColumns.get(field);
-          if (
-            pattern &&
-            row[field] !== null &&
-            row[field] !== undefined &&
-            !revealedCells.has(`${rowIndex}:${field}`)
-          ) {
-            maskedRow[field] = maskValueByPattern(row[field], pattern);
+          if (pattern && value !== null && value !== undefined && !revealedCells.has(`${rowIndex}:${field}`)) {
+            maskedRow[field] = maskValueByPattern(value, pattern);
           }
         }
         copyToClipboard(jsonText(binaryCellsAsHex(maskedRow), 2), "Row");

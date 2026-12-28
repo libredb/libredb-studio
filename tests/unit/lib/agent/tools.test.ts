@@ -7351,6 +7351,21 @@ describe("control 3.43: present_answer records which result IS the answer, and h
     expect(outcome.reasonCode).toBe("CHART_COLUMN_NOT_NUMERIC");
   });
 
+  test("a row without the y column counts as no value, also when the column is called constructor", () => {
+    const h = harness();
+    const events = answered(h, {
+      rows: [{ region: "north", constructor: 120 }, { region: "south" }],
+      columnNames: ["region", "constructor"],
+    });
+
+    const outcome = present(h, events, {
+      artifact: ANSWER_CORRELATION,
+      presentation: { kind: "chart", spec: { ...CHART.spec, y: ["constructor"] } },
+    });
+
+    expect(outcome.kind).toBe("answered");
+  });
+
   test("the numeric check reads the LIVE artifact store, so a released result refuses", () => {
     // Pinned: the store is process memory released when the run ends, and
     // `answer-composed` is written DURING the run — which is exactly why this check

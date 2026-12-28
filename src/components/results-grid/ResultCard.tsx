@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { Hash, ChevronRight, Lock } from "lucide-react";
 import { type MaskingPattern, maskValueByPattern } from "@/lib/data-masking";
 import type { VectorColumn } from "@/lib/db/vector/types";
+import { cellOf } from "@/lib/export/csv";
 import { formatCellValue, renderContextFor } from "./utils";
 
 export interface ResultCardProps {
@@ -31,8 +32,8 @@ export function ResultCard({
   sensitiveColumns,
   vectorColumns,
 }: ResultCardProps) {
-  const primaryValue: unknown = row[primaryColumn];
-  const idValue: unknown = idColumn ? row[idColumn] : null;
+  const primaryValue: unknown = cellOf(row, primaryColumn);
+  const idValue: unknown = idColumn ? cellOf(row, idColumn) : null;
   const idMasked = maskingActive && idColumn != null && idValue != null && sensitiveColumns?.has(idColumn) === true;
 
   // Mask primary value if sensitive
@@ -89,10 +90,11 @@ export function ResultCard({
 
       <div className="space-y-2">
         {previewFields.map((field) => {
+          const value = cellOf(row, field);
           const pattern = sensitiveColumns?.get(field);
-          const isMasked = maskingActive && pattern && row[field] != null && row[field] !== undefined;
-          const formatted = formatCellValue(row[field], renderContextFor(vectorColumns, field));
-          const displayValue = isMasked ? maskValueByPattern(row[field], pattern) : formatted.display;
+          const isMasked = maskingActive && pattern && value != null && value !== undefined;
+          const formatted = formatCellValue(value, renderContextFor(vectorColumns, field));
+          const displayValue = isMasked ? maskValueByPattern(value, pattern) : formatted.display;
           const className = isMasked ? "text-fg-muted italic" : formatted.className;
 
           return (

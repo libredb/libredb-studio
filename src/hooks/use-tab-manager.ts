@@ -131,6 +131,7 @@ export const PREVIEW_PAGE_SIZE = 50;
  */
 export type RunTabStatement = (query: string, tabId: string, isExplain?: boolean, options?: { limit?: number }) => void;
 
+/** The tab on screen until a workspace is loaded, and for good where workspaces are not kept. */
 const DEFAULT_TAB: QueryTab = {
   id: "default",
   name: "Query 1",
@@ -249,21 +250,60 @@ interface Workspace {
   activeTabId: string;
 }
 
-const BLANK_WORKSPACE: Workspace = { tabs: [DEFAULT_TAB], activeTabId: DEFAULT_TAB.id };
-
 const NO_CONNECTION_KEY = workspaceTabsKey(null);
+
+/**
+ * The id of the Source tab of the object at `address`, of which a workspace holds one at most.
+ *
+ * ENCODED, and that is not decoration. Every tab id somebody mints in this shell is random
+ * alphanumeric, and `StudioTabBar` moves focus with
+ * `querySelector('[role="tab"][data-tab-id="<id>"]')`, so putting an object NAME inside
+ * an id puts it inside a CSS selector. MEASURED: a routine segment carrying its signature,
+ * `"char"(integer)`, made that selector invalid and the arrow key threw a DOMException
+ * that took the whole strip down. `encodeURIComponent` leaves only characters an
+ * attribute selector accepts, and it is applied to each part separately so that no two
+ * can run together: an encoded part cannot contain the separator.
+ */
+function sourceTabId(workspaceKey: string, address: { path: readonly string[]; kind: string }): string {
+  return ["source", workspaceKey, address.kind, pathKey(address.path)].map(encodeURIComponent).join(":");
+}
+
+/**
+ * The id a stored tab has on this page. No id stands in two workspaces: a run finds the tab for its answer by the id
+ * alone, and the editor keeps one undo history per id, so the rows and the text of one connection would come up on
+ * another.
+ *
+ * - The tabs of a page with no connection open get new ids each time they are loaded. They go along to whichever
+ *   connection opens, and two browser tabs can take the same stored ones to two connections.
+ * - A Source tab has the id of its address.
+ * - The tab a connection's workspace begins with, `default` in what earlier versions stored of any connection, has the
+ *   connection's. It is derived and not random, so that a running statement finds it for whoever leaves the connection
+ *   before its tabs were stored and comes back.
+ * - Every other tab was given a random id as it was opened, and keeps it.
+ */
+function loadedTabId(workspaceKey: string, tab: Pick<PersistedTabState, "id" | "source">): string {
+  if (workspaceKey === NO_CONNECTION_KEY) return newLocalId();
+  if (isStoredSourceAddress(tab.source)) return sourceTabId(workspaceKey, tab.source);
+  return tab.id === DEFAULT_TAB.id ? `first:${encodeURIComponent(workspaceKey)}` : tab.id;
+}
+
+/** A workspace nobody has written in. */
+function blankWorkspace(workspaceKey: string): Workspace {
+  const id = loadedTabId(workspaceKey, DEFAULT_TAB);
+  return { tabs: [{ ...DEFAULT_TAB, id }], activeTabId: id };
+}
 
 /** What `storage` holds of a workspace: a blank one where it holds nothing, or nothing that can be read. */
 function storedWorkspace(storage: Storage, workspaceKey: string): Workspace {
   try {
     const raw = storage.getItem(workspaceKey);
-    if (!raw) return BLANK_WORKSPACE;
+    if (!raw) return blankWorkspace(workspaceKey);
 
     const parsed = JSON.parse(raw) as PersistedWorkspaceState;
-    if (!parsed || !Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return BLANK_WORKSPACE;
+    if (!parsed || !Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return blankWorkspace(workspaceKey);
 
     const tabs: QueryTab[] = parsed.tabs.map((tab) => ({
-      id: tab.id,
+      id: loadedTabId(workspaceKey, tab),
       name: tab.name,
       query: tab.query,
       type: tab.type,
@@ -284,14 +324,14 @@ function storedWorkspace(storage: Storage, workspaceKey: string): Workspace {
       // override instead of sending a database nobody walked. See `PersistedTabState`.
       ...(typeof tab.databaseOverride === "number" ? { databaseOverride: tab.databaseOverride } : {}),
     }));
-    const hasActiveTab = tabs.some((tab) => tab.id === parsed.activeTabId);
-    return { tabs, activeTabId: hasActiveTab ? parsed.activeTabId : tabs[0].id };
+    const inFront = parsed.tabs.findIndex((tab) => tab.id === parsed.activeTabId);
+    return { tabs, activeTabId: tabs[Math.max(inFront, 0)].id };
   } catch (error) {
     logger.warn("Failed to restore workspace tabs; falling back to a single empty tab", {
       route: "use-tab-manager",
       error: error instanceof Error ? error.message : String(error),
     });
-    return BLANK_WORKSPACE;
+    return blankWorkspace(workspaceKey);
   }
 }
 
@@ -320,38 +360,25 @@ function isUntouched(tab: QueryTab): boolean {
 
 /**
  * The workspace of a connection that opens over `shown`, the tabs of a page with none open: what was written there
- * belongs to it from then on. `brought` are those of `shown` that went along.
+ * belongs to it from then on. Answers `stored` itself where nothing was.
  *
- * They stand after the tabs the connection has of its own, which `stored` holds, or take the place of its untouched one,
- * and the tab in front stays there. A tab that only has its number for a name is numbered by its new place.
+ * The written tabs stand after those the connection has of its own, which `stored` holds, or take the place of its
+ * untouched one, and the tab in front stays there. A tab that only has its number for a name is numbered by its new
+ * place.
  */
-function openedOver(stored: Workspace, shown: Workspace): { workspace: Workspace; brought: readonly QueryTab[] } {
+function openedOver(stored: Workspace, shown: Workspace): Workspace {
   const written = shown.tabs.filter((tab) => !isUntouched(tab));
-  if (written.length === 0) return { workspace: stored, brought: written };
-  if (stored.tabs.every(isUntouched)) return { workspace: shown, brought: shown.tabs };
+  if (written.length === 0) return stored;
+  if (stored.tabs.every(isUntouched)) return shown;
 
-  const ids = new Set(written.map((tab) => tab.id));
   const tabs = [
-    // The first tab of every workspace has the same id. The written one keeps it, because the editor goes on sending
-    // its text up under that id.
-    ...stored.tabs.map((tab) => (ids.has(tab.id) ? { ...tab, id: newLocalId() } : tab)),
+    ...stored.tabs,
     ...written.map((tab, index) =>
       /^Query \d+$/.test(tab.name) ? { ...tab, name: `Query ${stored.tabs.length + index + 1}` } : tab,
     ),
   ];
-  return {
-    workspace: { tabs, activeTabId: ids.has(shown.activeTabId) ? shown.activeTabId : stored.activeTabId },
-    brought: written,
-  };
-}
-
-/** One load of a workspace onto the screen. */
-interface WorkspaceLoad {
-  workspaceKey: string;
-  /** Tells the documents of this load from those of every other, of the same workspace too. */
-  id: string;
-  /** The document of each tab that went along to this workspace, by the tab's id. */
-  documents: ReadonlyMap<string, string>;
+  const isWritten = written.some((tab) => tab.id === shown.activeTabId);
+  return { tabs, activeTabId: isWritten ? shown.activeTabId : stored.activeTabId };
 }
 
 interface UseTabManagerParams {
@@ -394,9 +421,10 @@ export function useTabManager({
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [editingTabName, setEditingTabName] = useState("");
   const [isWorkspaceHydrated, setIsWorkspaceHydrated] = useState(false);
-  // The load that brought `tabs`, or null while there was none. The LOAD EFFECT sets it in the same pass as the tabs, so
-  // it lags behind `workspaceKey` in the render right after a connection switch, which still holds the old tabs.
-  const [load, setLoad] = useState<WorkspaceLoad | null>(null);
+  // The key of the workspace `tabs` were loaded from, or null while none was. The LOAD EFFECT sets it in the same pass as
+  // the tabs, so it lags behind `workspaceKey` in the render right after a connection switch, which still holds the old
+  // tabs.
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
 
   // The active connection's served engine, whose catalog entry types every tab opened here.
   const engineCatalog = useEngineCatalog();
@@ -408,15 +436,6 @@ export function useTabManager({
   const shouldPersistWorkspace = persistWorkspace ?? process.env.NODE_ENV !== "test";
 
   const currentTab = tabs.find((t) => t.id === activeTabId) || tabs[0];
-  /*
-   * Which document the editor shows: a tab OF A WORKSPACE. A tab's id is unique in its workspace only, and the first
-   * tab of every connection is `default`, so the id alone would make a connection switch look like a new text in the
-   * same document, whose undo reaches back into the other connection's query (#3880). Where workspaces are not kept,
-   * the same tabs stay on screen across a switch, so no workspace is ever loaded and the document stays the same too.
-   * So does the document of a tab that goes along to the connection that opens: the editor keeps its caret and history.
-   */
-  const documentOf = (tabId: string) => load?.documents.get(tabId) ?? JSON.stringify([load?.id ?? null, tabId]);
-  const currentDocumentId = documentOf(currentTab.id);
 
   // The active connection's id as of the last commit, read when a server's request arrives: an answer written for a
   // connection that is no longer active opens nothing.
@@ -475,25 +494,18 @@ export function useTabManager({
 
   const loadWorkspace = useStableCallback((storage: Storage) => {
     // React runs a layout effect again when it shows a page again that it had hidden, with these tabs still on it.
-    if (load?.workspaceKey === workspaceKey) return;
+    if (loadedKey === workspaceKey) return;
 
     const stored = storedWorkspace(storage, workspaceKey);
-    const { workspace, brought } =
-      load?.workspaceKey === NO_CONNECTION_KEY
-        ? openedOver(stored, { tabs, activeTabId })
-        : { workspace: stored, brought: [] };
+    const workspace = loadedKey === NO_CONNECTION_KEY ? openedOver(stored, { tabs, activeTabId }) : stored;
 
     setTabs(workspace.tabs);
     setActiveTabId(workspace.activeTabId);
-    setLoad({
-      workspaceKey,
-      id: newLocalId(),
-      documents: new Map(brought.map((tab) => [tab.id, documentOf(tab.id)])),
-    });
+    setLoadedKey(workspaceKey);
 
-    // Stored with the connection at once, and only then no longer without one: a page that closes now loses nothing, and
-    // the next one does not bring the same tabs again.
-    if (brought.length === 0 || !holdsAccountWorkspace(storage)) return;
+    // What went along is stored with the connection at once, and only then no longer without one: a page that closes now
+    // loses nothing, and the next one does not bring the same tabs again.
+    if (workspace === stored || !holdsAccountWorkspace(storage)) return;
     try {
       storage.setItem(workspaceKey, JSON.stringify(persistedWorkspace(workspace)));
       storage.removeItem(NO_CONNECTION_KEY);
@@ -589,8 +601,8 @@ export function useTabManager({
    * keeps several toasts up at once, so a shared slot let the Undo under `Closed "Query 1"`
    * restore Query 2. A closed tab belongs to the workspace it was closed in, so a connection
    * switch dismisses the outstanding toasts, and a click that lands during the dismissal is
-   * checked against the workspace key: restoring it into another connection duplicated the
-   * `default` id there and the SAVE EFFECT persisted the duplicate.
+   * checked against the workspace key: restored into another connection, the tab would be
+   * stored with that one.
    */
   const undoToastIdsRef = useRef<Array<string | number>>([]);
   const workspaceKeyRef = useRef(workspaceKey);
@@ -1071,9 +1083,9 @@ export function useTabManager({
       const matchesAddress = (tab: QueryTab): boolean =>
         tab.source !== undefined && tab.source.kind === object.kind && pathKey(tab.source.path) === key;
       /*
-       * A Source tab already open for this address is FOCUSED rather than minted again, and
-       * the read from `tabs` here is the committed list, which is what carries the id of a
-       * tab restored from `localStorage` with an id this function did not choose.
+       * A Source tab already open for this address is FOCUSED rather than minted again. It is found by its address and
+       * not by its id, which names the connection it was opened on: where workspaces are not kept, the same tabs stay on
+       * screen across a switch.
        */
       const open = tabs.find(matchesAddress);
       if (open !== undefined) {
@@ -1138,21 +1150,12 @@ export function useTabManager({
        * nor the active id can disagree. Uniqueness is not weakened: the address of a Source
        * tab is unique by construction, because this is the only function that mints one and
        * it refuses to mint a second for an address already open.
-       *
-       * ENCODED, and that is not decoration. Every other tab id in this shell is random
-       * alphanumeric, and `StudioTabBar` moves focus with
-       * `querySelector('[role="tab"][data-tab-id="<id>"]')`, so putting an object NAME inside
-       * an id puts it inside a CSS selector. MEASURED: a routine segment carrying its signature,
-       * `"char"(integer)`, made that selector invalid and the arrow key threw a DOMException
-       * that took the whole strip down. `encodeURIComponent` leaves only characters an
-       * attribute selector accepts, and it is applied to each part separately so the two
-       * cannot run together: an encoded kind cannot contain the separator.
        */
-      const newId = `source:${encodeURIComponent(object.kind)}:${encodeURIComponent(key)}`;
+      const newId = sourceTabId(workspaceKey, object);
       setTabs((prev) => (prev.some(matchesAddress) ? prev : [...prev, sourceTab(newId, object)]));
       setActiveTabId(newId);
     },
-    [tabs],
+    [tabs, workspaceKey],
   );
 
   return {
@@ -1161,7 +1164,6 @@ export function useTabManager({
     activeTabId,
     setActiveTabId,
     currentTab,
-    currentDocumentId,
     editingTabId,
     setEditingTabId,
     editingTabName,

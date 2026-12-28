@@ -359,6 +359,7 @@ describe("GET /api/engines", () => {
           "client",
           "declaredCatalogCapture",
           "declaredColumnValues",
+          "declaredObjectTree",
           "grants",
           "id",
           "presentation",

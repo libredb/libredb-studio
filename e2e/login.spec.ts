@@ -99,6 +99,43 @@ test.describe("Login Flow", () => {
   });
 });
 
+test("a sign-in tried before the page's scripts have arrived keeps what was typed, and works once they have", async ({
+  page,
+}) => {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/*.js*", async (route) => {
+    await released;
+    await route.continue();
+  });
+  const pageLoads: string[] = [];
+  page.on("request", (request) => {
+    if (request.isNavigationRequest()) pageLoads.push(request.url());
+  });
+
+  // The load event waits for the scripts, so only the first bytes are waited for.
+  await page.goto("/login", { waitUntil: "commit" });
+  const email = page.locator('input[type="email"]');
+  const password = page.locator('input[type="password"]');
+  const signIn = page.getByRole("button", { name: /sign in/i });
+  await email.fill("admin@libredb.org");
+  await password.fill("test-admin");
+  await expect(signIn).toBeDisabled();
+  await signIn.click({ force: true });
+  await password.press("Enter");
+
+  release();
+  await expect(signIn).toBeEnabled();
+  await expect(email).toHaveValue("admin@libredb.org");
+  await expect(password).toHaveValue("test-admin");
+  expect(pageLoads).toHaveLength(1);
+
+  await signIn.click();
+  await page.waitForURL("**/admin**");
+});
+
 /**
  * The login hero's showcase blocks (issue #425).
  *

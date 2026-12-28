@@ -102,6 +102,11 @@ describe("the rows of an answer", () => {
     ).toBeTruthy();
   });
 
+  test("a cell its row does not have is empty when its column is called constructor", () => {
+    const { container } = card(held([{ id: 1, constructor: "Lotus" }, { id: 2 }]));
+    expect(cells(container)).toEqual(["1", "Lotus", "2", "NULL"]);
+  });
+
   test("a masked column is masked", () => {
     const { container } = card(held([{ name: "Acme", email: "ada@example.com" }]), { result: { rowCount: 1 } });
     expect(container.textContent).not.toContain("ada@example.com");

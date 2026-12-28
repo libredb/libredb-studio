@@ -1618,6 +1618,21 @@ describe("a provider package's SQL engine on run_read_query", () => {
     expect(answered.content.map((block) => block.text).join("\n")).toContain(`[{"n":"${label}","m":null}]`);
   });
 
+  test("a column whose type nobody stated has none, whatever it is called", async () => {
+    hooksFor(SQL, {
+      execute: () =>
+        Promise.resolve({
+          results: [rowsSource([{ name: "id", type: "int4" }, { name: "constructor" }], [[1, "Lotus"]])],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+    });
+    const answered = await call(SQL, listedOf(SQL), "VALUES (1)", {}, { arm: SQL_ARM() });
+
+    expect(answered.structuredContent?.columns).toEqual([{ name: "id", type: "int4" }, { name: "constructor" }]);
+  });
+
   test("a package SQL engine's cell nested as deep as the host's pump admits reaches an MCP client whole", async () => {
     // The pump measures each row as an array of its cells, so a cell nested inside 255 arrays is inside 256 with its
     // row, the deepest the value codec carries. The answer writes the same row as an object of its cells, the same

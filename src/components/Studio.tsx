@@ -842,8 +842,8 @@ export default function Studio() {
   /*
     A hydrated artifact is a view of what a RUN produced, so the user's own work takes
     the panel back: a new result on this tab, a new plan on it, or a different tab
-    altogether ends the view, and so does another connection or another database, whose first
-    tab can have the id of the tab that was open.
+    altogether ends the view, and so does another connection or another database, which can
+    leave the same tab in front.
 
     Keyed on the identity of what a run PRODUCES rather than on the calls that produce
     it, because the paths that execute a statement — the toolbar, the command palette,
@@ -1934,7 +1934,7 @@ export default function Studio() {
                               <QueryEditor
                                 ref={queryEditorRef}
                                 value={tabMgr.currentTab.query}
-                                documentId={tabMgr.currentDocumentId}
+                                documentId={tabMgr.currentTab.id}
                                 onContentChange={(val) => tabMgr.updateTabById(tabMgr.currentTab.id, { query: val })}
                                 onExecute={queryExec.runEditorStatement}
                                 onAskAgent={agentEntries.askAboutEditor}

@@ -179,4 +179,22 @@ describe("results-grid/ResultCard", () => {
     );
     expect(queryByText("[1,0.5]")).not.toBeNull();
   });
+
+  test.each(["name", "constructor"])(
+    "a field the row lacks is empty when it is called constructor, with %s as the title",
+    (primaryColumn) => {
+      const { container } = render(
+        <ResultCard
+          row={{ id: 2, name: "Elan" }}
+          fields={["id", "name", "constructor"]}
+          primaryColumn={primaryColumn}
+          idColumn="id"
+          index={1}
+          onSelect={mock(() => {})}
+        />,
+      );
+      expect(container.textContent).toContain(primaryColumn === "name" ? "constructorNULL" : "Row 2");
+      expect(container.textContent).not.toContain("native code");
+    },
+  );
 });

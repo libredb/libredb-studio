@@ -450,6 +450,19 @@ describe("OperationsTab", () => {
     expect(within(table).queryByText("12")).not.toBeNull();
   });
 
+  test("a maintenance row without a column called constructor leaves its cell empty", async () => {
+    monitoringOverride = {
+      maintenanceReport: { fields: ["id", "constructor"], rows: [{ id: 1, constructor: "Lotus" }, { id: 2 }] },
+    };
+    let renderResult: ReturnType<typeof render>;
+    await act(async () => {
+      renderResult = render(<OperationsTab />);
+    });
+    const cells = [...renderResult!.getByTestId("maintenance-result").querySelectorAll("td")];
+
+    expect(cells.map((cell) => cell.textContent)).toEqual(["1", "Lotus", "2", ""]);
+  });
+
   test("falls back to the generic wording when the provider ships no labels", async () => {
     mockMetadata = {
       capabilities: { supportsMaintenance: true, maintenanceOperations: ["analyze", "vacuum"] },

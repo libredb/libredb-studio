@@ -118,7 +118,7 @@ When OIDC is active, the right panel shows:
 
 1. **ShieldCheck icon** with "Single Sign-On" label
 2. **"Login with SSO" button** - triggers a full-page redirect to `/api/auth/oidc/login`
-3. **Security badges** - "Encrypted" and "OIDC Protected"
+3. **Security badge** - "OIDC Protected"
 
 The SSO flow uses standard browser redirect (not popup). The OIDC login route handles PKCE, and the callback route creates a local JWT session before redirecting to `/` or `/admin` based on the mapped role.
 
@@ -126,8 +126,10 @@ The SSO flow uses standard browser redirect (not popup). The OIDC login route ha
 
 When local auth is active, the right panel shows:
 
-1. **Email/password form** with icon-prefixed inputs
-2. **"Sign In" button** - calls `POST /api/auth/login` with JSON body
+1. **Email/password form** with icon-prefixed inputs.
+   The fields keep their own text and a submit reads it from them, so what was typed before the page's scripts ran is signed in with.
+2. **"Sign in" button** - calls `POST /api/auth/login` with JSON body.
+   It is disabled in the server's HTML and enabled once the scripts run, because until then the browser would send the form itself and load the page again with empty fields.
 3. **Authentication code field**, rendered only after the server answers `mfaRequired` for those
    credentials, with the button relabelled "Verify code". The form never predicts this: whether an
    account carries a second factor is server-side configuration, and deciding it client-side would
@@ -208,7 +210,7 @@ The login page follows the app's premium dark aesthetic:
 | `src/lib/distribution/channels.generated.ts` | Generated live-channel list (`bun run channels:showcase`) |
 | `src/lib/catalog/served-client-catalog.ts` | The count of engines the agent card may claim execution on (`loginCatalogFacts`, each served record's `grants.agentExecution`) |
 | `tests/components/LoginPage.test.tsx` | Component tests - rendering, form submission, OIDC mode, the TOTP step, and the pinned agent claim |
-| `e2e/login.spec.ts` | Browser assertions that both showcase blocks render every derived entry, desktop and mobile |
+| `e2e/login.spec.ts` | Browser tests of the password sign-in, also before the page's scripts have arrived, and of both showcase blocks, desktop and mobile |
 
 ---
 
