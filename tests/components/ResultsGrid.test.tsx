@@ -2712,6 +2712,19 @@ describe("ResultsGrid", () => {
         expect(nameOrder(utils.container)).toEqual(["Alice", "Bob", "Charlie"]);
       });
 
+      test("keeps a NULL, which shows as NULL under every mask, after the masked texts both ways", () => {
+        setupMasking();
+        mockMaskValueByPattern.mockImplementation((value) => (value === null ? "NULL" : scrambledMask(value)));
+        const rows = mockResult.rows.map((row) => (row.name === "Bob" ? { ...row, email: null } : row));
+        const utils = render(React.createElement(ResultsGrid, { ...maskingProps, result: { ...mockResult, rows } }));
+        fireEvent.click(utils.getByTestId("view-table"));
+
+        sortBy(utils, "email");
+        expect(nameOrder(utils.container)).toEqual(["Charlie", "Alice", "Bob"]);
+        sortBy(utils, "email, sorted ascending");
+        expect(nameOrder(utils.container)).toEqual(["Alice", "Charlie", "Bob"]);
+      });
+
       test("a masked numeric column does not sort by the numbers under the mask", () => {
         setupMasking();
         mockDetectSensitiveColumnsFromConfig.mockReturnValue(
@@ -3005,9 +3018,9 @@ describe("ResultsGrid", () => {
   /**
    * 64-bit integers and decimals reach the grid as digit strings (#1384), and the table's
    * default comparison orders a string lexicographically: 1, 10, 100, 9. The column's declared
-   * type picks a numeric comparison, and a text column keeps the default.
+   * type picks a numeric comparison, and every other column is ordered by the text of its cells.
    */
-  describe("sorting numeric columns (#1384)", () => {
+  describe("sorting numeric columns (#1384) and the others", () => {
     const numericResult: QueryResult = {
       rows: [
         { id: "10", total: "100.00", label: "10", memo: "b" },
@@ -3053,12 +3066,85 @@ describe("ResultsGrid", () => {
       expect(memoOrder(utils.container)).toBe("ebfadc");
     });
 
-    test("a text column of digit strings keeps the text order", () => {
+    test("a text column of digit strings reads each one by its value too", () => {
       const utils = render(React.createElement(ResultsGrid, { result: numericResult }));
       fireEvent.click(utils.getByTestId("view-table"));
       clickHeader(utils, /^label, varchar\(30\)$/);
-      // "-5" < "1" < "10" < "100" < "9" < "9007199254740993" as text
-      expect(memoOrder(utils.container)).toBe("efbcad");
+      // "-5", "1", "9", "10", "100", "9007199254740993"
+      expect(memoOrder(utils.container)).toBe("efabcd");
+    });
+
+    /**
+     * The table library compares two texts by character code unless a sort function is registered with it, and answers
+     * "before" both ways for a NULL beside a text, which left a column with NULLs in no order at all.
+     */
+    const textResult: QueryResult = {
+      rows: [
+        { city: "item10", active: true, memo: "a" },
+        { city: null, active: null, memo: "b" },
+        { city: "Zeynep", active: false, memo: "c" },
+        { city: "ahmet", active: null, memo: "d" },
+        { city: null, active: true, memo: "e" },
+        { city: "item2", active: false, memo: "f" },
+      ],
+      fields: ["city", "active", "memo"],
+      columnTypes: { city: "text", active: "boolean", memo: "text" },
+      rowCount: 6,
+      executionTime: 1,
+    };
+
+    test("a text column sorts without regard to case, a number in it by its value, NULL last both ways", () => {
+      const utils = render(React.createElement(ResultsGrid, { result: textResult }));
+      fireEvent.click(utils.getByTestId("view-table"));
+      clickHeader(utils, /^city, text$/);
+      // ahmet, item2, item10, Zeynep, NULL, NULL
+      expect(memoOrder(utils.container)).toBe("dfacbe");
+      clickHeader(utils, /^city, text, sorted ascending$/);
+      // Zeynep, item10, item2, ahmet, NULL, NULL
+      expect(memoOrder(utils.container)).toBe("cafdbe");
+    });
+
+    test("a row without the field, as in a document, counts as NULL and stays last both ways", () => {
+      const rows = numericResult.rows.map(({ total, ...row }) => (total === null ? row : { ...row, total }));
+      const texts = textResult.rows.map(({ city, ...row }) => (city === null ? row : { ...row, city }));
+      const numbers = render(React.createElement(ResultsGrid, { result: { ...numericResult, rows } }));
+      fireEvent.click(numbers.getByTestId("view-table"));
+      clickHeader(numbers, /^total, numeric\(12,2\)$/);
+      expect(memoOrder(numbers.container)).toBe("dafbec");
+      clickHeader(numbers, /^total, numeric\(12,2\), sorted ascending$/);
+      expect(memoOrder(numbers.container)).toBe("ebfadc");
+      cleanup();
+
+      const utils = render(React.createElement(ResultsGrid, { result: { ...textResult, rows: texts } }));
+      fireEvent.click(utils.getByTestId("view-table"));
+      clickHeader(utils, /^city, text$/);
+      expect(memoOrder(utils.container)).toBe("dfacbe");
+      clickHeader(utils, /^city, text, sorted ascending$/);
+      expect(memoOrder(utils.container)).toBe("cafdbe");
+    });
+
+    test("a vector column sorts by what its cells show: the start of a vector, then its size", () => {
+      const start = Array.from({ length: 8 }, () => 1);
+      const rows = [
+        { embedding: [...start, 0, 0], memo: "a" },
+        { embedding: [...start, 5], memo: "b" },
+      ];
+      const vectorColumns = { embedding: { kind: "dense", dtype: "float32", dimension: 10 } } as const;
+      const result = { rows, fields: ["embedding", "memo"], vectorColumns, rowCount: 2, executionTime: 1 };
+      const utils = render(React.createElement(ResultsGrid, { result }));
+      fireEvent.click(utils.getByTestId("view-table"));
+      clickHeader(utils, /^embedding$/);
+      // "[1.0, ..., …] 9 dims" < "[1.0, ..., …] 10 dims"
+      expect(memoOrder(utils.container)).toBe("ba");
+    });
+
+    test("a boolean column sorts false before true, NULL last both ways", () => {
+      const utils = render(React.createElement(ResultsGrid, { result: textResult }));
+      fireEvent.click(utils.getByTestId("view-table"));
+      clickHeader(utils, /^active, boolean$/);
+      expect(memoOrder(utils.container)).toBe("cfaebd");
+      clickHeader(utils, /^active, boolean, sorted ascending$/);
+      expect(memoOrder(utils.container)).toBe("aecfbd");
     });
   });
 
