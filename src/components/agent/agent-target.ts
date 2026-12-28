@@ -1,6 +1,7 @@
 /** The database the agent is asked about, and why there may be none (#3891). */
 import { type AgentRunConnection, hasSeedOrigin } from "@/hooks/use-connection-payload";
 import { type ClientCatalog, type ClientEngine, engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
+import { namesDatabase } from "@/lib/db/server-level";
 import { ownConnectionsUnavailableSentence } from "@/lib/own-connections/sentences";
 import { ownConnectionId } from "@/lib/own-connections/vocabulary";
 import type { DatabaseConnection } from "@/lib/types";
@@ -67,7 +68,5 @@ export function serverIdOf(connection: DatabaseConnection, resolved: AgentRunCon
  */
 export function namesOwnDatabase(connection: DatabaseConnection, catalog: ClientCatalog): boolean {
   const level = engineOf(catalog, connection.type)?.grants.serverLevelAtCatalogChoice ?? null;
-  if (level === null || connection.connectionString) return true;
-  const fields: Readonly<Record<string, unknown>> = { ...connection };
-  return Boolean(fields[level.field]);
+  return level === null || Boolean(connection.connectionString) || namesDatabase(level, connection);
 }

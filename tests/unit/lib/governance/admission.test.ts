@@ -34,6 +34,7 @@ import { keyringFileOf, removeKeyringFiles, testKey } from "../../../helpers/gov
 import { sealSecret } from "../../../helpers/governance/lsb1-seal";
 import { GOVERNED_ENGINE, governedCatalog } from "../../../helpers/governance/planted-engine";
 import { OUTSIDE_THE_UNION } from "../../../helpers/outside-the-union";
+import { DATABASE_SERVER_LEVEL } from "../../../helpers/server-level-package";
 import {
   craftedCatalog,
   type EditableEngine,
@@ -294,6 +295,7 @@ describe("admitConnectionRows", () => {
         { host: "db.example.internal", port: 5432 },
         { host: "db.example.internal", port: 5432, database: "" },
         { host: "db.example.internal", port: 5432, database: null },
+        { host: "db.example.internal", port: 5432, database: " " },
       ]) {
         const result = admit([connectionRow({ definition })]);
         expect(result.admitted).toEqual([]);
@@ -326,6 +328,39 @@ describe("admitConnectionRows", () => {
         ]);
       }
     }, own);
+    expect(opened).toEqual([]);
+  });
+
+  test("a governed row that names its database in another field its engine's server level lists is admitted, and one that names it in none is SERVER_LEVEL_NOT_ALLOWED at the level's own field", async () => {
+    const place = { host: "db.example.internal", port: 5432 };
+    const statesService = governedCatalog([
+      {
+        id: GOVERNED_ENGINE,
+        edit: (engine) => {
+          withDeclaredFields([
+            { name: "serviceName", class: "identity", cacheKey: false, fingerprint: true, agentIdentity: true },
+          ])(engine);
+          engine.connection.serverLevel = { ...DATABASE_SERVER_LEVEL, alsoNamedBy: ["serviceName"] };
+        },
+        grants: { connectionFieldClasses: [{ field: "serviceName", class: "identity" }] },
+      },
+    ]);
+    await withCatalog(statesService, () => {
+      const named = admit([connectionRow({ definition: { ...place, serviceName: "ORDERS" } })]);
+      expect(itemsOf(named)).toEqual([]);
+      expect(named.admitted[0]?.read).toMatchObject({ serviceName: "ORDERS" });
+      opened.length = 0;
+      for (const definition of [place, { ...place, serviceName: "" }, { ...place, database: "", serviceName: " " }]) {
+        const result = admit([connectionRow({ definition })]);
+        expect([definition, itemsOf(result)]).toEqual([
+          definition,
+          [skipItem(ID, "SERVER_LEVEL_NOT_ALLOWED", { path: "database" })],
+        ]);
+      }
+      // A value that is no text is a fault of its own key, never read as a name left out.
+      const untyped = admit([connectionRow({ definition: { ...place, serviceName: 0 } })]);
+      expect(itemsOf(untyped)).toEqual([skipItem(ID, "DEFINITION_INVALID", { path: "serviceName" })]);
+    });
     expect(opened).toEqual([]);
   });
 

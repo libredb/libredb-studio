@@ -33,7 +33,8 @@ export class DatabaseError extends Error {
 
   /**
    * `not-sent` when the statement this error answers never reached the database. Written in these places: the
-   * constructor of `RefusedBeforeSendError`, so every refusal before send carries it; the constructor of
+   * constructor of `RefusedBeforeSendError`, so every refusal before send carries it; the constructors of
+   * `OffsetUnsupportedError`, which `StudioOffsetRefusal` inherits, and `StudioObjectModelRefusal`; the constructor of
    * `TransactionLostError`, when the provider raising it says it found the held session ended before sending;
    * `connectPhase`, on what a provider's connect raised, the `ConnectionError` of an open a removal or a cache close overtook included (the
    * factory raises it inside the connect it runs there); `buildPhase`, which the factory's `openEngineOnce` runs around the one open function
@@ -307,7 +308,8 @@ export class QueryError extends DatabaseError {
 }
 
 /**
- * What `prepareQuery()` raises for a positive offset on an engine whose SQL cannot page a result. A `QueryError`, so
+ * What `prepareQuery()` raises for a positive offset on an engine whose SQL cannot page a result, and a provider package
+ * for one its prepare did not write, each before the statement is sent, so its outcome is `not-sent`. A `QueryError`, so
  * the query route answers it as before; its own class, so
  * MCP `run_read_query` answers exactly this refusal as `mcp_offset_unsupported`, in the provider's own sentence behind a
  * notice naming the provider, and every other failure of `prepareQuery()` as the engine's. Studio's own refusal of an
@@ -317,6 +319,7 @@ export class OffsetUnsupportedError extends QueryError {
   constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "OffsetUnsupportedError";
+    this.outcome = "not-sent";
     Object.setPrototypeOf(this, OffsetUnsupportedError.prototype);
   }
 }
@@ -336,7 +339,6 @@ export class StudioOffsetRefusal extends OffsetUnsupportedError {
   constructor(message: string, provider?: string) {
     super(message, provider);
     this.name = "OffsetUnsupportedError";
-    this.outcome = "not-sent";
     Object.setPrototypeOf(this, StudioOffsetRefusal.prototype);
   }
 }

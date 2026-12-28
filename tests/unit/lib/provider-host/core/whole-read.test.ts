@@ -31,7 +31,7 @@ function contextOf(controller = new AbortController()): CallContext {
  * A source that answers `answers` in turn, one per pull, and records what each pull asked for and every close: an
  * `Error` among them is thrown by its pull, a function is called with the number of the pull.
  */
-function scripted(answers: readonly unknown[], close: () => Promise<void> = async () => {}) {
+function scripted(answers: readonly unknown[], close: ResultSource["close"] = async () => {}) {
   const seen = { limits: [] as BatchLimit[], closes: 0, pullsAtClose: -1 };
   const source: ResultSource = {
     columns: [{ name: "v" }],
@@ -150,6 +150,23 @@ describe("withWholeRead", () => {
     );
     const page = await pumpPage(withWholeRead(wide, count), LIMITS, contextOf());
     expect([page.rows.length, page.end, read]).toEqual([2, "byte-limit", 5]);
+  });
+
+  test("what the source says as it closes is the wrapped source's answer, after a rest as after none", async () => {
+    const end = { rowCount: 2, warnings: [{ message: randomUUID() }] };
+    for (const answers of [
+      [{ rows: [[1]], done: true }],
+      [
+        { rows: [[1]], done: false },
+        { rows: [[2]], done: true },
+      ],
+    ]) {
+      const { source, seen } = scripted(answers, async () => end);
+      // oxlint-disable-next-line no-await-in-loop -- one source at a time.
+      const page = await pumpPage(withWholeRead(source, uncounted), { ...LIMITS, maxRows: 1 }, contextOf());
+      expect(page.sourceEnd).toEqual(end);
+      expect(seen.pullsAtClose).toBe(answers.length);
+    }
   });
 
   test("a source its page read to the end is closed at once", async () => {
