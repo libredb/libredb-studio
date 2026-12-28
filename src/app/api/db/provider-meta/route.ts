@@ -28,8 +28,8 @@ export const dynamic = "force-dynamic";
  * a `labels` member only where the record's presentation states labels. Where the record's billed compute names
  * the connection (`recordResumesBilledCompute`), the capabilities state `resumesBilledCompute: true`, read from the
  * connection's own fields and host, so the browser sends it no background check. Where the connection serves catalog
- * sessions (`servesCatalogSessions`: its record grants the server level, and it leaves the level's field empty and
- * names no connection string), the capabilities state `catalogSessions: true`, so the browser draws its databases and names one with each
+ * sessions (`servesCatalogSessions`: its record grants the server level, and it names no database and no
+ * connection string), the capabilities state `catalogSessions: true`, so the browser draws its databases and names one with each
  * request. That body is read without opening a session, after
  * core's open check refuses by name, not-sent, a connection it could never open.
  * Where the editor cache already holds the connection's editor session under the caller's own key, the body answers

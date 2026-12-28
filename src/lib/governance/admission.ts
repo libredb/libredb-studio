@@ -15,8 +15,9 @@
  *    served by none, so it is PROVIDER_UNKNOWN. A single-writer engine is refused because its sessions are shared by
  *    every caller (`providerOwner` in src/lib/db/provider-cache-key.ts), so a per-user provider could not keep one
  *    governed user's session from another's.
- * 3. An engine whose provider reaches the whole server when the field that selects its database is empty (its engine
- *    record's `grants.serverLevelAtAdmission`) has that field set, skipped as SERVER_LEVEL_NOT_ALLOWED at the field,
+ * 3. An engine whose provider reaches the whole server when its connection names no database (its engine record's
+ *    `grants.serverLevelAtAdmission`) names one in the field that selects its database or in another that names one too
+ *    (`namesDatabase` in src/lib/db/server-level.ts), skipped as SERVER_LEVEL_NOT_ALLOWED at the selecting field,
  *    because a server-level connection opens a session to every database its credential reaches. Where the record
  *    names no such field, its engine's request stating none while its row or the lack of one grants the level, no
  *    definition can be told scoped to one database, so every row of it is skipped, with no path.
@@ -52,6 +53,7 @@ import { connectionFieldShown, readHostName } from "@/lib/db/connection-field-ru
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { assertHostRule } from "@/lib/db/open-check";
 import { type EngineRecord, serverEngine } from "@/lib/db/server-catalog";
+import { namesDatabase } from "@/lib/db/server-level";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import { literalPackageSeedEntrySchema, type ManagedConnection } from "@/lib/seed/types";
 import { type DefinitionDomain, PLAINTEXT_KEYS, type SkippedItemSchema, type SNAPSHOT_READS } from "./contract";
@@ -415,13 +417,12 @@ function admitRow(row: ConnectionRow, repeated: ReadonlySet<unknown>, options: A
   if (!options.allowedEngines.includes(engine)) return skipOf(id, { code: "ENGINE_NOT_ALLOWED" });
   const definition = row.definition;
   if (!isPlainObject(definition)) return skipOf(id, { path: "definition", code: "DEFINITION_INVALID" });
-  // An empty or absent value of the field the engine's server level names is the whole server.
+  // A definition that names no database at the engine's server level reaches the whole server.
   const serverLevel = grants.serverLevelAtAdmission;
   if (serverLevel !== null) {
-    const { field } = serverLevel;
-    if (field === null) return skipOf(id, { code: "SERVER_LEVEL_NOT_ALLOWED" });
-    if (!(Object.hasOwn(definition, field) && definition[field])) {
-      return skipOf(id, { path: field, code: "SERVER_LEVEL_NOT_ALLOWED" });
+    if (serverLevel.field === null) return skipOf(id, { code: "SERVER_LEVEL_NOT_ALLOWED" });
+    if (!namesDatabase(serverLevel, definition)) {
+      return skipOf(id, { path: serverLevel.field, code: "SERVER_LEVEL_NOT_ALLOWED" });
     }
   }
   const tables = tablesOf(record);

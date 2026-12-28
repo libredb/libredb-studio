@@ -3,38 +3,35 @@ import type { ComposedObjectModel, ServerLevel } from "@libredb/provider-sdk/man
 import { admitted } from "@/lib/db/admitted";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
 import { declaredSessionModel, type EngineConnection, type EngineRecord } from "@/lib/db/server-catalog";
+import { namesDatabase } from "@/lib/db/server-level";
 import { quoteTypeId } from "@/lib/db/type-id-sentences";
 
 /*
  * A SERVER-LEVEL CONNECTION: one whose engine states `connection.serverLevel`, the connection field that selects one
- * database of its server and the words of that level (a connection that leaves the field empty reaches every database
- * of its server), whose grant at the choice of database Studio holds (`grants.serverLevelAtCatalogChoice`), and which
- * leaves that field empty and names no connection string, the claim's own condition (`servesCatalogSessions`). Its
+ * database of its server, the other fields that name one where the engine lists any (`alsoNamedBy`), and the words of
+ * that level (a connection that names a database in none of them reaches every database of its server), whose grant at
+ * the choice of database Studio holds (`grants.serverLevelAtCatalogChoice`), and which names no database
+ * (`namesDatabase` in ./server-level) and no connection string, the claim's own condition (`servesCatalogSessions`). Its
  * object model is the declared one with the engine's level above the declared levels (`connectionObjectModel`), and
  * each request that names a catalog runs on a session opened in that database (`getOrCreateCatalogSession` in
  * src/lib/db/factory.ts), the connection with the engine's field set to that catalog (`catalogSessionConnection`).
  * Read off the engine's record, never off a session, and on no engine id and no field name of Studio's own.
  */
 
-/** The value of the field `field` of `connection`, read as its own property only, or undefined where it has none. */
-function ownField(connection: EngineConnection, field: string): unknown {
-  return Object.hasOwn(connection, field) ? (connection as Readonly<Record<string, unknown>>)[field] : undefined;
-}
-
 /**
  * The server level `connection` of `engine` serves catalog sessions at, or null where it serves none: the level the
- * record grants at the choice of database, where the connection leaves that level's field empty and names no
- * connection string. A caller that opens or names a catalog's session takes the level from here, or from
- * `assertCatalogServed`, and hands it on (`catalogSessionConnection`).
+ * record grants at the choice of database, where the connection names no database in any of that level's fields
+ * (`namesDatabase`) and no connection string. A caller that opens or names a catalog's session takes the level from
+ * here, or from `assertCatalogServed`, and hands it on (`catalogSessionConnection`).
  */
 export function catalogServerLevel(engine: EngineRecord, connection: EngineConnection): ServerLevel | null {
   const level = engine.grants.serverLevelAtCatalogChoice;
-  return level !== null && !ownField(connection, level.field) && !connection.connectionString ? level : null;
+  return level !== null && !namesDatabase(level, connection) && !connection.connectionString ? level : null;
 }
 
 /**
  * Whether `connection` of `engine` serves catalog sessions: the record grants a server level at the choice of
- * database, and the connection leaves its field empty and names no connection string (`catalogServerLevel`).
+ * database, and the connection names no database and no connection string (`catalogServerLevel`).
  */
 export function servesCatalogSessions(engine: EngineRecord, connection: EngineConnection): boolean {
   return catalogServerLevel(engine, connection) !== null;

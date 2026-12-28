@@ -528,7 +528,9 @@ Studio checks each `bridge.connections_v1` row in order and skips a row with a c
 
 1. `connection_id` has the published format, and no id appears twice.
 2. The engine is served by an admitted provider package, opens no file on Studio's host and keeps no single handle per file (its record's `grants.opensLocalFile` and `grants.singleWriterFile`), and is in `GOVERNANCE_ALLOWED_ENGINES`.
-3. A definition of an engine that reaches the whole server when the field that selects its database is empty (its record's `grants.serverLevelAtAdmission`) is skipped without that field, because a server-level connection opens sessions to every database the credential can reach.
+3. A definition of an engine that reaches the whole server when it names no database (its record's `grants.serverLevelAtAdmission`) is skipped unless it names one, because a server-level connection opens sessions to every database the credential can reach.
+   It names one in the field that selects the engine's database, or in another field the engine's package says names one too, such as a service name beside a database name.
+   A value of only white space names nothing.
    Where the record names no such field, every row of the engine is skipped.
    A row of any other engine is not skipped for leaving its database out: the connection opens where the server puts an account that names none and reaches what that account can read, or its open is refused where the engine needs one.
 4. The definition holds only definition keys of its engine's entry in the [engine catalog](#engine-catalog), each with a value in its domain.
@@ -554,7 +556,7 @@ A skip at the write level, one that carries `"level": "write"`, is the only one 
 | `PROVIDER_UNKNOWN` | No admitted provider package serves the engine, such as a misspelt engine, one only a refused package names, or one no installed package serves. |
 | `ENGINE_UNSUPPORTED` | The engine opens a file on Studio's host or keeps a single handle per file, which governance never serves. |
 | `ENGINE_NOT_ALLOWED` | The engine is outside `GOVERNANCE_ALLOWED_ENGINES`. |
-| `SERVER_LEVEL_NOT_ALLOWED` | A definition leaves empty the field that selects its engine's database, or its engine names no such field. |
+| `SERVER_LEVEL_NOT_ALLOWED` | A definition names no database in any field that selects its engine's, or its engine names no such field. |
 | `SETTING_INVALID` | A runtime setting's value is outside its key's domain, so Studio ignores it. |
 
 The definition key allowlist of the first version 1 release, the manifest's `definitionAllowlist`, with each key's value domain:
@@ -587,12 +589,13 @@ An entry has these members:
 | `id`, `displayName` | The engine's id, the value of the `engine` column, and its name. |
 | `governable` | Whether Studio ever admits a row of the engine. |
 | `notGovernable` | Why not, in this order: `opensLocalFile` and `singleWriterFile` (step 2), and `serverLevelUnscoped` for an engine that names no field to scope its server (step 3); empty for a governable engine. |
-| `serverLevelField` | The definition key that must be set and not empty (step 3), or null. |
+| `serverLevelField` | The definition key that names the database and must be set to more than white space (step 3), or null. |
+| `serverLevelAlsoNamedBy` | The other definition keys that name the database, any one of which may be set instead of `serverLevelField`; left out where there is none. |
 | `tlsModes` | The values `ssl.mode` takes; empty where the engine's provider sets up its own TLS, and then the entry offers no `ssl` key and no client certificate. |
 | `definition` | The definition keys, each with its `path`, its value `domain` as JSON Schema, its `control`, and its `rules` where it has any. |
 | `credentials` | The credential keys an envelope of the engine may carry, each with its `key`, its `control`, and its `rules` where it has any. |
 
-An entry that is not governable has empty lists and a null `serverLevelField`.
+An entry that is not governable has empty lists, a null `serverLevelField` and no `serverLevelAlsoNamedBy`.
 
 A `control` says how a connection form draws the key, as Studio's own connection dialog draws it.
 Its `kind` is one of `text`, `integer`, `checkbox`, `select`, `textarea`, `pem` or `secret`, and its `label` is the dialog's label.
@@ -629,7 +632,8 @@ The `form` of a `host` rule is one of these:
 - `reading`: a name of the engine's own, which Studio trims and lower-cases and reads with the first of `forms` whose `pattern` matches it: the host it names is the form's `host` template with the pattern's groups put in, as `String.prototype.replace` writes them, and must be a host name or address as `bare` reads it, except that no `/` is left off its end.
   A text no form reads is skipped.
 
-`serverLevelField`, when set, is a key every row must carry, whether or not its `rules` say `required`.
+`serverLevelField`, when set, is a key every row must carry, whether or not its `rules` say `required`, unless the row sets a key of `serverLevelAlsoNamedBy` instead.
+A form that knows only `serverLevelField` and always asks for it still writes rows Studio admits.
 
 The entry is read from the engine's own provider package.
 A field the engine takes is a credential when it is a plaintext key of [sealed credentials](#sealed-credentials-lsb1) or a field Studio stores as a secret, and a definition key otherwise.

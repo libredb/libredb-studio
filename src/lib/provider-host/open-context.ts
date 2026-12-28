@@ -11,8 +11,9 @@
  *   handed on.
  * - `connection`: for each field the engine's declaration names (`connection.fields`) and each field it declares for
  *   itself with no dialog (`connection.operatorOnlyFields`, set only by the operator's seed file), the connection's own
- *   value where it sets one, and nothing else, so a secret reaches a package only under a field name its declaration
- *   states. No SSH
+ *   value where it sets one, a blank in a field that names the database at the record's server level read as none
+ *   (`leavesBlank` in src/lib/db/server-level.ts), and nothing else, so a secret reaches a package only under a field
+ *   name its declaration states. No SSH
  *   tunnel configuration, no agent credential field (`agentUser`, `agentPassword`), no field the declaration does not
  *   name and no host path field the record's grant names (`grants.hostPathFields`) is handed on: a host path reaches a
  *   package only as core admitted it, below. A read-only session's open is handed a copy whose `user` and `password` the factory set to
@@ -128,6 +129,7 @@ import { openedHostOf } from "@/lib/db/http/endpoint";
 import { admittedFile, admittedHostPaths, type FileRefusalForm, packageStateDirectory } from "@/lib/db/provider-files";
 import { handedReadRoots } from "@/lib/db/read-roots";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
+import { leavesBlank } from "@/lib/db/server-level";
 import { trustMaterial } from "@/lib/db/trust-material";
 import { DEFAULT_POOL_CONFIG, type EgressDecision, type ProviderExecutionContext } from "@/lib/db/types";
 import {
@@ -337,7 +339,9 @@ function isFieldValue(value: unknown): value is ConnectionFieldValue {
  * connection's `host` and `port`, the tunnel's local end (for an engine whose host is an endpoint URL, `host` is that URL
  * at the local end), whatever it declares. A host path field the record's grant
  * names is never one of them, even where the declaration lists it: its file reaches the package only as core admitted
- * it (`packageHostPaths`).
+ * it (`packageHostPaths`). Neither is a field that names the database at the server level the record grants, where the
+ * connection holds a blank in it: Studio reads it as no name (`leavesBlank`), and a package that read it as one would
+ * refuse the server's own session.
  *
  * @throws {DatabaseConfigError} Not-sent, naming the field, for a value outside the contract's value forms.
  */
@@ -349,8 +353,10 @@ function declaredValues(
   const values: Record<string, ConnectionFieldValue> = {};
   const record = connection as unknown as Readonly<Record<string, unknown>>;
   const hostPathFields: readonly string[] = engine.grants.hostPathFields;
+  const level = engine.grants.serverLevelAtCatalogChoice;
   for (const field of [...engine.connection.fields, ...engine.connection.operatorOnlyFields]) {
     if (hostPathFields.includes(field)) continue;
+    if (level !== null && leavesBlank(level, record, field)) continue;
     const value = Object.hasOwn(record, field) ? record[field] : undefined;
     if (value === undefined || value === null) continue;
     if (!isFieldValue(value)) {
