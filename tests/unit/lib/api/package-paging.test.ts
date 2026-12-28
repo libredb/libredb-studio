@@ -349,7 +349,7 @@ describe("the editor's page on a package engine that states no paging", () => {
   test("the last unit of a script answers every row of a session that applied no page", async () => {
     const unpaged = fakeEngine(plantedSqlEngine().record, 1200);
     const form = entryConsoleTarget(unpaged.entry, connection).scriptUnit({
-      unit: { sql: "READ t" } as never,
+      unit: { sql: "READ t", statements: [{ sql: "READ t" }] } as never,
       read: { page: { limit: 500 } },
       scrub,
       route: ROUTE,

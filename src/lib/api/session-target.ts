@@ -568,13 +568,28 @@ function packageReadForm(form: StatementForm): TargetReadForm {
 /** Which statement of a script's last unit the request's page is written into; null for a unit sent as written. */
 type PagedStatement = (unit: ExecutionUnit, grammar: SqlGrammar) => SplitStatement | null;
 
+/** A unit of a script as its execute is sent it, and the page its answer is. */
+interface SentUnit {
+  readonly statement: string;
+  readonly page: PageBound;
+  /**
+   * The page the answer is, by whether the session applied the page the execute asked for and by how many results the
+   * unit answered, which is known once it ended; the widest it may be without that count.
+   */
+  answers(pageApplied: boolean, resultCount?: number): PackagePage;
+}
+
 /**
- * A unit of a script as its execute is sent it, and the page its answer is, by whether the session applied the page the
- * execute asked for. A unit before the last is sent as written, asks for every row and answers its first ones. The last
+ * What a unit of a script is sent as, and the page its answer is. A unit before the last is sent as written, asks for
+ * every row and answers its first ones. The last
  * is sent the request's page as a statement of its own is: on an engine whose record states no paging the session is
  * asked for it, one row past it, and on one whose record does Studio writes it into the statement `pagedStatement` names
  * (`probedHostPage`). Where the session applied no page, and where Studio wrote none, the answer is every row from the
  * first, whatever offset the request named, since the statement runs the same at every one.
+ *
+ * A unit of several statements answers the first result among theirs. The page Studio wrote into the last of them is so
+ * the answer's only where that result is the only one; and since the others run for what they do, the unit is read to
+ * its end, as one before the last is, wherever its answer is every row.
  *
  * @throws {QueryError} A limit or offset that is no row bound, for a statement that is a SELECT.
  */
@@ -582,18 +597,33 @@ function sentUnit(
   { unit, read }: TransactionScriptUnitOpen,
   paging: HostPaging | null,
   pagedStatement: PagedStatement,
-): { readonly statement: string; readonly page: PageBound; readonly answers: (pageApplied: boolean) => PackagePage } {
+): SentUnit {
+  const severalStatements = unit.statements.length > 1;
   const asWritten = { statement: unit.sql, page: { unlimited: true } } as const;
   if ("rows" in read) {
-    const first = { limit: read.rows, offset: 0, holds: read.rows, nextPage: false, ranWhole: true };
+    const first = {
+      limit: read.rows,
+      offset: 0,
+      holds: read.rows,
+      nextPage: false,
+      ranWhole: true,
+      severalStatements,
+    };
     return { ...asWritten, answers: () => first };
   }
-  const every = { limit: requestedRows(read.page), offset: 0, holds: Number.MAX_SAFE_INTEGER, nextPage: false };
+  const every = {
+    limit: requestedRows(read.page),
+    offset: 0,
+    holds: Number.MAX_SAFE_INTEGER,
+    nextPage: false,
+    ranWhole: severalStatements,
+    severalStatements,
+  };
   if (paging === null) {
     const asked = pageBound(read.page);
     if ("unlimited" in asked) return { ...asWritten, answers: () => every };
     const { limit, offset } = asked;
-    const applied = { limit, offset, holds: limit, nextPage: false };
+    const applied = { limit, offset, holds: limit, nextPage: false, severalStatements };
     return {
       statement: unit.sql,
       page: { limit: limit + 1, offset },
@@ -603,11 +633,11 @@ function sentUnit(
   const paged = pagedStatement(unit, paging.grammar);
   if (paged === null) return { ...asWritten, answers: () => every };
   const { query, limit, offset, wasLimited } = probedHostPage(paging, paged.sql, read.page);
-  const written = wasLimited ? { limit, offset, holds: limit, nextPage: false } : every;
+  const written = { limit, offset, holds: limit, nextPage: false, severalStatements };
   return {
     statement: unit.sql.slice(0, paged.start - unit.start) + query + unit.sql.slice(paged.end - unit.start),
     page: { unlimited: true },
-    answers: () => written,
+    answers: (_, resultCount) => (wasLimited && (!severalStatements || resultCount === 1) ? written : every),
   };
 }
 
@@ -643,7 +673,8 @@ function packageScriptUnit(
         wholeRead: ranWhole,
       };
     },
-    answered: (record) => packagePage(record, columns, answers(record.pageApplied), warnings(record)),
+    answered: (record) =>
+      packagePage(record, columns, answers(record.pageApplied, record.resultCount), warnings(record)),
   };
 }
 

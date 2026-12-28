@@ -66,6 +66,7 @@ import { createMockProvider, mockProviderSessions, statementTimeoutOf } from "..
 import { committedPackageGrammar } from "../../../helpers/committed-package-catalog";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { withHostPaging } from "../../../helpers/package-catalog";
+import { batchScriptGrammar, withBatchScript } from "../../../helpers/planted-sql-grammar";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -388,7 +389,7 @@ describe("openEditorScript", () => {
           },
         },
       ]);
-      expect([limit, size]).toEqual([limit, { rowBytes: bytesOf(rows.slice(0, limit + 1)), textBytes: 0 }]);
+      expect([limit, size]).toEqual([limit, { rowBytes: bytesOf(held), textBytes: 0 }]);
       expect([limit, pulled.splice(0).reduce((sum, count) => sum + count, 0)]).toEqual([limit, 1200]);
     }
     expect(new Set(seen.map((call) => call.request.statement))).toEqual(new Set(["SELECT n FROM t"]));
@@ -669,12 +670,15 @@ const sourceAnswer = (source: ResultSource): ExecuteAnswer => ({
   pageApplied: false,
 });
 
-/** `count` rows of one column, a source over them made for each call, and how many rows each pull of any of them took. */
-function countedSource(count: number) {
+/**
+ * `count` rows of one column, a source over them made for each call that states `stated` as their count, or none for
+ * null, and how many rows each pull of any of them took.
+ */
+function countedSource(count: number, stated: number | null = count) {
   const pulled: number[] = [];
   const cells = Array.from({ length: count }, (_, n) => [n]);
   const source = (): ResultSource => {
-    const rows = rowsSource([{ name: "n" }], cells, count);
+    const rows = rowsSource([{ name: "n" }], cells, stated ?? undefined);
     return {
       ...rows,
       next: async (limit) => {
@@ -696,6 +700,123 @@ const NO_PAGING = { grants: { ownWords: "scrubbed" }, paging: null } as unknown 
   EngineRecord,
   "grants" | "paging"
 >;
+
+describe("the count of a unit's rows", () => {
+  /** What each unit of `sql` answered, split into batches, on a package entry that answers `answer`, asked for `options`. */
+  async function batchesOf(
+    sql: string,
+    answer: () => ExecuteAnswer,
+    options: QueryPrepareOptions,
+    engine?: EngineRecord,
+  ): Promise<{ sent: string[]; answers: EditorQueryBody[] }> {
+    const { entry, seen } = packageScriptEntry(async () => answer(), engine);
+    const script = scriptOf(sql, { options, units: splitExecutionUnits(sql, batchScriptGrammar()) });
+    const outcomes = await runOpened(openEditorScript(entryConsoleTarget(entry, PACKAGE_CONNECTION), script), script);
+    return {
+      sent: seen.map((call) => call.request.statement),
+      answers: outcomes.map((outcome) => {
+        if (outcome.kind !== "answered") throw outcome.error;
+        return outcome.value as EditorQueryBody;
+      }),
+    };
+  }
+
+  /** What `answer` says of its rows: how many it holds, how many there are, and its page. */
+  const countsOf = ({ rows, rowCount, pagination }: EditorQueryBody) => ({
+    held: rows.length,
+    rowCount,
+    limit: pagination?.limit,
+    offset: pagination?.offset,
+    wasLimited: pagination?.wasLimited,
+  });
+
+  test("a statement read to its end behind its page counts every row of it where its package counts none", async () => {
+    const { source } = countedSource(1200, null);
+    const { entry } = packageScriptEntry(async () => sourceAnswer(source()));
+    const script = scriptOf("SELECT n FROM t; SELECT n FROM t", { options: { limit: 2 } });
+
+    const outcomes = await runOpened(openEditorScript(entryConsoleTarget(entry, PACKAGE_CONNECTION), script), script);
+
+    expect(
+      outcomes.map((outcome) => outcome.kind === "answered" && countsOf(outcome.value as EditorQueryBody)),
+    ).toEqual([
+      { held: 2, rowCount: 1200, limit: 2, offset: 0, wasLimited: true },
+      { held: 1200, rowCount: 1200, limit: 2, offset: 0, wasLimited: false },
+    ]);
+  });
+
+  test("a unit of several statements counts the rows of the result it shows, since the count its package states may be another statement's", async () => {
+    const unit = "UPDATE t SET n = 1; SELECT n FROM t";
+
+    // The package counts the two rows the UPDATE changed.
+    const { answers } = await batchesOf(`${unit}\nGO\n${unit}`, () => sourceAnswer(countedSource(1200, 2).source()), {
+      limit: 500,
+      offset: 40,
+    });
+
+    expect(answers.map(countsOf)).toEqual([
+      { held: 500, rowCount: 1200, limit: 500, offset: 0, wasLimited: true },
+      { held: 1200, rowCount: 1200, limit: 500, offset: 0, wasLimited: false },
+    ]);
+    // A unit that answers no rows has no other count than the package's.
+    const none = await batchesOf(unit, () => sourceAnswer(rowsSource([], [], 7)), { limit: 500 });
+    expect(none.answers.map(countsOf)).toEqual([{ held: 0, rowCount: 7, limit: 500, offset: 0, wasLimited: false }]);
+  });
+
+  test("the last unit runs to its end too where it holds several statements, and any other last unit ends at its page", async () => {
+    const wide = Array.from({ length: 40 }, () => ["x".repeat(MIB)]);
+    let pulled = 0;
+    const source = (): ResultSource => {
+      const rows = rowsSource([{ name: "n" }], wide);
+      return {
+        ...rows,
+        next: async (limit) => {
+          const batch = await rows.next(limit);
+          pulled += batch.rows.length;
+          return batch;
+        },
+      };
+    };
+
+    const several = await batchesOf("SELECT n FROM t; DELETE FROM t", () => sourceAnswer(source()), {});
+    expect(several.answers.map(countsOf)).toEqual([
+      { held: 31, rowCount: 40, limit: 500, offset: 0, wasLimited: true },
+    ]);
+    expect(pulled).toBe(40);
+
+    pulled = 0;
+    const one = await batchesOf("SELECT n FROM t", () => sourceAnswer(source()), {});
+    expect(one.answers.map(countsOf)).toEqual([{ held: 31, rowCount: 31, limit: 500, offset: 0, wasLimited: true }]);
+    expect(pulled).toBeLessThan(40);
+  });
+
+  test("the page Studio wrote into the last statement of a unit is the answer's only where the rows answered are that statement's", async () => {
+    const engine = plantedSqlEngine({
+      edit: (facts) => {
+        withHostPaging()(facts);
+        withBatchScript(facts.sqlText.grammar as Record<string, unknown>);
+      },
+    }).record;
+    const sql = "SELECT n FROM big; SELECT n FROM t";
+    const options = { limit: 2, offset: 1 };
+    const rows = (count: number) => countedSource(count).source();
+
+    // Two results: the first is the first statement's, which no page was written into.
+    const both = await batchesOf(
+      sql,
+      () => ({ ...sourceAnswer(rows(5)), results: [rows(5), rows(3)] }),
+      options,
+      engine,
+    );
+    expect(both.sent).toEqual(["SELECT n FROM big; SELECT n FROM t LIMIT 3 OFFSET 1"]);
+    expect(both.answers.map(countsOf)).toEqual([{ held: 5, rowCount: 5, limit: 2, offset: 0, wasLimited: false }]);
+
+    // One result: the last statement's, its third row the proof that there is more.
+    const last = await batchesOf("UPDATE t SET n = 1; SELECT n FROM t", () => sourceAnswer(rows(3)), options, engine);
+    expect(last.sent).toEqual(["UPDATE t SET n = 1; SELECT n FROM t LIMIT 3 OFFSET 1"]);
+    expect(last.answers.map(countsOf)).toEqual([{ held: 2, rowCount: 2, limit: 2, offset: 1, wasLimited: true }]);
+  });
+});
 
 describe("a script on a host-paged package engine", () => {
   test("a host-paged package's last unit is sent with its last read bounded by Studio, every other unit as written", async () => {

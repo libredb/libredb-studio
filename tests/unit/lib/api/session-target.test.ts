@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import {
   BATCH_MAX_BYTES,
   type Column,
+  encodedRowBytes,
   envReader,
   type ExecuteAnswer,
   type ExecuteRequest,
@@ -553,7 +554,7 @@ describe("the console target's run forms", () => {
         rowCount: 9,
         pagination: { limit: 2, offset: 0, hasMore: false, totalReturned: 2, wasLimited: true },
       },
-      size: { rowBytes: first.page.bytes, textBytes: 0 },
+      size: { rowBytes: first.page.bytes - encodedRowBytes([BigInt(3), "c"]), textBytes: 0 },
     });
     first.release();
     // One that holds every row is not limited.

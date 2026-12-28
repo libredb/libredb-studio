@@ -300,12 +300,15 @@ describe("the console execute under the page budget", () => {
     const record = pageOf(await run([whole.source], { limits: { ...LIMITS, maxRows: 1, wholeRead: true } }));
 
     expect(record.page).toEqual({ rows: [[1]], bytes: 3, end: "row-limit" });
+    expect(record.rowsRead).toBe(4);
     expect(whole.seen).toEqual({ pulls: 4, closes: 1, heldAtPull: [0, 0, 0, 0] });
     record.release();
 
     const paging = paged(4);
-    pageOf(await run([paging.source], { limits: { ...LIMITS, maxRows: 1 } })).release();
+    const page = pageOf(await run([paging.source], { limits: { ...LIMITS, maxRows: 1 } }));
+    expect(Object.hasOwn(page, "rowsRead")).toBe(false);
     expect(paging.seen).toEqual({ pulls: 1, closes: 1, heldAtPull: [0] });
+    page.release();
   });
 
   test("a statement read whole that fails past its page is the call's failure, and a batch no page reader takes a refused record, called", async () => {

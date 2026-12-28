@@ -14,7 +14,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import { callStudioVersion } from "@/lib/app-version";
 import { notePackageBound, packageWarnings, type RequestPosition } from "@/lib/api/package-errors";
-import { packageRows } from "@/lib/api/package-rows";
+import { packageRowBytes, packageRows } from "@/lib/api/package-rows";
 import { packageColumnChannels } from "@/lib/api/package-result-columns";
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { pageOptionError } from "@/lib/api/page-probe";
@@ -519,15 +519,21 @@ export interface PackagePage {
    */
   readonly nextPage: boolean;
   /**
-   * Whether the statement was read to its end behind the page (`wholeRead` of the host core's `PageLimits`), so the
-   * count the package states is the whole statement's, whatever the page holds of it.
+   * Whether the statement was read to its end behind the page (`wholeRead` of the host core's `PageLimits`), so its
+   * count is the whole statement's, whatever the page holds of it.
    */
   readonly ranWhole?: boolean;
+  /**
+   * Whether the page is of a unit of several statements, sent as one. The count its package states may then be of
+   * another statement than the one whose rows it answers, as of the INSERT of `INSERT INTO t VALUES (1), (2); SELECT *
+   * FROM t`, so rows are counted as they were read; a unit that answers none has no other count than the package's.
+   */
+  readonly severalStatements?: boolean;
 }
 
-/** What a page's rows and its rows' JSON texts take of the bytes one page of a result may hold. */
+/** What the rows a page answers and their JSON texts take of the bytes one page of a result may hold. */
 export interface PageSize {
-  /** The rows, as the pump measured them. */
+  /** The rows, as the pump measures them. */
   readonly rowBytes: number;
   readonly textBytes: number;
 }
@@ -587,6 +593,9 @@ export function packagePage(
   const held = rowsHeldWithTexts(record, asked, PAGE_MAX_BYTES, page.nextPage);
   const cut = probed || record.page.end === "byte-limit" || held.rows < asked;
   const rows = packageRows(fields, pumped.slice(0, held.rows), { sparseRows: record.sparseRows === true });
+  const stated = page.severalStatements === true && fields.length > 0 ? undefined : record.rowCount;
+  /** What the rows read past the ones answered take. */
+  const past = pumped.slice(held.rows).reduce((sum, cells) => sum + packageRowBytes(cells), 0);
   const said = [...warnings, ...held.warnings];
   return {
     body: {
@@ -594,9 +603,9 @@ export function packagePage(
       fields,
       ...packageColumnChannels(columns),
       ...(held.jsonTexts.length > 0 && { jsonTexts: held.jsonTexts }),
-      // The provider's own count where it is the whole statement's; the rows answered otherwise, since a page's bound
-      // is in the statement or in the package's own page, so the count behind a cut page is not the statement's.
-      rowCount: record.rowCount === undefined || (cut && page.ranWhole !== true) ? rows.length : record.rowCount,
+      // The statement's count where all of it was read; the rows answered otherwise, since a page's bound is in the
+      // statement or in the package's own page, so the count behind a cut page is not the statement's.
+      rowCount: cut && page.ranWhole !== true ? rows.length : (stated ?? record.rowsRead ?? rows.length),
       executionTime: record.executionTimeMs,
       ...(said.length > 0 && { warnings: said }),
       pagination: {
@@ -607,7 +616,7 @@ export function packagePage(
         wasLimited: cut || record.boundApplied === true,
       },
     },
-    size: { rowBytes: record.page.bytes, textBytes: held.textBytes },
+    size: { rowBytes: record.page.bytes - past, textBytes: held.textBytes },
   };
 }
 

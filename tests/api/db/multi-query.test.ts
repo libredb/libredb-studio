@@ -1073,6 +1073,23 @@ describe("control 3.43: POST /api/db/multi-query", () => {
       expect(data.statements[0].rowCount).toBe(rowCount);
     });
 
+    test("a batch before the last counts every row of the set it shows, beside the first ones it answers", async () => {
+      const rows = Array.from({ length: 1200 }, (_, a) => ({ a }));
+      mockQuery.mockImplementation(async () => ({ rows, fields: ["a"], rowCount: 2, executionTime: 1 }));
+      const req = createMockRequest("/api/db/multi-query", {
+        method: "POST",
+        body: { connection: batches, sql: "UPDATE t SET a = 1; SELECT * FROM t\nGO\nSELECT 1 AS b" },
+      });
+
+      const data = await parseResponseJSON<{ statements: Record<string, unknown>[] }>(await POST(req as never));
+
+      expect(data.statements[0]).toMatchObject({
+        rows: rows.slice(0, 500),
+        rowCount: 1200,
+        pagination: { limit: 500, offset: 0, hasMore: false, totalReturned: 500, wasLimited: true },
+      });
+    });
+
     test("a single-statement unit keeps the engine's own result even when it carries several sets", async () => {
       mockQuery.mockImplementation(async () => ({
         rows: [{ a: 1 }],

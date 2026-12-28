@@ -50,6 +50,9 @@ function scripted(answers: readonly unknown[], close: () => Promise<void> = asyn
   return { source, seen };
 }
 
+/** The count a case does not read. */
+const uncounted = (): void => {};
+
 /** What `run` threw; a run that answered fails the case. */
 async function thrownBy(run: () => Promise<unknown>): Promise<unknown> {
   try {
@@ -79,7 +82,7 @@ describe("withWholeRead", () => {
       },
     };
 
-    const page = await pumpPage(withWholeRead(source), LIMITS, contextOf());
+    const page = await pumpPage(withWholeRead(source, uncounted), LIMITS, contextOf());
 
     expect(page).toMatchObject({ rows: [[0], [1], [2]], end: "row-limit" });
     expect(pulls).toEqual([
@@ -107,7 +110,7 @@ describe("withWholeRead", () => {
       close: () => inner.close(),
     };
 
-    await pumpPage(withWholeRead(source), { ...LIMITS, maxRows: 1 }, contextOf());
+    await pumpPage(withWholeRead(source, uncounted), { ...LIMITS, maxRows: 1 }, contextOf());
 
     // Ten rows of 100,000 characters are a batch, an eleventh would pass 1 MiB.
     expect(batches).toEqual([1, 10, 10, 10, 10]);
@@ -119,10 +122,10 @@ describe("withWholeRead", () => {
       { rows: [[2]], done: true },
     ];
     const plain = scripted(more);
-    await pumpPage(withWholeRead(plain.source), { ...LIMITS, maxRows: 1 }, contextOf());
+    await pumpPage(withWholeRead(plain.source, uncounted), { ...LIMITS, maxRows: 1 }, contextOf());
     const sparse = scripted(more);
     const source = { ...sparse.source, sparseRows: true as const };
-    await pumpPage(withWholeRead(source), { ...LIMITS, maxRows: 1 }, contextOf());
+    await pumpPage(withWholeRead(source, uncounted), { ...LIMITS, maxRows: 1 }, contextOf());
 
     const [ofPlain, ofSparse] = [plain, sparse].map(({ seen }) => seen.limits[1] as BatchLimit);
     expect([ofPlain.measure([null]), ofSparse.measure([undefined])]).toEqual(["[null]".length, "[null]".length]);
@@ -130,27 +133,49 @@ describe("withWholeRead", () => {
     expect([ofPlain.maxBytes, Object.isFrozen(ofPlain)]).toEqual([BATCH_MAX_BYTES, true]);
   });
 
+  test("every row the source answered is counted, the page's, the rest's and the one a page cut by its bytes went without", async () => {
+    const rows = Array.from({ length: 1_203 }, (_, index) => [index]);
+    let read = 0;
+    const count = (length: number): void => {
+      read += length;
+    };
+
+    await pumpPage(withWholeRead(rowsSource([{ name: "v" }], rows), count), LIMITS, contextOf());
+    expect(read).toBe(1_203);
+
+    read = 0;
+    const wide = rowsSource(
+      [{ name: "v" }],
+      Array.from({ length: 5 }, () => ["x".repeat(400_000)]),
+    );
+    const page = await pumpPage(withWholeRead(wide, count), LIMITS, contextOf());
+    expect([page.rows.length, page.end, read]).toEqual([2, "byte-limit", 5]);
+  });
+
   test("a source its page read to the end is closed at once", async () => {
     const { source, seen } = scripted([{ rows: [[1]], done: true }]);
 
-    expect(await pumpPage(withWholeRead(source), LIMITS, contextOf())).toMatchObject({ rows: [[1]], end: "done" });
+    expect(await pumpPage(withWholeRead(source, uncounted), LIMITS, contextOf())).toMatchObject({
+      rows: [[1]],
+      end: "done",
+    });
     expect(seen).toMatchObject({ closes: 1, pullsAtClose: 1 });
   });
 
   test("a source whose pull failed, or answered no batch, is closed at once, and the page's failure is the one told", async () => {
     const failure = new Error(randomUUID());
     const failed = scripted([failure]);
-    expect(await thrownBy(() => pumpPage(withWholeRead(failed.source), LIMITS, contextOf()))).toBe(failure);
+    expect(await thrownBy(() => pumpPage(withWholeRead(failed.source, uncounted), LIMITS, contextOf()))).toBe(failure);
     expect(failed.seen).toMatchObject({ closes: 1, pullsAtClose: 1 });
 
     const second = scripted([{ rows: [[1]], done: false }, failure]);
-    expect(await thrownBy(() => pumpPage(withWholeRead(second.source), LIMITS, contextOf()))).toBe(failure);
+    expect(await thrownBy(() => pumpPage(withWholeRead(second.source, uncounted), LIMITS, contextOf()))).toBe(failure);
     expect(second.seen).toMatchObject({ closes: 1, pullsAtClose: 2 });
 
     for (const answer of [undefined, null, 1]) {
       const malformed = scripted([answer]);
       // oxlint-disable-next-line no-await-in-loop -- one source at a time.
-      const refused = await thrownBy(() => pumpPage(withWholeRead(malformed.source), LIMITS, contextOf()));
+      const refused = await thrownBy(() => pumpPage(withWholeRead(malformed.source, uncounted), LIMITS, contextOf()));
       expect(refused).toBeInstanceOf(CallRefusalError);
       expect((refused as CallRefusalError).refusals).toEqual([{ rule: "batch-malformed", pointer: "" }]);
       expect(malformed.seen).toMatchObject({ closes: 1, pullsAtClose: 1 });
@@ -161,7 +186,9 @@ describe("withWholeRead", () => {
     const failure = new Error(randomUUID());
     const { source, seen } = scripted([{ rows: [[1]], done: false }, { rows: [[2]], done: false }, failure]);
 
-    expect(await thrownBy(() => pumpPage(withWholeRead(source), { ...LIMITS, maxRows: 1 }, contextOf()))).toBe(failure);
+    expect(
+      await thrownBy(() => pumpPage(withWholeRead(source, uncounted), { ...LIMITS, maxRows: 1 }, contextOf())),
+    ).toBe(failure);
     expect(seen).toMatchObject({ closes: 1, pullsAtClose: 3 });
   });
 
@@ -170,7 +197,9 @@ describe("withWholeRead", () => {
     const closeFailure = new Error(randomUUID());
     const { source } = scripted([{ rows: [[1]], done: false }, failure], () => Promise.reject(closeFailure));
 
-    const thrown = await thrownBy(() => pumpPage(withWholeRead(source), { ...LIMITS, maxRows: 1 }, contextOf()));
+    const thrown = await thrownBy(() =>
+      pumpPage(withWholeRead(source, uncounted), { ...LIMITS, maxRows: 1 }, contextOf()),
+    );
     expect(thrown).toBeInstanceOf(AggregateError);
     expect((thrown as AggregateError).errors).toEqual([failure, closeFailure]);
     expect((thrown as AggregateError).cause).toBe(closeFailure);
@@ -183,9 +212,9 @@ describe("withWholeRead", () => {
       ],
       () => Promise.reject(closeFailure),
     );
-    expect(await thrownBy(() => pumpPage(withWholeRead(readWell.source), { ...LIMITS, maxRows: 1 }, contextOf()))).toBe(
-      closeFailure,
-    );
+    expect(
+      await thrownBy(() => pumpPage(withWholeRead(readWell.source, uncounted), { ...LIMITS, maxRows: 1 }, contextOf())),
+    ).toBe(closeFailure);
   });
 
   test("a batch of the rest that is none, or that is empty and not the last, is refused by name and ends the read", async () => {
@@ -194,6 +223,7 @@ describe("withWholeRead", () => {
       [undefined, malformed],
       [{ rows: [[2]] }, malformed],
       [{ rows: 1, done: false }, malformed],
+      [{ done: true }, malformed],
       [
         { rows: [], done: false },
         { rule: "batch-empty-not-done", pointer: "" },
@@ -201,7 +231,9 @@ describe("withWholeRead", () => {
     ] as const) {
       const { source, seen } = scripted([{ rows: [[1]], done: false }, answer]);
       // oxlint-disable-next-line no-await-in-loop -- one source at a time.
-      const refused = await thrownBy(() => pumpPage(withWholeRead(source), { ...LIMITS, maxRows: 1 }, contextOf()));
+      const refused = await thrownBy(() =>
+        pumpPage(withWholeRead(source, uncounted), { ...LIMITS, maxRows: 1 }, contextOf()),
+      );
       expect(refused).toBeInstanceOf(CallRefusalError);
       expect((refused as CallRefusalError).refusals).toEqual([refusal]);
       expect(seen).toMatchObject({ closes: 1, pullsAtClose: 2 });
@@ -224,7 +256,7 @@ describe("withWholeRead", () => {
     const ctx = contextOf(controller);
 
     const refused = await thrownBy(() =>
-      pumpPage(withWholeRead(withTurns(source, ctx)), { ...LIMITS, maxRows: 1 }, ctx),
+      pumpPage(withWholeRead(withTurns(source, ctx), uncounted), { ...LIMITS, maxRows: 1 }, ctx),
     );
     expect(refused).toBeInstanceOf(CallRefusalError);
     expect((refused as CallRefusalError).refusals).toEqual([{ rule: "call-signal-aborted", pointer: "/signal" }]);
@@ -236,10 +268,10 @@ describe("withWholeRead", () => {
     const counted = rowsSource([{ name: "v" }], [[1]], 1);
     const sparse = sparseRowsSource([{ name: "v" }], [[undefined]]);
 
-    expect(withWholeRead(counted)).toMatchObject({ columns: counted.columns, rowCount: 1 });
-    expect(Object.hasOwn(withWholeRead(counted), "sparseRows")).toBe(false);
-    expect(Object.getOwnPropertyDescriptor(withWholeRead(sparse), "sparseRows")?.value).toBe(true);
-    expect(Object.hasOwn(withWholeRead(sparse), "rowCount")).toBe(false);
-    expect(Object.isFrozen(withWholeRead(counted))).toBe(true);
+    expect(withWholeRead(counted, uncounted)).toMatchObject({ columns: counted.columns, rowCount: 1 });
+    expect(Object.hasOwn(withWholeRead(counted, uncounted), "sparseRows")).toBe(false);
+    expect(Object.getOwnPropertyDescriptor(withWholeRead(sparse, uncounted), "sparseRows")?.value).toBe(true);
+    expect(Object.hasOwn(withWholeRead(sparse, uncounted), "rowCount")).toBe(false);
+    expect(Object.isFrozen(withWholeRead(counted, uncounted))).toBe(true);
   });
 });

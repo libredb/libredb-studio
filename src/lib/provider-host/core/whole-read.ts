@@ -10,9 +10,9 @@
  * The rest is pulled through the source it wraps, so what `withTurns` holds for the page holds for it: a turn of the
  * event loop before each pull, and no pull once the call ended. A pull of it asks for at most `REST_ROWS` rows and a
  * batch's bytes, and sizes a row as the pump does, so a source that reads its rows as it is asked for them holds no
- * more of the rest than of a page. Its batches are read for their end alone, and one that is none, or that is empty and
- * not the last, is refused as the SDK's `pumpPage` refuses it. A rest that fails is the statement's failure. After a
- * pull of the page that failed or answered no batch nothing is read.
+ * more of the rest than of a page. Its batches are read for their end and for how many rows they hold, and one that is
+ * none, or that is empty and not the last, is refused as the SDK's `pumpPage` refuses it. A rest that fails is the
+ * statement's failure. After a pull of the page that failed or answered no batch nothing is read.
  *
  * Core imports only the SDK's public subpaths other than `testing`, Node built-ins and its own files, and keeps no
  * module state (tests/unit/lib/provider-host/core-boundary.test.ts).
@@ -43,26 +43,26 @@ function restOf({ sparseRows }: ResultSource): BatchLimit {
 const refusal = (rule: CallRefusal["rule"]) => new CallRefusalError([{ rule, pointer: "" }]);
 
 /**
- * Whether rows follow `batch`, the answer of a pull of the rest.
+ * The batch `answer` is, of a pull of the rest.
  *
  * @throws {CallRefusalError} For an answer that is no batch, and for an empty batch that is not the last.
  */
-function goesOn(batch: Partial<RowBatch> | null | undefined): boolean {
-  if (batch?.done === true) return false;
-  if (batch?.done !== false || !Array.isArray(batch.rows)) throw refusal("batch-malformed");
-  if (batch.rows.length === 0) throw refusal("batch-empty-not-done");
-  return true;
+function batchOf(answer: Partial<RowBatch> | null | undefined): RowBatch {
+  if (typeof answer?.done !== "boolean" || !Array.isArray(answer.rows)) throw refusal("batch-malformed");
+  if (answer.rows.length === 0 && !answer.done) throw refusal("batch-empty-not-done");
+  return answer as RowBatch;
 }
 
 /**
  * `source`, read to its end before it is closed: `close` pulls the rows the pulls before it left and drops them.
- * `columns`, `rowCount` and `sparseRows` are the source's own.
+ * `read` is handed how many rows each pull brought, the page's too, so their sum is what the result holds: a page cut by
+ * its bytes was handed a row it does not hold. `columns`, `rowCount` and `sparseRows` are the source's own.
  *
  * Its `close` throws what a pull of the rest threw, by reference, after the source was closed; when that close fails
  * too, an `AggregateError` holds both, the rest's first, with the close's as its cause, as the SDK's `pumpPage` tells a
  * page's failure and its close's.
  */
-export function withWholeRead(source: ResultSource): ResultSource {
+export function withWholeRead(source: ResultSource, read: (rows: number) => void): ResultSource {
   const rest = restOf(source);
   let left = false;
   return Object.freeze({
@@ -71,15 +71,20 @@ export function withWholeRead(source: ResultSource): ResultSource {
     ...(source.sparseRows === true ? { sparseRows: true as const } : {}),
     async next(limit: BatchLimit): Promise<RowBatch> {
       left = false;
-      const batch = (await source.next(limit)) as RowBatch | null | undefined;
+      const batch = (await source.next(limit)) as Partial<RowBatch> | null | undefined;
       left = batch?.done === false;
+      if (Array.isArray(batch?.rows)) read(batch.rows.length);
       return batch as RowBatch;
     },
     async close(): Promise<void> {
       let failure: { readonly error: unknown } | undefined;
       try {
-        // oxlint-disable-next-line no-await-in-loop -- one batch at a time, so the rest holds one batch in memory.
-        while (left) left = goesOn(await source.next(rest));
+        while (left) {
+          // oxlint-disable-next-line no-await-in-loop -- one batch at a time, so the rest holds one batch in memory.
+          const { rows, done } = batchOf(await source.next(rest));
+          read(rows.length);
+          left = !done;
+        }
       } catch (error) {
         failure = { error };
       }

@@ -169,6 +169,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 The last statement is read as `/api/db/query` reads one, so its bound can be written into its text.
 Every statement before it is sent as it was written and runs to its end, however few of its rows the answer holds.
 `rowCount` is then the statement's own count, and `pagination.wasLimited` says that it has more rows than the answer.
+Where an engine runs a script in batches, a batch counts as one statement: it answers the first result among its statements, and `rowCount` counts that result's rows.
 The last statement that succeeded is also the script's result: its `rows`, `fields`, `rowCount` and `pagination` stand beside `statements`.
 The rows of all statements together take at most 32 MiB.
 Where a later statement needs that room, the earliest ones keep their `rowCount` and answer no `rows`, with a warning that says so.

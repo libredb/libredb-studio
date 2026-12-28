@@ -220,6 +220,8 @@ export interface PageRecord {
   readonly resultCount: number;
   /** The first result's own row count, where the provider gave one. */
   readonly rowCount?: number;
+  /** How many rows the first result holds as the host read them, where it read them all (`PageLimits.wholeRead`). */
+  readonly rowsRead?: number;
   /**
    * Set when the first result stated sparse rows, as `checkExecuteAnswer` read it and the pump measured the page under
    * it: a row's own cell of the page whose value is `undefined` is then a member the row lacks.
@@ -537,6 +539,7 @@ async function runExecute(
   // The check read the first result as an own data object; the others are closed by `closeResults` from index 1.
   const first = sources.length === 0 ? undefined : (sources[0] as ResultSource);
   let page: Page;
+  let rowsRead = 0;
   // The wrapped source is frozen, so the statement the record carries is the one the pump read.
   let sparseRows = false;
   let jsonTexts: Iterable<JsonCellText> | undefined;
@@ -545,8 +548,9 @@ async function runExecute(
     if (first === undefined) page = EMPTY_PAGE;
     else {
       const turned = withTurns(first, ctx);
+      const read = limits.wholeRead ? withWholeRead(turned, (rows) => (rowsRead += rows)) : turned;
       // The rest is pulled inside the wrap that takes the slot: rows nobody keeps never wait for one.
-      const pumped = withLargePageSlot(limits.wholeRead ? withWholeRead(turned) : turned, budget, ctx, hold);
+      const pumped = withLargePageSlot(read, budget, ctx, hold);
       sparseRows = pumped.sparseRows === true;
       page = await pumpPage(pumped, limits, ctx);
       if (operation === undefined && first.jsonTexts !== undefined) jsonTexts = cellTexts(first.jsonTexts);
@@ -585,6 +589,7 @@ async function runExecute(
     page,
     resultCount: sources.length,
     ...(first?.rowCount === undefined ? {} : { rowCount: first.rowCount }),
+    ...(limits.wholeRead ? { rowsRead } : {}),
     ...(sparseRows ? { sparseRows: true as const } : {}),
     ...(jsonTexts === undefined ? {} : { jsonTexts }),
     pageApplied: answer.pageApplied,

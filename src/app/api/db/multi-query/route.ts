@@ -60,21 +60,6 @@ function carriedChannels(
 }
 
 /**
- * What a unit's result shows: the one set its execute answered, since a provider package's session answers a unit one
- * result (`QueryResult.resultSets` has no writer since the legacy providers left).
- *
- * The count is the shown set's own rows in a batch of several statements: the engine's
- * `rowCount` there may be the FIRST statement's (a driver's `rowsAffected[0]`), so
- * `INSERT INTO t VALUES (1),(2); SELECT * FROM t` would report 2 beside five rows. A batch
- * that returned no set at all keeps the engine's count, the only one it has.
- */
-function shownSet(result: EditorQueryBody, unit: ExecutionUnit) {
-  const batch = unit.statements.length > 1;
-  const rowCount = batch && result.fields.length > 0 ? result.rows.length : result.rowCount;
-  return { rows: result.rows, fields: result.fields, rowCount, columnTypes: result.columnTypes };
-}
-
-/**
  * Where a script's units record their query events (docs/GOVERNANCE.md#query-events): one `multi-query` event per unit
  * that ran, with its index and the correlation id every unit of the request shares.
  */
@@ -128,22 +113,23 @@ async function runStatement(
   const identity = { index, sql: stmt.sql, startLine: stmt.startLine };
 
   const outcome = await script.runUnit(index, (result, size): UnitAnswer => {
-    const { columnTypes, ...shown } = shownSet(result, stmt);
-    recordExecutedUnit(events.request, { ...unit, ended: { rowCount: shown.rowCount } });
+    const { rows, fields, rowCount, columnTypes, pagination, jsonTexts } = result;
+    recordExecutedUnit(events.request, { ...unit, ended: { rowCount } });
     const statement = {
       ...identity,
       status: "success" as const,
-      ...shown,
-      pagination: result.pagination,
       // NaN and the infinities as words, which `JSON.stringify` would write as null
       // (`src/lib/non-finite.ts`). The main result reuses this array, so it carries them too.
-      rows: rowsWithNonFiniteWords(shown.rows),
+      rows: rowsWithNonFiniteWords(rows),
+      fields,
+      rowCount,
+      pagination,
       executionTime: Math.round(performance.now() - startTime),
       // A warning field that holds a credential of the connection is withheld; the main result reuses these.
       ...carriedChannels({
         warnings: withScrubbedWarnings(scrub, result).warnings,
         columnTypes,
-        jsonTexts: result.jsonTexts,
+        jsonTexts,
       }),
     };
     return { statement, size };
