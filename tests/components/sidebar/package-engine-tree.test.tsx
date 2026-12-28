@@ -292,8 +292,285 @@ describe("a provider package's engine in the sidebar", () => {
     const walk = requests.find(({ route }) => route === "/api/db/keys/scan");
     expect(walk?.body.pattern).toBe(`${name}${ROOTED_MODEL.keyScan!.separator}`);
     expect(walk?.body.level).toBe(true);
-    // The tree that held the focus is gone, so the focus goes to the view that took its place, never to the page.
+    // The tree that held the focus is hidden, so the focus goes to the view that took its place, never to the page.
     expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Keys" }));
+  });
+
+  test("preserves expanded folders, filter, loaded rows, active row and avoids re-listing across Objects -> Keys -> Objects", async () => {
+    installFetch([
+      { path: ["sales"], name: "sales", kind: "shelf" },
+      { path: ["archive"], name: "archive", kind: "shelf" },
+    ]);
+    const connection = connectionOf(PLAIN);
+    renderSidebar(connection, rootedCapabilities());
+
+    const folder = await screen.findByRole("treeitem", { name: /Acme shelves/ });
+    await userEvent.click(folder);
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: /sales/ })).toBeTruthy());
+    expect(screen.getByRole("treeitem", { name: /archive/ })).toBeTruthy();
+
+    const filter = screen.getByTestId("tree-filter-input") as HTMLInputElement;
+    await userEvent.type(filter, "sal");
+    await waitFor(() => expect(screen.queryByRole("treeitem", { name: /archive/ })).toBeNull());
+    const salesRow = () => screen.getByRole("treeitem", { name: /sal\s*es/ });
+    expect(salesRow()).toBeTruthy();
+
+    const treeEl = screen.getByRole("tree", { name: "Database objects" });
+    const listCountBefore = requests.filter(({ route }) => route === "/api/db/objects/list").length;
+    expect(listCountBefore).toBe(1);
+
+    // Clicking the root kind opens Keys and keeps focus on the Keys tab.
+    await userEvent.click(salesRow());
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Keys" }).getAttribute("aria-selected")).toBe("true"));
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Keys" }));
+    // Hidden tree is excluded from the accessible tree.
+    expect(screen.queryByRole("tree", { name: "Database objects" })).toBeNull();
+    expect(screen.getByTestId("object-tree-panel").hidden).toBe(true);
+
+    // Returning to Objects keeps the tree state without issuing another listing request or stealing tab focus.
+    const objectsTab = screen.getByRole("tab", { name: "Objects" });
+    await userEvent.click(objectsTab);
+    expect(screen.getByTestId("object-tree-panel").hidden).toBe(false);
+    expect(screen.getByRole("tree", { name: "Database objects" })).toBe(treeEl);
+    expect((screen.getByTestId("tree-filter-input") as HTMLInputElement).value).toBe("sal");
+    expect(screen.getByRole("treeitem", { name: /Acme shelves/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(salesRow()).toBeTruthy();
+    expect(screen.queryByRole("treeitem", { name: /archive/ })).toBeNull();
+    expect(salesRow().getAttribute("aria-selected")).toBe("true");
+    expect(salesRow().tabIndex).toBe(0);
+    expect(document.activeElement).toBe(objectsTab);
+    expect(requests.filter(({ route }) => route === "/api/db/objects/list")).toHaveLength(1);
+    expect(requests.filter(({ route }) => route === "/api/db/objects/counts")).toHaveLength(1);
+  });
+
+  test("preserves tree state and keeps focus on the Keys tab when switching via Browse Keys in the row menu", async () => {
+    installFetch([
+      { path: ["sales"], name: "sales", kind: "shelf" },
+      { path: ["archive"], name: "archive", kind: "shelf" },
+    ]);
+    renderSidebar(connectionOf(PLAIN), rootedCapabilities());
+
+    await userEvent.click(await screen.findByRole("treeitem", { name: /Acme shelves/ }));
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: /sales/ })).toBeTruthy());
+    await userEvent.type(screen.getByTestId("tree-filter-input"), "sal");
+    await waitFor(() => expect(screen.queryByRole("treeitem", { name: /archive/ })).toBeNull());
+
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for sales" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Browse Keys" }));
+
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Keys" }).getAttribute("aria-selected")).toBe("true"));
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Keys" }));
+    expect(screen.queryByTestId("tree-row-menu")).toBeNull();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Objects" }));
+    expect(screen.queryByTestId("tree-row-menu")).toBeNull();
+    expect((screen.getByTestId("tree-filter-input") as HTMLInputElement).value).toBe("sal");
+    expect(screen.getByRole("treeitem", { name: /sal\s*es/ })).toBeTruthy();
+    expect(requests.filter(({ route }) => route === "/api/db/objects/list")).toHaveLength(1);
+  });
+
+  test("isolates connection state when switching connections from a hidden tree, and resets on return", async () => {
+    const connA = connectionOf(PLAIN);
+    const connB = connectionOf(PLAIN);
+    const caps = rootedCapabilities();
+    const byConn: Record<string, DatabaseObject[]> = {
+      [connA.id]: [{ path: ["alpha"], name: "alpha", kind: "shelf" }],
+      [connB.id]: [{ path: ["beta"], name: "beta", kind: "shelf" }],
+    };
+    requests = [];
+    globalThis.fetch = mock(async (url: string | URL, init?: RequestInit) => {
+      const route = new URL(String(url), "http://localhost:3000").pathname;
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      requests.push({ route, body });
+      const id = (body.connection as DatabaseConnection | undefined)?.id ?? "";
+      if (route === "/api/db/objects/counts") return Response.json({ shelf: { count: (byConn[id] ?? []).length } });
+      if (route === "/api/db/objects/list") return Response.json(byConn[id] ?? []);
+      if (route === "/api/db/keys/scan") return Response.json({ keys: [], cursor: "0", types: {}, total: 0 });
+      return Response.json({ error: `no answer for ${route}` }, { status: 500 });
+    }) as never;
+
+    const renderFor = (active: DatabaseConnection) => (
+      <Sidebar
+        connections={[connA, connB]}
+        activeConnection={active}
+        metadata={{ capabilities: caps }}
+        onSelectConnection={() => undefined}
+        onDeleteConnection={() => undefined}
+        onEditConnection={() => undefined}
+        onShowDiagram={() => undefined}
+      />
+    );
+
+    const { rerender } = render(renderFor(connA), { catalog: CATALOG });
+    await userEvent.click(await screen.findByRole("treeitem", { name: /Acme shelves/ }));
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: /alpha/ })).toBeTruthy());
+    await userEvent.type(screen.getByTestId("tree-filter-input"), "alp");
+    await waitFor(() => expect((screen.getByTestId("tree-filter-input") as HTMLInputElement).value).toBe("alp"));
+
+    // Switch to Keys on A, then switch to B (Keys remains chosen on B).
+    await userEvent.click(screen.getByRole("tab", { name: "Keys" }));
+    requests = [];
+    rerender(renderFor(connB));
+
+    // No object reads for B while staying on Keys, and A's hidden tree is gone.
+    await waitFor(() => expect(requests.some(({ route }) => route === "/api/db/keys/scan")).toBe(true));
+    expect(requests.filter(({ route }) => route.startsWith("/api/db/objects/"))).toEqual([]);
+    expect(screen.queryByTestId("object-tree-panel")).toBeNull();
+
+    // Open Objects on B: fresh unfiltered, collapsed tree with B's own data.
+    await userEvent.click(screen.getByRole("tab", { name: "Objects" }));
+    const folderB = await screen.findByRole("treeitem", { name: /Acme shelves/ });
+    expect((screen.getByTestId("tree-filter-input") as HTMLInputElement).value).toBe("");
+    expect(folderB.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("treeitem", { name: /alpha/ })).toBeNull();
+    await userEvent.click(folderB);
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: /beta/ })).toBeTruthy());
+
+    // Return to A: fresh state (unfiltered, collapsed).
+    rerender(renderFor(connA));
+    const folderA = await screen.findByRole("treeitem", { name: /Acme shelves/ });
+    expect((screen.getByTestId("tree-filter-input") as HTMLInputElement).value).toBe("");
+    expect(folderA.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("treeitem", { name: /beta/ })).toBeNull();
+  });
+
+  test("keeps an in-flight folder listing across Objects -> Keys -> Objects and avoids duplicate reads on rapid switching", async () => {
+    const conn = connectionOf(PLAIN);
+    const { promise: releaseList, resolve: resolveList } = Promise.withResolvers<Response>();
+    requests = [];
+    globalThis.fetch = mock(async (url: string | URL, init?: RequestInit) => {
+      const route = new URL(String(url), "http://localhost:3000").pathname;
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      requests.push({ route, body });
+      if (route === "/api/db/objects/counts") return Response.json({ shelf: { count: 1 } });
+      if (route === "/api/db/objects/list") return releaseList;
+      if (route === "/api/db/keys/scan") return Response.json({ keys: [], cursor: "0", types: {}, total: 0 });
+      return Response.json({ error: `no answer for ${route}` }, { status: 500 });
+    }) as never;
+
+    renderSidebar(conn, rootedCapabilities());
+    await userEvent.click(await screen.findByRole("treeitem", { name: /Acme shelves/ }));
+    await waitFor(() => expect(requests.filter(({ route }) => route === "/api/db/objects/list")).toHaveLength(1));
+
+    // Switch rapidly while the listing is still in flight.
+    await userEvent.click(screen.getByRole("tab", { name: "Keys" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Objects" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Keys" }));
+
+    // Resolve while hidden, then return to Objects.
+    resolveList(Response.json([{ path: ["late"], name: "late", kind: "shelf" }]));
+    await userEvent.click(screen.getByRole("tab", { name: "Objects" }));
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: /late/ })).toBeTruthy());
+    expect(requests.filter(({ route }) => route === "/api/db/objects/list")).toHaveLength(1);
+  });
+
+  test("drops an in-flight hidden listing when the connection changes so it cannot populate the next connection", async () => {
+    const connA = connectionOf(PLAIN);
+    const connB = connectionOf(PLAIN);
+    const caps = rootedCapabilities();
+    const { promise: releaseA, resolve: resolveA } = Promise.withResolvers<Response>();
+    requests = [];
+    globalThis.fetch = mock(async (url: string | URL, init?: RequestInit) => {
+      const route = new URL(String(url), "http://localhost:3000").pathname;
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      requests.push({ route, body });
+      const id = (body.connection as DatabaseConnection | undefined)?.id ?? "";
+      if (route === "/api/db/objects/counts") return Response.json({ shelf: { count: 1 } });
+      if (route === "/api/db/objects/list") {
+        if (id === connA.id) return releaseA;
+        return Response.json([{ path: ["from-b"], name: "from-b", kind: "shelf" }]);
+      }
+      if (route === "/api/db/keys/scan") return Response.json({ keys: [], cursor: "0", types: {}, total: 0 });
+      return Response.json({ error: `no answer for ${route}` }, { status: 500 });
+    }) as never;
+
+    const renderFor = (active: DatabaseConnection) => (
+      <Sidebar
+        connections={[connA, connB]}
+        activeConnection={active}
+        metadata={{ capabilities: caps }}
+        onSelectConnection={() => undefined}
+        onDeleteConnection={() => undefined}
+        onEditConnection={() => undefined}
+        onShowDiagram={() => undefined}
+      />
+    );
+
+    const { rerender } = render(renderFor(connA), { catalog: CATALOG });
+    await userEvent.click(await screen.findByRole("treeitem", { name: /Acme shelves/ }));
+    await waitFor(() => expect(requests.filter(({ route }) => route === "/api/db/objects/list")).toHaveLength(1));
+
+    await userEvent.click(screen.getByRole("tab", { name: "Keys" }));
+    rerender(renderFor(connB));
+    resolveA(Response.json([{ path: ["from-a"], name: "from-a", kind: "shelf" }]));
+
+    await userEvent.click(screen.getByRole("tab", { name: "Objects" }));
+    const folderB = await screen.findByRole("treeitem", { name: /Acme shelves/ });
+    expect(folderB.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("treeitem", { name: /from-a/ })).toBeNull();
+    await userEvent.click(folderB);
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: /from-b/ })).toBeTruthy());
+    expect(screen.queryByRole("treeitem", { name: /from-a/ })).toBeNull();
+  });
+
+  test("honours an explicit objectRefreshToken bump while hidden without issuing another read on return", async () => {
+    const conn = connectionOf(PLAIN);
+    const caps = rootedCapabilities();
+    let listRound = 0;
+    requests = [];
+    globalThis.fetch = mock(async (url: string | URL, init?: RequestInit) => {
+      const route = new URL(String(url), "http://localhost:3000").pathname;
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      requests.push({ route, body });
+      if (route === "/api/db/objects/counts") return Response.json({ shelf: { count: 1 } });
+      if (route === "/api/db/objects/list") {
+        listRound += 1;
+        return Response.json(
+          listRound === 1
+            ? [{ path: ["before"], name: "before", kind: "shelf" }]
+            : [{ path: ["after"], name: "after", kind: "shelf" }],
+        );
+      }
+      if (route === "/api/db/keys/scan") return Response.json({ keys: [], cursor: "0", types: {}, total: 0 });
+      return Response.json({ error: `no answer for ${route}` }, { status: 500 });
+    }) as never;
+
+    const renderWithToken = (token: number) => (
+      <Sidebar
+        connections={[conn]}
+        activeConnection={conn}
+        metadata={{ capabilities: caps }}
+        objectRefreshToken={token}
+        onSelectConnection={() => undefined}
+        onDeleteConnection={() => undefined}
+        onEditConnection={() => undefined}
+        onShowDiagram={() => undefined}
+      />
+    );
+
+    const { rerender } = render(renderWithToken(0), { catalog: CATALOG });
+    await userEvent.click(await screen.findByRole("treeitem", { name: /Acme shelves/ }));
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: /before/ })).toBeTruthy());
+
+    await userEvent.click(screen.getByRole("tab", { name: "Keys" }));
+    rerender(renderWithToken(1));
+    await waitFor(() => expect(listRound).toBe(2));
+
+    await userEvent.click(screen.getByRole("tab", { name: "Objects" }));
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: /after/ })).toBeTruthy());
+    expect(screen.queryByRole("treeitem", { name: /before/ })).toBeNull();
+    expect(listRound).toBe(2);
+  });
+
+  test("does not mount or fetch the object tree when a package engine offers both views and opens on Keys", async () => {
+    installFetch();
+    const connection = connectionOf(PLAIN);
+    renderSidebar(connection, keyScanCapabilities(true));
+
+    expect(await screen.findByTestId("key-browser")).toBeTruthy();
+    await waitFor(() => expect(requests.some(({ route }) => route === "/api/db/keys/scan")).toBe(true));
+    expect(screen.queryByTestId("object-tree-panel")).toBeNull();
+    expect(requests.filter(({ route }) => route.startsWith("/api/db/objects/"))).toEqual([]);
   });
 
   test("a package engine that offers the key scan and no tree has the Keys panel as its sidebar", async () => {
