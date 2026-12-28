@@ -139,7 +139,8 @@ export function composeConnection(connection: ConnectionSource): ComposedConnect
  * dialog's labels, hints, placeholders and choices, none where the dialog keeps its own word or the engine
  * takes no field that needs one; the dialog's field conditions (`shownWhen`) and absent values, none where the dialog
  * draws every field; the dialog's order, none where it keeps the engine's own; the field the dialog offers to fill from
- * the server's own list (`containerField`), null where it offers no list; the Host URI schemes, none where the
+ * the server's own list (`containerField`), null where it offers no list; where the server looks a login up
+ * (`loginContainer`), null where the container field decides nothing about a login; the Host URI schemes, none where the
  * Host box accepts no URI; the host reading, null where the host is a bare host name; the import, null where the
  * dialog offers none; the field rules, none where the dialog
  * checks no field, each with its required sentence, its format and its length range, null where a blank field passes
@@ -161,10 +162,13 @@ export interface ComposedFormEntry extends Omit<
 /**
  * An engine's dialog composed: each of its lists, empty where it states none, and the field that names one container at
  * the top of the engine's object tree, which the dialog may offer to fill from the server's own list, null where the
- * engine offers none.
+ * engine offers none, and where the server looks a login up, null where that field decides nothing about it.
  */
-export interface ComposedConnectionDialog extends Required<Omit<ConnectionDialog, "containerField">> {
+export interface ComposedConnectionDialog extends Required<
+  Omit<ConnectionDialog, "containerField" | "loginContainer">
+> {
   readonly containerField: NonNullable<ConnectionDialog["containerField"]> | null;
+  readonly loginContainer: NonNullable<ConnectionDialog["loginContainer"]> | null;
 }
 
 /** What the dialog fills in when the engine is chosen: the port and the host, each null where it fills in none. */
@@ -201,6 +205,7 @@ export function composeFormEntry(entry: ConnectionFormEntry): ComposedFormEntry 
       shownWhen: dialog?.shownWhen ?? absentReading("engines[].connection.dialog.shownWhen"),
       absentValues: dialog?.absentValues ?? absentReading("engines[].connection.dialog.absentValues"),
       containerField: dialog?.containerField ?? absentReading("engines[].connection.dialog.containerField"),
+      loginContainer: dialog?.loginContainer ?? absentReading("engines[].connection.dialog.loginContainer"),
     }),
     hostUriSchemes: entry.hostUriSchemes ?? absentReading("engines[].connection.hostUriSchemes"),
     // An object member, as the host endpoint is: its absence is its one spelling of none, which no table row restates.
