@@ -31,7 +31,8 @@ const child = boundedChild({
     const budget = deps.createPageBudget(1);
     const calls = deps.consoleCalls(budget);
     const env = { get: () => undefined };
-    const limits = () => ({ maxRows: 10, maxBytes: 1_024, batchMaxBytes: 16 });
+    // A row of one digit takes three bytes, a full batch, so each page needs a slot for its second.
+    const limits = () => ({ maxRows: 10, maxBytes: 1_024, batchMaxBytes: 3 });
     const ports = { late: () => {}, cancelFailed: () => {} };
     const sessionOver = (source: unknown) =>
       ({

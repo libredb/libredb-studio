@@ -1,0 +1,56 @@
+# Memory
+
+How much memory the server may take on each channel, how to give it more, and what happens when it runs out.
+Studio is one Node.js process that serves everyone, so when that process runs out of memory, it ends for everyone.
+
+## The two limits
+
+- **The heap** is where V8, the JavaScript engine in Node.js, keeps the server's objects. V8 ends the process when the heap is full.
+- **The memory of the container or the machine** also holds what stands beside the heap: buffers, the database drivers and the engines that run inside the server. The kernel ends the process when there is none left.
+
+| Channel | Memory | Heap |
+|---|---|---|
+| Docker image | The machine's, unless you give the container a limit (`--memory 1g`) | Node.js derives it from the memory |
+| Helm chart, OpenShift operator | `resources.limits.memory`, 512 MiB by default | `maxOldSpaceSizeMiB`, 384 MiB by default: set the two together ([HELM_CHART.md](HELM_CHART.md#15-heap-limit)) |
+| npx, .deb, .rpm, AUR, Snap, Homebrew, Windows, desktop app | The machine's | Node.js derives it from the memory |
+
+Where Node.js derives the heap, it takes half of the container's limit, or of the machine's memory where there is no limit, up to a heap of 2 GiB.
+From 15 GiB of memory on, the heap is 4 GiB.
+That was measured on Node.js 24 and 26.
+
+| Memory | Heap |
+|---|---|
+| 512 MiB | 256 MiB |
+| 1 GiB | 512 MiB |
+| 2 GiB | 1 GiB |
+| 4 GiB | 2 GiB |
+| 15 GiB | 4 GiB |
+
+## How much it needs
+
+| Memory | Enough for |
+|---|---|
+| 512 MiB | A team that reads ordinary rows: ten people reading 50,000 rows each at the same time took the server to 320 MiB, and 25 people reading pages of 10 MB each to 300 MiB |
+| 1 GiB or more | Several people at a time who read values of many megabytes, such as large documents and images |
+
+The answers on their way to a browser share 96 MiB for their rows.
+A page that finds no room there waits until another answer was sent, within the time its statement may take.
+
+## Giving it more
+
+With Docker, raise the container's limit, and the heap follows: `--memory 2g`, or `mem_limit: 2g` in a Compose file.
+With the Helm chart, raise `resources.limits.memory` and `maxOldSpaceSizeMiB`, from the table in [HELM_CHART.md](HELM_CHART.md#15-heap-limit).
+
+To set the heap yourself, on any channel, start the server with `NODE_OPTIONS=--max-old-space-size=<MiB>` in its environment.
+In a container the variable replaces the image's own, so name its second flag too: `-e NODE_OPTIONS="--max-old-space-size=640 --max-semi-space-size=8"`.
+Leave room beside the heap: the chart's measured pairs are 384 MiB in 512 MiB and 640 MiB in 1 GiB.
+
+## When it runs out
+
+| Exit code | What ended the server | How to see it |
+|---|---|---|
+| 137 | The kernel: the container or the machine had no memory left | `docker events --since 1h --until 0s --filter container=<container> --filter event=oom` lists it; a pod's last state says `OOMKilled` |
+| 139 in a container, 134 elsewhere | V8: the heap was full | The end of the log says `JavaScript heap out of memory` |
+
+Requests in flight end without an answer, and a transaction that was open is rolled back by its database.
+What starts the server again on each channel is in [DISTRIBUTION.md](DISTRIBUTION.md#uncaught-errors-and-restarts); with Docker it is the restart policy, `--restart unless-stopped`.

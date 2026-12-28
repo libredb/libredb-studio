@@ -162,6 +162,7 @@ A refused input is thrown as an `Error` whose message is a plain sentence and wh
 It asks the model on every call and has no session and no rate limit of its own, so its route belongs behind your own session and limits, or any caller spends your model's quota.
 `createDatabaseProvider` answers an uncached provider and opens no SSH tunnel; `withOneShotTunnel(connection, run)` opens the connection's tunnel for one call.
 `readStatementVerdict(connection, statement)` answers `onStatementVerdict`, and `writeObjectRequest` and `writeEngineSql` answer the optional `onObjectsFetch` methods of the same names.
+Hand `readStatementVerdict` the whole connection your server opens, with its `readOnly` and its engine's own fields: a field you leave out reads as one the connection does not set, so an engine whose field allows its writes answers `refuse` for each of them.
 `isProviderPackageOpenFailure(error)` tells a connect refused by the package's own open from one refused by Studio.
 The first open admits the carried packages; `admitBundledProviders()` admits them on an explicit call and answers which packages it admitted and which it refused.
 `removeProvider`, `clearProviderCache` and `getProviderCacheStats` act on the provider cache, and `createLLMProvider`, `getDefaultProvider` and `resetDefaultProvider` build the AI model clients.
@@ -241,11 +242,11 @@ Such a connection needs trusted file access: Studio denies it to non-admin calle
 
 ## What the providers entry reads in your server's process
 
-On its first open the providers entry takes Studio's storage location for the life of the process from `STORAGE_SQLITE_PATH`, by default `./data/libredb-storage.db` resolved against the working directory at that moment.
+On its first open the providers entry takes Studio's storage location for the life of the process from `STORAGE_SQLITE_PATH`, by default `./data/libredb-storage.db`, and `STORAGE_LIBREDB_PATH`, by default `libredb-storage.libredb` beside that file, each resolved against the working directory at that moment.
 Taking it creates no file and takes no lock.
-That file, its `-wal` and `-shm` sidecars, its `.pre-reseal-` backups, and the bootstrap credentials file `auth-bootstrap.json` beside it with its `.bak` backup and temporary names are refused as a connection's database file, while other files in that directory stay usable.
+The first file with its `-wal` and `-shm` sidecars, the second with its `.lock` and `.libredb-compact` ones, the `.pre-reseal-` backups of both, and the bootstrap credentials file `auth-bootstrap.json` beside the first with its `.bak` backup and temporary names are refused as a connection's database file, while other files in their directories stay usable.
 So is the agent's ledger, `world.db` with its `-wal` and `-shm` files in the directory `WORKFLOW_LOCAL_DATA_DIR` names, by default `.workflow-data` under the working directory.
-So is every path in the state directory an engine's manifest declares, both under its name in the directory that holds that file and under the absolute path in the variable the engine names for it.
+So is every path in the state directory an engine's manifest declares, both under its name in the directory that holds the first file and under the absolute path in the variable the engine names for it.
 An engine whose manifest declares a state directory keeps it under that name in that directory, created by its provider package on that engine's first open, unless the variable the engine names holds an absolute path elsewhere; with the default location, a read-only working directory then refuses that open.
 `LIBREDB_PROVIDERS_DIR` and `LIBREDB_BUNDLED_PROVIDERS_DIR` are read only to refuse those directories as connection targets: the library loads the provider packages it carries and reads no providers directory.
 `DB_HTTP_BLOCK_PRIVATE_HOSTS` decides whether the dials Studio guards may reach a private address, as control 0.6 of [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#controls) and its [known limits](./SECURITY_CONTROLS.md#known-limits) describe.

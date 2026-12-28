@@ -26,6 +26,7 @@ import {
   type OpenContext,
   type ProviderImpl,
   type Refinement,
+  rowsSource,
   type Warning,
 } from "@libredb/provider-sdk/calls";
 import { providerError } from "@libredb/provider-sdk/errors";
@@ -48,7 +49,7 @@ import type { EndScopeRecord } from "@/lib/provider-host/core/console";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
-import type { DatabaseConnection, JsonCellText } from "@/lib/types";
+import type { DatabaseConnection, JsonCellText, QueryPagination, QueryWarning } from "@/lib/types";
 
 // The script's end reads the process's host core (src/lib/provider-host/instance.ts), so this file composes its own.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -88,19 +89,11 @@ interface Answered {
 function resultOf(answered: Answered): ExecuteAnswer["results"][number] {
   const { rows = [], fields = [], rowCount, columnTypes = {}, jsonTexts } = answered;
   const cells = rows.map((row) => fields.map((field) => row[field]));
-  let at = 0;
-  return {
-    // The texts, only where the answer has them.
-    ...(jsonTexts === undefined ? {} : { jsonTexts }),
-    columns: fields.map((name) => (columnTypes[name] === undefined ? { name } : { name, type: columnTypes[name] })),
-    ...(rowCount === undefined ? {} : { rowCount }),
-    next: (limit) => {
-      const batch = cells.slice(at, at + limit.maxRows);
-      at += batch.length;
-      return Promise.resolve({ rows: batch, done: at >= cells.length });
-    },
-    close: () => Promise.resolve(),
-  };
+  const columns = fields.map((name) =>
+    columnTypes[name] === undefined ? { name } : { name, type: columnTypes[name] },
+  );
+  // The texts, only where the answer has them.
+  return { ...rowsSource(columns, cells, rowCount), ...(jsonTexts === undefined ? {} : { jsonTexts }) };
 }
 
 /** The package's answer of `answered`: one result, or one per result set where it states several. */
@@ -676,7 +669,7 @@ describe("control 3.43: POST /api/db/multi-query", () => {
     expect((await run("SELECT 1 LIMIT; SELECT 2")).statements[0].error).toBe("unexpected 'LIMIT' in statement");
     callCount = 1;
     expect((await run("SELECT * FROM t WHERE")).statements[0].error).toBe(
-      'near "LIMIT": syntax error Studio added the clause LIMIT 500 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.',
+      'near "LIMIT": syntax error Studio added the clause LIMIT 501 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.',
     );
   });
 
@@ -826,23 +819,23 @@ describe("control 3.43: POST /api/db/multi-query", () => {
       );
     });
 
-    // Each accepted page, and the statement Studio sends for it: the bound written in PostgreSQL's paging, the
-    // default of 500 rows where the request names none, and Studio's ceiling of 100000 for an unlimited run.
+    // Each accepted page, and the statement Studio sends for it, one row past the page: the bound written in PostgreSQL's
+    // paging, the default of 500 rows where the request names none, and Studio's ceiling of 100000 for an unlimited run.
     const accepted: Array<[string, unknown, string]> = [
-      ["no options", undefined, "SELECT * FROM users LIMIT 500"],
-      ["empty options", {}, "SELECT * FROM users LIMIT 500"],
-      ["an integer limit and offset", { limit: 50, offset: 100 }, "SELECT * FROM users LIMIT 50 OFFSET 100"],
-      ["a zero limit", { limit: 0 }, "SELECT * FROM users LIMIT 0"],
+      ["no options", undefined, "SELECT * FROM users LIMIT 501"],
+      ["empty options", {}, "SELECT * FROM users LIMIT 501"],
+      ["an integer limit and offset", { limit: 50, offset: 100 }, "SELECT * FROM users LIMIT 51 OFFSET 100"],
+      ["a zero limit", { limit: 0 }, "SELECT * FROM users LIMIT 1"],
       [
         "one below Number.MAX_SAFE_INTEGER as limit and offset",
         { limit: Number.MAX_SAFE_INTEGER - 1, offset: Number.MAX_SAFE_INTEGER - 1 },
-        `SELECT * FROM users LIMIT ${Number.MAX_SAFE_INTEGER - 1} OFFSET ${Number.MAX_SAFE_INTEGER - 1}`,
+        `SELECT * FROM users LIMIT ${Number.MAX_SAFE_INTEGER} OFFSET ${Number.MAX_SAFE_INTEGER - 1}`,
       ],
-      ["an unlimited run", { unlimited: true }, "SELECT * FROM users LIMIT 100000"],
+      ["an unlimited run", { unlimited: true }, "SELECT * FROM users LIMIT 100001"],
     ];
 
     // The bound is written into the statement, which is then sent as written, under the script's one scope.
-    test.each(accepted)("runs %s as before", async (_name, options, statement) => {
+    test.each(accepted)("runs %s", async (_name, options, statement) => {
       const res = await send(options);
 
       expect(res.status).toBe(200);
@@ -863,7 +856,98 @@ describe("control 3.43: POST /api/db/multi-query", () => {
 
     await POST(req as never);
 
-    expect(sent()).toEqual(["INSERT INTO users (name) VALUES ('test')", "SELECT * FROM users LIMIT 500"]);
+    expect(sent()).toEqual(["INSERT INTO users (name) VALUES ('test')", "SELECT * FROM users LIMIT 501"]);
+  });
+
+  /** What a script answers of one statement's rows, and of its main result's. */
+  interface AnsweredPage {
+    readonly rows: { readonly n: unknown }[];
+    readonly rowCount: number;
+    readonly pagination?: QueryPagination;
+    readonly warnings?: QueryWarning[];
+  }
+
+  /** The answer of POST for a script `sql` asking the page `options`. */
+  const answerOf = async (sql: string, options: Record<string, unknown>) => {
+    const req = createMockRequest("/api/db/multi-query", {
+      method: "POST",
+      body: { connection: validConnection, sql, options },
+    });
+    return parseResponseJSON<AnsweredPage & { readonly statements: AnsweredPage[] }>(await POST(req as never));
+  };
+
+  test("a statement before the last answers its first rows beside its own count, the last the request's page, and each says whether it holds them all", async () => {
+    // A small engine: a LIMIT cuts its table of 700 rows, and any other statement answers all of them.
+    mockQuery.mockImplementation(async (statement) => {
+      const [, limit = "700", offset = "0"] = /LIMIT (\d+)(?: OFFSET (\d+))?$/.exec(statement) ?? [];
+      const table = Array.from({ length: 700 }, (_, n) => ({ n }));
+      const rows = table.slice(Number(offset), Number(offset) + Number(limit));
+      return { rows, fields: ["n"], rowCount: rows.length };
+    });
+    const page = { limit: 2, offset: 0, hasMore: false, totalReturned: 2, wasLimited: true };
+
+    const cut = await answerOf("SELECT n FROM t; SELECT n FROM t", { limit: 2, offset: 5 });
+    expect(cut.statements).toMatchObject([
+      { rows: [{ n: 0 }, { n: 1 }], rowCount: 700, pagination: page },
+      { rows: [{ n: 5 }, { n: 6 }], rowCount: 2, pagination: { ...page, offset: 5 } },
+    ]);
+    // The main result is the last one, its page with it.
+    expect(cut).toMatchObject({ rows: [{ n: 5 }, { n: 6 }], rowCount: 2, pagination: { ...page, offset: 5 } });
+
+    const whole = await answerOf("SELECT n FROM t; SELECT n FROM t", { limit: 700 });
+    const every = { limit: 700, offset: 0, hasMore: false, totalReturned: 700, wasLimited: false };
+    expect(whole.statements.map(({ rows, pagination }) => [rows.length, pagination])).toEqual([
+      [700, every],
+      [700, every],
+    ]);
+    expect(whole.pagination).toEqual(every);
+  });
+
+  test("a script's statements answer one page's bytes between them, the rows of the earliest giving way to the last one's", async () => {
+    const mebibyte = "x".repeat(1024 * 1024);
+    mockQuery.mockImplementation(async (statement) => {
+      const count = statement.startsWith("SELECT n FROM small") ? 1 : 20;
+      const rows = Array.from({ length: count }, () => ({ n: mebibyte }));
+      return { rows, fields: ["n"], rowCount: count, warnings: [{ message: "its own" }] };
+    });
+
+    const data = await answerOf("SELECT n FROM t; SELECT n FROM small; SELECT n FROM t", {});
+
+    expect(data.statements.map(({ rows, rowCount }) => [rows.length, rowCount])).toEqual([
+      [0, 20],
+      [1, 1],
+      [20, 20],
+    ]);
+    expect(data.statements[0].pagination).toMatchObject({ totalReturned: 0, wasLimited: true });
+    expect(data.statements[0].warnings?.map(({ message }) => message)).toEqual([
+      "its own",
+      expect.stringContaining("the rows of the statements after it fill what the answer of a script may hold"),
+    ]);
+    expect(data.statements[2].warnings).toEqual([{ message: "its own" }]);
+    expect(data.rows).toHaveLength(20);
+  });
+
+  test("a script none of whose statements answered states no page", async () => {
+    mockQuery.mockImplementation(async () => {
+      throw providerError("query", { message: "no such table" });
+    });
+
+    const data = await answerOf("SELECT n FROM t", {});
+
+    expect(data).toMatchObject({ rows: [], rowCount: 0 });
+    expect("pagination" in data).toBe(false);
+    expect("pagination" in data.statements[0]).toBe(false);
+  });
+
+  test("a last SELECT ... INTO is sent as written, so the copy holds every row", async () => {
+    const req = createMockRequest("/api/db/multi-query", {
+      method: "POST",
+      body: { connection: validConnection, sql: "SELECT 1; SELECT * INTO copy FROM orders" },
+    });
+
+    await POST(req as never);
+
+    expect(sent()).toEqual(["SELECT 1", "SELECT * INTO copy FROM orders"]);
   });
 
   test("a single non-SELECT statement is sent as written", async () => {
@@ -886,8 +970,8 @@ describe("control 3.43: POST /api/db/multi-query", () => {
   // reached the engine unbounded. It now reads the shared classifier.
   //
   // What is under test here is WHICH statement the route bounds: the bound itself is
-  // Studio's, written in the paging PostgreSQL's record states (` LIMIT 500` where the
-  // request names no page), and the statement is then sent as written.
+  // Studio's, written in the paging PostgreSQL's record states (` LIMIT 501` where the
+  // request names no page, one row past it), and the statement is then sent as written.
   // ── The split happens under the resolved connection's dialect (S1) ────────
   //
   // This is the one surface that EXECUTES what the splitter returns, so a fragment
@@ -937,7 +1021,7 @@ describe("control 3.43: POST /api/db/multi-query", () => {
 
       expect(data.statementCount).toBe(2);
       // Only the script's last unit is bounded, as only its last statement was before.
-      expect(executed()).toEqual(["DECLARE @x INT = 5; SELECT @x * 2 AS doubled", "SELECT 3 AS c LIMIT 500"]);
+      expect(executed()).toEqual(["DECLARE @x INT = 5; SELECT @x * 2 AS doubled", "SELECT 3 AS c LIMIT 501"]);
       expect(data.statements.map((statement) => statement.sql)).toEqual([
         "DECLARE @x INT = 5; SELECT @x * 2 AS doubled",
         "SELECT 3 AS c",
@@ -952,7 +1036,7 @@ describe("control 3.43: POST /api/db/multi-query", () => {
 
       await POST(req as never);
 
-      expect(executed()).toEqual(["SELECT 1; SELECT * FROM big LIMIT 500"]);
+      expect(executed()).toEqual(["SELECT 1; SELECT * FROM big LIMIT 501"]);
     });
 
     test.each([
@@ -998,6 +1082,23 @@ describe("control 3.43: POST /api/db/multi-query", () => {
       const data = await parseResponseJSON<{ statements: { rowCount: number }[] }>(await POST(req as never));
 
       expect(data.statements[0].rowCount).toBe(rowCount);
+    });
+
+    test("a batch before the last counts every row of the set it shows, beside the first ones it answers", async () => {
+      const rows = Array.from({ length: 1200 }, (_, a) => ({ a }));
+      mockQuery.mockImplementation(async () => ({ rows, fields: ["a"], rowCount: 2, executionTime: 1 }));
+      const req = createMockRequest("/api/db/multi-query", {
+        method: "POST",
+        body: { connection: batches, sql: "UPDATE t SET a = 1; SELECT * FROM t\nGO\nSELECT 1 AS b" },
+      });
+
+      const data = await parseResponseJSON<{ statements: Record<string, unknown>[] }>(await POST(req as never));
+
+      expect(data.statements[0]).toMatchObject({
+        rows: rows.slice(0, 500),
+        rowCount: 1200,
+        pagination: { limit: 500, offset: 0, hasMore: false, totalReturned: 500, wasLimited: true },
+      });
     });
 
     test("a single-statement unit keeps the engine's own result even when it carries several sets", async () => {
@@ -1060,7 +1161,7 @@ describe("control 3.43: POST /api/db/multi-query", () => {
 
       // The response echoes the original text, so the engine-visible bound is the
       // only honest assertion that the statement was actually limited.
-      expect(sent().at(-1)).toBe(`${finalStatement} LIMIT 50`);
+      expect(sent().at(-1)).toBe(`${finalStatement} LIMIT 51`);
     });
 
     test("final statement that is not a SELECT is sent as written", async () => {
@@ -1104,7 +1205,7 @@ describe("control 3.43: POST /api/db/multi-query", () => {
 
       await POST(req as never);
 
-      expect(sent().at(-1)).toBe(`${finalStatement} LIMIT 500`);
+      expect(sent().at(-1)).toBe(`${finalStatement} LIMIT 501`);
     });
 
     test("comment-led final data-modifying CTE is sent as written", async () => {
@@ -1393,8 +1494,8 @@ describe("control 3.43: POST /api/db/multi-query", () => {
       ),
     );
     const after = Date.now();
-    controller.abort(new DOMException("The request went away.", "AbortError"));
     const data = await parseResponseJSON<Record<string, unknown>>(res);
+    controller.abort(new DOMException("The request went away.", "AbortError"));
 
     expect(res.status).toBe(200);
     expect(data.openTransaction).toBe("rolled-back");
@@ -1875,7 +1976,7 @@ describe("control 3.43, 3.47: POST /api/db/multi-query: query events under gover
     await run({ connectionId: "seed:orders", sql: "SELECT id FROM orders" });
 
     const events = await recordedEvents();
-    expect(sent()).toEqual(["SELECT id FROM orders LIMIT 500"]);
+    expect(sent()).toEqual(["SELECT id FROM orders LIMIT 501"]);
     expect(events.map((event) => event.statement)).toEqual(["SELECT id FROM orders"]);
   });
 
@@ -2277,7 +2378,7 @@ describe("POST /api/db/multi-query: the host core", () => {
 
     expect(res.status).toBe(200);
     // Studio bounds the last unit in PostgreSQL's paging before the call, so the host core is handed it bounded.
-    expect(statements).toEqual(["SELECT 1", "SELECT 2", "SELECT 3 LIMIT 500"]);
+    expect(statements).toEqual(["SELECT 1", "SELECT 2", "SELECT 3 LIMIT 501"]);
     expect(sent()).toEqual(statements);
   });
 

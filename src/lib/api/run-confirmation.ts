@@ -68,6 +68,7 @@
  * connection type and the error's name, never the statement. The token binds the connection by its fields, whichever
  * engine's record read the statement.
  */
+import type { ConfirmationConnection } from "@libredb/provider-sdk/calls";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { ASK_AS_RESULT, type RunConfirmationResultBody } from "@/lib/api/run-confirmation-result";
 import {
@@ -88,6 +89,7 @@ import {
   TYPED_NAME_MISSING_REFUSAL,
 } from "@/lib/editor/statement-analysis";
 import { logger } from "@/lib/logger";
+import { packageConfirmationConnection } from "@/lib/provider-host/open-context";
 import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import type { TypedConfirmation } from "@/lib/editor/statement-analysis";
 
@@ -201,9 +203,10 @@ function readConfirmationField(value: unknown): ConfirmationField | null {
   return { kind: "token", token, typed: typed as string | undefined };
 }
 
-/** What the gate reads: the request, and the reader of its verdict over the engine's record. */
+/** What the gate reads: the request, its sanitized confirmation connection, and the reader of its verdict over the engine's record. */
 interface GateRequest extends RunGateRequest {
   readonly verdict: () => ConfirmationVerdict;
+  readonly confirmationConnection: ConfirmationConnection | undefined;
 }
 
 /** The verdict, with a reader that throws read as the gate asking. */
@@ -232,10 +235,14 @@ function classify(request: GateRequest): RunVerdict | { readonly decision: "refu
  * `DatabaseConfigError` when the setting cannot be read.
  */
 export async function gateRun(request: RunGateRequest, clock: () => number = Date.now): Promise<RunGateDecision> {
+  const field = readConfirmationField(request.confirmation);
+  if (field === null) return { kind: "answer", status: 400, body: { error: CONFIRMATION_FIELD_MESSAGE } };
   const { engine, connection, sql } = request;
   const { name, environment } = connection;
-  const verdict = () => confirmationVerdict(sql, readingOfRecord(engine), name, environment);
-  return gate({ ...request, verdict }, clock);
+  const confirmationConnection = packageConfirmationConnection(connection, engine);
+  const reading = readingOfRecord(engine, confirmationConnection);
+  const verdict = () => confirmationVerdict(sql, reading, name, environment);
+  return gate({ ...request, verdict, confirmationConnection }, field, clock);
 }
 
 /**
@@ -269,13 +276,11 @@ export async function gateHttpRun(
  */
 function serverRefusal(request: GateRequest): string | undefined {
   const row = request.engine.statementLanguageRow;
-  return row?.refusesOnServer === true ? row.refuse?.(request.sql) : undefined;
+  return row?.refusesOnServer === true ? row.refuse?.(request.sql, request.confirmationConnection) : undefined;
 }
 
 /** The gate: what `request` gets, by its field, its engine's server refusal, the mode and its verdict. */
-async function gate(request: GateRequest, clock: () => number): Promise<RunGateDecision> {
-  const field = readConfirmationField(request.confirmation);
-  if (field === null) return { kind: "answer", status: 400, body: { error: CONFIRMATION_FIELD_MESSAGE } };
+async function gate(request: GateRequest, field: ConfirmationField, clock: () => number): Promise<RunGateDecision> {
   const refusal = serverRefusal(request);
   if (refusal !== undefined) {
     return { kind: "answer", status: 400, body: { error: refusal, code: ApiErrorCode.STATEMENT_REFUSED } };

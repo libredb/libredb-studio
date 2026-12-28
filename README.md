@@ -41,7 +41,7 @@ LibreDB Studio is listed by the PostgreSQL project and in the documentation or e
 
 ## Features
 
-- Connections over TLS and an SSH tunnel where the engine supports them, kept in the browser or on the server in SQLite or PostgreSQL ([storage](docs/STORAGE.md)).
+- Connections over TLS and an SSH tunnel where the engine supports them, kept in the browser or on the server in SQLite, LibreDB or PostgreSQL ([storage](docs/STORAGE.md)).
 - A Monaco editor with schema-aware autocomplete, tabs and saved queries, and visual EXPLAIN plans where the engine supports them.
 - A virtualized results grid with column filters, a pivot table, charts and CSV, JSON or SQL export, plus inline editing where the engine supports it.
 - ER diagrams, schema diff with migration DDL, and a snapshot timeline, where the engine supports them.
@@ -56,11 +56,12 @@ Everything Studio does, area by area, is in [docs/FEATURES.md](docs/FEATURES.md)
 ## Quick start
 
 ```bash
-docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 --restart unless-stopped -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 Open http://localhost:3000 and sign in as `admin@libredb.org` with the password the first start prints in the terminal.
 The volume keeps connections, accounts and settings when the container is replaced.
+Docker starts Studio again after a crash or a reboot, until you stop it with Ctrl-C or `docker stop`.
 With Node.js 24 or later and no Docker, `npx @libredb/studio` does the same.
 
 > If the browser reaches Studio at anything other than localhost or HTTPS (`http://192.168.x.x:3000` on a LAN, for example), serve Studio over HTTPS, or set `AUTH_COOKIE_SECURE=false` on a trusted network.
@@ -72,7 +73,7 @@ To try it without installing anything, open [app.libredb.org](https://app.libred
 
 | Channel | Command |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 --restart unless-stopped -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx (Node.js 24+) | `npx @libredb/studio` |
 | Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |
@@ -112,16 +113,17 @@ Under an engine's name, a smaller line lists the compatible products the same pr
 
 <table>
 <tr><td>Apache Cassandra<br><sub>ScyllaDB</sub></td><td>Apache Druid</td><td>Apache Kafka<br><sub>Redpanda</sub></td><td>Apache Spark</td></tr>
-<tr><td>BigQuery</td><td>ClickHouse</td><td>Couchbase</td><td>Databend</td></tr>
-<tr><td>Db2 LUW</td><td>DuckDB</td><td>Elasticsearch</td><td>etcd</td></tr>
-<tr><td>Firebird</td><td>Firestore</td><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td></tr>
-<tr><td>Kubernetes</td><td>LibreDB</td><td>libSQL</td><td>Milvus</td></tr>
-<tr><td>Modbus</td><td>MongoDB<br><sub>FerretDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX</sub></td><td>MTConnect</td></tr>
-<tr><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore</sub></td><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td></tr>
-<tr><td>OpenSearch</td><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL</sub></td></tr>
-<tr><td>Prometheus<br><sub>VictoriaMetrics</sub></td><td>Qdrant</td><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td></tr>
-<tr><td>S3-compatible object storage</td><td>SNMP</td><td>Snowflake</td><td>Sparkplug B</td></tr>
-<tr><td>SQL Server</td><td>SQLite</td><td>Trino</td><td>Weaviate</td></tr>
+<tr><td>BigQuery</td><td>ChirpStack</td><td>ClickHouse</td><td>Cloudflare D1</td></tr>
+<tr><td>Couchbase</td><td>Databend</td><td>Db2 LUW</td><td>DuckDB</td></tr>
+<tr><td>Elasticsearch</td><td>etcd</td><td>Firebird</td><td>Firestore</td></tr>
+<tr><td>gNMI</td><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td><td>Kubernetes</td></tr>
+<tr><td>LibreDB</td><td>libSQL</td><td>Milvus</td><td>Modbus</td></tr>
+<tr><td>MongoDB<br><sub>FerretDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX</sub></td><td>MTConnect</td><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore</sub></td></tr>
+<tr><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td><td>OpenSearch</td></tr>
+<tr><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL</sub></td><td>Prometheus<br><sub>VictoriaMetrics</sub></td></tr>
+<tr><td>Qdrant</td><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td><td>S3-compatible object storage</td></tr>
+<tr><td>SNMP</td><td>Snowflake</td><td>Sparkplug B</td><td>SQL Server</td></tr>
+<tr><td>SQLite</td><td>The Things Stack</td><td>Trino</td><td>Weaviate</td></tr>
 </table>
 
 Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
@@ -131,7 +133,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 | Topic | Documents |
 | :--- | :--- |
-| Install, configure, upgrade | [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md), [.env.example](.env.example), [VS Code extension](vscode-extension/README.md) |
+| Install, configure, upgrade | [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md), [memory](docs/MEMORY.md), [.env.example](.env.example), [VS Code extension](vscode-extension/README.md) |
 | Kubernetes | [Helm chart](charts/libredb-studio/README.md), [chart design](docs/HELM_CHART.md), [OpenShift](docs/OPENSHIFT.md), [Rancher](docs/RANCHER.md) |
 | Sign-in | [OpenID Connect](docs/OIDC.md), [two-factor](docs/MFA.md), [passkeys](docs/PASSKEYS.md), [launch links](docs/LAUNCH.md) |
 | Connections and storage | [seed connections](docs/SEED_CONNECTIONS.md), [storage](docs/STORAGE.md), [provider list](docs/DATABASE_PROVIDERS.md) |

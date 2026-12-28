@@ -1,5 +1,5 @@
 import { test, expect, type Locator } from "@playwright/test";
-import { openConnectionDialog } from "./helpers/connection-dialog";
+import { openCompatibilityNotes, openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * Gate 5 for issue #424 Phase 0.
@@ -11,10 +11,11 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  *
  * MySQL and PostgreSQL are served from their provider packages, so their relatives
  * are the `compatibility` rows each manifest declares, rendered with "(tested on
- * <version>)" and the relative's notes as a list. The notes list is now the overclaim guard of #424: a relative with
+ * <version>)" and the relative's notes as a list, once the line that counts them is
+ * pressed. The notes list is now the overclaim guard of #424: a relative with
  * reduced support (StarRocks, CockroachDB, Materialize, RisingWave) must never be
- * presented as though it worked fully, so the spec asserts that each one's notes
- * list is visible with the limitation sentence its manifest states. The words are
+ * presented as though it worked fully, so the spec opens the notes and asserts that each
+ * one's list is visible with the limitation sentence its manifest states. The words are
  * literals copied from the manifests (libredb-studio-plugins/providers/mysql/libredb-provider.json
  * and libredb-studio-plugins/providers/postgres/libredb-provider.json), since a spec may not
  * import a package, and a manifest edit that drops one fails here.
@@ -47,8 +48,7 @@ test.describe("Wire compatibility hint", () => {
     const dialog = page.locator('[role="dialog"]');
     await dialog.getByText("MySQL", { exact: true }).click();
 
-    const hint = dialog.getByTestId("wire-compat-hint");
-    await expect(hint).toBeVisible();
+    const hint = await openCompatibilityNotes(page);
     // The version is what makes the claim dated rather than open-ended.
     await expect(hint).toContainText("MariaDB (tested on 12.3.2-MariaDB-ubu2404)");
     await expect(hint).toContainText("Apache Doris (tested on 4.1.3-rc02-7126cf65d96)");
@@ -69,8 +69,7 @@ test.describe("Wire compatibility hint", () => {
     const dialog = page.locator('[role="dialog"]');
     await dialog.getByText("PostgreSQL", { exact: true }).click();
 
-    const hint = dialog.getByTestId("wire-compat-hint");
-    await expect(hint).toBeVisible();
+    const hint = await openCompatibilityNotes(page);
     await expectLimitation(
       hint,
       "CockroachDB",
@@ -104,8 +103,7 @@ test.describe("Wire compatibility hint", () => {
     const dialog = page.locator('[role="dialog"]');
     await dialog.getByText("Redis", { exact: true }).click();
 
-    const hint = dialog.getByTestId("wire-compat-hint");
-    await expect(hint).toBeVisible();
+    const hint = await openCompatibilityNotes(page);
     await expect(hint).toContainText("Garnet");
     await expect(hint).toContainText("Valkey");
   });

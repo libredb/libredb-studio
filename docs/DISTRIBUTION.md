@@ -26,18 +26,22 @@ Each release attaches the payload's archives and packages to its [GitHub release
 `ghcr.io/libredb/libredb-studio` is the canonical image; `libredb/libredb-studio` on Docker Hub is a mirror.
 
 ```bash
-docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
+docker run --name libredb-studio -p 3000:3000 --restart unless-stopped \
+  -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
   ghcr.io/libredb/libredb-studio:latest
 docker logs libredb-studio   # the first run prints the generated admin password
 ```
 
+Docker starts the container again after a crash or a reboot, until you stop it with Ctrl-C or `docker stop`.
+The server's heap follows the container's memory: add `--memory 1g` to give it 1 GiB ([MEMORY.md](MEMORY.md)).
 The `/app/data` volume keeps the generated credentials and the server-side SQLite storage; without it a new container generates new credentials ([Zero-config first run](#zero-config-first-run)).
 Without `STORAGE_PROVIDER` the image keeps connections in the browser, and **Admin, Settings** can only be read ([STORAGE.md](STORAGE.md)).
 An administrator's SQL reaches the connection's own database file and no other file in the container; `LIBREDB_ADMIN_FILE_ACCESS=full` lifts that, for example to query with DuckDB a CSV file you mounted or a Parquet file at an address ([`.env.example`](../.env.example)).
 For production, set the secrets yourself and turn generation off:
 
 ```bash
-docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
+docker run --name libredb-studio -p 3000:3000 --restart unless-stopped \
+  -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
   -e AUTH_BOOTSTRAP=off -e JWT_SECRET="<a secret of at least 32 characters you keep>" \
   -e ADMIN_EMAIL=admin@libredb.org -e ADMIN_PASSWORD="<password>" \
   ghcr.io/libredb/libredb-studio:<version>
@@ -96,7 +100,7 @@ docker compose up -d   # http://localhost:3000
 ```
 
 It refuses to start without `JWT_SECRET` and `ADMIN_PASSWORD`, and keeps its data in SQLite on the `libredb-data` volume.
-`STORAGE_PROVIDER=local` in `.env` keeps connections in the browser instead, and the file's comments name the lines to uncomment for `postgres`.
+`STORAGE_PROVIDER=local` in `.env` keeps connections in the browser instead, `libredb` keeps the data in a LibreDB database file on the same volume, and the file's comments name the lines to uncomment for `postgres`.
 The same file works on platforms that deploy a Compose file, such as Dokploy, Coolify and Portainer.
 The repository's own `docker-compose.yml` builds from source for development.
 
@@ -446,6 +450,8 @@ A container binds all of its own addresses and is isolated by container networki
 | Docker, Helm | `::` where the container can serve both families, otherwise `0.0.0.0` | Publish or route the port; `HOSTNAME=0.0.0.0` (chart: `config.bindAddress`) pins IPv4 |
 
 The wrappers that take `LIBREDB_BIND` ignore an inherited `HOSTNAME`, which under Docker is the container id; under systemd the unit's `HOSTNAME` still applies.
+The .deb, .rpm and AUR wrapper takes a run for a unit's when `INVOCATION_ID` is set, except in a terminal whose processes systemd keeps in a scope: there the desktop session handed the variable on.
+A unit of your own that starts it in `tmux` or through `su -P` can look like such a terminal, so set `LIBREDB_BIND` and `LIBREDB_ADMIN_FILE_ACCESS=database` there.
 npx ignores a `HOSTNAME` equal to the machine's own name for the same reason, so a container started with `--hostname` naming itself needs `--host` or `LIBREDB_BIND`.
 
 Any of these takes an IPv6 literal: `::` listens on every IPv6 and, in Node.js, every IPv4 address through one socket, and `::1` is IPv6 loopback.
@@ -491,7 +497,7 @@ How each channel brings the server back after code 70:
 |---|---|---|
 | Helm chart, OpenShift operator | The kubelet, waiting longer each time (`CrashLoopBackOff`) | `kubectl logs <pod> --previous`; the pod's `lastState.terminated.exitCode` |
 | [`docker-compose.example.yml`](../docker-compose.example.yml) | `restart: unless-stopped` | `docker logs libredb-studio`; `docker events --since 1h --until 0s --filter container=libredb-studio --filter event=die` shows `exitCode=70` |
-| `docker run` | Nothing, unless started with a restart policy such as `--restart unless-stopped` | `docker logs <container>`; `docker inspect -f '{{.State.ExitCode}}' <container>` |
+| `docker run` | The container's restart policy, `--restart unless-stopped` in [the commands above](#docker); nothing without one | `docker logs <container>`; `docker events` as above, since `docker inspect` forgets the code once the container runs again |
 | npx | Nothing: the launcher exits with 70 | The terminal |
 | .deb, .rpm, AUR | The unit's `Restart=on-failure`, after 5 s | `journalctl -u libredb-studio` |
 | Snap | The daemon's `restart-condition: on-failure` | `sudo snap logs -n=all libredb-studio`; `journalctl -u snap.libredb-studio.libredb-studio.service` shows systemd's `status=70/SOFTWARE` |
@@ -544,6 +550,7 @@ On the first signal it logs one line naming the signal and the owner of the exit
 4. Where Next.js owns the exit, Studio closes no server and no provider: Next.js closes the HTTP server, waits for the connections open at the signal and exits.
 
 So a shutdown Studio owns takes 25 s at most.
+A `libredb` store closes as the process exits, whichever handler ended it, and removes its lock file then; a killed process leaves that file ([STORAGE.md](STORAGE.md#libredb)).
 Its start line counts the servers it closes and the requests in flight, as `servers` and `inFlight`, and its end line counts what did not complete: `responsesCut` for a request still running at the drain's bound, `responsesInFlightAtExit` for one still running at the exit, `requestsUnanswered` for a request pipelined behind an answer that closed its connection, and `queryEventsLost` for query events left unsent.
 A connection whose next request had already begun at the drain is served once more, with `Connection: close`, beside the hooks and the closes.
 The drain does not know a server that has received no request since boot; under Kubernetes the probes reach every server.

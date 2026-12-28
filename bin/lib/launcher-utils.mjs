@@ -68,7 +68,7 @@ export function mcpDefaultUrlEnv(hostname, port) {
  *
  * - SEED_CONFIG_PATH: src/lib/seed/sources/file.ts
  * - SEED_DISCOVERY_PATH: src/lib/seed/discovery-loader.ts
- * - STORAGE_SQLITE_PATH: src/lib/data-dir.ts, which the sqlite storage provider reads it through
+ * - STORAGE_SQLITE_PATH, STORAGE_LIBREDB_PATH: src/lib/data-dir.ts, which the storage providers read them through
  * - every built-in sample's path override, `<ENGINE>_EMBEDDED_SAMPLE_PATH`: src/lib/seed/samples.ts, classified by
  *   SAMPLE_PATH_VARIABLE_FORM rather than listed here
  * - VAULT_K8S_TOKEN_PATH: src/lib/seed/vault-client.ts
@@ -97,6 +97,7 @@ export const PATH_VARIABLES = Object.freeze([
   "SEED_CONFIG_PATH",
   "SEED_DISCOVERY_PATH",
   "STORAGE_SQLITE_PATH",
+  "STORAGE_LIBREDB_PATH",
   "VAULT_K8S_TOKEN_PATH",
   "WORKFLOW_LOCAL_DATA_DIR",
   "AGENT_MODEL_TUNING_PATH",

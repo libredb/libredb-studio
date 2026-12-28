@@ -19,6 +19,7 @@ import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
 import { initialFieldValues } from "@/lib/db/connection-fields";
 import { withDeclaredFields, withDialogFacts, withOperatorOnlyFields } from "../../../helpers/package-catalog";
 import { plantedClientCatalog, publishedClientCatalog } from "../../../helpers/planted-client-catalog";
+import { DATABASE_SERVER_LEVEL, SCHEMA_MODEL, SERVER_LEVEL_ROW } from "../../../helpers/server-level-package";
 import {
   DECLARED_FIELD_NAMES,
   DECLARING_ENGINE,
@@ -312,6 +313,52 @@ describe("connectionFormOf", () => {
     expect(connectionFieldRefusal(stated, { host: "Not A Host Name!" })).toBe(
       "Host is letters, digits, dots and hyphens.",
     );
+  });
+
+  test("a form carries the field its package lets the server's list fill, and a form without one carries none", () => {
+    const { engines } = publishedClientCatalog();
+    for (const engine of engines) {
+      expect(connectionFormOf(engine).containerField).toBe(engine.client.connection.form.dialog?.containerField);
+    }
+    expect(engines.some((engine) => connectionFormOf(engine).containerField !== undefined)).toBe(true);
+  });
+
+  test("a form carries where its package says a login is looked up, and a form without one carries nothing", () => {
+    const { engines } = publishedClientCatalog();
+    for (const engine of engines) {
+      expect(connectionFormOf(engine).loginContainer).toEqual(engine.client.connection.form.dialog?.loginContainer);
+    }
+    expect(engines.some((engine) => connectionFormOf(engine).loginContainer !== undefined)).toBe(true);
+  });
+
+  test("a form says that its names are read without the field where its package states a server level on it", () => {
+    const formUnder = (connection: Record<string, unknown>) => {
+      const engine = plantedClientCatalog(
+        ["acmelevel"],
+        [],
+        {
+          acmelevel: (declared) => {
+            declared.objects = structuredClone(SCHEMA_MODEL) as never;
+            Object.assign(declared.connection, connection);
+          },
+        },
+        {
+          acmelevel: (manifest) => {
+            (manifest.calls as Record<string, Record<string, unknown>>).objects.tree = "offered";
+          },
+        },
+        { acmelevel: SERVER_LEVEL_ROW },
+      ).client.engines.find(({ id }) => id === "acmelevel");
+      if (engine === undefined) throw new Error("the planted catalog serves no acmelevel");
+      return composeServedForm(engine);
+    };
+    const dialog = { containerField: "database" };
+    const serverLevel = { ...DATABASE_SERVER_LEVEL };
+
+    expect(formUnder({ dialog, serverLevel }).containerFieldLeftOut).toBe(true);
+    // Left out whole, never false: with no server level, and with one on a field the dialog offers no list for.
+    expect(Object.hasOwn(formUnder({ dialog }), "containerFieldLeftOut")).toBe(false);
+    expect(Object.hasOwn(formUnder({ serverLevel }), "containerFieldLeftOut")).toBe(false);
   });
 });
 

@@ -62,7 +62,8 @@
  * called is the code that row reviewed.
  *
  * A statement language's confirmation reader is called through `readPackageConfirmation`, never `callPackageFunction`:
- * its failure ends no call but asks for a confirmation of the statement. It is handed the statement's text alone, and
+ * its failure ends no call but asks for a confirmation of the statement. It is handed the statement's text and, where
+ * the caller supplies one, the sanitized connection context (`ConfirmationConnection`), and
  * answers a reading of the SDK's `confirmation-reading` form: the operations the statement runs, each one its language
  * declares, unreadable, or a refusal's sentence. Any failure, a throw of any value, a composed SQL reason code among
  * them, an answer the check refuses or an operation its language does not declare, reads as unreadable, so the gate
@@ -185,6 +186,7 @@ import {
   agentCardArguments,
   type AnsweredFunctionSlot,
   checkFunctionAnswer,
+  type ConfirmationConnection,
   type DeclaredCardCheck,
   declaredCardCheck,
   type ConfirmationReading,
@@ -256,7 +258,8 @@ export interface PackageFunctionArguments {
   readonly "/editor/dialect/requestFunctions/select": PackageFunctionArguments["/editor/dialect/requestFunctions/table"];
   readonly "/connection/connectionString/seedCheck": readonly [entry: SeedCheckEntry];
   readonly "/sqlText/redaction/reader": readonly [text: string];
-  readonly "/statementLanguageData/confirmation/function": readonly [text: string];
+  readonly "/statementLanguageData/confirmation/function":
+    readonly [text: string] | readonly [text: string, connection: ConfirmationConnection];
   readonly "/connection/import/importer": readonly [text: string];
   readonly "/editor/dialect/requestFunctions/rowAction": readonly [
     path: readonly string[],
@@ -934,7 +937,8 @@ const UNREADABLE: ConfirmationReading = Object.freeze({ kind: "unreadable" });
  * Reads the statement `text` of `engine`'s statement language with the confirmation reader its package exports, the
  * function its language data names (`statementLanguageData.confirmation.function`, under the `package-function`
  * reader), through the same entry as `callPackageFunction`: the reader is called synchronously in Studio's process,
- * with `this` undefined and the text as its one argument, and its answer is held to the slot's form. A reading whose
+ * with `this` undefined and the text (plus `connection`, deep-frozen by `confirmationConnection`, when supplied) as its
+ * arguments, and its answer is held to the slot's form. A reading whose
  * operations are each one its language declares (`confirmation.operations`), an unreadable reading and a refusal are
  * answered as Studio's frozen copy; every failure, a throw of any value, a composed SQL reason code among them, an
  * answer the check refuses, or an operation the language does not declare, answers unreadable, logged once by engine,
@@ -957,6 +961,7 @@ const UNREADABLE: ConfirmationReading = Object.freeze({ kind: "unreadable" });
 export function readPackageConfirmation(
   engine: Pick<EngineRecord, "id" | "source" | "declaration" | "grants" | "statementLanguageData">,
   text: string,
+  connection?: ConfirmationConnection,
 ): ConfirmationReading {
   const data = engine.statementLanguageData;
   if (data === null || data.confirmation.reader !== "package-function") {
@@ -967,7 +972,11 @@ export function readPackageConfirmation(
       `readPackageConfirmation: the engine ${engine.id}'s register row did not review the language data that names its reader`,
     );
   }
-  const invoked = invokePackageFunction(engine, CONFIRMATION_SLOT, [text]);
+  const invoked = invokePackageFunction(
+    engine,
+    CONFIRMATION_SLOT,
+    connection === undefined ? [text] : [text, connection],
+  );
   let kind: PackageConfirmationFailure;
   if (invoked.kind === "read") {
     const reading = invoked.answer;

@@ -4,7 +4,7 @@
  * name a declaration gives to the function Studio's own source holds for that slot, for every engine alike.
  *
  * A refused form is its refusal line and no wrapper, and names no function; a written form is its
- * transaction wrapper, its CREATE TABLE form and its nine statement writers, each bound through the table.
+ * transaction wrapper, its CREATE TABLE form and its ten statement writers, each bound through the table.
  *
  * The schema diff reads no row by type: it reads an engine's row from its catalog entry with `migrationDdlOf`, which
  * composes the entry's declared migration DDL once per entry under the engine's id: an entry names only Studio's shared
@@ -63,12 +63,16 @@ interface SlotFunctions {
   readonly dropForeignKey: TableDdlWritten["dropForeignKey"];
   readonly addColumn: TableDdlWritten["addColumn"];
   readonly dropColumn: TableDdlWritten["dropColumn"];
+  readonly dropConstrainedColumn: NonNullable<TableDdlWritten["dropConstrainedColumn"]>;
   readonly modifyColumn: TableDdlWritten["modifyColumn"];
   readonly dropTable: TableDdlWritten["dropTable"];
 }
 
-/** The function slot `S` binds; a slot the SDK adds does not compile until `SlotFunctions` states it. */
-type SlotFunction<S extends MigrationDdlSlot> = SlotFunctions[S];
+/**
+ * The function slot `S` binds; a slot the SDK adds does not compile until `SlotFunctions` states it. A slot that takes
+ * a declined change alone, such as `dropConstrainedColumn`, is in no function vocabulary and has a writer all the same.
+ */
+type SlotFunction<S extends MigrationDdlSlot | MigrationDeclineSlot> = SlotFunctions[S];
 
 /**
  * Studio's shared migration DDL functions by slot and vocabulary name, exactly the SDK's
@@ -151,6 +155,7 @@ const DECLINE_WRITERS: { readonly [S in MigrationDeclineSlot]: (line: string) =>
   dropForeignKey: (line) => () => filled<"dropForeignKey">(line, {}),
   addColumn: (line) => () => filled<"addColumn">(line, {}),
   dropColumn: (line) => (col) => filled<"dropColumn">(line, { name: col.columnName }),
+  dropConstrainedColumn: (line) => (col) => filled<"dropConstrainedColumn">(line, { name: col.columnName }),
   modifyColumn: (line) => (col) => [filled<"modifyColumn">(line, { name: col.columnName })],
   dropTable: (line) => () => filled<"dropTable">(line, {}),
 };
@@ -225,11 +230,12 @@ function modifyColumnOf(
 
 /**
  * The written row `entry` declares: its wrapper a frozen `{ begin, commit }` or null, its CREATE TABLE by
- * `createTableOf`, its nine writers bound by `bound`, `columnDef` and `modifyColumn` by `columnDefOf` and
+ * `createTableOf`, its ten writers bound by `bound`, `columnDef` and `modifyColumn` by `columnDefOf` and
  * `modifyColumnOf` where a slot states the data Studio writes it from.
  */
 function writtenOf(id: string, entry: WrittenEntry, own: PackageMigrationDdlFunctions): TableDdlWritten {
   const wrapper = entry.transactionWrapper;
+  const constrained = entry.dropConstrainedColumn;
   return Object.freeze({
     tableDdl: "written",
     transactionWrapper: wrapper === null ? null : Object.freeze({ begin: wrapper.begin, commit: wrapper.commit }),
@@ -241,6 +247,8 @@ function writtenOf(id: string, entry: WrittenEntry, own: PackageMigrationDdlFunc
     dropForeignKey: bound(id, own, "dropForeignKey", entry.dropForeignKey),
     addColumn: bound(id, own, "addColumn", entry.addColumn),
     dropColumn: bound(id, own, "dropColumn", entry.dropColumn),
+    dropConstrainedColumn:
+      constrained === undefined ? null : DECLINE_WRITERS.dropConstrainedColumn(constrained.decline),
     modifyColumn: modifyColumnOf(id, entry, own),
     dropTable: bound(id, own, "dropTable", entry.dropTable),
   });

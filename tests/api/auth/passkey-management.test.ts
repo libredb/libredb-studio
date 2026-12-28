@@ -37,7 +37,7 @@ const NOT_FOUND = "No passkey with that id on your account.";
 const CURRENT_CODE_MISSING = "Enter a current code from your authenticator app.";
 const PASSKEYS_OIDC = "Passkeys for this sign-in are managed by your identity provider.";
 const PASSKEYS_LOCAL =
-  "Passkeys need STORAGE_PROVIDER=sqlite or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in.";
+  "Passkeys need STORAGE_PROVIDER=sqlite, libredb or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in.";
 const MISCONFIGURED_ORIGIN = "http://passkeys.internal.test";
 
 let fixture: StoreFixture;

@@ -485,7 +485,7 @@ function refusedByState({ base, whenRefused }: ChangeOrder, state: SettingsSnaps
   if (base !== storeVersion) return conflict(storeVersion);
   if (base >= HIGHEST_SETTINGS_VERSION) {
     return recordRefused(
-      `Nothing was saved: the newest row of settings_versions has the highest number there is. Delete it first: DELETE FROM settings_versions WHERE version >= ${HIGHEST_SETTINGS_VERSION}`,
+      `Nothing was saved: the newest row of settings_versions has the highest number there is. Delete every row whose version is ${HIGHEST_SETTINGS_VERSION} or higher first (docs/STORAGE.md, "The settings tables").`,
     );
   }
   if (refused !== null && whenRefused === "stop") {

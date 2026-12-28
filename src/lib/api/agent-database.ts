@@ -36,7 +36,7 @@ export function requestedDatabase(
  * ON A SERVER-LEVEL CONNECTION A RUN READS ONE DATABASE (#1530), named in `catalog` and decided here, once: the
  * connection itself names none, and a run that walked every database on the server to ground itself would open a session
  * in each. Required exactly where the connection serves catalog sessions (`catalogServerLevel`: its record grants the
- * server level, and it leaves the level's field empty and names no connection string), and refused on every other
+ * server level, and it names no database and no connection string), and refused on every other
  * connection. The catalog is admitted on the server session's listing (`admitCatalog`) before the run exists, so a
  * database the connection cannot open (one the package's listing leaves out, a template among them) is refused here
  * rather than after the run's first drive. The admission waits within the engine's connect budget and the request's own

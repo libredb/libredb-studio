@@ -32,6 +32,8 @@ const plain = (name: string) => ({
   declared: null,
 });
 const ADDRESS = ["host", "port", "user", "password", "database"].map(plain);
+/** The same fields, `hint` what the engine's package says of an empty database. */
+const addressWith = (hint: string) => ADDRESS.map((field) => (field.name === "database" ? { ...field, hint } : field));
 
 /** The served record of `id` in `SERVED`, the record of a v0 engine its package serves. */
 function served(id: string): EngineRecord {
@@ -302,7 +304,10 @@ describe("engines/list's projection", () => {
       pasteScheme: "postgres",
       keepsPastedString: false,
       offersSsl: true,
-      fields: [...ADDRESS, plain("connectionString")],
+      fields: [
+        ...addressWith("Leave empty to see every database this role can connect to."),
+        plain("connectionString"),
+      ],
     });
   });
 
@@ -318,7 +323,10 @@ describe("engines/list's projection", () => {
       keepsPastedString: false,
       offersSsl: true,
       fields: [
-        ...ADDRESS,
+        ...addressWith(
+          "Leave empty to open the login's default database, usually master. A server's tree lists every database " +
+            "the login can open either way; Azure SQL Database shows only the one opened.",
+        ),
         {
           name: "instanceName",
           label: "Instance Name",
@@ -343,7 +351,10 @@ describe("engines/list's projection", () => {
       keepsPastedString: true,
       offersSsl: true,
       fields: [
-        ...ADDRESS,
+        ...addressWith(
+          "Leave empty to open test, MongoDB's default database. The tree lists every database this user can list " +
+            "either way.",
+        ),
         {
           name: "connectionString",
           label: null,
@@ -355,7 +366,7 @@ describe("engines/list's projection", () => {
         {
           name: "authSource",
           label: "Authentication Database",
-          placeholder: "admin",
+          placeholder: null,
           placement: "open",
           hint: "The database the user was created in, usually admin. Leave empty when the credentials live in the database above.",
           declared: { class: "identity", input: "text" },

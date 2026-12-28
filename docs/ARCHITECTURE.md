@@ -34,7 +34,7 @@ The VS Code backend's entry, [`vscode-extension/src/backend/main.ts`](../vscode-
 ## Engines: the provider packages
 
 Studio holds no engine's code and branches on no engine id.
-Every engine is served by a provider package published from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), written against `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/@libredb/provider-sdk@0.10.1/sdk)).
+Every engine is served by a provider package published from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), written against `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/@libredb/provider-sdk@0.15.0/sdk)).
 A package's manifest, `libredb-provider.json`, states the engine as data: its connection form, its query language, its editor language, its object model, its SQL grammar and its claims.
 Studio's side, from the providers directories through the lock and admission to the session a call runs on, is [PROVIDER_HOST.md](PROVIDER_HOST.md).
 
@@ -64,7 +64,7 @@ Results, charts, the schema diagram, the schema diff and the object tree each ha
 ## Storage
 
 What a user keeps (connections, saved queries, history, settings) is a write-through cache: `localStorage` serves every read, and [`src/hooks/use-storage-sync.ts`](../src/hooks/use-storage-sync.ts) pushes each change to the server, debounced.
-`STORAGE_PROVIDER` chooses the server side: `local` keeps nothing on the server, `sqlite` and `postgres` keep each user's collections in Studio's own database ([`src/lib/storage/`](../src/lib/storage/)).
+`STORAGE_PROVIDER` chooses the server side: `local` keeps nothing on the server, `sqlite`, `libredb` and `postgres` keep each user's collections in Studio's own database ([`src/lib/storage/`](../src/lib/storage/)).
 The setting is server-only, and the browser learns it from `GET /api/storage/config`.
 Credentials stored on the server are always encrypted, with `STORAGE_ENCRYPTION_KEY` or, when it is unset, a key derived from `JWT_SECRET` ([STORAGE.md](STORAGE.md#credential-encryption-at-rest)).
 

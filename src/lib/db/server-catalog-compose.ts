@@ -93,7 +93,7 @@
  * object is read by a client's value.
  */
 import type { GrantRegister, RegisterRow } from "@/lib/grant-register";
-import { declaredExplainFormats } from "@libredb/provider-sdk/calls";
+import { type ConfirmationConnection, declaredExplainFormats } from "@libredb/provider-sdk/calls";
 import {
   absentReading,
   type Calls,
@@ -1038,10 +1038,11 @@ export function composeServerCatalog(
     // statement (src/lib/db/statement-language-row.ts).
     const confirmationReader =
       statementLanguageData?.confirmation.reader === "package-function" && grants.reviewedLanguage
-        ? (text: string) =>
+        ? (text: string, connection?: ConfirmationConnection) =>
             readPackageConfirmation(
               { id: id as EngineId, source, declaration: engine, grants, statementLanguageData },
               text,
+              connection,
             )
         : null;
     engines.set(

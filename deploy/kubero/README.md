@@ -56,7 +56,7 @@ The template exposes these:
 | `JWT_SECRET` | generated on first start when empty; your own needs 32+ chars |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | admin login; the password is generated when empty |
 | `USER_EMAIL` / `USER_PASSWORD` | standard user login; no user account until the password is set |
-| `STORAGE_PROVIDER` | `sqlite` (default here); `postgres` for an external backend |
+| `STORAGE_PROVIDER` | `sqlite` (default here); `libredb` for a LibreDB file on the same volume; `postgres` for an external backend |
 
 ## Post-install options
 

@@ -51,7 +51,8 @@ export const DATABASE_SERVER_LEVEL: ServerLevel = Object.freeze({
 
 /**
  * The package `name` serving `engine`, offering the tree and requesting the server level `level`, its field declared
- * by the engine for itself behind Advanced (`dialog.advanced`), where the minimal manifest's fields do not hold it.
+ * by the engine for itself behind Advanced (`dialog.advanced`), where the minimal manifest's fields do not hold it, and
+ * each other field the level says names a database (`alsoNamedBy`) declared the same way, inside the server fingerprint.
  */
 export function serverLevelPackage(
   name: string,
@@ -65,19 +66,21 @@ export function serverLevelPackage(
     edit: (declared: EditableEngine) => {
       declared.objects = structuredClone(SCHEMA_MODEL) as never;
       declared.connection.serverLevel = { ...level };
-      if (!(declared.connection.fields as readonly string[]).includes(level.field)) {
-        // A field that names a database on the server: the engine's agent identity, outside its server fingerprint,
-        // drawn behind Advanced.
-        withDeclaredFields([
-          {
-            name: level.field,
-            class: "identity",
+      const taken = declared.connection.fields as readonly string[];
+      const missing = [level.field, ...(level.alsoNamedBy ?? [])].filter((field) => !taken.includes(field));
+      if (missing.length > 0) {
+        // The level's field names a database on the server: the engine's agent identity, outside its server
+        // fingerprint. Another field that names one may be part of it. Each is drawn behind Advanced.
+        withDeclaredFields(
+          missing.map((name) => ({
+            name,
+            class: "identity" as const,
             cacheKey: false,
-            fingerprint: false,
+            fingerprint: name !== level.field,
             agentIdentity: true,
             dialog: { control: { kind: "text", typing: "free" }, save: "nonEmpty", advanced: true },
-          },
-        ])(declared);
+          })),
+        )(declared);
       }
     },
   };

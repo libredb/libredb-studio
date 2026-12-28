@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { CONFIRMATION_TEXT_MAX_BYTES, type ConfirmationReading } from "@libredb/provider-sdk/calls";
+import {
+  CONFIRMATION_TEXT_MAX_BYTES,
+  type ConfirmationConnection,
+  type ConfirmationReading,
+  confirmationConnection,
+} from "@libredb/provider-sdk/calls";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import {
   type GateGrants,
@@ -396,5 +401,171 @@ describe("a statement language row whose reader is its package's", () => {
       expect(rowRefusal(compiled, text)).toBeUndefined();
     }
     expect(rowTextByteLimit(compiled)).toBe(4096);
+  });
+
+  test("a connection-aware reader receives the connection and memoizes by statement and full sanitized connection value", () => {
+    const calls: { text: string; connection: ConfirmationConnection | undefined; argCount: number }[] = [];
+    const reader = (...args: [text: string, connection?: ConfirmationConnection]): ConfirmationReading => {
+      const [text, connection] = args;
+      calls.push({ text, connection, argCount: args.length });
+      if (connection === undefined) return { kind: "operations", operations: ["drop"] };
+      if (connection.readOnly) return { kind: "refusal", sentence: "Read-only connection." };
+      if (connection.fields.writes === "allow") {
+        return { kind: "operations", operations: ["drop"], typed: { type: "text", text: "ok" } };
+      }
+      if (connection.withheld.includes("writes")) {
+        return { kind: "operations", operations: ["drop"] };
+      }
+      if (connection.seedId === "seed-a") return { kind: "refusal", sentence: "Seed refused." };
+      if (Array.isArray(connection.fields.scopes) && connection.fields.scopes[0] === "admin") {
+        return { kind: "operations", operations: ["drop"] };
+      }
+      if (
+        (Object.hasOwn(connection.fields, "count") && connection.fields.count === 1) ||
+        (Object.hasOwn(connection.fields, "flag") && connection.fields.flag === true)
+      ) {
+        return { kind: "operations", operations: ["drop"] };
+      }
+      return { kind: "refusal", sentence: "Writes disabled." };
+    };
+    const compiled = statementLanguageRow(ENGINE, packageFunctionData(), null, reader);
+    if (compiled === null) throw new Error("the package-function language compiled to no row");
+
+    const conn = (
+      fields: ConfirmationConnection["fields"],
+      held: Partial<Pick<ConfirmationConnection, "readOnly" | "seedId" | "withheld">> = {},
+    ): ConfirmationConnection => ({
+      readOnly: held.readOnly ?? false,
+      ...(held.seedId === undefined ? {} : { seedId: held.seedId }),
+      fields,
+      withheld: held.withheld ?? [],
+    });
+
+    const restricted = conn({ writes: "refuse" });
+    const writable = conn({ writes: "allow" });
+    const statement = "drop items";
+
+    // Restricted -> writable -> restricted: each gets its own verdict, no stale reuse.
+    expect(rowRefusal(compiled, statement, restricted)).toBe("Writes disabled.");
+    expect(rowNamesAsked(compiled, statement, restricted)).toBe(true);
+    expect(rowTypedAsk(compiled, statement, restricted)).toBeUndefined();
+    expect(calls).toHaveLength(1);
+
+    expect(rowRefusal(compiled, statement, writable)).toBeUndefined();
+    expect(rowNamesAsked(compiled, statement, writable)).toBe(true);
+    expect(rowTypedAsk(compiled, statement, writable)).toEqual({ type: "text", text: "ok" });
+    expect(calls).toHaveLength(2);
+
+    // Structurally equivalent separate object (and explicit undefined field value) hits the memoized reading.
+    expect(rowRefusal(compiled, statement, conn({ writes: "allow" }))).toBeUndefined();
+    expect(rowRefusal(compiled, statement, conn({ writes: "allow", unset: undefined }))).toBeUndefined();
+    expect(rowNamesAsked(compiled, statement, conn({ writes: "allow" }))).toBe(true);
+    expect(calls).toHaveLength(2);
+
+    // Reverse order: writable -> restricted.
+    expect(rowRefusal(compiled, statement, restricted)).toBe("Writes disabled.");
+    expect(calls).toHaveLength(3);
+
+    // Context-free reading after context-aware reading is its own call with 1 argument.
+    expect(rowRefusal(compiled, statement)).toBeUndefined();
+    expect(rowNamesAsked(compiled, statement)).toBe(true);
+    expect(rowTypedAsk(compiled, statement)).toBeUndefined();
+    expect(calls).toHaveLength(4);
+    expect(calls[3]?.argCount).toBe(1);
+
+    // Empty context is distinct from absent context.
+    expect(rowRefusal(compiled, statement, conn({}))).toBe("Writes disabled.");
+    expect(calls).toHaveLength(5);
+    expect(calls[4]?.argCount).toBe(2);
+
+    // readOnly change invalidates cache.
+    expect(rowRefusal(compiled, statement, conn({}, { readOnly: true }))).toBe("Read-only connection.");
+    expect(calls).toHaveLength(6);
+
+    // seedId absent vs "" vs "seed-a" vs "null" are all distinct.
+    expect(rowRefusal(compiled, statement, conn({}, { seedId: "" }))).toBe("Writes disabled.");
+    expect(rowRefusal(compiled, statement, conn({}, { seedId: "seed-a" }))).toBe("Seed refused.");
+    expect(rowRefusal(compiled, statement, conn({}, { seedId: "null" }))).toBe("Writes disabled.");
+    expect(calls).toHaveLength(9);
+
+    // withheld change, order change, and duplicate entries invalidate cache.
+    expect(rowRefusal(compiled, statement, conn({}, { withheld: ["writes"] }))).toBeUndefined();
+    expect(rowRefusal(compiled, statement, conn({}, { withheld: ["writes", "writes"] }))).toBeUndefined();
+    expect(rowRefusal(compiled, statement, conn({}, { withheld: ["writes", "other"] }))).toBeUndefined();
+    expect(rowRefusal(compiled, statement, conn({}, { withheld: ["other", "writes"] }))).toBeUndefined();
+    expect(calls).toHaveLength(13);
+
+    // Field value types (string vs number vs boolean), -0 vs 0, empty list vs scalar, and array ordering are distinct;
+    // object key order is invariant; inherited fields and seedId are ignored.
+    expect(rowRefusal(compiled, statement, conn({ count: "1" }))).toBe("Writes disabled.");
+    expect(rowRefusal(compiled, statement, conn({ count: 1 }))).toBeUndefined();
+    expect(rowRefusal(compiled, statement, conn({ count: 0 }))).toBe("Writes disabled.");
+    expect(rowRefusal(compiled, statement, conn({ count: -0 }))).toBe("Writes disabled.");
+    expect(rowRefusal(compiled, statement, conn({ count: [] }))).toBe("Writes disabled.");
+    expect(rowRefusal(compiled, statement, conn({ count: "a" }))).toBe("Writes disabled.");
+    expect(rowRefusal(compiled, statement, conn({ flag: "true" }))).toBe("Writes disabled.");
+    expect(rowRefusal(compiled, statement, conn({ flag: true }))).toBeUndefined();
+    expect(rowRefusal(compiled, statement, conn({ scopes: ["admin", "read"] }))).toBeUndefined();
+    expect(rowRefusal(compiled, statement, conn({ scopes: ["read", "admin"] }))).toBe("Writes disabled.");
+    expect(rowRefusal(compiled, statement, conn({ a: "1", b: "2" }))).toBe("Writes disabled.");
+    expect(rowRefusal(compiled, statement, conn({ b: "2", a: "1" }))).toBe("Writes disabled.");
+    expect(calls).toHaveLength(24);
+    expect(rowRefusal(compiled, statement, conn({}))).toBe("Writes disabled.");
+    const inherited = Object.assign(Object.create({ seedId: "seed-a", writes: "allow" }), {
+      readOnly: false,
+      fields: Object.create({ writes: "allow" }) as ConfirmationConnection["fields"],
+      withheld: [] as readonly string[],
+    }) as ConfirmationConnection;
+    expect(rowRefusal(compiled, statement, inherited)).toBe("Writes disabled.");
+    expect(calls).toHaveLength(25);
+
+    // Unreadable readings are also shared across refuse, read, and typedConfirmation in a single reader call.
+    let unreadableCalls = 0;
+    const unreadableRow = statementLanguageRow(ENGINE, packageFunctionData(), null, () => {
+      unreadableCalls += 1;
+      return { kind: "unreadable" };
+    });
+    expect(rowRefusal(unreadableRow, statement, restricted)).toBeUndefined();
+    expect(rowNamesAsked(unreadableRow, statement, restricted)).toBe(true);
+    expect(rowTypedAsk(unreadableRow, statement, restricted)).toBeUndefined();
+    expect(unreadableCalls).toBe(1);
+
+    // Mutating a passed connection object does not poison the cached reading.
+    const mutable = {
+      readOnly: false,
+      fields: { writes: "allow" } as Record<string, string>,
+      withheld: [] as string[],
+    };
+    expect(rowRefusal(compiled, statement, mutable)).toBeUndefined();
+    mutable.fields.writes = "refuse";
+    expect(rowRefusal(compiled, statement, mutable)).toBe("Writes disabled.");
+    expect(calls).toHaveLength(27);
+
+    // Oversize statement never invokes the package reader even with a connection context.
+    const bounded = statementLanguageRow(ENGINE, packageFunctionData(8), null, reader);
+    const beforeOversize = calls.length;
+    expect(bounded?.read("drop 1234", restricted)).toBeUndefined();
+    expect(bounded?.refuse?.("drop 1234", restricted)).toBeUndefined();
+    expect(calls).toHaveLength(beforeOversize);
+
+    // Statement-only readers stay compatible with connection-aware calls.
+    const statementOnlyCalls: string[] = [];
+    const statementOnly = statementLanguageRow(ENGINE, packageFunctionData(), null, (text: string) => {
+      statementOnlyCalls.push(text);
+      return { kind: "operations", operations: text.startsWith("drop") ? ["drop"] : [] };
+    });
+    expect(
+      rowNamesAsked(
+        statementOnly,
+        "drop x",
+        confirmationConnection({
+          readOnly: true,
+          fieldClasses: [],
+          hostPathFields: [],
+          values: {},
+        }),
+      ),
+    ).toBe(true);
+    expect(statementOnlyCalls).toEqual(["drop x"]);
   });
 });

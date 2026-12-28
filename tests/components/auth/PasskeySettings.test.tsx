@@ -33,7 +33,7 @@ const OFF =
 const OIDC = "Passkeys for this sign-in are managed by your identity provider.";
 const OPENSHIFT = "Passkeys are not used with OpenShift sign-in: the OpenShift OAuth server signs you in.";
 const LOCAL_STORAGE =
-  "Passkeys need STORAGE_PROVIDER=sqlite or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in.";
+  "Passkeys need STORAGE_PROVIDER=sqlite, libredb or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in.";
 const RETRY_TEXT = "An error occurred. Please try again.";
 const PASSWORD_LINE = "Adding or removing a passkey asks for your password. Forgot it? An admin can set a new one.";
 

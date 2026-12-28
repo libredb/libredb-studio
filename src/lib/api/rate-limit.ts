@@ -200,15 +200,18 @@ export const BUCKETS: Record<Exclude<RateLimitBucket, "settings" | "anon">, Conf
   // slot however many ranges it reads, and how many one account runs at once is bounded beside it
   // (src/lib/api/object-download.ts).
   //
-  // FIFTY-FIVE route files today, and there are four ways in, which is why one grep under-counts.
-  // Directly, thirty-seven route files that pass bucket: "query" to guardRoute themselves, with one
+  // RE-COUNTED 2026-12-27, when db/connection-containers joined: one more direct call site.
+  //
+  // FIFTY-SIX route files today, and there are four ways in, which is why one grep under-counts.
+  // Directly, thirty-eight route files that pass bucket: "query" to guardRoute themselves, with one
   // call site in each but auth/passkey and auth/totp, which have one per method, two
-  // each, so thirty-nine call sites: admin/accounts, admin/accounts/[email], admin/discovery,
+  // each, so forty call sites: admin/accounts, admin/accounts/[email], admin/discovery,
   // admin/fleet-health, admin/governance, admin/providers, admin/providers/catalog,
   // admin/providers/packages/[name], admin/providers/plans, admin/providers/plans/[id]/apply,
   // admin/providers/rollout, admin/seed-sources, admin/storage-owners, agent/conversations,
   // agent/conversations/[conversationId], agent/runs (its GET), auth/passkey, auth/totp, db/cancel,
-  // db/disconnect, db/health, db/maintenance, db/maintenance/preview, db/monitoring, db/multi-query,
+  // db/connection-containers, db/disconnect, db/health, db/maintenance, db/maintenance/preview,
+  // db/monitoring, db/multi-query,
   // db/pool-stats, db/profile, db/provider-meta, db/query, db/schema-migration, db/statement/analyze,
   // db/test-connection, db/transaction, mcp/token, and the
   // three storage routes (storage, storage/[collection], storage/owner). Note db/health: only its
@@ -219,17 +222,16 @@ export const BUCKETS: Record<Exclude<RateLimitBucket, "settings" | "anon">, Conf
   // Through accessAgentRun, which takes the bucket from the route, the four files under
   // agent/runs/[runId]: the run itself (its GET and its DELETE, which is Stop), stream, artifacts and
   // results/[resultId]/read. So grep -rl 'bucket: "query"' src/app/api/ answers
-  // forty-one files. The last one reaches the person's database; the others read the ledger.
+  // forty-two files. The last one reaches the person's database; the others read the ledger.
   // Indirectly, the ELEVEN object routes under db/objects (containers, counts, list, describe,
   // search, inventory, source, content, edit-plan, edit-apply, request), which reach this bucket through
   // handleObjectRequest in object-route.ts and so carry no bucket literal of their own. Counted
   // from the route directories under src/app/api/db/objects/ and not from a grep, which is the
   // whole reason this second paragraph exists: those eleven carry no literal to find. All eleven
-  // directories exist; this passage used to say seven did, because the count moved ahead of the
-  // last routes landing, and a reader who counts today gets eleven. db/keys/scan is the twelfth and
-  // db/sql-writing the thirteenth: neither is an object route, but each hands its request to
-  // handleObjectRequest all the same, so grep -rl 'handleObjectRequest(' src/app/api/ answers
-  // thirteen files.
+  // directories exist. db/keys/scan is the twelfth and db/sql-writing the thirteenth: neither is an
+  // object route, but each hands its request to handleObjectRequest all the same. So
+  // grep -rl 'handleObjectRequest(' src/app/api/ answers fourteen files, these thirteen and
+  // db/objects/upload, which handleObjectRequest charges to the upload bucket below and not to this one.
   // And by calling consumeRateLimit("query", ...) with no bucket literal at all, which is what
   // POST /api/mcp does: it verifies a bearer token instead of a session, so it cannot use
   // guardRoute, and it charges one slot per authenticated POST before reading the body, keyed on
@@ -266,7 +268,7 @@ export const BUCKETS: Record<Exclude<RateLimitBucket, "settings" | "anon">, Conf
   //
   // The storage family joined when AU1 moved it onto the shared 401 (2026-08-22), and that gave it
   // a limiter it never had. It belongs here rather than in a bucket of its own: under
-  // STORAGE_PROVIDER=sqlite or postgres these routes read and write a real database, which is what
+  // every STORAGE_PROVIDER but local these routes read and write a real database, which is what
   // this bucket meters. A bucket of its own would be one more configurable pair for a workload
   // that is debounced write-through sync, far under 120 requests a minute in normal use.
   query: {

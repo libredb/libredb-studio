@@ -28,9 +28,9 @@ test.describe("Connection Management", () => {
     await expect(dialog).toBeVisible({ timeout: 5000 });
 
     // The driver BUTTON, not any text containing "PostgreSQL": once an engine is
-    // chosen the dialog also names the wire-compatible engines (#424), and three of
-    // their probed version strings mention PostgreSQL, so a substring locator matches
-    // four elements.
+    // chosen and its compatibility notes are opened, the dialog also names the
+    // wire-compatible engines (#424), and three of their probed version strings mention
+    // PostgreSQL, so a substring locator matches more than the button.
     await expect(dialog.getByRole("button", { name: "PostgreSQL" })).toBeVisible({ timeout: 5000 });
   });
 

@@ -279,7 +279,7 @@ A connection kept only in the browser cannot be rebuilt on the server, and the p
 Where an engine's grant requires it, the connection carries a read credential of its own (`agentUser` and `agentPassword`); see [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md#an-agent-credential).
 
 A user's own stored connection is opened by the id `own:<id>`, from the signed-in user's own storage row only.
-It needs `LIBREDB_AI_ON_USER_CONNECTIONS` on, in the environment or on **Admin, Settings**, `STORAGE_PROVIDER` set to `sqlite` or `postgres`, custom connections on and none of the three holds above; the panel names each condition that is not met.
+It needs `LIBREDB_AI_ON_USER_CONNECTIONS` on, in the environment or on **Admin, Settings**, `STORAGE_PROVIDER` set to `sqlite`, `libredb` or `postgres`, custom connections on and none of the three holds above; the panel names each condition that is not met.
 Where Studio does not know the stored value of that switch, the agent stays off such connections, and the panel says that instead.
 The switch only adds reach: the agent still needs a model.
 In the standalone app the user sets the connection's agent credential in the connection dialog's AI access panel, where the panel checks it against the engine's form as the server does.

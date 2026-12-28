@@ -2421,6 +2421,19 @@ describe("useConnectionForm", () => {
     );
   });
 
+  test("dbTypes names the compatible products each engine's package declares", () => {
+    const catalog = defaultClientCatalog();
+    const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog });
+
+    expect(result.current.dbTypes.map(({ value, products }) => ({ value, products }))).toEqual(
+      inPickerOrder(catalog.engines).map(({ id, relatives }) => ({
+        value: id,
+        products: relatives.map(({ product }) => product),
+      })),
+    );
+    expect(result.current.dbTypes.some(({ products }) => products.length > 0)).toBe(true);
+  });
+
   // ── handleTestConnection handles network error ─────────────────────────────
 
   test("handleTestConnection sets network error on fetch failure", async () => {

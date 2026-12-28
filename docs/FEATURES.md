@@ -5,7 +5,8 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 
 ## Connections
 
-- **Connection dialog:** every field comes from the engine's declared connection form, with SSL/TLS and an SSH tunnel where the engine declares them.
+- **Connection dialog:** the engine is found by typing its name or a product it also serves, and every field comes from the engine's declared connection form, with SSL/TLS and an SSH tunnel where the engine declares them.
+- **Pick a database:** on an engine that declares it, List reads the server's own databases for the address and login typed so far, and an empty Database field opens what the account can read.
 - **Paste a URL:** the Paste URL box fills the form from a connection string in the forms the engine declares.
 - **Import:** an engine that declares a connection import (a kubeconfig, for example) fills the form from the pasted text, read on the server by its provider package.
 - **Test before saving:** the dialog tests the connection before it is saved.
@@ -21,6 +22,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Completion:** keywords, functions, tables and columns from the connected schema, with table aliases resolved; an engine that is not SQL completes from its own declared table.
 - **Run target:** Run sends the selection, else the statement under the caret.
 - **Multi-tab workspace:** each tab keeps its own connection, text, results and run state; tabs can be renamed.
+  What you write before a connection is open goes along to the connection that opens next.
 - **Format:** the query is formatted in the engine's language.
 - **Confirmations:** a statement that changes or removes data asks before it runs, and on a production connection asks for the connection's name to be typed.
 - **Query safety analysis:** with a model configured, the confirmation can ask the model to assess the statement's risk first.
@@ -36,7 +38,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 
 ## Results
 
-- **Data grid:** virtualized, so a large result scrolls smoothly; columns resize and sort, numbers sort as numbers.
+- **Data grid:** virtualized, so a large result scrolls smoothly; columns resize and sort, numbers as numbers, text without regard to case and with `item2` before `item10`, and NULL always last.
 - **Row bounds and paging:** a read is bounded to a page, and the next page is offered only when the engine can fetch it and one exists.
 - **More than a page:** on engines that allow it, a statement that sets its own row limit can bring more than one page in one result.
 - **Cell selection and copy:** ranges, rows and columns are selected with mouse or keyboard and copied as text a spreadsheet pastes.
@@ -139,6 +141,6 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 ## Running Studio
 
 - **Install channels:** container image, Helm chart, operator, npx, Homebrew, deb and rpm, Snap, Windows packages and a desktop app ([distribution](DISTRIBUTION.md)).
-- **Storage:** connections and settings in the browser, or in SQLite or PostgreSQL on the server ([storage](STORAGE.md)).
+- **Storage:** connections and settings in the browser, or in SQLite, LibreDB or PostgreSQL on the server ([storage](STORAGE.md)).
 - **Embedding:** the `@libredb/studio` npm package renders the editor inside your own application ([embedding](EMBEDDING.md)).
 - **Themes:** light and dark ([theming](ui/theming.md)).

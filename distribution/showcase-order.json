@@ -36,6 +36,7 @@
     "snowflake",
     "spark",
     "weaviate",
+    "d1",
     "libsql",
     "libredb",
     "opcua",
@@ -43,6 +44,9 @@
     "modbus",
     "netconf",
     "snmp",
-    "sparkplug"
+    "sparkplug",
+    "gnmi",
+    "thethingsstack",
+    "chirpstack"
   ]
 }

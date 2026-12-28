@@ -46,7 +46,7 @@ Single sign-on، roles، audit log اور AI خصوصیات، سب MIT license �
 
 ## خصوصیات
 
-- جہاں engine سپورٹ کرے وہاں TLS اور SSH tunnel پر connections، جو browser میں یا server پر SQLite یا PostgreSQL میں محفوظ رہتے ہیں ([اسٹوریج](../STORAGE.md))۔
+- جہاں engine سپورٹ کرے وہاں TLS اور SSH tunnel پر connections، جو browser میں یا server پر SQLite، LibreDB یا PostgreSQL میں محفوظ رہتے ہیں ([اسٹوریج](../STORAGE.md))۔
 - Monaco editor، جس میں schema سے واقف autocomplete، tabs اور محفوظ queries ہیں، اور جہاں engine سپورٹ کرے وہاں بصری EXPLAIN plans۔
 - Virtualized results grid، جس میں column filters، pivot table، charts اور CSV، JSON یا SQL export ہیں، اور جہاں engine سپورٹ کرے وہاں inline editing بھی۔
 - ER diagrams، migration DDL کے ساتھ schema diff، اور snapshot timeline، جہاں engine انہیں سپورٹ کرے۔
@@ -67,7 +67,7 @@ Single sign-on، roles، audit log اور AI خصوصیات، سب MIT license �
 </div>
 
 ```bash
-docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 --restart unless-stopped -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 <div dir="rtl" align="right">
@@ -84,7 +84,7 @@ Docker کے بغیر، Node.js 24 یا اس سے نئے version کے ساتھ، 
 
 | چینل | کمانڈ |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 --restart unless-stopped -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx (Node.js 24+) | `npx @libredb/studio` |
 | Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |
@@ -129,16 +129,17 @@ Editor کو اپنی React app کے اندر رکھنے کے لیے npm سے `@l
 
 <table>
 <tr><td>Apache Cassandra<br><sub>ScyllaDB</sub></td><td>Apache Druid</td><td>Apache Kafka<br><sub>Redpanda</sub></td><td>Apache Spark</td></tr>
-<tr><td>BigQuery</td><td>ClickHouse</td><td>Couchbase</td><td>Databend</td></tr>
-<tr><td>Db2 LUW</td><td>DuckDB</td><td>Elasticsearch</td><td>etcd</td></tr>
-<tr><td>Firebird</td><td>Firestore</td><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td></tr>
-<tr><td>Kubernetes</td><td>LibreDB</td><td>libSQL</td><td>Milvus</td></tr>
-<tr><td>Modbus</td><td>MongoDB<br><sub>FerretDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX</sub></td><td>MTConnect</td></tr>
-<tr><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore</sub></td><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td></tr>
-<tr><td>OpenSearch</td><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL</sub></td></tr>
-<tr><td>Prometheus<br><sub>VictoriaMetrics</sub></td><td>Qdrant</td><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td></tr>
-<tr><td>S3-compatible object storage</td><td>SNMP</td><td>Snowflake</td><td>Sparkplug B</td></tr>
-<tr><td>SQL Server</td><td>SQLite</td><td>Trino</td><td>Weaviate</td></tr>
+<tr><td>BigQuery</td><td>ChirpStack</td><td>ClickHouse</td><td>Cloudflare D1</td></tr>
+<tr><td>Couchbase</td><td>Databend</td><td>Db2 LUW</td><td>DuckDB</td></tr>
+<tr><td>Elasticsearch</td><td>etcd</td><td>Firebird</td><td>Firestore</td></tr>
+<tr><td>gNMI</td><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td><td>Kubernetes</td></tr>
+<tr><td>LibreDB</td><td>libSQL</td><td>Milvus</td><td>Modbus</td></tr>
+<tr><td>MongoDB<br><sub>FerretDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX</sub></td><td>MTConnect</td><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore</sub></td></tr>
+<tr><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td><td>OpenSearch</td></tr>
+<tr><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL</sub></td><td>Prometheus<br><sub>VictoriaMetrics</sub></td></tr>
+<tr><td>Qdrant</td><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td><td>S3-compatible object storage</td></tr>
+<tr><td>SNMP</td><td>Snowflake</td><td>Sparkplug B</td><td>SQL Server</td></tr>
+<tr><td>SQLite</td><td>The Things Stack</td><td>Trino</td><td>Weaviate</td></tr>
 </table>
 
 Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).

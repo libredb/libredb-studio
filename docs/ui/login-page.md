@@ -19,7 +19,7 @@ src/lib/passkey/
 **`page.tsx`** is a server component with `export const dynamic = 'force-dynamic'` to ensure the auth provider env var is read at runtime (critical for Docker deployments where the env var is not available during build).
 
 **`login-form.tsx`** receives `authProvider` as a prop and renders the appropriate form based on whether the value is `"oidc"`, `"openshift"` or `"local"` (default).
-It also receives `passkey`, the server's passkey offer: `{ origin }` when passkeys are ready (local auth, `STORAGE_PROVIDER=sqlite` or `postgres`, a valid `PASSKEY_ORIGIN`), else `null`.
+It also receives `passkey`, the server's passkey offer: `{ origin }` when passkeys are ready (local auth, `STORAGE_PROVIDER=sqlite`, `libredb` or `postgres`, a valid `PASSKEY_ORIGIN`), else `null`.
 The page reads it per request, like the auth provider, so nothing about passkeys is decided at build time.
 
 ---
@@ -219,7 +219,7 @@ The login page follows the app's premium dark aesthetic:
 | `NEXT_PUBLIC_AUTH_PROVIDER` | `local` | `"oidc"` → SSO button, `"openshift"` → a button that redirects to `/api/auth/openshift/login` ([OPENSHIFT.md](../OPENSHIFT.md)), `"local"` → email/password form |
 | `NEXT_PUBLIC_APP_VERSION` | From `package.json` | Set by `next.config.ts` at build time (not user-configurable); displayed in footer as `v{version}` |
 | `PASSKEY_ORIGIN` | unset | With local auth and a server store, a valid origin shows "Use a passkey" on a page at exactly that origin; unset or invalid shows none |
-| `STORAGE_PROVIDER` | `local` | Passkeys need `sqlite` or `postgres`; with `local` the page shows no passkey button |
+| `STORAGE_PROVIDER` | `local` | Passkeys need `sqlite`, `libredb` or `postgres`; with `local` the page shows no passkey button |
 | `AUTH_BOOTSTRAP` | on | `off`/`false`/`0` (case-insensitive) disables zero-config credential generation - and secret generation with it. A missing `ADMIN_PASSWORD` then surfaces the 503 error above; a missing `JWT_SECRET` stops the server at boot in production, because nothing would produce one and every login would be 503 |
 
 ---

@@ -11,8 +11,9 @@
  *   handed on.
  * - `connection`: for each field the engine's declaration names (`connection.fields`) and each field it declares for
  *   itself with no dialog (`connection.operatorOnlyFields`, set only by the operator's seed file), the connection's own
- *   value where it sets one, and nothing else, so a secret reaches a package only under a field name its declaration
- *   states. No SSH
+ *   value where it sets one, a blank in a field that names the database at the record's server level read as none
+ *   (`leavesBlank` in src/lib/db/server-level.ts), and nothing else, so a secret reaches a package only under a field
+ *   name its declaration states. No SSH
  *   tunnel configuration, no agent credential field (`agentUser`, `agentPassword`), no field the declaration does not
  *   name and no host path field the record's grant names (`grants.hostPathFields`) is handed on: a host path reaches a
  *   package only as core admitted it, below. A read-only session's open is handed a copy whose `user` and `password` the factory set to
@@ -61,8 +62,8 @@
  *   directory. A relative value, and a default root that is one of Studio's own storage files or lies in a providers
  *   directory, are refused by name, naming no provider and no path. Core creates nothing there.
  * - `serverLevel`: exactly where the request states it (`PackageOpenRequest.serverLevel`), the open of a server-level
- *   connection's server session, and no key on any other open: such a connection leaves its server level's field
- *   empty, so the package
+ *   connection's server session, and no key on any other open: such a connection names no database in any of its
+ *   server level's fields (`namesDatabase` in src/lib/db/server-level.ts), so the package
  *   is told it opens the server, whose databases it lists, and not a database of it.
  * - `tunnelFarEnd`: exactly where core opened the tunnel, a frozen copy of the address it forwards to, read off the
  *   tunnel and never off the record. `tunnelRoute` is never handed: no package keys anything on the bastion.
@@ -84,7 +85,7 @@
  *   (`getOrCreateReadOnlyStatementSession` in src/lib/db/factory.ts); `readOnly` alone where the caller
  *   asks for `readOnly` without `sendsStatements`, the factory's read-only metadata session
  *   (`getOrCreateReadOnlyMetadataSession`); and neither otherwise: the editor's, the metadata session's
- *   and Test Connection's; the caller's file-access posture as a definite boolean; the write refusal (`refuseWrites`)
+ *   and a one-shot run's; the caller's file-access posture as a definite boolean; the write refusal (`refuseWrites`)
  *   exactly where the connection's own read-only switch is on (`readOnly: true`, a seed's or the dialog's), whatever
  *   the session, since an engine whose grants reach no write keeps that mode and its package reads it (a package's
  *   read-only seed stage refuses a seed whose key resolved to nothing), while a read-only statement session's
@@ -98,16 +99,19 @@
  *   directory Studio was started from, which every later call of the session gets too, beside `socketEgress`.
  * - `studioVersion`: Studio's version, read when the context is built, where the build reports one (`callStudioVersion`
  *   in src/lib/app-version.ts), and no key where it reports none, as every later call's context carries it.
- * - `statementTimeoutMs`: the statement timeout the open's caller states (`PackageOpenRequest.statementTimeoutMs`): Test
- *   Connection's own, and on every other Studio open the connection's query timeout or Studio's default
- *   (`connectionStatementTimeout` in src/lib/db/statement-timeout.ts); no key where a request states none, which
- *   `openEngine` refuses as a host defect. It is no deadline, and the package bounds its connect's waits by it.
+ * - `statementTimeoutMs`: the statement timeout the open's caller states (`PackageOpenRequest.statementTimeoutMs`): a
+ *   one-shot run's own (`withOneShotSession` in src/lib/api/one-shot-session.ts), and on every other Studio open the
+ *   connection's query timeout or Studio's default (`connectionStatementTimeout` in src/lib/db/statement-timeout.ts);
+ *   no key where a request states none, which `openEngine` refuses as a host defect. It is no deadline, and the package
+ *   bounds its connect's waits by it.
  * - `operatorQueryTimeoutMs`: the connection's own query timeout, exactly where it sets one a call may run under.
  * No `tunnelRoute` or `timezone`: a tunnel core opens is handed as above.
  */
 import { lookup as runtimeLookup } from "node:dns";
 import type { LookupFunction } from "node:net";
 import {
+  type ConfirmationConnection,
+  confirmationConnection,
   type ConnectionFieldValue,
   type ConnectionFieldValues,
   DEFAULT_CONNECT_BUDGET_MS,
@@ -127,6 +131,7 @@ import { openedHostOf } from "@/lib/db/http/endpoint";
 import { admittedFile, admittedHostPaths, type FileRefusalForm, packageStateDirectory } from "@/lib/db/provider-files";
 import { handedReadRoots } from "@/lib/db/read-roots";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
+import { leavesBlank } from "@/lib/db/server-level";
 import { trustMaterial } from "@/lib/db/trust-material";
 import { DEFAULT_POOL_CONFIG, type EgressDecision, type ProviderExecutionContext } from "@/lib/db/types";
 import {
@@ -160,14 +165,15 @@ export interface PackageOpenRequest {
    */
   readonly pool?: { readonly min: 0; readonly max: number };
   /**
-   * Set only on the open of a server-level connection's server session (`PACKAGE_SERVER_PLACE` in
-   * src/lib/db/factory.ts), handed to the package as `OpenContext.serverLevel`: the session lists the server's
-   * databases and serves no other objects call.
+   * Set only on the open of a server-level connection's server session, the cached one
+   * (`PACKAGE_SERVER_PLACE` in src/lib/db/factory.ts) or a one-shot run's (`OneShotRun.serverLevel` in
+   * src/lib/api/one-shot-session.ts), handed to the package as `OpenContext.serverLevel`: the session lists the
+   * server's databases and serves no other objects call.
    */
   readonly serverLevel?: true;
   /**
    * The statement timeout the open's caller runs under, checked by `openEngine` (./open-engine), which requires one on
-   * every open of a package: Test Connection's own, the connection's on every other. Absent only on a request built
+   * every open of a package: a one-shot run's own, the connection's on every other. Absent only on a request built
    * outside `openEngine`, and the package then bounds its connect by the deadline alone.
    */
   readonly statementTimeoutMs?: number;
@@ -335,7 +341,9 @@ function isFieldValue(value: unknown): value is ConnectionFieldValue {
  * connection's `host` and `port`, the tunnel's local end (for an engine whose host is an endpoint URL, `host` is that URL
  * at the local end), whatever it declares. A host path field the record's grant
  * names is never one of them, even where the declaration lists it: its file reaches the package only as core admitted
- * it (`packageHostPaths`).
+ * it (`packageHostPaths`). Neither is a field that names the database at the server level the record grants, where the
+ * connection holds a blank in it: Studio reads it as no name (`leavesBlank`), and a package that read it as one would
+ * refuse the server's own session.
  *
  * @throws {DatabaseConfigError} Not-sent, naming the field, for a value outside the contract's value forms.
  */
@@ -347,8 +355,10 @@ function declaredValues(
   const values: Record<string, ConnectionFieldValue> = {};
   const record = connection as unknown as Readonly<Record<string, unknown>>;
   const hostPathFields: readonly string[] = engine.grants.hostPathFields;
+  const level = engine.grants.serverLevelAtCatalogChoice;
   for (const field of [...engine.connection.fields, ...engine.connection.operatorOnlyFields]) {
     if (hostPathFields.includes(field)) continue;
+    if (level !== null && leavesBlank(level, record, field)) continue;
     const value = Object.hasOwn(record, field) ? record[field] : undefined;
     if (value === undefined || value === null) continue;
     if (!isFieldValue(value)) {
@@ -478,6 +488,28 @@ function stateDirectoryOf(engine: EngineRecord): string | undefined {
 /** Whether `connection` is the operator's seed its `seedId` names: its id is that seed's `seed:` id. */
 function isOperatorSeed(connection: EngineConnection): connection is EngineConnection & { readonly seedId: string } {
   return typeof connection.seedId === "string" && connection.id === `seed:${connection.seedId}`;
+}
+
+/**
+ * The connection context handed to a package's confirmation reader, built with the SDK's `confirmationConnection` from
+ * the engine's granted field classes and host path fields and `declaredValues`, or undefined where the engine's
+ * confirmation reader is not a `package-function`. Opens no session, reads no file, and dials nothing.
+ *
+ * @throws {DatabaseConfigError} Not-sent, naming the field, for a value outside the contract's value forms.
+ * @throws {TypeError} A host defect raised by `confirmationConnection`.
+ */
+export function packageConfirmationConnection(
+  connection: EngineConnection,
+  engine: EngineRecord,
+): ConfirmationConnection | undefined {
+  if (engine.statementLanguageData?.confirmation.reader !== "package-function") return undefined;
+  return confirmationConnection({
+    readOnly: connection.readOnly === true,
+    ...(isOperatorSeed(connection) ? { seedId: connection.seedId } : {}),
+    fieldClasses: engine.grants.connectionFieldClasses,
+    hostPathFields: engine.grants.hostPathFields,
+    values: declaredValues(connection, engine, undefined),
+  });
 }
 
 /**

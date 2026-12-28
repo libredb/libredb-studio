@@ -151,17 +151,17 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# Memory optimization for low-memory environments (Render free tier)
-# V8 heap limit to prevent OOM on 512MB instances
+# No --max-old-space-size here: Node.js derives the heap from the container's
+# memory limit, or from the machine's memory where there is none (docs/MEMORY.md).
 # --max-semi-space-size=8 caps the young generation, which V8 otherwise grows
 # to 64 MB of semi-space at boot and after request bursts and keeps resident:
 # the standalone server is ready at 191 MB instead of 243 MB (#3532).
-ENV NODE_OPTIONS="--max-old-space-size=384 --max-semi-space-size=8"
+ENV NODE_OPTIONS="--max-semi-space-size=8"
 
 # glibc's own initial mmap threshold, 128 KiB, fixed for the server (mallopt(3),
 # M_MMAP_THRESHOLD): it switches off glibc's dynamic raise of the threshold,
 # under which large blocks freed during start-up stayed resident in the brk
-# heap, so the server's idle resident memory under this image's heap limit
+# heap, so the server's idle resident memory under a heap limit of 384 MiB
 # spread from 198,824 to 286,628 KiB between boots of one payload; with it,
 # 191,824 to 200,356 KiB (measured locally on Node 24). glibc reads it only when a
 # process starts. An operator's `-e GLIBC_TUNABLES=...` replaces it. The alpine
@@ -258,7 +258,7 @@ RUN addgroup --system --gid 1001 nodejs && \
 RUN apt-get update && apt-get install -y --no-install-recommends gosu && \
     rm -rf /var/lib/apt/lists/*
 
-# Entrypoint makes the SQLite data dir writable by `nextjs` then drops privileges.
+# Entrypoint makes the data directory writable by `nextjs` then drops privileges.
 # The container starts as root only long enough to chown the volume mount; the
 # app process itself runs as the non-root `nextjs` user.
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh

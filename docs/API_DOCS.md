@@ -34,7 +34,7 @@ An error is answered with a JSON body and the HTTP status:
 - `error` is always present; `code` is one of `ApiErrorCode` ([`src/lib/api/error-codes.ts`](../src/lib/api/error-codes.ts)) where the route names one.
 - `retryable: true` marks an error worth retrying as it is, such as a timeout or a lost connection.
 - A database error also carries `kind` and `outcome`, its error record: what kind of failure it was and whether the statement may have reached the database ([`src/lib/api/error-body.ts`](../src/lib/api/error-body.ts)).
-- `details` carries what a route adds. Where the database refuses a request's one statement, `details.position` is where its engine places the fault in the request's `sql`: from 1, in UTF-16 code units, one past the last where the statement ends too early. It is left out where the engine's provider package states no place, where the engine's grant does not let Studio answer the engine's own words, and where the place is in text Studio added to the statement, such as its row limit. An engine counts a few faults in a text of its own, such as the definition of an index it rebuilds, and their place is answered as the engine gave it.
+- `details` carries what a route adds. Where the database refuses a request's one statement, or the engine's provider package refuses it before sending it, `details.position` is where the fault is placed in the request's `sql`: from 1, in UTF-16 code units, one past the last where the statement ends too early. It is left out where the engine's provider package states no place, where the engine's grant does not let Studio answer the engine's own words, and where the place is in text Studio added to the statement, such as its row limit. An engine counts a few faults in a text of its own, such as the definition of an index it rebuilds, and their place is answered as the engine gave it. A statement refused by the check before the run, with the code `STATEMENT_REFUSED`, carries no `details`.
 
 | Status | Meaning |
 |---|---|
@@ -55,6 +55,7 @@ An error is answered with a JSON body and the HTTP status:
 A route that reaches a database takes the connection as an inline `connection` record or as a `connectionId`.
 A `connectionId` is `seed:<id>`, a connection from the operator's seed file ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md)), or `own:<id>`, the connection with that `id` in the signed-in user's own server storage.
 An inline record whose `id` is in either namespace is resolved by that id, and its own fields are ignored.
+`/api/db/connection-containers` takes only an inline record outside both namespaces, and answers any other with 400.
 
 An `own:` id is opened only from the caller's own storage row, while `GET /api/connections/policy` answers `ownConnections.available: true`:
 
@@ -111,12 +112,13 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/connections/import` | POST | session | Reads connections from an imported file's text. |
 | `/api/connections/paste` | POST | session | Reads one connection from a pasted connection string. |
 | `/api/db/test-connection` | POST | session | Opens a connection once and reports whether it works. |
+| `/api/db/connection-containers` | POST | session | Opens a typed connection once and answers the names its container field can take. |
 | `/api/db/health` | GET, POST | GET public, POST session | GET is liveness; POST checks one connection's database. |
 | `/api/db/provider-meta` | POST | session | A connection's engine facts, without opening it. |
 | `/api/db/query` | POST | session | Runs a statement in the editor's session and answers one page of rows. |
 | `/api/db/schema-migration` | POST | session | Applies a migration Schema Diff wrote, after a confirmation it always asks for, and answers what became of each statement; 409 while the connection has an open transaction (`TRANSACTION_OPEN`) or another migration runs on it (`TRANSACTION_CALL_RUNNING`); a 4xx without `outcome` sent nothing, and any other failure on a resolved connection states in `outcome` whether something can have been sent. |
-| `/api/db/multi-query` | POST | session | Runs a script statement by statement. |
-| `/api/db/transaction` | POST | session | Begins a transaction, runs a statement in it, commits or rolls it back. |
+| `/api/db/multi-query` | POST | session | Runs a script statement by statement ([What a script answers](#what-a-script-answers)). |
+| `/api/db/transaction` | POST | session | Begins a transaction, runs a statement or a script in it, commits or rolls it back ([What a script answers](#what-a-script-answers)). |
 | `/api/db/cancel` | POST | session | Cancels a running query by its id. |
 | `/api/db/disconnect` | POST | session | Closes the caller's sessions of a connection. |
 | `/api/db/statement/analyze` | POST | session | Reads a statement's text: its parts and whether it writes, for the confirmation. |
@@ -160,6 +162,20 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/storage/[collection]` | PUT | session | Replaces one stored collection. |
 | `/api/storage/owner` | GET | session | Whether the user's earlier rows wait for an administrator ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 
+## What a script answers
+
+`/api/db/multi-query`, and `/api/db/transaction` with a text of more than one statement, run the statements in order and stop at the first one that fails.
+`statements` holds each statement that ran, with its first rows: as many as `options.limit` asks for, 500 where the request states none.
+The last statement is read as `/api/db/query` reads one, so its bound can be written into its text.
+Every statement before it is sent as it was written and runs to its end, however few of its rows the answer holds.
+`rowCount` is then the statement's own count, and `pagination.wasLimited` says that it has more rows than the answer.
+Where an engine runs a script in batches, a batch counts as one statement: it answers the first result among its statements, and `rowCount` counts that result's rows.
+The last statement that succeeded is also the script's result: its `rows`, `fields`, `rowCount` and `pagination` stand beside `statements`.
+The rows of all statements together take at most 32 MiB.
+Where a later statement needs that room, the earliest ones keep their `rowCount` and answer no `rows`, with a warning that says so.
+The same happens to a statement while a later one runs, where the server needs the memory for the rows of another answer.
+`pagination.hasMore` is always false: a script has no next page, because reading one would run every statement again.
+
 ## A migration whose transaction ended early
 
 `/api/db/schema-migration` runs a migration in one transaction where the engine can.
@@ -169,6 +185,12 @@ The statements that ran are in `unconfirmedStatements`, never in `appliedStateme
 The statements after it are not sent and are in `notExecutedStatements`.
 `rollback` is `{"attempted":false,"outcome":"unknown"}` and `schemaRefreshRecommended` is true: the refreshed schema shows whether the migration was applied.
 The outcome event in the audit log is a failure with the reason `schema_migration_outcome_unknown`.
+
+## Answers sent in pieces
+
+`/api/db/query`, `/api/db/multi-query`, `/api/db/transaction` and `/api/db/objects/inventory` send their answers piece by piece, each piece once the client took the one before it.
+The status is sent before the first piece, so a connection that breaks after it leaves a 200 whose body is not whole JSON: only a body that parses is an answer.
+Studio gives up an answer of which its client takes next to nothing for a minute, and that client finds the connection broken when it reads on.
 
 ## While a setting of the model or the agent is not known
 

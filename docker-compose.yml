@@ -18,10 +18,11 @@ services:
       - LLM_CONTEXT_WINDOW=${LLM_CONTEXT_WINDOW:-}
       - STORAGE_PROVIDER=${STORAGE_PROVIDER:-sqlite}
       - STORAGE_SQLITE_PATH=${STORAGE_SQLITE_PATH:-/app/data/libredb-storage.db}
+      - STORAGE_LIBREDB_PATH=${STORAGE_LIBREDB_PATH:-/app/data/libredb-storage.libredb}
       - STORAGE_POSTGRES_URL=${STORAGE_POSTGRES_URL}
       # The agent's run history, and half of what decides whether the agent exists
       # at all: it appears once a model is configured, with LLM_API_KEY above or,
-      # with STORAGE_PROVIDER sqlite or postgres, on Admin, Settings, AND this path
+      # with any STORAGE_PROVIDER but local, on Admin, Settings, AND this path
       # is writable (docs/AGENT.md). The image already defaults this to the same
       # path, so this line is an explicit restatement plus the override hook -
       # without either, the workflow SDK would resolve ".workflow-data" against

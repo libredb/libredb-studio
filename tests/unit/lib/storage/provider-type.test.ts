@@ -2,6 +2,7 @@ import { describe, test, expect, beforeEach } from "bun:test";
 import {
   getStorageProviderType,
   SERVER_STORE_PROVIDERS,
+  SERVER_STORES,
   storageProviderProblem,
   storageSharedByReplicas,
 } from "@/lib/storage/provider-type";
@@ -31,6 +32,11 @@ describe("storage provider type: getStorageProviderType", () => {
     expect(getStorageProviderType()).toBe("postgres");
   });
 
+  test('returns "libredb" when STORAGE_PROVIDER=libredb', () => {
+    process.env.STORAGE_PROVIDER = "libredb";
+    expect(getStorageProviderType()).toBe("libredb");
+  });
+
   test('returns "local" for unknown values', () => {
     process.env.STORAGE_PROVIDER = "redis";
     expect(getStorageProviderType()).toBe("local");
@@ -56,7 +62,7 @@ describe("storage provider type: storageProviderProblem", () => {
     for (const value of ["postgress", " sqlite"]) {
       process.env.STORAGE_PROVIDER = value;
       expect(storageProviderProblem(), value).toBe(
-        `Studio does not know this storage and uses ${getStorageProviderType()} instead; the ones it knows are local, sqlite, postgres`,
+        `Studio does not know this storage and uses ${getStorageProviderType()} instead; the ones it knows are local, sqlite, libredb, postgres`,
       );
     }
   });
@@ -66,6 +72,7 @@ describe("storage provider type: storageSharedByReplicas", () => {
   test("only the server database store is one every replica shares", () => {
     expect(storageSharedByReplicas("postgres")).toBe(true);
     expect(storageSharedByReplicas("sqlite")).toBe(false);
+    expect(storageSharedByReplicas("libredb")).toBe(false);
     expect(storageSharedByReplicas("local")).toBe(false);
   });
 
@@ -77,11 +84,15 @@ describe("storage provider type: storageSharedByReplicas", () => {
 
 describe("storage provider type: SERVER_STORE_PROVIDERS", () => {
   test("names the providers that keep a server store, which are exactly the values STORAGE_PROVIDER accepts", () => {
-    expect(SERVER_STORE_PROVIDERS).toEqual(["sqlite", "postgres"]);
+    expect(SERVER_STORE_PROVIDERS).toEqual(["sqlite", "libredb", "postgres"]);
     expect(Object.isFrozen(SERVER_STORE_PROVIDERS)).toBe(true);
     for (const type of SERVER_STORE_PROVIDERS) {
       process.env.STORAGE_PROVIDER = type;
       expect(getStorageProviderType()).toBe(type);
     }
+  });
+
+  test("are named in a sentence as SERVER_STORES has them", () => {
+    expect(SERVER_STORES).toBe("sqlite, libredb or postgres");
   });
 });

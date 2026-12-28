@@ -333,6 +333,8 @@ export const OWNER_CLAIM_STORE_CONTRACT: OwnerClaimContractCase[] = [
     run: (open) =>
       withStore(open, async (store) => {
         const secret = `canary-${randomUUID()}`;
+        // One collection before the connections and one after them, by whatever order a store goes through them.
+        await store.provider.setCollection(CHEF, "active_connection_id", "c1");
         await putConnections(store, CHEF, blocked.data(secret));
         await store.provider.setCollection(CHEF, "dismissed_seeds", ["seed-1"]);
         await store.provider.recordOwnerClaims([offer(), offer({ subject: "s2" })]);

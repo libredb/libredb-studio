@@ -12,8 +12,9 @@ import { parseSources } from "../../../scripts/typescript-syntax.mjs";
  * provider package's read-only metadata session), under the call's deadline and the request's signal. A provider's tree member called by an MCP module would be a read the host
  * neither bounds nor logs, so no MCP module calls one on anything but an object tree: a name the same function binds to
  * `mcpTargetTree(...)`, or a parameter typed `ObjectTree`. The within-call facade (`objectTreeWithinCall` in
- * src/lib/api/object-tree.ts) is called only by `mcpTargetTree`, and that only by inspect_schema's package path
- * (`packageTree`), so no other path builds a tree on MCP's deadline.
+ * src/lib/api/object-tree.ts) serves any call with one deadline, and each of its callers is listed below with its
+ * reason (`WITHIN_CALL_CALLERS`). `mcpTargetTree` is called only by inspect_schema's package path (`packageTree`), so
+ * no other path builds a tree on MCP's deadline.
  *
  * Both scans read the TypeScript syntax tree, so a comment or a docblock that names a member is never a finding, and a
  * finding names its file and its innermost declaration.
@@ -144,15 +145,21 @@ async function callersOf(name: string): Promise<string[]> {
   return found.sort();
 }
 
+/** Every caller of `objectTreeWithinCall`, as `callersOf` names it, with the one deadline its reads share. */
+const WITHIN_CALL_CALLERS: Readonly<Record<string, string>> = {
+  [`${join("src", "lib", "api", "connection-containers.ts")}: list`]:
+    "lists the names a typed connection can open, once, under the budget its open and its listing share",
+  [`${join(MCP_SOURCES, "tools", "read-query-limits.ts")}: mcpTargetTree`]:
+    "reads MCP's object tree under the call's start plus timeout_ms",
+};
+
 describe("MCP's schema reads", () => {
   test("no MCP module calls a provider's tree member: the schema reads go through the host core's tree call", async () => {
     expect(await untreedReads(sourceFiles(MCP_SOURCES))).toEqual([]);
   });
 
-  test("objectTreeWithinCall is called only by MCP's target tree, which only inspect_schema calls", async () => {
-    expect(await callersOf("objectTreeWithinCall")).toEqual([
-      join(MCP_SOURCES, "tools", "read-query-limits.ts") + ": mcpTargetTree",
-    ]);
+  test("objectTreeWithinCall is called only by its listed callers, and MCP's target tree only by inspect_schema", async () => {
+    expect(await callersOf("objectTreeWithinCall")).toEqual(Object.keys(WITHIN_CALL_CALLERS).sort());
     expect(await callersOf("mcpTargetTree")).toEqual([
       `${join(MCP_SOURCES, "tools", "inspect-schema.ts")}: packageTree`,
     ]);

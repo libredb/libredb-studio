@@ -166,16 +166,17 @@ describe("agentEngineDeclarations", () => {
     expect(Object.hasOwn(hedged, "declaresForeignKeys")).toBe(false);
   });
 
-  test("every package engine the distribution bundles states its foreign key claim, and its view and the note of an empty inventory say it as its manifest states it", async () => {
+  test("every package engine the distribution bundles states its foreign key claim where it has an object model, and its view and the note of an empty inventory say it as its manifest states it", async () => {
     const packaged = [...publishedServerCatalog().engines.values()].filter(({ source }) => source.package !== null);
     // Vacuity: the distribution bundles package engines.
     expect(packaged.length).toBeGreaterThan(0);
     const empty = { connectionId: "conn-1", fingerprint: "ctx-1", capturedAtMs: 1, objects: [] };
     for (const engine of packaged) {
-      const claim = servedPackage(engine).manifest.engines.find(({ id }) => id === engine.id)?.objects
-        ?.declaresForeignKeys;
-      // A legacy provider always stated a claim (the deleted base provider's default was true), so a moved engine states one.
-      expect([engine.id, typeof claim]).toEqual([engine.id, "boolean"]);
+      const objects = servedPackage(engine).manifest.engines.find(({ id }) => id === engine.id)?.objects;
+      const claim = objects?.declaresForeignKeys;
+      // A legacy provider always stated a claim (the deleted base provider's default was true), so a moved engine states
+      // one. An engine without an object model lists no objects, so it has none to claim it of.
+      expect([engine.id, typeof claim]).toEqual([engine.id, objects === undefined ? "undefined" : "boolean"]);
       const view = agentEngineDeclarations(engine).capabilities;
       expect([engine.id, view.declaresForeignKeys]).toEqual([engine.id, claim]);
       const notes = relationNotes(empty, tableNames(empty), TABLE_INVENTORY_NOUN, view.declaresForeignKeys).join(" ");

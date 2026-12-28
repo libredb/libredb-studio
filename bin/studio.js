@@ -175,8 +175,9 @@ names another storage file, outside every version's cache, so an upgrade
 starts on the same data.
 
 Connections, saved queries, accounts and settings are kept in that storage
-database. STORAGE_PROVIDER=local keeps the connections and queries in the
-browser instead.
+database, or with STORAGE_PROVIDER=libredb in a LibreDB database file beside
+it. STORAGE_PROVIDER=local keeps the connections and queries in the browser
+instead.
 
 An administrator's SQL can open any file you can, as on your own machine.
 LIBREDB_ADMIN_FILE_ACCESS=database keeps it to the connection's own database,

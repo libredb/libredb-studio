@@ -585,7 +585,6 @@ export function DataImportModal({
    * the user picked and mapped everything again to retry.
    */
   const handleImport = async () => {
-    if (!generatedSQL) return;
     setIsImporting(true);
     setImportError(null);
     const opening = openingRef.current;
@@ -1023,7 +1022,8 @@ export function DataImportModal({
                     size="sm"
                     className="bg-success-solid hover:bg-success-solid-hover h-8 text-xs gap-1"
                     onClick={handleImport}
-                    disabled={isImporting || nameRefusal !== null}
+                    // No statement: a name it cannot spell, or a table list the shell is still reading.
+                    disabled={isImporting || generatedSQL === ""}
                   >
                     {isImporting ? (
                       <>

@@ -13,7 +13,7 @@
  * platform; no case depends on file modes or links.
  */
 // oxlint-disable no-await-in-loop -- each boot runs after the one before, on purpose: every case reads the process's one registry.
-import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import path from "node:path";
@@ -74,6 +74,11 @@ import {
   withStatementLanguageData,
   withSqlWritingFacts,
 } from "../../../helpers/package-catalog";
+import { platformTimeoutMs } from "../../../helpers/platform-timeout";
+
+// Every boot compiles the manifest schema, a tenth of a second here, and one test makes up to four of them.
+// At the speed of a slow CI runner two of these tests take more than five seconds.
+setDefaultTimeout(platformTimeoutMs(40_000));
 
 /** The banner's advice line: the channels that serve the lock command, and nothing else. */
 const ADVICE =

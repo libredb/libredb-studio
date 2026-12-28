@@ -17,6 +17,11 @@ import {
 } from "@/lib/data-dir";
 import { logger } from "@/lib/logger";
 
+/** The files of a store at `sqlite` and, beside it under its default name, the LibreDB one, with what each keeps beside it. */
+function storeFiles(sqlite: string, libredb = path.join(path.dirname(sqlite), "libredb-storage.libredb")): string[] {
+  return [sqlite, `${sqlite}-wal`, `${sqlite}-shm`, libredb, `${libredb}.lock`, `${libredb}.libredb-compact`];
+}
+
 describe("data-dir getDataDir()", () => {
   let origStoragePath: string | undefined;
 
@@ -76,12 +81,11 @@ describe("control 3.45: data-dir reserved storage paths", () => {
     expect(getStorageSqlitePath()).toBe(DEFAULT_STORAGE_SQLITE_PATH);
   });
 
-  test("reservedStoragePaths lists the storage file and its WAL/SHM sidecars, resolved", () => {
+  test("reservedStoragePaths lists each store file with what its engine keeps beside it, resolved", () => {
     const dir = fs.mkdtempSync(path.join(tmpdir(), "libredb-storage-path-"));
     try {
       process.env.STORAGE_SQLITE_PATH = path.join(dir, "storage.db");
-      const base = path.join(fs.realpathSync(dir), "storage.db");
-      expect(reservedStoragePaths()).toEqual([base, `${base}-wal`, `${base}-shm`]);
+      expect(reservedStoragePaths()).toEqual(storeFiles(path.join(fs.realpathSync(dir), "storage.db")));
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -89,8 +93,7 @@ describe("control 3.45: data-dir reserved storage paths", () => {
 
   test("reservedStoragePaths resolves a relative configured path against the cwd", () => {
     process.env.STORAGE_SQLITE_PATH = "data/libredb-storage.db";
-    const base = path.resolve("data/libredb-storage.db");
-    expect(reservedStoragePaths()).toEqual([base, `${base}-wal`, `${base}-shm`]);
+    expect(reservedStoragePaths()).toEqual(storeFiles(path.resolve("data/libredb-storage.db")));
   });
 
   test("isReservedStoragePath matches the storage file however it is spelled", () => {
@@ -299,6 +302,7 @@ describe("control 3.45: Studio's storage location is taken once per process (FND
     process.env.STORAGE_SQLITE_PATH = "state/own.db";
     expect(storageLocation()).toEqual({
       storageFile: path.join(scratch, "state", "own.db"),
+      libredbFile: path.join(scratch, "state", "libredb-storage.libredb"),
       dataDirectory: path.join(scratch, "state"),
     });
     for (const unset of [undefined, ""]) {
@@ -307,6 +311,7 @@ describe("control 3.45: Studio's storage location is taken once per process (FND
       else process.env.STORAGE_SQLITE_PATH = unset;
       expect(storageLocation()).toEqual({
         storageFile: path.join(scratch, "data", "libredb-storage.db"),
+        libredbFile: path.join(scratch, "data", "libredb-storage.libredb"),
         dataDirectory: path.join(scratch, "data"),
       });
     }
@@ -331,7 +336,7 @@ describe("control 3.45: Studio's storage location is taken once per process (FND
     // Neither the new setting nor the old relative spelling at the new working directory names a reserved file.
     expect(isReservedStoragePath(path.join(other, "elsewhere", "other.db"))).toBe(false);
     expect(isReservedStoragePath(path.join(other, "data", "own.db"))).toBe(false);
-    expect(reservedStoragePaths()).toEqual([storageFile, `${storageFile}-wal`, `${storageFile}-shm`]);
+    expect(reservedStoragePaths()).toEqual(storeFiles(storageFile));
   });
 
   test("the first read logs the location once, at info", () => {
@@ -346,6 +351,7 @@ describe("control 3.45: Studio's storage location is taken once per process (FND
     expect(lines[0][1]).toEqual({
       route: "storage-location",
       storageFile: path.join(scratch, "own.db"),
+      libredbFile: path.join(scratch, "libredb-storage.libredb"),
       dataDirectory: scratch,
     });
   });
@@ -367,6 +373,89 @@ describe("control 3.45: Studio's storage location is taken once per process (FND
     expect(storageLocation().storageFile).toBe(path.join(scratch, "first.db"));
     forgetStorageLocation();
     expect(storageLocation().storageFile).toBe(path.join(scratch, "second.db"));
+  });
+});
+
+/**
+ * The store file of `STORAGE_PROVIDER=libredb`. It is taken with the storage location and reserved as the SQLite file is,
+ * whichever of the two the server uses, since a server that changes its storage leaves the other file where it is.
+ */
+describe("control 3.45: the LibreDB store file", () => {
+  const VARIABLES = ["STORAGE_SQLITE_PATH", "STORAGE_LIBREDB_PATH"] as const;
+  const saved = VARIABLES.map((name) => [name, process.env[name]] as const);
+  const originalDirectory = process.cwd();
+  let scratch: string;
+
+  beforeEach(() => {
+    scratch = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "libredb-store-file-")));
+    process.env.STORAGE_SQLITE_PATH = path.join(scratch, "data", "own.db");
+    delete process.env.STORAGE_LIBREDB_PATH;
+    forgetStorageLocation();
+  });
+
+  afterEach(() => {
+    process.chdir(originalDirectory);
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    forgetStorageLocation();
+    fs.rmSync(scratch, { recursive: true, force: true });
+  });
+
+  test("lies in the data directory while STORAGE_LIBREDB_PATH is unset or empty, and otherwise where that names it, resolved once", () => {
+    for (const unset of [undefined, ""]) {
+      if (unset !== undefined) process.env.STORAGE_LIBREDB_PATH = unset;
+      forgetStorageLocation();
+      expect(storageLocation().libredbFile).toBe(path.join(scratch, "data", "libredb-storage.libredb"));
+    }
+    process.chdir(scratch);
+    process.env.STORAGE_LIBREDB_PATH = "elsewhere/store.libredb";
+    forgetStorageLocation();
+    const taken = {
+      storageFile: path.join(scratch, "data", "own.db"),
+      libredbFile: path.join(scratch, "elsewhere", "store.libredb"),
+      // The bootstrap credentials and the samples stay beside the SQLite file's path, in every storage mode.
+      dataDirectory: path.join(scratch, "data"),
+    };
+    expect(storageLocation()).toEqual(taken);
+    process.env.STORAGE_LIBREDB_PATH = "later.libredb";
+    process.chdir(originalDirectory);
+    expect(storageLocation()).toEqual(taken);
+  });
+
+  test("is no target for a connection, with its lock, the file it is rewritten in and the backups of a re-seal, in its own directory", () => {
+    const store = path.join(scratch, "elsewhere", "store.libredb");
+    process.env.STORAGE_LIBREDB_PATH = store;
+    forgetStorageLocation();
+    expect(reservedStoragePaths()).toEqual(storeFiles(path.join(scratch, "data", "own.db"), store));
+    for (const name of [
+      "store.libredb",
+      "STORE.LibreDB",
+      "store.libredb.lock",
+      "store.libredb.libredb-compact",
+      "store.libredb.pre-reseal-20261122T053000Z",
+    ]) {
+      expect([name, isReservedStoragePath(path.join(scratch, "elsewhere", name))]).toEqual([name, true]);
+    }
+    for (const name of ["other.libredb", "store.libredb.bak", "store.libredb.pre-reseal", "store.libredb-wal"]) {
+      expect([name, isReservedStoragePath(path.join(scratch, "elsewhere", name))]).toEqual([name, false]);
+    }
+    expect(isReservedStoragePath(path.join(scratch, "data", "libredb-storage.libredb"))).toBe(false);
+  });
+
+  test("a hard link to it, or to a backup of it, is the same file", () => {
+    const store = path.join(scratch, "elsewhere", "store.libredb");
+    const backup = `${store}.pre-reseal-20261122T053000Z`;
+    fs.mkdirSync(path.dirname(store));
+    process.env.STORAGE_LIBREDB_PATH = store;
+    forgetStorageLocation();
+    for (const file of [store, backup]) {
+      fs.writeFileSync(file, "server state");
+      const link = path.join(scratch, `link-to-${path.basename(file)}`);
+      fs.linkSync(file, link);
+      expect([file, isReservedStoragePath(link)]).toEqual([file, true]);
+    }
   });
 });
 
