@@ -17,6 +17,8 @@ export interface ContainerList {
   /** `waiting`: the names arrived while another control had the focus, and the next press opens them. */
   readonly status: "idle" | "reading" | "waiting" | "open" | "empty" | "failed";
   readonly names: readonly string[];
+  /** What the field held when the names were read; empty where it took no part. */
+  readonly readIn: string;
   /** What to say of a failure, whole. */
   readonly failure: string | null;
   press(): void;
@@ -24,13 +26,13 @@ export interface ContainerList {
 }
 
 /** One press and what became of it, for the connection `key` stands for. */
-interface ListRecord extends Pick<ContainerList, "status" | "names" | "failure"> {
+interface ListRecord extends Pick<ContainerList, "status" | "names" | "readIn" | "failure"> {
   readonly key: string;
   /** Aborted once the record is no longer the one being read. */
   readonly request: AbortController;
 }
 
-const IDLE = { status: "idle", names: [], failure: null } as const;
+const IDLE = { status: "idle", names: [], readIn: "", failure: null } as const;
 
 /**
  * Whether the focus is on a control other than `button`, from which a menu that opened by itself would take it. What
@@ -53,7 +55,7 @@ const MAX_NAME_LENGTH = 1024;
 const TOO_LONG = "The list is too long to show here. Type the name.";
 
 /** What `connection` holds in `field`, whose name is the engine's own. */
-function nameIn(connection: DatabaseConnection, field: string): string {
+export function nameIn(connection: DatabaseConnection, field: string): string {
   return String((connection as unknown as Readonly<Record<string, unknown>>)[field] ?? "");
 }
 
@@ -164,8 +166,8 @@ export function useContainerList({
     // The timeout limits statements, and the list runs none of the person's.
     const typed = connection();
     delete typed.queryTimeout;
-    const named = !fieldLeftOut && nameIn(typed, field).trim() !== "";
-    const next = { key: containerListKey(typed, field), request: new AbortController() };
+    const readIn = fieldLeftOut ? "" : nameIn(typed, field);
+    const next = { key: containerListKey(typed, field), readIn, request: new AbortController() };
     const refused = refusal();
     if (refused !== undefined) {
       setHeld({ ...next, status: "failed", names: [], failure: refused });
@@ -173,10 +175,10 @@ export function useContainerList({
     }
     setHeld({ ...next, status: "reading", names: [], failure: null });
     void readNames(typed, next.request.signal, onListDatabases).then((answer) => {
-      if (!next.request.signal.aborted) setHeld({ ...next, ...shownFor(answer, named, button.current) });
+      if (!next.request.signal.aborted) setHeld({ ...next, ...shownFor(answer, readIn.trim() !== "", button.current) });
     });
   };
 
-  const { status, names, failure } = record ?? IDLE;
-  return { status, names, failure, press, close: () => setHeld(null) };
+  const { status, names, readIn, failure } = record ?? IDLE;
+  return { status, names, readIn, failure, press, close: () => setHeld(null) };
 }
