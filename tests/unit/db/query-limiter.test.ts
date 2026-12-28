@@ -733,6 +733,54 @@ describe("a CTE is typed by the keyword its list operates", () => {
   });
 });
 
+// ─── a SELECT that writes its rows ──────────────────────────────────────────
+
+describe("a SELECT with an INTO is no read", () => {
+  // Where a dialect's SELECT takes an INTO it writes its rows, to a table, a file or
+  // variables, so a bound in it bounds what it WRITES: a copy of a 5000-row table held
+  // the first page and was reported as done (measured on PostgreSQL 17).
+  test.each<[string, string]>([
+    ["a copied table", "SELECT * INTO orders_backup FROM orders"],
+    ["a copy with a terminator and a comment", "SELECT * INTO TEMP recent FROM orders WHERE id > 100; -- a copy"],
+    ["a copy behind a CTE", "WITH r AS (SELECT * FROM orders) SELECT * INTO copy FROM r"],
+    ["a copy of a set operation", "SELECT id INTO ids FROM a UNION ALL SELECT id FROM b"],
+    ["a copy of columns named like keywords", "SELECT m.from, m.to INTO archive FROM messages m"],
+  ])("leaves PostgreSQL's %s unbounded, typed OTHER", (_label, sql) => {
+    expect(analyzePostgres(sql).type).toBe("OTHER");
+    expect(limitPostgres(sql, 1000)).toMatchObject({ sql, wasLimited: false });
+  });
+
+  // A bound behind the first two is a syntax error, and one behind the third bounds the file (measured on MySQL 8.4).
+  test.each<[string]>([
+    ["SELECT * FROM orders INTO OUTFILE '/tmp/orders.csv'"],
+    ["SELECT id FROM orders INTO @last"],
+    ["SELECT id INTO OUTFILE '/tmp/ids.csv' FROM orders"],
+  ])("leaves MySQL's %s unbounded, typed OTHER", (sql) => {
+    expect(analyzeMysql(sql).type).toBe("OTHER");
+    expect(limitMysql(sql, 1000)).toMatchObject({ sql, wasLimited: false });
+  });
+
+  test.each<[string, string]>([
+    ["in a string", "SELECT * FROM t WHERE note = 'INTO copy'"],
+    ["as a quoted name", 'SELECT "into" FROM t'],
+    ["as a label", "SELECT id AS into FROM t"],
+  ])("still bounds a PostgreSQL SELECT that holds the word INTO %s", (_label, sql) => {
+    expect(analyzePostgres(sql).type).toBe("SELECT");
+    expect(limitPostgres(sql, 1000).sql).toBe(`${sql} LIMIT 1000`);
+  });
+
+  // ClickHouse 26.7 reads a column of that name written bare (measured), so its grammar states no INTO.
+  test("still bounds a read of a column named into where no SELECT takes an INTO", () => {
+    const grammar = publishedServerCatalog().engines.get("clickhouse")?.statementGrammar;
+    if (grammar === null || grammar === undefined)
+      throw new Error("the published catalog serves no ClickHouse grammar");
+    const sql = "SELECT id, into FROM t ORDER BY into DESC";
+
+    expect(analyzeUnderGrammar(sql, grammar).type).toBe("SELECT");
+    expect(applyLimitUnderGrammar(sql, 1000, 0, grammar, {}).sql).toBe(`${sql} LIMIT 1000`);
+  });
+});
+
 // ─── the limiter under the no-connection grammar ────────────────────────────
 
 describe("the limiter under the no-connection grammar", () => {
@@ -1580,9 +1628,10 @@ describe("a nested block comment under the dialect that reads it", () => {
     const sql = hiddenWrite(write);
 
     // Today's answer without the dialect, kept: the flat reading really is what
-    // MySQL does, and the statement is a syntax error there.
+    // MySQL does, and the statement is a syntax error there. The SELECT it reads is
+    // followed by an INTO in the first case, which a MySQL SELECT may take.
     expect(analyzeQuery(sql).type).toBe("SELECT");
-    expect(analyzeMysql(sql).type).toBe("SELECT");
+    expect(analyzeMysql(sql).type).not.toBe(type);
 
     expect(analyzePostgres(sql).type).toBe(type);
 

@@ -311,6 +311,19 @@ describe("control 3.43: POST /api/db/query", () => {
     );
   });
 
+  test("a SELECT ... INTO is sent as written, so the copy holds every row", async () => {
+    const sql = "SELECT * INTO orders_backup FROM orders";
+    const req = createMockRequest("/api/db/query", {
+      method: "POST",
+      body: { connection: validConnection, sql, options: { limit: 500, offset: 0 } },
+    });
+
+    const res = await POST(req as never);
+
+    expect(res.status).toBe(200);
+    expect((mockProvider.query as ReturnType<typeof mock>).mock.calls.map(([statement]) => statement)).toEqual([sql]);
+  });
+
   test("answers a multi-result text with its first set and sends no copy of the others (#1312)", async () => {
     (mockProvider.query as ReturnType<typeof mock>).mockResolvedValueOnce({
       rows: [{ a: 1 }],

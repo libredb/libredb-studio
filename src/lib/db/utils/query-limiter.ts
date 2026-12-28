@@ -15,6 +15,7 @@
  * that types the statement is the one AFTER it. Testing whether the text contained
  * `SELECT` let `INSERT INTO ... SELECT` type its own statement as a read, and the
  * appended LIMIT then bounded the rows that statement WROTE (#287).
+ * A SELECT may write as well, through a CTE body or its own `INTO`, and is typed by that write.
  *
  * The three probes that read the statement's whole BODY - the legacy `ROWNUM`
  * bound, the UNION test and the nested-SELECT count - read code words through
@@ -38,7 +39,7 @@ import { QueryError } from "@/lib/db/errors";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
-import { readCteBodyWrite, readOperativeKeyword } from "@/lib/sql/operative-keyword";
+import { readCteBodyWrite, readOperativeKeyword, readSelectInto } from "@/lib/sql/operative-keyword";
 import { hasUnterminatedSpan, readSqlSpan } from "@/lib/sql/spans";
 import { readStatementEnd } from "@/lib/sql/statement-end";
 import { findCodeWord } from "@/lib/sql/words";
@@ -472,9 +473,14 @@ export function analyzeUnderGrammar(sql: string, grammar: SqlGrammar): ParsedQue
   // A SELECT over a CTE body that writes is typed by that write: the body
   // runs once and to completion whatever the SELECT reads, so a bound made the
   // statement pageable and every next page re-ran the write in full.
+  //
+  // A `SELECT ... INTO` writes too, a table, a file or variables, where the dialect
+  // takes one, so it is typed OTHER: a bound in it bounded the rows it copied, and
+  // the copy of a 5000-row table held the first page while the UI reported it as done.
   let typingKeyword = keyword === "WITH" ? readOperativeKeyword(statement, grammar)?.keyword : keyword;
-  if (typingKeyword === "SELECT" && keyword === "WITH") {
-    typingKeyword = readCteBodyWrite(statement, grammar)?.keyword ?? typingKeyword;
+  if (typingKeyword === "SELECT") {
+    const write = readCteBodyWrite(statement, grammar) ?? readSelectInto(statement, grammar);
+    typingKeyword = write?.keyword ?? typingKeyword;
   }
   const type = classifyKeyword(typingKeyword);
 
