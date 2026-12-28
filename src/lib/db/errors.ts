@@ -307,7 +307,8 @@ export class QueryError extends DatabaseError {
 }
 
 /**
- * What `prepareQuery()` raises for a positive offset on an engine whose SQL cannot page a result. A `QueryError`, so
+ * What `prepareQuery()` raises for a positive offset on an engine whose SQL cannot page a result, and a provider package
+ * for one its prepare did not write, each before the statement is sent, so its outcome is `not-sent`. A `QueryError`, so
  * the query route answers it as before; its own class, so
  * MCP `run_read_query` answers exactly this refusal as `mcp_offset_unsupported`, in the provider's own sentence behind a
  * notice naming the provider, and every other failure of `prepareQuery()` as the engine's. Studio's own refusal of an
@@ -317,6 +318,7 @@ export class OffsetUnsupportedError extends QueryError {
   constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "OffsetUnsupportedError";
+    this.outcome = "not-sent";
     Object.setPrototypeOf(this, OffsetUnsupportedError.prototype);
   }
 }
@@ -336,7 +338,6 @@ export class StudioOffsetRefusal extends OffsetUnsupportedError {
   constructor(message: string, provider?: string) {
     super(message, provider);
     this.name = "OffsetUnsupportedError";
-    this.outcome = "not-sent";
     Object.setPrototypeOf(this, StudioOffsetRefusal.prototype);
   }
 }

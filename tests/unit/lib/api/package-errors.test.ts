@@ -572,6 +572,8 @@ describe("control 3.43: a provider package's raised kind", () => {
   };
   /** The kinds whose record may claim not-sent. */
   const NOT_SENT = new Set<ProviderErrorKind>(["transaction-lost", "refused-before-send"]);
+  /** The kinds answered not-sent whatever the call: those, and an offset refusal, whose class says it. */
+  const ANSWERED_NOT_SENT = new Set<ProviderErrorKind>([...NOT_SENT, "offset-unsupported"]);
   const sentence = (call: string, code: string) =>
     `The provider package's ${call} failed (${code}); the server's log holds its words.`;
 
@@ -729,7 +731,7 @@ describe("control 3.43: a provider package's raised kind", () => {
         const granted = engine === GRANTED;
         for (const call of ["open", "execute"] as const) {
           const { answer, lines } = answered(engine, call, thrown);
-          const outcome = call === "open" || NOT_SENT.has(kind) ? "not-sent" : "unknown";
+          const outcome = call === "open" || ANSWERED_NOT_SENT.has(kind) ? "not-sent" : "unknown";
           const database = answer instanceof DatabaseError;
           expect({
             kind,
