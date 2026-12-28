@@ -8,7 +8,7 @@
  * every row the page left and drops it, and only then closes the source.
  *
  * The rest is pulled through the source it wraps, so what `withTurns` holds for the page holds for it: a turn of the
- * event loop before and after each pull, and no pull once the call ended. A pull of it asks for at most `REST_ROWS` rows and a
+ * event loop between two pulls, and no pull once the call ended. A pull of it asks for at most `REST_ROWS` rows and a
  * batch's bytes, and sizes a row as the pump does, so a source that reads its rows as it is asked for them holds no
  * more of the rest than of a page. Its batches are read for their end and for how many rows they hold, and one that is
  * none, or that is empty and not the last, is refused as the SDK's `pumpRows` refuses it. A rest that fails is the

@@ -12,7 +12,7 @@
  *
  * The call is waited for with `awaitWithin` until the context's signal. An execute's run is the provider's execute,
  * then the first result pumped by the SDK's `pumpRows` within the limits `pumpLimits` sets from the answer, with a
- * turn of the event loop before and after every pull (`withTurns`), its rows kept as values for the record under the page budget
+ * turn of the event loop between two pulls (`withTurns`), its rows kept as values for the record under the page budget
  * the calls are bound to (`keptRows`) or handed to the taker those limits name (`PageLimits.into`), each pull once there
  * is room for it (`withPageRoom`), and read to its end behind that page where those limits say so and the result does not say that
  * its statement runs whole without that (`withWholeRead`, `ResultSource.runsWhole`), then every other result closed once. A `CallRefusalError` the pump throws, or the provider's
