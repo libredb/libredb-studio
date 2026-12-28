@@ -71,9 +71,9 @@ they use. No software charges, no metering, no contract.
 ## Instance types
 
 Recommended: `t3.small` (2 vCPU / 2 GiB). Also enable `t3.medium`, `t3.large`
-and a couple of `m5`/`c5` sizes. Do not enable 1 GiB types: the app requests
-256 MiB and is capped at 512 MiB in the Helm defaults, but Docker plus the Node
-runtime on 1 GiB is a support burden rather than a saving.
+and a couple of `m5`/`c5` sizes. Do not enable 1 GiB types: the Helm defaults
+give the app alone up to 1 GiB, and Docker and the system need memory beside it,
+so 1 GiB is a support burden rather than a saving.
 
 `t3.small` is burstable on purpose. This is an interactive IDE that idles
 between queries, which is the workload T-family credits exist for. A buyer who

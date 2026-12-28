@@ -589,13 +589,15 @@ resources:
     # What an idle server with 100 signed-in users holds (#3532).
     memory: 384Mi
   limits:
-    memory: 512Mi
+    # Enough for a server that many people use (docs/MEMORY.md).
+    memory: 1Gi
 
 # V8's old-space limit in MiB, written into NODE_OPTIONS as --max-old-space-size.
 # Set it together with resources.limits.memory, from the table in
-# docs/HELM_CHART.md ("15. Heap limit"): the chart computes nothing from the limit.
-# 384 is the value for the default 512Mi limit.
-maxOldSpaceSizeMiB: 384
+# docs/HELM_CHART.md ("15. Heap limit"): the chart computes nothing from the limit, and
+# refuses a heap that is not below it.
+# 640 is the value for the default 1Gi limit; 384 is the one for 512Mi.
+maxOldSpaceSizeMiB: 640
 
 # =============================================================================
 # Networking

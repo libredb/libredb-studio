@@ -11,7 +11,7 @@ Studio is one Node.js process that serves everyone, so when that process runs ou
 | Channel | Memory | Heap |
 |---|---|---|
 | Docker image | 1 GiB with the commands and Compose files of this repository (`--memory 1g`, `mem_limit: 1g`), the machine's where the container has no limit | Node.js derives it from the memory |
-| Helm chart, OpenShift operator | `resources.limits.memory`, 512 MiB by default | `maxOldSpaceSizeMiB`, 384 MiB by default: set the two together ([HELM_CHART.md](HELM_CHART.md#15-heap-limit)) |
+| Helm chart, OpenShift operator | `resources.limits.memory`, 1 GiB by default | `maxOldSpaceSizeMiB`, 640 MiB by default: set the two together ([HELM_CHART.md](HELM_CHART.md#15-heap-limit)) |
 | npx, .deb, .rpm, AUR, Snap, Homebrew, Windows, desktop app | The machine's | Node.js derives it from the memory |
 
 Where Node.js derives the heap, it takes half of the container's limit, or of the machine's memory where there is no limit, up to a heap of 2 GiB.
@@ -64,7 +64,7 @@ The heap there counts V8's young generation too, which is 24 MiB in the image, s
 ## Giving it more
 
 With Docker, raise the container's limit, and the heap follows: `--memory 2g` in the command, or `mem_limit: 2g` in a Compose file.
-With the Helm chart, raise `resources.limits.memory` and `maxOldSpaceSizeMiB`, from the table in [HELM_CHART.md](HELM_CHART.md#15-heap-limit).
+With the Helm chart, raise `resources.limits.memory` and `maxOldSpaceSizeMiB` together, from the table in [HELM_CHART.md](HELM_CHART.md#15-heap-limit).
 
 To set the heap yourself, on any channel, start the server with `NODE_OPTIONS=--max-old-space-size=<MiB>` in its environment.
 In a container the variable replaces the image's own, so name its second flag too: `-e NODE_OPTIONS="--max-old-space-size=640 --max-semi-space-size=8"`.

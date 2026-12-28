@@ -14,7 +14,7 @@
  * ignored.
  *
  * A host core holds one budget of `LARGE_PAGE_SLOTS` slots, one (src/lib/provider-host/core/host-core.ts). One is the
- * count measured safe on the 384 MiB old space the image and the chart set, measured before the engines moved into
+ * count measured safe on an old space of 384 MiB, less than the chart sets, measured before the engines moved into
  * provider packages, when a 32 MiB page at its fullest held about 150 MiB, its provider's rows included, so two at once
  * left too little beside Studio's idle heap. The count does not follow the heap limit V8 reports, since that limit adds
  * a young generation whose size differs by Node version and machine, and Bun reports another; a count read from it

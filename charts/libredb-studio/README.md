@@ -43,7 +43,7 @@ With Terraform, the `helm` provider's `helm_release` resource installs the chart
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.145 \
+  --version 0.1.146 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -452,8 +452,8 @@ Volume claims are not deleted; `kubectl delete pvc -l app.kubernetes.io/instance
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `replicaCount` | Number of replicas | `1` |
-| `resources` | The server container's requests and limits | requests `100m` CPU and `384Mi` memory, limit `512Mi` memory |
-| `maxOldSpaceSizeMiB` | V8's old-space limit in MiB, written into `NODE_OPTIONS` beside the fixed `--max-semi-space-size=8`; set it together with `resources.limits.memory` from the [heap limit table](https://github.com/libredb/libredb-studio/blob/main/docs/HELM_CHART.md#15-heap-limit), since the chart computes nothing from the limit | `384` |
+| `resources` | The server container's requests and limits | requests `100m` CPU and `384Mi` memory, limit `1Gi` memory |
+| `maxOldSpaceSizeMiB` | V8's old-space limit in MiB, written into `NODE_OPTIONS` beside the fixed `--max-semi-space-size=8`; set it together with `resources.limits.memory` from the [heap limit table](https://github.com/libredb/libredb-studio/blob/main/docs/HELM_CHART.md#15-heap-limit), since the chart computes nothing from the limit and refuses a heap that is not below it | `640` |
 | `image.repository` | Container image | `ghcr.io/libredb/libredb-studio` |
 | `image.tag` | Image tag | `""` (Chart appVersion) |
 | `image.pullPolicy` | Pull policy | `IfNotPresent` |

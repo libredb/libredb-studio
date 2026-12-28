@@ -240,20 +240,25 @@ The image without the chart sets none, and Node.js derives it from the container
 
 | `resources.limits.memory` | `maxOldSpaceSizeMiB` |
 | --- | --- |
-| `512Mi` (default) | `384` (default) |
-| `1Gi` | `640` |
+| `512Mi` | `384` |
+| `1Gi` (default) | `640` (default) |
+
+The chart refuses a `maxOldSpaceSizeMiB` that is not below `resources.limits.memory`, as `512Mi` alone is beside the default heap: set both.
+It checks nothing without a limit, or with one in a form it does not parse, such as `0.5Gi`.
+A namespace with a quota on `limits.memory` needs 1 GiB for each replica, 512 MiB more than up to chart 0.1.145.
+The pod of `helm test` has the same limit while it runs, and so has a pod that a rolling upgrade starts beside the old one.
 
 Measured with 42 bundled packages and 100 signed-in users working on ten of the bundled engines, SQLite among them:
 
 - `512Mi` with `384` carries those users from about 12 API requests a minute per user, the rate a browser trace measured, up to the default rate limit of 200 requests a second; in a `--memory 512m` container the cgroup peaked at 342 MiB with no error or restart, and the live heap stayed near 125 MB.
-- `1Gi` with `640` is the row for about 150 installed packages beyond the bundled 42, or for governance with 100 users: each was measured over 512 MiB at the rate limit.
+- `1Gi` with `640` also carries about 150 installed packages beyond the bundled 42, or governance with 100 users: each was measured over 512 MiB at the rate limit.
 - Each installed package adds about 0.8 MB of live heap, 0.9 MB of resident memory and 7 ms of boot.
 - After a burst the resident memory stays near its peak while the server is idle, so size the limit on the peak.
 
 Under governance the databases' connection limits bind before memory: each user holds up to five connections per governed connection, and at 100 requests a second 100 users filled Postgres's 100 and MySQL's 151, so size each database's `max_connections` for that or keep the request rate low.
 A limit not in the table has not been measured.
 The default memory request, `384Mi`, is what an idle server with 100 signed-in users holds.
-`tests/unit/helm-chart-heap.test.ts` pins the rendered value and the request.
+`tests/unit/helm-chart-heap.test.ts` pins the rendered value, the refusal and the request.
 
 ### 16. Provider install
 
@@ -321,7 +326,7 @@ More than one replica needs no rule of its own: each pod has its own emptyDir, a
 | 10 packages | 4.75, 4.38, 4.50 | 339, 352, 350 | 3.7 to 4.2 | 457, 471, 474 | 3.9 MiB | 7.8 MiB |
 | 38 packages | 22.56, 17.52, 14.17 | 480, 476, 502 | 11.8 to 13.5 | 661, 650, 706 | 21.3 MiB | 42.5 MiB |
 
-Each run booted the standalone server with the chart's default `NODE_OPTIONS` and SQLite storage from a cold page cache, then ran two plans, each a trial of one set, with an apply between them; no request load ran beside them, and the floor's margin covers section 15's load.
+Each run booted the standalone server with an old space of 384 MiB and SQLite storage from a cold page cache, then ran two plans, each a trial of one set, with an apply between them; no request load ran beside them, and the floor's margin covers section 15's load.
 A set larger than 38 packages needs a measured raise.
 
 **Restart cost.** An applied change only writes the store, and each pod installs it at its next start; the chart restarts nothing, so run `kubectl rollout restart deployment/<fullname>` once the screen's rollout view asks for a restart.

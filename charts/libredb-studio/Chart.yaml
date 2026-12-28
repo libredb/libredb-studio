@@ -2,7 +2,7 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.145
+version: 0.1.146
 appVersion: "2.8.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
@@ -441,7 +441,13 @@ annotations:
   # file and no other file of the pod; LIBREDB_ADMIN_FILE_ACCESS=full in extraEnv keeps the reach of 2.7.0.
   # config.storageProvider=libredb and config.storageLibredbPath (0.1.143) take effect with this image.
   # Beyond the default image, no template, value or default moves.
-  artifacthub.io/containsSecurityUpdates: "true"
+  # False: 0.1.146 raises two defaults, resources.limits.memory from 512Mi to 1Gi and
+  # maxOldSpaceSizeMiB from 384 to 640. The memory request stays 384Mi, so the pods are scheduled as
+  # before; a namespace with a quota on limits.memory needs 512 MiB more for each replica before the
+  # upgrade. The render now fails for a heap that is not below the limit, so an install that sets only
+  # a limit of 640Mi or less sets the heap with it. One that sets both from the table in
+  # docs/HELM_CHART.md renders as before.
+  artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: libredb-studio
       image: ghcr.io/libredb/libredb-studio:2.8.0
@@ -461,7 +467,11 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "Cloudflare D1, gNMI, ChirpStack and The Things Stack, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
+    - "The server gets 1 GiB of memory by default (resources.limits.memory: 1Gi) and a heap of 640 MiB (maxOldSpaceSizeMiB: 640), where it had 512Mi with 384; the memory request stays 384Mi"
+    - "Check a quota on limits.memory before the upgrade: the namespace needs 512 MiB more for each replica"
+    - "The chart refuses a maxOldSpaceSizeMiB that is not below resources.limits.memory: an install that sets only resources.limits.memory=512Mi sets maxOldSpaceSizeMiB=384 with it, from the table in docs/HELM_CHART.md"
+    - "resources.limits.memory=512Mi with maxOldSpaceSizeMiB=384 gives the server what it had before"
+    - "The default image stays 2.8.0"
 dependencies:
   - name: postgresql
     version: "16.x.x"
