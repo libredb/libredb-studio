@@ -26,21 +26,21 @@ Each release attaches the payload's archives and packages to its [GitHub release
 `ghcr.io/libredb/libredb-studio` is the canonical image; `libredb/libredb-studio` on Docker Hub is a mirror.
 
 ```bash
-docker run --name libredb-studio -p 3000:3000 --restart unless-stopped \
+docker run --name libredb-studio -p 3000:3000 --memory 1g --restart unless-stopped \
   -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
   ghcr.io/libredb/libredb-studio:latest
 docker logs libredb-studio   # the first run prints the generated admin password
 ```
 
 Docker starts the container again after a crash or a reboot, until you stop it with Ctrl-C or `docker stop`.
-The server's heap follows the container's memory: add `--memory 1g` to give it 1 GiB ([MEMORY.md](MEMORY.md)).
+`--memory 1g` gives the container 1 GiB, and the server's heap follows it; what else runs on the machine can call for another value ([MEMORY.md](MEMORY.md)).
 The `/app/data` volume keeps the generated credentials and the server-side SQLite storage; without it a new container generates new credentials ([Zero-config first run](#zero-config-first-run)).
 Without `STORAGE_PROVIDER` the image keeps connections in the browser, and **Admin, Settings** can only be read ([STORAGE.md](STORAGE.md)).
 An administrator's SQL reaches the connection's own database file and no other file in the container; `LIBREDB_ADMIN_FILE_ACCESS=full` lifts that, for example to query with DuckDB a CSV file you mounted or a Parquet file at an address ([`.env.example`](../.env.example)).
 For production, set the secrets yourself and turn generation off:
 
 ```bash
-docker run --name libredb-studio -p 3000:3000 --restart unless-stopped \
+docker run --name libredb-studio -p 3000:3000 --memory 1g --restart unless-stopped \
   -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
   -e AUTH_BOOTSTRAP=off -e JWT_SECRET="<a secret of at least 32 characters you keep>" \
   -e ADMIN_EMAIL=admin@libredb.org -e ADMIN_PASSWORD="<password>" \

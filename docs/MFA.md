@@ -143,7 +143,7 @@ Require the second factor at the identity provider.
 ## Deploying with Docker
 
 ```bash
-docker run -d -p 3000:3000 \
+docker run -d -p 3000:3000 --memory 1g \
   -e JWT_SECRET="$(openssl rand -base64 32)" \
   -e ADMIN_TOTP_SECRET="$ADMIN_TOTP_SECRET" \
   ghcr.io/libredb/libredb-studio:latest

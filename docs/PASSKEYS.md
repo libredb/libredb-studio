@@ -235,7 +235,7 @@ Studio's `Permissions-Policy` denies `publickey-credentials-get` except while pa
 ## Deploying with Docker
 
 ```bash
-docker run -d -p 3000:3000 \
+docker run -d -p 3000:3000 --memory 1g \
   -v libredb-data:/app/data \
   -e STORAGE_PROVIDER=sqlite \
   -e PASSKEY_ORIGIN=http://localhost:3000 \

@@ -66,6 +66,7 @@ services:
     image: ghcr.io/libredb/libredb-studio:latest
     ports:
       - "3000:3000"
+    mem_limit: 1g
     environment:
       - STORAGE_PROVIDER=sqlite
       - STORAGE_SQLITE_PATH=/app/data/libredb-storage.db
@@ -175,6 +176,7 @@ services:
     image: ghcr.io/libredb/libredb-studio:latest
     ports:
       - "3000:3000"
+    mem_limit: 1g
     environment:
       - STORAGE_PROVIDER=postgres
       - STORAGE_POSTGRES_URL=postgresql://libredb:${STORAGE_POSTGRES_PASSWORD}@db:5432/libredb?sslmode=disable
