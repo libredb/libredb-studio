@@ -3666,10 +3666,9 @@ describe("Studio", () => {
     expect(mockUpdateTabById).toHaveBeenCalledWith("tab-1", { query: "SELECT 2" });
   });
 
-  test("QueryEditor's document is the tab manager's, which names the workspace beside the tab (#3880)", () => {
-    tabMgrOverride = { currentDocumentId: "workspace and tab" };
+  test("QueryEditor's document is the open tab (#3880)", () => {
     render(<Studio />);
-    expect(capturedQueryEditorProps.documentId).toBe("workspace and tab");
+    expect(capturedQueryEditorProps.documentId).toBe("tab-1");
   });
 
   test("QueryEditor, the Test Data dialog and the import dialog are handed the active connection's type, which picks an SQL engine's quoting", () => {

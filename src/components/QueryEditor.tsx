@@ -92,8 +92,7 @@ export interface QueryEditorProps {
   value: string;
   /**
    * Which document `value` belongs to, so that switching documents is an event and not a
-   * string comparison. Both hosts pass the open tab's id together with the workspace it belongs to, because a tab
-   * id repeats from one connection to the next.
+   * string comparison. Both hosts pass the open tab's id, which no tab of another connection has.
    *
    * Without it the editor cannot see a switch to a tab whose text happens to equal the
    * string it was already holding, and a new tab therefore opens showing the previous
