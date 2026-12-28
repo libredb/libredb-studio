@@ -13,7 +13,8 @@
  * The call is waited for with `awaitWithin` until the context's signal. An execute's run is the provider's execute,
  * then the first result pumped by the SDK's `pumpPage` within the limits `pumpLimits` sets from the answer, with a
  * turn of the event loop before every pull (`withTurns`) and under the page budget the calls are bound to
- * (`withLargePageSlot`), then every other result closed once. A `CallRefusalError` the pump throws, or the provider's
+ * (`withLargePageSlot`), and read to its end behind that page where those limits say so (`withWholeRead`), then every
+ * other result closed once. A `CallRefusalError` the pump throws, or the provider's
  * result source throws from its own copy of the SDK, is read by its record (`callRefusalRecord`) and answered as a
  * refused record, `called` true, only where every refusal it holds is of a rule a page reading names
  * (`PAGE_REFUSAL_RULES`); any other is thrown as it is, the package's own error, so no refusal a source throws after
@@ -60,8 +61,9 @@
  * after building its answer body. A run that ends without a page gives the slot back before it answers or throws, and a
  * page answered after the wait on its call ended is released by the call's late handler. A stop that ends the call while
  * its page waits for a slot is marked `waitingFor: "large-page-slot"`, one that ends it while its page is
- * read otherwise, from the first pull until the pump answered, `waitingFor: "page"`, and one that ends it after that,
- * while the run closes its other results, `waitingFor: "other-results"`: in each the statement ran.
+ * read otherwise, from the first pull until the pump answered, the rest of a statement read whole included,
+ * `waitingFor: "page"`, and one that ends it after that, while the run closes its other results,
+ * `waitingFor: "other-results"`: in each the statement ran.
  *
  * A wait the signal ends answers a stop, the signal's reason by reference: a call is stopped exactly when its signal
  * aborted and the rejection is that signal's reason, so a provider that throws its own signal's reason is stopped too.
@@ -118,6 +120,7 @@ import { cleanupCallContext } from "./call-deadline";
 import { callRefusalRecord } from "./call-refusal-record";
 import { type PageBudget, type PageHold, withLargePageSlot } from "./page-budget";
 import { withTurns } from "./turns";
+import { withWholeRead } from "./whole-read";
 
 /**
  * The rules a page reading refuses by: the call's signal and deadline (`checkCallStart`, before every pull), and the
@@ -133,6 +136,18 @@ const PAGE_REFUSAL_RULES: readonly CallRefusal["rule"][] = Object.freeze([
   "row-not-positional",
   "row-over-page",
 ]);
+
+/**
+ * How a caller has the first result of an execute read, set from the answer: the limits of its page, and whether the
+ * statement is read to its end behind that page.
+ */
+export interface PageLimits extends PumpLimits {
+  /**
+   * Whether the rows past the page are pulled too, and dropped, before the result is closed (`withWholeRead` in
+   * ./whole-read.ts), so the statement runs to its end whatever its page took.
+   */
+  readonly wholeRead?: boolean;
+}
 
 /**
  * One session as the host core calls it: its calls, whether it is a read-only statement session, and its console
@@ -205,6 +220,8 @@ export interface PageRecord {
   readonly resultCount: number;
   /** The first result's own row count, where the provider gave one. */
   readonly rowCount?: number;
+  /** How many rows the first result holds as the host read them, where it read them all (`PageLimits.wholeRead`). */
+  readonly rowsRead?: number;
   /**
    * Set when the first result stated sparse rows, as `checkExecuteAnswer` read it and the pump measured the page under
    * it: a row's own cell of the page whose value is `undefined` is then a member the row lacks.
@@ -488,7 +505,7 @@ async function runExecute(
   session: ConsoleSession,
   request: ExecuteRequest,
   ctx: CallContext,
-  pumpLimits: (answer: ExecuteAnswer) => PumpLimits,
+  pumpLimits: (answer: ExecuteAnswer) => PageLimits,
 ): Promise<ExecuteRecord> {
   const answer = await session.execute(request, ctx);
   const check = checkExecuteAnswer(answer);
@@ -513,7 +530,7 @@ async function runExecute(
     // The run answers this record as it settles, so the call it names has settled.
     return { kind: "stopped", reason: ctx.signal.reason, settled: Promise.resolve() };
   }
-  let limits: PumpLimits;
+  let limits: PageLimits;
   try {
     limits = pumpLimits(answer);
   } catch (error) {
@@ -522,6 +539,7 @@ async function runExecute(
   // The check read the first result as an own data object; the others are closed by `closeResults` from index 1.
   const first = sources.length === 0 ? undefined : (sources[0] as ResultSource);
   let page: Page;
+  let rowsRead = 0;
   // The wrapped source is frozen, so the statement the record carries is the one the pump read.
   let sparseRows = false;
   let jsonTexts: Iterable<JsonCellText> | undefined;
@@ -529,7 +547,10 @@ async function runExecute(
   try {
     if (first === undefined) page = EMPTY_PAGE;
     else {
-      const pumped = withLargePageSlot(withTurns(first, ctx), budget, ctx, hold);
+      const turned = withTurns(first, ctx);
+      const read = limits.wholeRead ? withWholeRead(turned, (rows) => (rowsRead += rows)) : turned;
+      // The rest is pulled inside the wrap that takes the slot: rows nobody keeps never wait for one.
+      const pumped = withLargePageSlot(read, budget, ctx, hold);
       sparseRows = pumped.sparseRows === true;
       page = await pumpPage(pumped, limits, ctx);
       if (operation === undefined && first.jsonTexts !== undefined) jsonTexts = cellTexts(first.jsonTexts);
@@ -568,6 +589,7 @@ async function runExecute(
     page,
     resultCount: sources.length,
     ...(first?.rowCount === undefined ? {} : { rowCount: first.rowCount }),
+    ...(limits.wholeRead ? { rowsRead } : {}),
     ...(sparseRows ? { sparseRows: true as const } : {}),
     ...(jsonTexts === undefined ? {} : { jsonTexts }),
     pageApplied: answer.pageApplied,
@@ -617,7 +639,7 @@ async function executeCall(
   session: ConsoleSession,
   request: ExecuteRequest,
   ctx: CallContext,
-  pumpLimits: (answer: ExecuteAnswer) => PumpLimits,
+  pumpLimits: (answer: ExecuteAnswer) => PageLimits,
   ports: HostCallPorts,
 ): Promise<ExecuteRecord> {
   const start = checkCallStart(ctx);
@@ -747,7 +769,7 @@ export type ExecuteCall = (
   session: ConsoleSession,
   request: ExecuteRequest,
   ctx: CallContext,
-  pumpLimits: (answer: ExecuteAnswer) => PumpLimits,
+  pumpLimits: (answer: ExecuteAnswer) => PageLimits,
   ports: HostCallPorts,
 ) => Promise<ExecuteRecord>;
 

@@ -400,6 +400,7 @@ describe("the child entry", () => {
       "agentReadingCall",
       "cancelCall",
       "contentCall",
+      "descriptions",
       "editCall",
       "endScopeCall",
       "executeCall",

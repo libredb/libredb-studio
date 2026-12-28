@@ -14,7 +14,9 @@
  * left too little beside Studio's idle heap. The count does not follow the heap limit V8 reports, since that limit adds
  * a young generation whose size differs by Node version and machine, and Bun reports another; a count read from it
  * would give one deployment different counts. A slot is held while the package produces the rest of the page, through
- * the pump and the body, and a concurrent large page waits about that long for each page ahead of it.
+ * the pump and the body, and a concurrent large page waits about that long for each page ahead of it: behind the page of
+ * a statement that is read to its end (`PageLimits.wholeRead` in ./console.ts) until that end, since the page's rows
+ * stand in memory until its body is built.
  *
  * The budget does not bound the rows a package holds before it answers a pull, nor the caller's answer text, written
  * from the body after the release.
