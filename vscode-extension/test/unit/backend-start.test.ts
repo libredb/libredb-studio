@@ -411,6 +411,7 @@ describe("the child entry", () => {
       "maintenanceRunCall",
       "panelCall",
       "poolStatsCall",
+      "rowBudget",
       "sourceCall",
       "testConnectionCheckCall",
       "transactionCall",
