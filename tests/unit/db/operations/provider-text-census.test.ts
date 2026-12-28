@@ -743,6 +743,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "the audit sink's own failure",
   [`${join("src", "app", "api", "mcp", "route.ts")}: admit: logger.error(undefined)`]: "a fixed log line with no error",
   [`${dbRoute("multi-query")}: carriedChannels: source.warnings`]: "a statement result runStatement scrubbed",
+  [`${editorQuery}: packagePage: held.warnings`]:
+    "Studio's own sentence, that an answer goes without the texts of its rows' documents (rowsHeldWithTexts)",
   [`${dbRoute("objects", "content")}: POST: stated.unavailable`]:
     "the reason `stat` answered in the same declaration, already through providerSentence",
   [`${dbRoute("objects", "request")}: answeredRequest: error.message`]:

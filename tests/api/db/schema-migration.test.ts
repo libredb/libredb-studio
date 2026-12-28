@@ -915,7 +915,17 @@ describe("POST /api/db/schema-migration: a migration beside an open transaction"
   });
 });
 
+/** A migration whose last statement writes through a SELECT, which a bound would let write only its first rows. */
+const COPYING = ['SELECT "id" FROM "orders"', 'SELECT * INTO "orders_before" FROM "orders"'];
+
 describe("POST /api/db/schema-migration: a migration in one transaction", () => {
+  test("a statement is sent as it is written, the last SELECT with no bound of Studio's", async () => {
+    const { applyRes } = await confirmAndApply({ connection: inlineConnection(), sql: `${COPYING.join(";\n")};` });
+
+    expect(await parseResponseJSON(applyRes)).toMatchObject({ status: "applied", strategy: "transactional" });
+    expect(callLog).toEqual(["tx:state", "tx:begin", ...COPYING.map((sql) => `exec:${sql}`), "tx:commit"]);
+  });
+
   test("runs BEGIN -> sequential units -> COMMIT and reports all applied statements", async () => {
     const conn = inlineConnection();
     const { applyRes } = await confirmAndApply({ connection: conn, sql: WRAPPED_FOUR_STEP });
@@ -1368,6 +1378,15 @@ describe("POST /api/db/schema-migration: a migration in one transaction", () => 
 });
 
 describe("POST /api/db/schema-migration: a migration statement by statement", () => {
+  test("a statement is sent as it is written, the last SELECT with no bound of Studio's", async () => {
+    // A session that offers no transaction runs the same migration statement by statement.
+    openRefinement = { calls: { console: { transaction: "not-offered" } } };
+    const { applyRes } = await confirmAndApply({ connection: inlineConnection(), sql: `${COPYING.join(";\n")};` });
+
+    expect(await parseResponseJSON(applyRes)).toMatchObject({ status: "applied", strategy: "sequential" });
+    expect(callLog.filter((call) => call.startsWith("exec:"))).toEqual(COPYING.map((sql) => `exec:${sql}`));
+  });
+
   test("MySQL falls back to sequential execution, unwraps BEGIN/COMMIT, and reports partial application on statement N", async () => {
     const mysqlCatalog = await servingCommittedPackageOver("provider-mysql", PG_IMPL as ProviderImpl<unknown>);
     forgetServerCatalog();

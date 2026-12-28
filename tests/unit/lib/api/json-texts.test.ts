@@ -259,7 +259,7 @@ describe("the JSON texts of the editor's page", () => {
   });
 });
 
-describe("the JSON texts of a result that cannot say it is cut", () => {
+describe("the JSON texts of a script's unit", () => {
   const rows = [
     [1, DOCUMENT],
     [2, null],
@@ -277,13 +277,15 @@ describe("the JSON texts of a result that cannot say it is cut", () => {
       lastUsed: 0,
     } as unknown as CachedSession;
     const target = entryConsoleTarget(entry, { id: randomUUID() } as unknown as EngineConnection);
-    return [target.scriptUnit({ unit, scrub, route: "json-texts-test" }), target.transactionScriptUnit({ unit })].map(
-      (form) => {
-        const answer = { results: [rowsSource(COLUMNS, [])], warnings: [], executionTimeMs: 0, pageApplied: false };
-        form.pumpLimits(answer);
-        return form.answered(record) as QueryResult;
-      },
-    );
+    const read = { rows: 500 };
+    return [
+      target.scriptUnit({ unit, read, scrub, route: "json-texts-test" }),
+      target.transactionScriptUnit({ unit, read }),
+    ].map((form) => {
+      const answer = { results: [rowsSource(COLUMNS, [])], warnings: [], executionTimeMs: 0, pageApplied: false };
+      form.pumpLimits(answer);
+      return form.answered(record).body;
+    });
   }
 
   test("a script's unit answers its texts, and no member where it has none", () => {
