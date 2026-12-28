@@ -443,9 +443,9 @@ describe("the console execute under the page budget", () => {
     all.release();
   });
 
-  test("what the first result says as it closes completes its record: its count, its later warnings and results", async () => {
+  test("what the first result says as it closes completes its record: its count, its bound, its later warnings and results", async () => {
     const [before, after] = [{ message: randomUUID(), code: "01000" }, { message: randomUUID() }];
-    const said = { rowCount: 40, warnings: [after], laterResults: 2 };
+    const said = { rowCount: 40, warnings: [after], laterResults: 2, boundApplied: true };
     const closing = (end: unknown, stated: Partial<ResultSource> = {}): ResultSource => ({
       ...paged(1).source,
       ...stated,
@@ -468,13 +468,14 @@ describe("the console execute under the page budget", () => {
     };
 
     const complete = pageOf(await recordOf(closing(said)));
-    expect(complete).toMatchObject({ rowCount: 40, warnings: [before, after], resultCount: 4 });
+    expect(complete).toMatchObject({ rowCount: 40, warnings: [before, after], resultCount: 4, boundApplied: true });
     expect(Object.isFrozen(complete.warnings)).toBe(true);
     // A count the source stated already is the result's.
     expect(await recordOf(closing(said, { rowCount: 1 }))).toMatchObject({ rowCount: 1 });
     const silent = await recordOf(closing(undefined));
     expect(silent).toMatchObject({ warnings: [before], resultCount: 2 });
     expect(Object.hasOwn(silent, "rowCount")).toBe(false);
+    expect(Object.hasOwn(silent, "boundApplied")).toBe(false);
     // What no source says is refused by name, with the other results closed.
     expect(await recordOf(closing({ rowCount: -1 }))).toEqual({
       kind: "refused",
