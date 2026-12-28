@@ -2,7 +2,7 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.146
+version: 0.1.147
 appVersion: "2.8.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
@@ -141,6 +141,14 @@ keywords:
   # by vendor types, since the product is Cloudflare D1.
   - d1
   - cloudflare-d1
+  # One keyword each, like milvus and qdrant above: `dynamodb`, `solr` and `couchdb` are the type-ids and the words an
+  # evaluator looking for a client of them types.
+  - dynamodb
+  - solr
+  - couchdb
+  # One package and two type-ids, `hive` and `impala`, each the word an evaluator types.
+  - hive
+  - impala
   - web-ide
 maintainers:
   - name: cevheri
@@ -467,11 +475,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "The server gets 1 GiB of memory by default (resources.limits.memory: 1Gi) and a heap of 640 MiB (maxOldSpaceSizeMiB: 640), where it had 512Mi with 384; the memory request stays 384Mi"
-    - "Check a quota on limits.memory before the upgrade: the namespace needs 512 MiB more for each replica"
-    - "The chart refuses a maxOldSpaceSizeMiB that is not below resources.limits.memory: an install that sets only resources.limits.memory=512Mi sets maxOldSpaceSizeMiB=384 with it, from the table in docs/HELM_CHART.md"
-    - "resources.limits.memory=512Mi with maxOldSpaceSizeMiB=384 gives the server what it had before"
-    - "The default image stays 2.8.0"
+    - "Amazon DynamoDB, Apache Solr, Apache CouchDB, Apache Hive and Apache Impala, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
 dependencies:
   - name: postgresql
     version: "16.x.x"
