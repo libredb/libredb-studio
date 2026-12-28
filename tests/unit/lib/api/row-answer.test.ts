@@ -51,6 +51,10 @@ async function held(answer: RowAnswer, rows: readonly Row[], { beside = 0, batch
 }
 
 const budget = () => hostCore().answerBudget.state();
+/** What the large rows on their way take. */
+const onTheirWay = () => hostCore().rowBudget.state();
+/** Lets every callback already queued run. */
+const turn = () => new Promise((resolve) => setImmediate(resolve));
 const failure = (run: () => Promise<unknown>) =>
   run().then(
     () => undefined,
@@ -157,6 +161,89 @@ describe("rowAnswer", () => {
     expect(budget().held).toBe(PAGE_MAX_BYTES);
     answer.end();
     expect(budget().held).toBe(0);
+  });
+
+  test("a large row has room of its own from before the pull that brings it until it was written, or does not come", async () => {
+    const answer = rowAnswer(staying(), "api/test");
+    const reading = answer.rows.reading(SOURCE, Infinity);
+    const taker = reading.into as NonNullable<typeof reading.into>;
+    const large = 5 * BATCH_MAX_BYTES;
+
+    await taker.room(staying(), large);
+    expect([budget().held, onTheirWay().held]).toEqual([PAGE_MAX_BYTES, large]);
+    const row = [1, "x".repeat(large)];
+    taker.take([row], encodedRowBytes(row), []);
+    expect([budget().held, onTheirWay().held]).toEqual([PAGE_MAX_BYTES, 0]);
+    // A page that has its room waits for nothing before rows that are no large ones.
+    expect(taker.room(staying(), BATCH_MAX_BYTES - 1)).toBeUndefined();
+
+    // One that did not come gives its room back before its page asks for more, at the page's end and with its answer.
+    await taker.room(staying(), large);
+    await taker.room(staying(), BATCH_MAX_BYTES);
+    expect(onTheirWay().held).toBe(BATCH_MAX_BYTES);
+    expect(taker.room(staying(), 0)).toBeUndefined();
+    expect(onTheirWay().held).toBe(0);
+    await taker.room(staying(), large);
+    taker.ended?.();
+    expect(onTheirWay().held).toBe(0);
+    const left = answer.rows.reading(SOURCE, Infinity).into;
+    await left?.room(staying(), 2 * PAGE_MAX_BYTES);
+    expect(onTheirWay().held).toBe(PAGE_MAX_BYTES);
+    answer.end();
+    expect([budget().held, onTheirWay().held]).toEqual([0, 0]);
+  });
+
+  test("large rows of several answers come one after another where they fill a page, and at the same time where they do not", async () => {
+    const answers = [1, 2, 3].map(() => rowAnswer(staying(), "api/test"));
+    const takers = answers.map((answer) => {
+      const { into } = answer.rows.reading(SOURCE, Infinity);
+      return into as NonNullable<typeof into>;
+    });
+    const came: number[] = [];
+    const ask = (bytes: number) =>
+      takers.map((taker, index) => taker.room(staying(), bytes)?.then(() => came.push(index)));
+
+    const whole = ask(PAGE_MAX_BYTES - 100);
+    await turn();
+    // Each page has its own room, and one row is on its way.
+    expect([came, budget().held, onTheirWay().waiting]).toEqual([[0], 3 * PAGE_MAX_BYTES, 2]);
+    takers[0]?.take([[1, "x"]], 1_000, []);
+    await turn();
+    expect(came).toEqual([0, 1]);
+    // A row whose run failed or was left is on its way no more.
+    takers[1]?.ended?.();
+    await Promise.all(whole);
+    expect(came).toEqual([0, 1, 2]);
+    takers[2]?.take([[1, "x"]], 1_000, []);
+
+    came.length = 0;
+    await Promise.all(ask(PAGE_MAX_BYTES / 4));
+    expect([came, onTheirWay().held]).toEqual([[0, 1, 2], 0.75 * PAGE_MAX_BYTES]);
+    for (const answer of answers) answer.end();
+    expect(onTheirWay()).toMatchObject({ held: 0, waiting: 0 });
+  });
+
+  test("a large row that waits for room leaves with its call, and takes none once its answer is over", async () => {
+    const holder = rowAnswer(staying(), "api/test");
+    await holder.rows.reading(SOURCE, Infinity).into?.room(staying(), PAGE_MAX_BYTES);
+    const call = new AbortController();
+    const late = rowAnswer(staying(), "api/test");
+    const leaving = late.rows.reading(SOURCE, Infinity).into?.room(call.signal, PAGE_MAX_BYTES);
+    const over = rowAnswer(staying(), "api/test");
+    const granted = over.rows.reading(SOURCE, Infinity).into?.room(staying(), PAGE_MAX_BYTES);
+    await turn();
+    expect(onTheirWay().waiting).toBe(2);
+
+    const reason = new Error("The call's deadline has passed.");
+    const left = failure(async () => leaving);
+    call.abort(reason);
+    expect(await left).toBe(reason);
+    over.end();
+    holder.end();
+    await granted;
+    expect(onTheirWay()).toMatchObject({ held: 0, waiting: 0 });
+    late.end();
+    expect(budget()).toMatchObject({ held: 0, waiting: 0 });
   });
 
   test("a page its last row makes a large one is counted once it was read, though it waited for no room", async () => {
@@ -268,7 +355,7 @@ describe("rowAnswer", () => {
 
     // What the script holds leaves no room for a third page, and what it can do without would not be enough.
     const waiting = read(rowAnswer(staying(), "api/test").rows.reading(SOURCE, Infinity), LARGE);
-    await new Promise((resolve) => setImmediate(resolve));
+    await turn();
     expect([budget().waiting, gone]).toEqual([1, []]);
 
     needed.spare(() => {
@@ -295,7 +382,7 @@ describe("rowAnswer", () => {
     });
     const answer = rowAnswer(staying(), "api/test");
     const waiting = held(answer, LARGE);
-    await new Promise((resolve) => setImmediate(resolve));
+    await turn();
     expect(budget().waiting).toBe(2);
 
     const reason = new Error("The call's deadline has passed.");
@@ -320,7 +407,7 @@ describe("rowAnswer", () => {
     const waiting = rowAnswer(staying(), "api/test");
     const page = waiting.rows.reading(SOURCE, Infinity);
     const granted = read(page, LARGE);
-    await new Promise((resolve) => setImmediate(resolve));
+    await turn();
     expect(budget().waiting).toBe(1);
 
     // The one that waits ends first, so the room it is granted has nobody to hold it.

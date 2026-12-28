@@ -130,6 +130,7 @@ describe("the host core's boundary", () => {
       "open-once.ts",
       "page-budget.ts",
       "read-time.ts",
+      "row-budget.ts",
       "teardown.ts",
       "test-connection.ts",
       "turns.ts",

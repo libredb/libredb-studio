@@ -38,6 +38,7 @@ Ten people who each ask for one value of 30 MB at the same time leave half of it
 
 The answers on their way to a browser share 96 MiB for their rows.
 A page that finds no room there waits until another answer was sent, within the time its statement may take, and keeps its database connection meanwhile.
+Large rows are also read in turn: while they are on their way they share 32 MiB, so a row of 30 MB comes alone, and several of a few megabytes come together.
 
 All of this was measured on engines whose package reads a result as Studio asks for its rows, which the package's document says ([DATABASE_PROVIDERS.md](DATABASE_PROVIDERS.md) links it).
 Any other package reads the whole result first and needs room for it: ask such an engine for fewer rows, or give the server more memory.

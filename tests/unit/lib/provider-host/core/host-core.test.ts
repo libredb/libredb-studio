@@ -96,6 +96,7 @@ describe("the host core instance", () => {
       "maintenanceRunCall",
       "panelCall",
       "poolStatsCall",
+      "rowBudget",
       "sourceCall",
       "testConnectionCheckCall",
       "transactionCall",
@@ -133,6 +134,9 @@ describe("the host core instance", () => {
     expect(other.answerBudget).not.toBe(core.answerBudget);
     // Three pages of 32 MiB.
     expect(core.answerBudget.state()).toEqual({ bytes: 100_663_296, held: 0, waiting: 0 });
+    expect(other.rowBudget).not.toBe(core.rowBudget);
+    // One of them.
+    expect(core.rowBudget.state()).toEqual({ bytes: 33_554_432, held: 0, waiting: 0 });
   });
 
   test("each host core holds one large-page slot of its own", async () => {

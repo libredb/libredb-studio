@@ -11,6 +11,10 @@
  * holds, before its source is closed, so a statement that runs for minutes behind its page keeps no room it does not
  * fill, and its answer again holds less than a batch outside.
  *
+ * A large row stands in memory several times until it was written as text. So one its package announced also waits for
+ * the room such rows of all answers share (src/lib/provider-host/core/row-budget.ts) and gives it back once it was
+ * written.
+ *
  * A row is let go of once nobody can take it any more: when the answer is over (`jsonAnswer`), or when the route answers
  * something else (`RowAnswer.end`).
  */
@@ -48,6 +52,12 @@ export function rowAnswer(signal: AbortSignal, route: string): RowAnswer {
       /** What the page takes: as the host counts it while it is read, as text once its answer holds it. */
       let bytes = 0;
       let dropped = false;
+      /** Gives back the room of the large row on its way, once it was written or does not come any more. */
+      let giveBack: (() => void) | undefined;
+      const arrived = (): void => {
+        giveBack?.();
+        giveBack = undefined;
+      };
       /** Counts the page as `taken` bytes, in its room where it has one. */
       const counts = (taken: number): void => {
         if (room === undefined) outside += taken - bytes;
@@ -65,6 +75,7 @@ export function rowAnswer(signal: AbortSignal, route: string): RowAnswer {
         answered: false,
         drop(): void {
           dropped = true;
+          arrived();
           writer.drop();
           counts(0);
           pages.delete(page);
@@ -76,21 +87,36 @@ export function rowAnswer(signal: AbortSignal, route: string): RowAnswer {
           take(batch, taken, newColumns) {
             if (dropped) return;
             writer.write(batch, newColumns);
+            arrived();
             // A room is a whole page's until the page was read.
             if (room === undefined) outside += taken;
             bytes += taken;
           },
           room(stopped, coming) {
-            if (dropped || room !== undefined || outside + coming < BATCH_MAX_BYTES) return undefined;
-            return hostCore()
-              .answerBudget.take(stopped)
+            if (dropped) return undefined;
+            arrived();
+            const forPage =
+              room !== undefined || outside + coming < BATCH_MAX_BYTES
+                ? undefined
+                : hostCore()
+                    .answerBudget.take(stopped)
+                    .then((granted) => {
+                      if (dropped) return granted.holds(0);
+                      outside -= bytes;
+                      room = granted;
+                    });
+            if (coming < BATCH_MAX_BYTES) return forPage;
+            return (forPage ?? Promise.resolve())
+              .then(() => hostCore().rowBudget.take(coming, stopped))
               .then((granted) => {
-                if (dropped) return granted.holds(0);
-                outside -= bytes;
-                room = granted;
+                giveBack = granted;
+                if (dropped) arrived();
               });
           },
-          ended: () => settles(bytes),
+          ended: () => {
+            arrived();
+            settles(bytes);
+          },
         },
         rows: () => ({
           get length() {

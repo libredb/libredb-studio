@@ -80,7 +80,27 @@ let atPull: (pull: number) => void = () => {};
 /** What it does as the scope of a run ends. */
 let atScopeEnd: () => void = () => {};
 
+/** One row in place of the big result, which the package says takes `bytes`, and what reading it waits for. */
+let largeRow: { readonly bytes: number; readonly read: () => Promise<void> } | undefined;
+
+function largeResult({ bytes, read }: NonNullable<typeof largeRow>): ResultSource {
+  let said = false;
+  return {
+    columns: COLUMNS,
+    next: async () => {
+      if (!said) {
+        said = true;
+        return { rows: [], done: false, nextRowBytes: bytes };
+      }
+      await read();
+      return { rows: [[0, "large"]], done: true };
+    },
+    close: () => Promise.resolve(),
+  };
+}
+
 function bigResult(): ResultSource {
+  if (largeRow !== undefined) return largeResult(largeRow);
   const rows = rowsSource(COLUMNS, ROWS);
   let pull = 0;
   return {
@@ -132,6 +152,7 @@ afterAll(async () => {
 beforeEach(() => {
   atPull = () => {};
   atScopeEnd = () => {};
+  largeRow = undefined;
 });
 
 /** What `ask`'s route answers for its body on a new connection, whose transaction it begins where the route needs one. */
@@ -252,6 +273,37 @@ describe("the rows a route answers", () => {
       others.holds(0);
     }
   });
+
+  test.each(ASKS)(
+    "$by: a large row is on its way for one request at a time where it takes a page, and smaller ones at the same time",
+    async (ask) => {
+      const most = async (announced: number) => {
+        let onTheirWay = 0;
+        let peak = 0;
+        // The package says so before it reads the row, and answers it some turns after the host asked for it.
+        largeRow = {
+          bytes: announced,
+          read: async () => {
+            peak = Math.max(peak, (onTheirWay += 1));
+            for (let turn = 0; turn < 5; turn += 1) {
+              // oxlint-disable-next-line no-await-in-loop -- the turns follow one another.
+              await new Promise((resolve) => setImmediate(resolve));
+            }
+            onTheirWay -= 1;
+          },
+        };
+        const answers = await Promise.all([1, 2, 3].map(() => answerOf(ask)));
+        expect(await Promise.all(answers.map((answer) => answer.json()))).toEqual(
+          answers.map(() => expect.objectContaining({ rows: [{ id: 0, note: "large" }] })),
+        );
+        return peak;
+      };
+
+      expect(await most(PAGE_MAX_BYTES)).toBe(1);
+      expect(await most(PAGE_MAX_BYTES / 4)).toBe(3);
+      expect([held(), hostCore().rowBudget.state().held]).toEqual([0, 0]);
+    },
+  );
 
   test.each(ASKS)("$by: a client that stops taking them leaves none held", async (ask) => {
     const reader = (await answerOf(ask)).body!.getReader();

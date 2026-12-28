@@ -2,8 +2,8 @@
  * The line of those who wait for room in a budget of the host, part of the provider host core.
  *
  * Each is served in the order it came, once there is room of the size it asked for, and leaves the line when its signal
- * aborts. The page budget (./page-budget.ts), the answer budget (./answer-budget.ts) and the description budget
- * (./description-budget.ts) hold one each.
+ * aborts. The page budget (./page-budget.ts), the answer budget (./answer-budget.ts), the row budget (./row-budget.ts)
+ * and the description budget (./description-budget.ts) hold one each.
  *
  * Core imports only the SDK's public subpaths other than `testing`, Node built-ins and its own files, and keeps no
  * module state (tests/unit/lib/provider-host/core-boundary.test.ts).
