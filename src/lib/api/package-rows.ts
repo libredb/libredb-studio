@@ -22,10 +22,10 @@
  * An object's `undefined` member is left out, as `JSON.stringify` leaves it out.
  *
  * A page whose first result stated sparse rows (`ResultSource.sparseRows`, carried on the host's page record) may hold
- * a row's own cell whose value is `undefined`: a member the row lacks, whose key is left out of the answered row; a
- * `null` cell stays a null member. Every reader then reads the row as one that lacks the member: the grid and CSV
- * export show it as they show null, and each JSON boundary,
- * MCP and the agent's row text write nothing for it.
+ * a cell whose value is `undefined`, or a row that ends before a column a later row brought: a member the row lacks,
+ * whose key is left out of the answered row; a `null` cell stays a null member. Every reader then reads the row as one
+ * that lacks the member: the grid and CSV export show it as they show null, and each JSON boundary, MCP and the agent's
+ * row text write nothing for it.
  *
  * A JSON boundary then writes the text Studio's row form is written as: a blob as `Buffer`'s JSON
  * (`{"type":"Buffer","data":[...]}`), an instant as what `toISOString` writes, a 64-bit integer as its digits, and a
@@ -102,9 +102,9 @@ export function packageCell(value: unknown, depth = 0): unknown {
 }
 
 /**
- * The rows of a provider package's page, `rows`, as records keyed by `fields`, the first result's column names, each
+ * The rows of a provider package's page, `rows`, as records keyed by `fields`, the names of the page's columns, each
  * cell in Studio's row form. With `sparseRows`, the page's record stating that its first result stated
- * sparse rows, a row's own cell whose value is `undefined` has its key left out of the row.
+ * sparse rows, a cell whose value is `undefined`, or which the row ends before, has its key left out of the row.
  *
  * @throws {Error} For a cell outside the value codec's domain, an `undefined` cell of a page not stated sparse, or a
  *   cell nested past `MAX_VALUE_DEPTH`: a defect, never a package's ordinary answer, since the pump refuses each.

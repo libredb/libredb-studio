@@ -16,7 +16,7 @@ const PIECE_BYTES = 65_536;
 /** `rows` written to a writer under `names`, `batch` of them at a time. */
 function written(names: readonly string[], rows: readonly Row[], { batch = 7, holds = Infinity, sparse = false } = {}) {
   const writer = rowWriter({ columns: names.map((name) => ({ name })), ...(sparse && { sparseRows: true }) }, holds);
-  for (let at = 0; at < rows.length; at += batch) writer.write(rows.slice(at, at + batch));
+  for (let at = 0; at < rows.length; at += batch) writer.write(rows.slice(at, at + batch), []);
   return writer;
 }
 
@@ -102,6 +102,43 @@ describe("rowWriter", () => {
     const rows = cells.flatMap((a) => cells.flatMap((b) => cells.map((c) => [a, b, c])));
 
     expect(sent(written(names, rows, { sparse: true }).first(rows.length, keeps))).toBe(ofRecords(names, rows, true));
+  });
+
+  test("columns that rows bring are members of theirs and of every later row, and the rows before lack them", () => {
+    const none = undefined;
+    const batches: readonly (readonly [rows: readonly Row[], brings: readonly string[]])[] = [
+      [
+        [
+          [1, 2],
+          [none, 3],
+        ],
+        [],
+      ],
+      [[[4, none, "x"]], ["c"]],
+      [
+        [
+          [5, 6, none, null, "y"],
+          [none, none, none, none, none],
+        ],
+        ['a "d"', "7"],
+      ],
+      [[[7, 8, "z", 9, none]], []],
+    ];
+    const writer = rowWriter({ columns: [{ name: "b" }, { name: "a" }], sparseRows: true }, Infinity);
+    for (const [rows, brings] of batches) {
+      writer.write(
+        rows,
+        brings.map((name) => ({ name })),
+      );
+    }
+
+    const text = sent(writer.first(6, keeps));
+    expect(text).toBe(
+      '[{"b":1,"a":2},{"a":3},{"b":4,"c":"x"},{"b":5,"a":6,"a \\"d\\"":null,"7":"y"},{},{"b":7,"a":8,"c":"z","a \\"d\\"":9}]',
+    );
+    // The same records as ones of all the columns, whose text has a name that is an array index first.
+    const all = batches.flatMap(([rows]) => rows);
+    expect(JSON.parse(text)).toEqual(JSON.parse(ofRecords(["b", "a", "c", 'a "d"', "7"], all, true)));
   });
 
   test("no row is an empty list, and a row without a column an empty record", () => {

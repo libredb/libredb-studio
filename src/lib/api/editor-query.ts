@@ -558,7 +558,7 @@ export function packageWarningsByGrant(
 }
 
 /**
- * What the page `record` is of is answered as, by `read`, its rows and the first result's columns the package answered, and
+ * What the page `record` is of is answered as, by `read`, its rows and its columns (`ReadPage` in ./page-rows), and
  * `page`, with `warnings` before Studio's own; and the
  * declared types and vector shapes of the columns that state them (`packageColumnChannels` in ./package-result-columns).
  * The columns' names and vector shapes, the execution time, the row count and the warnings are the members the host core checked before it

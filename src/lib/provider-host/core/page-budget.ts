@@ -30,7 +30,14 @@
  * other than `testing`, Node built-ins and its own files, and keeps no module state: each budget's line lives in the
  * budget (tests/unit/lib/provider-host/core-boundary.test.ts).
  */
-import { type CallContext, CallRefusalError, checkCallStart, type ResultSource } from "@libredb/provider-sdk/calls";
+import {
+  type BatchLimit,
+  type CallContext,
+  CallRefusalError,
+  checkCallStart,
+  type Column,
+  type ResultSource,
+} from "@libredb/provider-sdk/calls";
 import { budgetLine } from "./budget-line";
 
 /** How many large-page slots a host core's budget holds. */
@@ -73,13 +80,17 @@ export interface PageHold {
 
 /** What the rows of a page are handed to as they are read. */
 export interface PageTaker {
-  /** Takes `rows`, the next of the page, which count as `bytes` of those a page may hold. */
-  take(rows: readonly (readonly unknown[])[], bytes: number): void;
   /**
-   * What the page waits for before its next pull: room for what that brings, or undefined where there is some. The wait
-   * rejects with the reason of `signal`, the call's, by reference, when that aborts first.
+   * Takes `rows`, the next of the page, which count as `bytes` of those a page may hold. They and every later row have
+   * a cell for each of `newColumns` after those of the columns the result had until then.
    */
-  room(signal: AbortSignal): Promise<void> | undefined;
+  take(rows: readonly (readonly unknown[])[], bytes: number, newColumns: readonly Column[]): void;
+  /**
+   * What the page waits for before its next pull: room for what that brings, or undefined where there is some. `coming`
+   * is what the row of that pull takes by itself, where the package said that it is a large one, and 0 otherwise. The
+   * wait rejects with the reason of `signal`, the call's, by reference, when that aborts first.
+   */
+  room(signal: AbortSignal, coming: number): Promise<void> | undefined;
   /**
    * The page was read, and no pull of it follows: what a taker does then that keeps no more room than its rows take.
    * Called before the page's source is closed, which may last as long as its statement runs.
@@ -129,7 +140,8 @@ export interface KeptRows extends PageTaker {
 
 /**
  * A taker that keeps the rows of one page, and takes a large-page slot of `budget` for it, recorded in `hold`, before
- * the pull that finds it holding a full batch, `batchMaxBytes`; the page's caller releases the slot.
+ * the pull that finds it holding a full batch, `batchMaxBytes`, or whose row would fill it; the page's caller releases
+ * the slot.
  */
 export function keptRows(budget: PageBudget, hold: PageHold, batchMaxBytes: number): KeptRows {
   const rows: (readonly unknown[])[] = [];
@@ -140,8 +152,8 @@ export function keptRows(budget: PageBudget, hold: PageHold, batchMaxBytes: numb
       for (const row of batch) rows.push(row);
       bytes += taken;
     },
-    room(signal) {
-      if (hold.slot !== undefined || bytes < batchMaxBytes) return undefined;
+    room(signal, coming) {
+      if (hold.slot !== undefined || bytes + coming < batchMaxBytes) return undefined;
       return budget.take(signal).then((slot) => {
         hold.slot = slot;
       });
@@ -150,8 +162,9 @@ export function keptRows(budget: PageBudget, hold: PageHold, batchMaxBytes: numb
 }
 
 /**
- * `source`, each pull run once `taker`, which takes the page's rows, has the room it asks for, and closed once the taker
- * was told that the page was read; `hold` says so while the page waits for room.
+ * `source`, each pull run once `taker`, which takes the page's rows, has the room it asks for, told how large the row it
+ * brings is where the batch before said that (`RowBatch.nextRowBytes`), and closed once the taker was told that the page
+ * was read; `hold` says so while the page waits for room.
  *
  * A wait that `ctx.signal` ends, rejecting with that signal's reason, throws `CallRefusalError` with every refusal
  * `checkCallStart` answers, the signal's reason as its cause, and the source is not pulled. Any other failure of the
@@ -164,12 +177,13 @@ export function withPageRoom(
   ctx: Pick<CallContext, "deadline" | "signal">,
   hold: PageHold,
 ): ResultSource {
+  let coming = 0;
   return Object.freeze({
     columns: source.columns,
     ...(source.rowCount === undefined ? {} : { rowCount: source.rowCount }),
     ...(source.sparseRows === true ? { sparseRows: true as const } : {}),
-    async next(limit: Parameters<ResultSource["next"]>[0]) {
-      const room = taker.room(ctx.signal);
+    async next(limit: BatchLimit) {
+      const room = taker.room(ctx.signal, coming);
       if (room !== undefined) {
         hold.waiting = true;
         try {
@@ -180,7 +194,10 @@ export function withPageRoom(
         }
         hold.waiting = false;
       }
-      return source.next(limit);
+      const batch = await source.next(limit);
+      // The pump refuses what is no batch, and no pull follows it.
+      coming = batch?.nextRowBytes ?? 0;
+      return batch;
     },
     close() {
       taker.ended?.();

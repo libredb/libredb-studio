@@ -297,8 +297,8 @@ describe("bun dev and bun start run Next.js through scripts/next-with-seed-asset
     expect(direct).toEqual([]);
   });
 
-  // The launcher packs the repository's own list: about 2.3 s per listed package on CI (run 47429514601, 2026-12-05),
-  // so 150 s holds the bundled-providers test's 45-package bound with about a third to spare.
+  // The launcher stages the repository's own list of packages. This whole file took 36 s on a CI coverage shard with 42
+  // of them (run 52264001645, 2026-12-28), so 150 s holds a list several times as long.
   test("the launcher runs the Next.js CLI this checkout installs", () => {
     const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, "node_modules", "next", "package.json"), "utf8"));
     const proc = Bun.spawnSync([node(), path.join(ROOT, LAUNCHER), "--version"], {

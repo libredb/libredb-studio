@@ -5,10 +5,11 @@
  * at a time (./json-answer), so that no answer ever stands in memory as values or as one JSON text. What all such
  * answers of the process hold is bounded by the host's budget of them (src/lib/provider-host/core/answer-budget.ts). A
  * page is read on without room there only as long as its answer holds less than `BATCH_MAX_BYTES` outside of it; from
- * then on it waits for the room of a whole page before it is read further, and only what it was given up to then is in
- * memory beside the budget: less than a batch, and the batch, or the one larger row, that was read last. Once it was
- * read it is counted as what it holds, before its source is closed, so a statement that runs for minutes behind its
- * page keeps no room it does not fill, and its answer again holds less than a batch outside.
+ * then on it waits for the room of a whole page before it is read further, before a large row too where the package
+ * says that one comes, and only what it was given up to then is in memory beside the budget: less than a batch, and the
+ * batch that was read last, or the one larger row that nobody announced. Once it was read it is counted as what it
+ * holds, before its source is closed, so a statement that runs for minutes behind its page keeps no room it does not
+ * fill, and its answer again holds less than a batch outside.
  *
  * A row is let go of once nobody can take it any more: when the answer is over (`jsonAnswer`), or when the route answers
  * something else (`RowAnswer.end`).
@@ -72,15 +73,15 @@ export function rowAnswer(signal: AbortSignal, route: string): RowAnswer {
       pages.add(page);
       return {
         into: {
-          take(batch, taken) {
+          take(batch, taken, newColumns) {
             if (dropped) return;
-            writer.write(batch);
+            writer.write(batch, newColumns);
             // A room is a whole page's until the page was read.
             if (room === undefined) outside += taken;
             bytes += taken;
           },
-          room(stopped) {
-            if (dropped || room !== undefined || outside < BATCH_MAX_BYTES) return undefined;
+          room(stopped, coming) {
+            if (dropped || room !== undefined || outside + coming < BATCH_MAX_BYTES) return undefined;
             return hostCore()
               .answerBudget.take(stopped)
               .then((granted) => {
