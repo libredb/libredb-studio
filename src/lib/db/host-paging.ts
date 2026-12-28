@@ -36,7 +36,12 @@ import {
   MAX_UNLIMITED_ROWS,
 } from "@/lib/db/utils/query-limiter";
 import { readStatementEnd } from "@/lib/sql/statement-end";
-import { countCodeStatements, type ExecutionUnit, unitIsModuleBody } from "@/lib/sql/statement-splitter";
+import {
+  countCodeStatements,
+  type ExecutionUnit,
+  type SplitStatement,
+  unitIsModuleBody,
+} from "@/lib/sql/statement-splitter";
 
 /**
  * That Studio writes an engine's bounded pages: the clause it writes (the declared `clause`), the grammar the engine's
@@ -74,6 +79,11 @@ export function composeHostPaging(
   });
 }
 
+/** The most rows of the page `options` ask for: `MAX_UNLIMITED_ROWS` for `unlimited`, otherwise the limit or `DEFAULT_QUERY_LIMIT`. */
+export function requestedRows({ limit = DEFAULT_QUERY_LIMIT, unlimited = false }: QueryPrepareOptions): number {
+  return unlimited ? MAX_UNLIMITED_ROWS : limit;
+}
+
 /** Whether `statement`'s code up to its end, its terminator and trailing comments outside, matches an unpaged ending. */
 function endsUnpaged(paging: HostPaging, statement: string): boolean {
   const code = statement.slice(0, readStatementEnd(statement, paging.grammar).end);
@@ -82,8 +92,8 @@ function endsUnpaged(paging: HostPaging, statement: string): boolean {
 
 /**
  * The statement Studio sends for `statement` with the page `options` on an engine `paging` describes, in the shape
- * `PreparedQuery` states: the effective limit, `MAX_UNLIMITED_ROWS` for `unlimited` and otherwise the limit or
- * `DEFAULT_QUERY_LIMIT`, the offset, and, for a SELECT the limiter bounds whose end matches no unpaged ending, the
+ * `PreparedQuery` states: the effective limit (`requestedRows`), the offset, and, for a SELECT the limiter bounds whose
+ * end matches no unpaged ending, the
  * statement with the bound written and `wasLimited` true; every other statement as written, `wasLimited` false, and so
  * a page past offset 0 under the `limit` clause, which writes no `OFFSET`, and a text of more than one statement, counted under the engine's grammar as the confirmation gate and the script path
  * split it (`countCodeStatements`), whatever its first statement is.
@@ -96,8 +106,8 @@ export function prepareHostPage(
   statement: string,
   options: QueryPrepareOptions = {},
 ): PreparedQuery {
-  const { limit = DEFAULT_QUERY_LIMIT, offset = 0, unlimited = false } = options;
-  const effectiveLimit = unlimited ? MAX_UNLIMITED_ROWS : limit;
+  const { offset = 0 } = options;
+  const effectiveLimit = requestedRows(options);
   const asWritten = { query: statement, wasLimited: false, limit: effectiveLimit, offset };
   if (analyzeUnderGrammar(statement, paging.grammar).type !== "SELECT") return asWritten;
   // The limiter first, as the SQL base's prepare runs it, so a page option that is no row bound is refused alike.
@@ -123,31 +133,22 @@ function transposedBound(written: string, boundAt: number, limit: number, offset
 }
 
 /**
- * The text the last unit of the editor's script (POST /api/db/multi-query) is sent as on an engine `paging` describes,
- * read with the request's page `options`: its last statement with the page written into it where the writer bounds it
- * (`prepareHostPage`), spliced back in place, and everything else as written; a unit of several statements that is a
- * module definition (`unitIsModuleBody`) is sent whole as written, since its last statement is part of the body the
- * server stores. No row past the page is probed: a script's answer is every row its statement
- * returned.
- *
- * @throws {QueryError} A limit or offset that is no row bound, for a last statement that is a SELECT.
+ * The statement the request's page is written into (`prepareHostPage`) of `unit`, the last one of the editor's script
+ * (POST /api/db/multi-query), read under `grammar`: its last statement; null for a unit of several statements that is a
+ * module definition (`unitIsModuleBody`), which is sent as written, since its last statement is part of the body the
+ * server stores.
  */
-export function hostScriptUnitText(paging: HostPaging, unit: ExecutionUnit, options: QueryPrepareOptions): string {
-  if (unit.statements.length > 1 && unitIsModuleBody(unit, paging.grammar)) return unit.sql;
-  const tail = unit.statements[unit.statements.length - 1] as ExecutionUnit["statements"][number];
-  const { query } = prepareHostPage(paging, tail.sql, options);
-  return unit.sql.slice(0, tail.start - unit.start) + query + unit.sql.slice(tail.end - unit.start);
+export function pagedScriptStatement(unit: ExecutionUnit, grammar: SqlGrammar): SplitStatement | null {
+  if (unit.statements.length > 1 && unitIsModuleBody(unit, grammar)) return null;
+  return unit.statements[unit.statements.length - 1] as SplitStatement;
 }
 
 /**
- * The text the last unit of a script inside a transaction is sent as on an engine `paging` describes, read with the
- * request's page `options`: a unit of one statement prepared by the writer (`prepareHostPage`), any other unit as
- * written. No row past the page is probed.
- *
- * @throws {QueryError} A limit or offset that is no row bound, for a unit that is a SELECT.
+ * The statement the request's page is written into of `unit`, the last one of a script inside a transaction: the
+ * statement of a unit of one; null for any other unit, which is sent as written.
  */
-export function hostTransactionUnitText(paging: HostPaging, unit: ExecutionUnit, options: QueryPrepareOptions): string {
-  return unit.statements.length === 1 ? prepareHostPage(paging, unit.sql, options).query : unit.sql;
+export function pagedTransactionStatement(unit: ExecutionUnit): SplitStatement | null {
+  return unit.statements.length === 1 ? (unit.statements[0] as SplitStatement) : null;
 }
 
 /**

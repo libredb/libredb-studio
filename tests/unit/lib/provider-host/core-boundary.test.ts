@@ -115,11 +115,13 @@ describe("the host core's boundary", () => {
 
   test("the host core imports only the SDK, Node built-ins and itself", async () => {
     expect(files.map(({ file }) => path.relative(CORE_DIRECTORY, file)).sort()).toEqual([
+      "budget-line.ts",
       "call-deadline.ts",
       "call-refusal-record.ts",
       "console.ts",
       "contract-session.ts",
       "curated-reading.ts",
+      "description-budget.ts",
       "host-core.ts",
       "maintenance.ts",
       "monitoring.ts",
@@ -129,6 +131,7 @@ describe("the host core's boundary", () => {
       "teardown.ts",
       "test-connection.ts",
       "turns.ts",
+      "whole-read.ts",
     ]);
     expect(await importRefusals(REPOSITORY_ROOT, CORE_DIRECTORY, files)).toEqual([]);
   });

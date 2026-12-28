@@ -7,24 +7,26 @@ import {
 import type { SessionState } from "@libredb/provider-sdk/errors";
 import {
   withCallContext,
+  type EditorQueryBody,
   endEditorScope,
   executeDeadlineFor,
   executeViewsFor,
   hostPorts,
   lateScopeEnd,
+  type PageSize,
 } from "@/lib/api/editor-query";
 import type { UnansweredCall } from "@/lib/api/editor-transaction";
 import { notePackageBound } from "@/lib/api/package-errors";
-import type { ConsoleTarget, ScriptUnitForm, SessionTarget } from "@/lib/api/session-target";
+import type { ConsoleTarget, ScriptUnitForm, ScriptUnitRead, SessionTarget } from "@/lib/api/session-target";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { DatabaseError, markNotSent } from "@/lib/db/errors";
+import { requestedRows } from "@/lib/db/host-paging";
 import { newQueryCallScope, type QueryPrepareOptions } from "@/lib/db/types";
 import { refusalError, stopError } from "@/lib/provider-host/access";
 import type { ExecuteRecord, HostCallPorts, RefusedRecord, StoppedRecord } from "@/lib/provider-host/core/console";
 import type { HostCore } from "@/lib/provider-host/core/host-core";
 import { hostCore } from "@/lib/provider-host/instance";
 import type { ExecutionUnit } from "@/lib/sql/statement-splitter";
-import type { QueryResult } from "@/lib/types";
 
 /*
  * THE EDITOR'S SCRIPT ON THE PROVIDER HOST CORE.
@@ -36,19 +38,22 @@ import type { QueryResult } from "@/lib/types";
  *
  * The process's host core is read when the script opens, synchronously, after the connection opened and before any
  * unit, so a script opened before the install throws `HostCoreBootOrderError` before any promise and is never taken
- * for a unit's failure. Each unit's request is fresh: the text and the page its unit form states (the unit's text,
- * every row for every unit but the last and the request's page for the last, or, on a provider package's engine whose
- * record states `paging`, every row for every unit, the last read of the last unit bounded by Studio), the request's
- * `queryId` as its run id, and the script's scope on a session that offers `console.endScope`. Each unit's context is fresh too: the unit's own deadline, the target's statement timeout plus
- * `EXECUTE_SLACK_MS` from the unit's start (`executeDeadlineFor`), a signal that aborts at it or when the request's
- * signal aborts first, and the target's declared environment.
+ * for a unit's failure. Each unit's request is fresh: the text and the page its unit form states, the request's
+ * `queryId` as its run id, and the script's scope on a session that offers `console.endScope`. Each unit's context is
+ * fresh too: the unit's own deadline, the target's statement timeout plus `EXECUTE_SLACK_MS` from the unit's start
+ * (`executeDeadlineFor`), a signal that aborts at it or when the request's signal aborts first, and the target's
+ * declared environment.
+ *
+ * WHAT A SCRIPT READS OF ITS UNITS (`unitRead`). The last unit is read as a statement of its own is, by the request's
+ * page. A unit before it is sent as written and runs to its end, and of its rows the script reads as many as the
+ * request's page could hold, the first ones. A script whose caller reads no row of it, a migration's, states no page:
+ * each of its units is sent as written, the last one too, and answers none.
  *
  * The host pumps each unit's first result within its 32 MiB page, waiting for the core's large-page slot when the page
- * needs more than one batch: the page is the host's measure and wait, never a cut. The unit's answer is
- * built by the caller's builder from the unit's result, every row, and the page
- * record is released once, in a `finally`, after the builder ran or threw. So a row larger than one page is the unit's
- * `StudioByteBudgetRefusal`, outcome unknown, and nothing is cut, as is a provider package's page the host cut by
- * bytes: a script's answer has no field to say where a cut fell (backlog D920).
+ * needs more than one batch. The unit's answer is built by the caller's builder from the page and what it takes, and
+ * the page record is released once, in a `finally`, after the builder ran or threw. A page that ends before the unit's
+ * rows do, by its row count or by its bytes, says so in its `pagination` (`wasLimited`), and the script goes on. A row
+ * larger than one page is the unit's `StudioByteBudgetRefusal`, outcome unknown.
  *
  * A unit is never answered by a rejection: its outcome is the builder's value or the unit's error, which the route
  * answers inside the script's answer as a provider's error always was. A stop is answered by the editor's views
@@ -73,8 +78,7 @@ import type { QueryResult } from "@/lib/types";
  * THE EDITOR'S SCRIPT INSIDE A TRANSACTION. `openTransactionScript` is the caller facade of a script of
  * `POST /api/db/transaction`: every unit runs through one host core console execute sent with `transaction`, one unit at
  * a time, each on the unit form its console target states (`ConsoleTarget.transactionScriptUnit` in ./session-target):
- * the provider package's session itself, whose unit's rows exist only in its page, so a page the host cut by bytes is
- * the unit's `StudioByteBudgetRefusal`.
+ * the provider package's session itself, whose unit's rows exist only in its page.
  * Each unit is counted on the cache entry its session lives in until its page record was released. The core is read
  * when the script opens, as above.
  * Each request is fresh: the text and the page its unit form states, as above, and `transaction`, with no run id, since Studio sends no cancel inside a transaction, and no scope, since a
@@ -95,8 +99,11 @@ import type { QueryResult } from "@/lib/types";
 export interface EditorScriptRun {
   /** The units in the script's order. */
   readonly units: readonly ExecutionUnit[];
-  /** The page bounds as sent, already passed by `pageOptionError`. */
-  readonly options: QueryPrepareOptions;
+  /**
+   * The page bounds as sent, already passed by `pageOptionError`; absent for a script whose caller reads no row of it,
+   * so that no page is written into its last statement.
+   */
+  readonly options?: QueryPrepareOptions;
   /** The id a provider tracks each unit's run under and a cancel names it by. */
   readonly queryId?: string;
   /** The request's signal: a unit whose request left is stopped, and no further unit starts. */
@@ -106,6 +113,9 @@ export interface EditorScriptRun {
   /** Core's scrub of the connection, which a provider package's unit warnings are answered through. */
   readonly scrub: ProviderTextScrub;
 }
+
+/** Builds a unit's answer from the page it answers, a non-finite number of its rows still a number, and its size. */
+export type BuildUnitAnswer<T> = (body: EditorQueryBody, size: PageSize) => T;
 
 /**
  * How one unit ended: the builder's answer, or the unit's error, by reference, with `settled` for when the call itself
@@ -122,12 +132,12 @@ export type EditorScopeEnd =
 /** A script opened on its provider: each unit run in turn, and the script's scope ended once after them. */
 export interface EditorScript {
   /**
-   * Runs unit `index` from its start `now`, and answers `build`'s value over the provider's result, or the unit's
+   * Runs unit `index` from its start `now`, and answers `build`'s value over the page the unit answers, or the unit's
    * error. The promise never rejects.
    *
    * @throws {Error} Synchronously, for an index outside the script, a defect of the caller.
    */
-  runUnit<T>(index: number, build: (result: QueryResult) => T, now?: number): Promise<ScriptUnitOutcome<T>>;
+  runUnit<T>(index: number, build: BuildUnitAnswer<T>, now?: number): Promise<ScriptUnitOutcome<T>>;
   /**
    * Ends the script's scope once, after the last unit it ran, and answers the end's outcome.
    *
@@ -163,11 +173,11 @@ type UnitCall<T> =
 type UnitMarks = Pick<SessionTarget<unknown>, "started" | "ended">;
 
 /**
- * Runs one unit's execute through `core` on `unit`'s session and builds its answer with `build` from the unit's result
- * (`unit.answered`), releasing the page record once after the builder ran or threw. The call is counted on the entry
- * its session lives in (`marks`) from its start until its page record was released, or until the call a stop answered
- * has settled, so the entry is not swept while its page is read. A refusal or a stop is answered as its record, and
- * the execute's, the result's or the builder's throw as the unit's error, by reference.
+ * Runs one unit's execute through `core` on `unit`'s session and builds its answer with `build` from the page the unit
+ * answers (`unit.answered`), releasing the page record once after the builder ran or threw. The call is counted on the
+ * entry its session lives in (`marks`) from its start until its page record was released, or until the call a stop
+ * answered has settled, so the entry is not swept while its page is read. A refusal or a stop is answered as its
+ * record, and the execute's, the page's or the builder's throw as the unit's error, by reference.
  */
 async function callUnit<T>(
   core: HostCore,
@@ -176,7 +186,7 @@ async function callUnit<T>(
   request: ExecuteRequest,
   ctx: CallContext,
   ports: HostCallPorts,
-  build: (result: QueryResult) => T,
+  build: BuildUnitAnswer<T>,
 ): Promise<UnitCall<T>> {
   marks.started();
   let record: ExecuteRecord | undefined;
@@ -184,7 +194,8 @@ async function callUnit<T>(
     record = await core.executeCall(unit.session, request, ctx, unit.pumpLimits, ports);
     if (record.kind !== "page") return record;
     try {
-      const value = build(unit.answered(record));
+      const { body, size } = unit.answered(record);
+      const value = build(body, size);
       const { sessionState } = record;
       return { kind: "answered", value, ...(sessionState === undefined ? {} : { sessionState }) };
     } finally {
@@ -225,19 +236,25 @@ function noteUnitBound<O extends { readonly kind: string }>(call: O, unit: Execu
   return { ...call, error: notePackageBound(error, unit.sql, form.statement) };
 }
 
+/**
+ * What `script` reads of its unit `index`: the request's page of the last one, and of a unit before it the first rows,
+ * as many as that page could hold; no row of any where it states no page.
+ */
+function unitRead({ units, options }: Pick<EditorScriptRun, "units" | "options">, index: number): ScriptUnitRead {
+  if (options === undefined) return { rows: 0 };
+  return index === units.length - 1 ? { page: options } : { rows: requestedRows(options) };
+}
+
 /** Runs unit `index` of the script through the host core on the unit form its console target states for it. */
 async function runScriptUnit<T>(
   { core, target, script, scope, progress }: ScriptRunState,
   index: number,
-  build: (result: QueryResult) => T,
+  build: BuildUnitAnswer<T>,
   now: number,
 ): Promise<ScriptUnitOutcome<T>> {
   const unit = script.units[index] as ExecutionUnit;
-  const last = index === script.units.length - 1;
   const { scrub, route } = script;
-  const built = unitForm(() =>
-    target.scriptUnit(last ? { unit, lastUnitOptions: script.options, scrub, route } : { unit, scrub, route }),
-  );
+  const built = unitForm(() => target.scriptUnit({ unit, read: unitRead(script, index), scrub, route }));
   if ("error" in built) return { kind: "failed", error: built.error };
   const { form } = built;
   const request: ExecuteRequest = {
@@ -300,8 +317,11 @@ export function openEditorScript(target: ConsoleTarget, script: EditorScriptRun)
 export interface TransactionScriptRun {
   /** The units in the script's order. */
   readonly units: readonly ExecutionUnit[];
-  /** The page bounds as sent, already passed by `pageOptionError`. */
-  readonly options: QueryPrepareOptions;
+  /**
+   * The page bounds as sent, already passed by `pageOptionError`; absent for a script whose caller reads no row of it,
+   * so that no page is written into its last statement.
+   */
+  readonly options?: QueryPrepareOptions;
   /** The request's signal: a unit whose request left is stopped, and no further unit starts. */
   readonly signal: AbortSignal;
   /** The label a late failure is logged under. */
@@ -321,12 +341,12 @@ export type TransactionUnitOutcome<T> =
 /** A script opened inside its provider's transaction: each unit run in turn. */
 export interface TransactionScript {
   /**
-   * Runs unit `index` from its start `now`, and answers `build`'s value over the provider's result, the unit's error,
-   * or the unit Studio stopped waiting for. The promise never rejects.
+   * Runs unit `index` from its start `now`, and answers `build`'s value over the page the unit answers, the unit's
+   * error, or the unit Studio stopped waiting for. The promise never rejects.
    *
    * @throws {Error} Synchronously, for an index outside the script, a defect of the caller.
    */
-  runUnit<T>(index: number, build: (result: QueryResult) => T, now?: number): Promise<TransactionUnitOutcome<T>>;
+  runUnit<T>(index: number, build: BuildUnitAnswer<T>, now?: number): Promise<TransactionUnitOutcome<T>>;
 }
 
 /** Runs unit `index` of `run` through `core` on the unit form `target` states for it. */
@@ -335,12 +355,11 @@ async function runTransactionUnit<T>(
   target: ConsoleTarget,
   run: TransactionScriptRun,
   index: number,
-  build: (result: QueryResult) => T,
+  build: BuildUnitAnswer<T>,
   now: number,
 ): Promise<TransactionUnitOutcome<T>> {
   const unit = run.units[index] as ExecutionUnit;
-  const last = index === run.units.length - 1;
-  const built = unitForm(() => target.transactionScriptUnit(last ? { unit, lastUnitOptions: run.options } : { unit }));
+  const built = unitForm(() => target.transactionScriptUnit({ unit, read: unitRead(run, index) }));
   if ("error" in built) return { kind: "failed", error: built.error };
   const { form } = built;
   const request: ExecuteRequest = {

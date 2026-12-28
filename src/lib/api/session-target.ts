@@ -48,14 +48,17 @@ import {
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import type { ComposedObjectModel, ServerLevel } from "@libredb/provider-sdk/manifest";
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import {
   type EditorQueryAnswer,
   type EditorQueryRun,
+  packagePage,
+  type PackagePage,
+  type PackagePageAnswer,
   packagePageBody,
   packageWarningsByGrant,
   pageBound,
 } from "@/lib/api/editor-query";
-import { rowsHeldWithTexts } from "@/lib/api/json-texts";
 import { packageRows } from "@/lib/api/package-rows";
 import { packageColumnChannels } from "@/lib/api/package-result-columns";
 import type { CachedSession } from "@/lib/db/factory";
@@ -63,9 +66,10 @@ import { StudioByteBudgetRefusal, StudioObjectModelRefusal } from "@/lib/db/erro
 import { catalogSessionConnection, connectionObjectModel } from "@/lib/db/catalog-scope";
 import {
   type HostPaging,
-  hostScriptUnitText,
-  hostTransactionUnitText,
+  pagedScriptStatement,
+  pagedTransactionStatement,
   prepareHostPage,
+  requestedRows,
   unwrittenOffsetRefusal,
 } from "@/lib/db/host-paging";
 import { type StudioMaintenance, studioMaintenance } from "@/lib/db/engine-facets/maintenance";
@@ -76,15 +80,15 @@ import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { declaredSessionModel, type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import type { RunReadAllowance } from "@/lib/db/read-allowance";
 import { connectionStatementTimeout } from "@/lib/db/statement-timeout";
-import type { ProviderCapabilities, QueryPrepareOptions } from "@/lib/db/types";
+import type { PreparedQuery, ProviderCapabilities, QueryPrepareOptions } from "@/lib/db/types";
 import type { AgentSession } from "@/lib/provider-host/core/curated-reading";
-import type { ConsoleSession, PageRecord, StoppedRecord } from "@/lib/provider-host/core/console";
+import type { ConsoleSession, PageLimits, PageRecord, StoppedRecord } from "@/lib/provider-host/core/console";
 import type { MaintenanceSession } from "@/lib/provider-host/core/maintenance";
 import type { HealthSession, MonitoringSession } from "@/lib/provider-host/core/monitoring";
 import type { ObjectsSession } from "@/lib/provider-host/core/objects";
 import { HostDefectError } from "@/lib/provider-host/access";
 import type { OpenedPackageSession } from "@/lib/provider-host/open-engine";
-import type { ExecutionUnit } from "@/lib/sql/statement-splitter";
+import type { ExecutionUnit, SplitStatement } from "@/lib/sql/statement-splitter";
 import type { QueryResult, QueryWarning } from "@/lib/types";
 
 /**
@@ -224,36 +228,38 @@ export interface StatementForm {
 }
 
 /**
- * How one unit of a script inside a transaction runs on a console target: its session, the statement and the page its
- * execute is sent, the pump's limits, and the unit's result read from the page its execute answered; the caller releases
- * the record.
+ * How one unit of a script runs on a console target: its session, the statement and the page its execute is sent, the
+ * pump's limits, and the unit's answer read from the page its execute answered; the caller releases the record.
  */
 export interface ScriptUnitForm {
   readonly session: ConsoleSession;
   /**
    * The text the execute is sent: the unit's own, or, on an engine whose record states `paging`, the last unit with the
-   * bound Studio wrote into its last read (`hostScriptUnitText`, `hostTransactionUnitText`).
+   * page Studio wrote into one of its statements (`pagedScriptStatement`, `pagedTransactionStatement`).
    */
   readonly statement: string;
-  /** The page the execute asks for: every row for a unit but the last, and for every unit Studio wrote a bound into. */
   readonly page: PageBound;
-  readonly pumpLimits: (answer: ExecuteAnswer) => PumpLimits;
-  /** @throws {StudioByteBudgetRefusal} For a provider package's page the host cut by bytes. */
-  readonly answered: (record: PageRecord) => QueryResult;
+  readonly pumpLimits: (answer: ExecuteAnswer) => PageLimits;
+  readonly answered: (record: PageRecord) => PackagePageAnswer;
 }
 
 /**
- * What one unit of a script inside a transaction is opened with: the unit, and the request's page options for the last
- * unit only.
+ * What a script reads of one of its units: `page`, the request's page of the last one, whose rows are the script's
+ * result; or, of a unit before it, its first `rows` rows. A unit before the last is sent as written and runs to its
+ * end, since what comes after it goes on from what it did: a bound written into it would bound that too, the rows
+ * `SELECT ... INTO` stores or the calls of a function that writes.
  */
+export type ScriptUnitRead = { readonly page: QueryPrepareOptions } | { readonly rows: number };
+
+/** What one unit of a script inside a transaction is opened with: the unit, and what the script reads of it. */
 export interface TransactionScriptUnitOpen {
   readonly unit: ExecutionUnit;
-  readonly lastUnitOptions?: QueryPrepareOptions;
+  readonly read: ScriptUnitRead;
 }
 
 /**
- * What one unit of a script of POST /api/db/multi-query runs with: the unit, the request's page options for the last
- * unit only, core's scrub of its connection and the route a provider package's warnings are logged under.
+ * What one unit of a script of POST /api/db/multi-query runs with: the unit, what the script reads of it, core's scrub
+ * of its connection and the route a provider package's warnings are logged under.
  */
 export type EditorScriptUnitRun = TransactionScriptUnitOpen & Pick<StatementRun, "scrub" | "route">;
 
@@ -440,10 +446,24 @@ function sessionPagedStatement(entry: TargetEntry, session: ConsoleSession, run:
 }
 
 /**
+ * `statement` with the page `options` as the host's page writer prepares it (`prepareHostPage`), its text as it is sent:
+ * one row past the page where the writer bounded it (`probePastPage`, #1440), as written where it did not.
+ *
+ * @throws {QueryError} A limit or offset that is no row bound, as the limiter refuses it, for a SELECT.
+ */
+function probedHostPage(paging: HostPaging, statement: string, options: QueryPrepareOptions): PreparedQuery {
+  const writer = {
+    prepareQuery: (text: string, page: QueryPrepareOptions) => prepareHostPage(paging, text, page),
+  };
+  const prepared = writer.prepareQuery(statement, options);
+  return { ...prepared, query: probePastPage(writer, statement, options, prepared).query };
+}
+
+/**
  * The statement Studio writes on a provider package's session whose record states `paging`:
- * the host's page writer (`prepareHostPage`) prepares the run's statement under the record's
- * grammar, and the statement it bounded is sent one row past the page (`probePastPage`, #1440), a statement it did not
- * bound as written. Either is sent as an every-row call, `{ unlimited: true }`, and never with an offset, so the package
+ * the host's page writer prepares the run's statement under the record's
+ * grammar, and the statement it bounded is sent one row past the page, a statement it did not
+ * bound as written (`probedHostPage`). Either is sent as an every-row call, `{ unlimited: true }`, and never with an offset, so the package
  * applies no page; the pump takes one row past the page for a bound Studio wrote, and every row within the page's 32 MiB
  * otherwise. The body is `packagePageBody`'s:
  * the page's rows, cut back to the page for a bound Studio wrote and every row otherwise, a next page offered only for a
@@ -459,17 +479,13 @@ function hostPagedStatement(
   run: StatementRun,
   paging: HostPaging,
 ): StatementForm {
-  const writer = {
-    prepareQuery: (statement: string, options: QueryPrepareOptions) => prepareHostPage(paging, statement, options),
-  };
-  const prepared = writer.prepareQuery(run.statement, run.options);
+  const prepared = probedHostPage(paging, run.statement, run.options);
   if (!prepared.wasLimited && prepared.offset > 0) throw unwrittenOffsetRefusal(prepared.offset);
-  const sent = probePastPage(writer, run.statement, run.options, prepared);
   const holds = prepared.wasLimited ? prepared.limit : Number.MAX_SAFE_INTEGER;
   let columns: readonly Column[] = [];
   return {
     session,
-    statement: sent.query,
+    statement: prepared.query,
     page: { unlimited: true },
     pumpLimits: (answer) => {
       columns = answer.results[0]?.columns ?? [];
@@ -483,17 +499,6 @@ function hostPagedStatement(
     },
   };
 }
-
-/**
- * The page a unit of a script asks for as the caller sends it: the request's page for the last unit, the one opened
- * with `lastUnitOptions`, and every row for any other.
- */
-function unitPage(open: TransactionScriptUnitOpen): PageBound {
-  return open.lastUnitOptions === undefined ? { unlimited: true } : pageBound(open.lastUnitOptions);
-}
-
-/** Studio's sentence for a unit of a script inside a transaction whose page the host cut by bytes. */
-const UNIT_OVER_PAGE_SENTENCE = `The unit's result is more than the ${PAGE_MAX_BYTES} bytes one page of a result may hold, and a script's answer has no field to say where a page ends, so Studio answers none of its rows.`;
 
 /** Studio's sentence for a read of the data profile whose page the host cut by bytes. */
 const PROFILE_OVER_PAGE_SENTENCE = `The data profile's read answered more than the ${PAGE_MAX_BYTES} bytes one page of a result may hold, so Studio answers no figure from it.`;
@@ -560,34 +565,99 @@ function packageReadForm(form: StatementForm): TargetReadForm {
   };
 }
 
+/** Which statement of a script's last unit the request's page is written into; null for a unit sent as written. */
+type PagedStatement = (unit: ExecutionUnit, grammar: SqlGrammar) => SplitStatement | null;
+
+/** A unit of a script as its execute is sent it, and the page its answer is. */
+interface SentUnit {
+  readonly statement: string;
+  readonly page: PageBound;
+  /**
+   * The page the answer is, by whether the session applied the page the execute asked for and by how many results the
+   * unit answered, which is known once it ended; the widest it may be without that count.
+   */
+  answers(pageApplied: boolean, resultCount?: number): PackagePage;
+}
+
+/**
+ * What a unit of a script is sent as, and the page its answer is. A unit before the last is sent as written, asks for
+ * every row and answers its first ones. The last
+ * is sent the request's page as a statement of its own is: on an engine whose record states no paging the session is
+ * asked for it, one row past it, and on one whose record does Studio writes it into the statement `pagedStatement` names
+ * (`probedHostPage`). Where the session applied no page, and where Studio wrote none, the answer is every row from the
+ * first, whatever offset the request named, since the statement runs the same at every one.
+ *
+ * A unit of several statements answers the first result among theirs. The page Studio wrote into the last of them is so
+ * the answer's only where that result is the only one; and since the others run for what they do, the unit is read to
+ * its end, as one before the last is, wherever its answer is every row.
+ *
+ * @throws {QueryError} A limit or offset that is no row bound, for a statement that is a SELECT.
+ */
+function sentUnit(
+  { unit, read }: TransactionScriptUnitOpen,
+  paging: HostPaging | null,
+  pagedStatement: PagedStatement,
+): SentUnit {
+  const severalStatements = unit.statements.length > 1;
+  const asWritten = { statement: unit.sql, page: { unlimited: true } } as const;
+  if ("rows" in read) {
+    const first = {
+      limit: read.rows,
+      offset: 0,
+      holds: read.rows,
+      nextPage: false,
+      ranWhole: true,
+      severalStatements,
+    };
+    return { ...asWritten, answers: () => first };
+  }
+  const every = {
+    limit: requestedRows(read.page),
+    offset: 0,
+    holds: Number.MAX_SAFE_INTEGER,
+    nextPage: false,
+    ranWhole: severalStatements,
+    severalStatements,
+  };
+  if (paging === null) {
+    const asked = pageBound(read.page);
+    if ("unlimited" in asked) return { ...asWritten, answers: () => every };
+    const { limit, offset } = asked;
+    const applied = { limit, offset, holds: limit, nextPage: false, severalStatements };
+    return {
+      statement: unit.sql,
+      page: { limit: limit + 1, offset },
+      answers: (pageApplied) => (pageApplied ? applied : every),
+    };
+  }
+  const paged = pagedStatement(unit, paging.grammar);
+  if (paged === null) return { ...asWritten, answers: () => every };
+  const { query, limit, offset, wasLimited } = probedHostPage(paging, paged.sql, read.page);
+  const written = { limit, offset, holds: limit, nextPage: false, severalStatements };
+  return {
+    statement: unit.sql.slice(0, paged.start - unit.start) + query + unit.sql.slice(paged.end - unit.start),
+    page: { unlimited: true },
+    answers: (_, resultCount) => (wasLimited && (!severalStatements || resultCount === 1) ? written : every),
+  };
+}
+
 /**
  * A unit of a script on a provider package's session, inside a transaction or of POST /api/db/multi-query: the session
- * itself, whose unit's rows exist only in its page. On an engine whose record states no paging, the unit's text is sent
- * as written, and the pump takes every row of a unit but the last, and the request's page for the last
- * (`lastUnitOptions`), no row past it, since a script's answer carries no pagination, or every row where the session
- * applied no page (`rowsOfPage`). On an engine whose record states
- * `paging`, `bounded` writes the last unit's text, its last read bounded by Studio
- * (`hostScriptUnitText` for the editor's script, `hostTransactionUnitText` inside a transaction), every unit is sent as
- * every row and never probed, and the pump takes every row within the page's 32 MiB. Its result is the page's result
- * (`packagePageResult`) with the texts of its documents (`rowsHeldWithTexts`), and its warnings as `warnings` answers
- * them and Studio's own where it goes without those texts, present only where there is one. A unit inside a transaction
- * is handed no `warnings`, since the transaction route answers none of the package's. A page the host cut by bytes is
- * `StudioByteBudgetRefusal` in the unit's own sentence, outcome unknown, since the statement ran, naming none of its
- * rows: never a shorter result.
+ * itself, whose unit's rows exist only in its page. The unit is sent as `sentUnit` states, and the pump takes one row
+ * past the page its answer is, the proof that there is more, within the page's 32 MiB; a unit before the last is read
+ * to its end behind that page (`wholeRead` of the host core's `PageLimits`). Its answer is the page's (`packagePage` in
+ * ./editor-query), with no next page, since a script is not run again for one: the rows the page holds, the texts of
+ * their documents, whether there are more, and `warnings`, the package's as the caller answers them, before Studio's
+ * own. A unit inside a transaction is handed no `warnings`, since the transaction route answers none of the package's.
  */
 function packageScriptUnit(
   entry: TargetEntry,
   session: ConsoleSession,
   open: TransactionScriptUnitOpen,
-  bounded: (paging: HostPaging, unit: ExecutionUnit, options: QueryPrepareOptions) => string,
-  warnings?: (record: PageRecord) => QueryWarning[],
+  pagedStatement: PagedStatement,
+  warnings: (record: PageRecord) => QueryWarning[] = () => [],
 ): ScriptUnitForm {
-  const { paging } = entry.engine;
-  const { unit, lastUnitOptions } = open;
-  const hostPaged = paging !== null;
-  const page: PageBound = hostPaged ? { unlimited: true } : unitPage(open);
-  const statement = hostPaged && lastUnitOptions !== undefined ? bounded(paging, unit, lastUnitOptions) : unit.sql;
-  const rows = "unlimited" in page ? Number.MAX_SAFE_INTEGER : page.limit;
+  const { statement, page, answers } = sentUnit(open, entry.engine.paging, pagedStatement);
   let columns: readonly Column[] = [];
   return {
     session,
@@ -595,18 +665,16 @@ function packageScriptUnit(
     page,
     pumpLimits: (answer) => {
       columns = answer.results[0]?.columns ?? [];
-      return { maxRows: rowsOfPage(answer, rows), maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES };
-    },
-    answered: (record) => {
-      const result = packagePageResult(record, columns, UNIT_OVER_PAGE_SENTENCE);
-      const { jsonTexts, warnings: own } = rowsHeldWithTexts(record, result.rows.length, PAGE_MAX_BYTES, false);
-      const answered = [...(warnings?.(record) ?? []), ...own];
+      const { holds, ranWhole = false } = answers(answer.pageApplied);
       return {
-        ...result,
-        ...(jsonTexts.length > 0 && { jsonTexts }),
-        ...(answered.length > 0 && { warnings: answered }),
+        maxRows: Math.min(holds + 1, Number.MAX_SAFE_INTEGER),
+        maxBytes: PAGE_MAX_BYTES,
+        batchMaxBytes: BATCH_MAX_BYTES,
+        wholeRead: ranWhole,
       };
     },
+    answered: (record) =>
+      packagePage(record, columns, answers(record.pageApplied, record.resultCount), warnings(record)),
   };
 }
 
@@ -635,9 +703,9 @@ export function entryConsoleTarget(entry: TargetEntry, connection: EngineConnect
     timeout: () => connectionStatementTimeout(connection),
     ...entryMarks(entry),
     statement: (run) => packageStatement(entry, session, run),
-    transactionScriptUnit: (open) => packageScriptUnit(entry, session, open, hostTransactionUnitText),
+    transactionScriptUnit: (open) => packageScriptUnit(entry, session, open, pagedTransactionStatement),
     scriptUnit: (run) => ({
-      ...packageScriptUnit(entry, session, run, hostScriptUnitText, (record) =>
+      ...packageScriptUnit(entry, session, run, pagedScriptStatement, (record) =>
         packageWarningsByGrant(record.warnings, entry.engine.grants.ownWords, run.scrub, run.route),
       ),
       cancelSent: () => false,

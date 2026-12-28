@@ -1,11 +1,12 @@
 /**
  * The host core instance (src/lib/provider-host/core/host-core.ts): what a composition root installs once per process
- * holds the core's console calls on a page budget of its own, frozen, and nothing else, so a caller in any bundle
- * reaches the same plain functions and no class or port of the bundle that created it, and the process holds one page
- * budget as it holds one core.
+ * holds the core's console calls on a page budget of its own and a description budget, frozen, and nothing else, so a
+ * caller in any bundle reaches the same plain functions and no class or port of the bundle that created it, and the
+ * process holds one budget of each as it holds one core.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { getHeapStatistics } from "node:v8";
 import { BATCH_MAX_BYTES, envReader, PAGE_MAX_BYTES, type ResultSource } from "@libredb/provider-sdk/calls";
 import {
   cancelCall,
@@ -15,6 +16,7 @@ import {
   type PageRecord,
   transactionCall,
 } from "@/lib/provider-host/core/console";
+import { objectsAtOnce } from "@/lib/provider-host/core/description-budget";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { maintenancePreviewCall, maintenanceRunCall } from "@/lib/provider-host/core/maintenance";
 import { healthCall, panelCall, poolStatsCall } from "@/lib/provider-host/core/monitoring";
@@ -76,13 +78,14 @@ function pageOf(record: ExecuteRecord): PageRecord {
 }
 
 describe("the host core instance", () => {
-  test("the host core holds the console calls on a page budget of its own, the tree, source, key scan, edit, content and upload calls, the maintenance calls, the monitoring calls, the health call, the Test Connection check call and the agent reading call, frozen, and nothing else", () => {
+  test("the host core holds the console calls on a page budget of its own, the tree, source, key scan, edit, content and upload calls, the maintenance calls, the monitoring calls, the health call, the Test Connection check call, the agent reading call and a description budget of its own, frozen, and nothing else", () => {
     const core = createHostCore();
 
     expect(Object.keys(core).sort()).toEqual([
       "agentReadingCall",
       "cancelCall",
       "contentCall",
+      "descriptions",
       "editCall",
       "endScopeCall",
       "executeCall",
@@ -119,6 +122,13 @@ describe("the host core instance", () => {
     const other = createHostCore();
     expect(other).not.toBe(core);
     expect(other.executeCall).not.toBe(core.executeCall);
+    expect(other.descriptions).not.toBe(core.descriptions);
+    // As many objects as this process's heap has room for, one whole inventory at the least.
+    expect(core.descriptions.state().large).toEqual({
+      objects: objectsAtOnce(getHeapStatistics().heap_size_limit),
+      described: 0,
+      waiting: 0,
+    });
   });
 
   test("each host core holds one large-page slot of its own", async () => {

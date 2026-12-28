@@ -45,6 +45,7 @@
  * it admits a cell nested one level deeper; and it reads neither an array's holes nor a `bigint`'s width, so an array
  * hole stays a hole and a `bigint` past 64 bits becomes its digits.
  */
+import { encodedRowBytes } from "@libredb/provider-sdk/calls";
 import { MAX_VALUE_DEPTH } from "@libredb/provider-sdk/values";
 
 /** Whether `value`'s prototype is `Object.prototype` or `null`, the objects the value codec reads as data. */
@@ -117,4 +118,9 @@ export function packageRows(
       ),
     ),
   );
+}
+
+/** What `cells`, a row of a page, takes of the page's bytes as the pump counts them: a member a sparse row lacks as null. */
+export function packageRowBytes(cells: readonly unknown[]): number {
+  return encodedRowBytes(cells.map((cell) => cell ?? null));
 }

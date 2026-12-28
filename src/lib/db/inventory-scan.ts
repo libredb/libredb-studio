@@ -3,6 +3,9 @@
  * drift: `POST /api/db/objects/inventory` (src/app/api/db/objects/inventory/route.ts), whose docblock states what is
  * and is not bounded, and the providers entry's `readSchemaObjects` (src/lib/provider-host/schema-objects.ts).
  *
+ * Its reader describes the objects of a pair, right after the pair was listed, and keeps what that answers in a form of
+ * its own (`DescribePair`), so the scan never holds the columns of a whole schema.
+ *
  * It imports nothing from src/lib/api/object-route.ts, which imports `next/server`, for the reason
  * ./inventory-bounds exists: the library's server entry reads this scan, and the request layer is no part of it.
  *
@@ -15,7 +18,7 @@ import {
   INVENTORY_TRUNCATION_REASON,
   PAIR_TRUNCATION_REASON,
 } from "@/lib/db/inventory-bounds";
-import type { DatabaseObject, ObjectDetail, ObjectDetailBatch } from "@/lib/db/types";
+import type { DatabaseObject, ObjectDetailBatch } from "@/lib/db/types";
 
 /** One listing of the scan: a container and one kind read in it. */
 export interface InventoryPair {
@@ -23,23 +26,16 @@ export interface InventoryPair {
   readonly kind: string;
 }
 
-/** What the scan reads: an object tree's listing and its bulk column read. */
+/** What the scan lists with: an object tree. */
 export interface InventoryReader {
   listObjects(container: readonly string[], kind: string): Promise<readonly DatabaseObject[]>;
-  describeObjects(
-    container: readonly string[],
-    kind: string,
-    limit?: number,
-    options?: { readonly defaultSql: true },
-  ): Promise<ObjectDetailBatch>;
 }
 
 /**
- * Whether the scan also describes what it listed, and whether it asks each description for its default SQL (#1031),
- * which is carried on the columns and so is asked only with them.
+ * Describes the objects of `pair`, at most `bound` of them, keeps what it was answered, and answers the bound the
+ * provider's column read met, where it met one. The scan awaits it before it lists the next pair.
  */
-export type InventoryColumns =
-  { readonly includeColumns: false } | { readonly includeColumns: true; readonly includeDefaultSql: boolean };
+export type DescribePair = (pair: InventoryPair, bound: number) => Promise<ObjectDetailBatch["truncated"]>;
 
 /**
  * A bound the scan met, with the sentence it is reported with and who wrote that sentence: Studio for the object and
@@ -51,21 +47,19 @@ export interface InventoryBound {
   readonly writtenBy: "studio" | "provider";
 }
 
-/** What the scan read: the objects listed, their details where columns were asked for, and the bound that bit. */
+/** What the scan read: the objects listed, and the bound that bit. */
 export interface InventoryScan {
   readonly objects: readonly DatabaseObject[];
-  /** Empty where columns were not asked for. */
-  readonly details: readonly ObjectDetail[];
   /** Absent when the whole inventory fits. Never absent when it did not. */
   readonly truncated?: InventoryBound;
 }
 
 /**
- * Reads `pairs` in order: at most `INVENTORY_PAIR_LIMIT` listings, at most `INVENTORY_LIMIT` objects, and where
- * `columns` asks, one `describeObjects` per pair that named something, bounded by what that pair took of the object
+ * Reads `pairs` in order: at most `INVENTORY_PAIR_LIMIT` listings, at most `INVENTORY_LIMIT` objects, and where a
+ * reader brings `describe`, one description per pair that named something, bounded by what that pair took of the object
  * budget, so a provider cannot return more detail than the scan carries. A listing or a description that rejects is
- * the scan's rejection. Each detail and a column bound's sentence are answered as the provider answered them: the
- * route scrubs them through the connection's words, and a provider of the providers entry answers them scrubbed.
+ * the scan's rejection. A column bound's sentence is answered as the provider answered it: the route scrubs it through
+ * the connection's words, and a provider of the providers entry answers it scrubbed.
  *
  * `truncated` is reported when a bound lands exactly on a boundary with work still unread: what was not scanned cannot
  * be claimed as absent, and over-reporting incompleteness is the only safe direction.
@@ -73,7 +67,7 @@ export interface InventoryScan {
 export async function scanInventory(
   reader: InventoryReader,
   pairs: readonly InventoryPair[],
-  columns: InventoryColumns,
+  describe?: DescribePair,
 ): Promise<InventoryScan> {
   const scanned = pairs.slice(0, INVENTORY_PAIR_LIMIT);
 
@@ -90,7 +84,6 @@ export async function scanInventory(
   let columnBound: InventoryBound | undefined;
 
   const objects: DatabaseObject[] = [];
-  const details: ObjectDetail[] = [];
   // One flat loop, so each bound is checked in one place. Nested loops would need a label to leave both, and the outer
   // check would otherwise re-enter for every later container.
   for (const pair of scanned) {
@@ -109,19 +102,15 @@ export async function scanInventory(
     }
     // Only for a pair that actually named something, and bounded by what is left of the object budget: describing a
     // folder this read already had to cut short would buy columns for objects the caller is not being given.
-    if (columns.includeColumns && objects.length > before) {
-      const bound = objects.length - before;
+    if (describe !== undefined && objects.length > before) {
       // oxlint-disable-next-line no-await-in-loop -- its bound is what this pair took of the object budget.
-      const batch = await (columns.includeDefaultSql
-        ? reader.describeObjects(pair.container, pair.kind, bound, { defaultSql: true })
-        : reader.describeObjects(pair.container, pair.kind, bound));
-      details.push(...batch.details);
+      const truncated = await describe(pair, objects.length - before);
       // The provider's own bound. It is reported even when the listing above fitted, because a complete list of objects
       // whose columns were cut is still an incomplete answer, and a reader that trusted it would read a missing column
       // as an absent one. Where several pairs answer a column bound, the last pair's bound is the one reported, and only
       // the precedence below decides whether it is reported at all.
-      if (batch.truncated !== undefined) {
-        columnBound = { limit: batch.truncated.limit, reason: batch.truncated.reason, writtenBy: "provider" };
+      if (truncated !== undefined) {
+        columnBound = { limit: truncated.limit, reason: truncated.reason, writtenBy: "provider" };
       }
     }
   }
@@ -136,5 +125,5 @@ export async function scanInventory(
    * then the provider's own column bound, which costs columns only.
    */
   const truncated = objectBound ?? pairBound ?? columnBound;
-  return { objects, details, ...(truncated === undefined ? {} : { truncated }) };
+  return { objects, ...(truncated === undefined ? {} : { truncated }) };
 }

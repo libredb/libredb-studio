@@ -37,7 +37,7 @@ import {
 import { type DetailedObject, detailedObjects } from "@/lib/db/detailed-object";
 import { scanInventory } from "@/lib/db/inventory-scan";
 import { applicableKinds, containerDepth, declaredKinds, relationKindIds } from "@/lib/db/object-kinds";
-import { type DatabaseProvider, offersObjectTree, type ProviderCapabilities } from "@/lib/db/types";
+import { type DatabaseProvider, type ObjectDetail, offersObjectTree, type ProviderCapabilities } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 
 /** The schema objects of `provider`'s connection; see the module's docblock. */
@@ -53,7 +53,12 @@ export async function schemaObjects(provider: DatabaseProvider): Promise<readonl
   const pairs = dedupePaths(enumerated.containers).flatMap((container) =>
     applicableKinds(relations, kindsOf.get(JSON.stringify(container))).map((kind) => ({ container, kind: kind.id })),
   );
-  const scan = await scanInventory(provider, pairs, { includeColumns: true, includeDefaultSql: true });
+  const details: ObjectDetail[] = [];
+  const scan = await scanInventory(provider, pairs, async ({ container, kind }, bound) => {
+    const batch = await provider.describeObjects(container, kind, bound, { defaultSql: true });
+    details.push(...batch.details);
+    return batch.truncated;
+  });
   if (scan.truncated !== undefined) {
     logger.warn("Object inventory truncated; objects beyond the limit are not listed", {
       route: "library/readSchemaObjects",
@@ -61,7 +66,7 @@ export async function schemaObjects(provider: DatabaseProvider): Promise<readonl
       reason: scan.truncated.reason,
     });
   }
-  return Object.freeze(detailedObjects(scan.objects, scan.details));
+  return Object.freeze(detailedObjects(scan.objects, details));
 }
 
 /**
