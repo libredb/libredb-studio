@@ -556,6 +556,7 @@ describe("control 0.6: instrumentation register()", () => {
       "maintenanceRunCall",
       "panelCall",
       "poolStatsCall",
+      "rowBudget",
       "sourceCall",
       "testConnectionCheckCall",
       "transactionCall",

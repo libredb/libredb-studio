@@ -34,23 +34,29 @@ import { type MaintenanceCalls, maintenancePreviewCall, maintenanceRunCall } fro
 import { healthCall, type MonitoringCalls, panelCall, poolStatsCall } from "./monitoring";
 import { contentCall, editCall, keyScanCall, type ObjectsCalls, sourceCall, treeCall, uploadCall } from "./objects";
 import { createPageBudget, LARGE_PAGE_SLOTS } from "./page-budget";
+import { createRowBudget, type RowBudget } from "./row-budget";
 import { type TestConnectionCalls, testConnectionCheckCall } from "./test-connection";
 
 /**
  * The host core one process holds: the core's console calls, on its page budget, its tree, source, key scan, edit,
  * content and upload calls, its maintenance calls, its monitoring calls, its health call, its Test Connection check call and its agent
- * reading call, its description budget, and the budget of the answers held as text.
+ * reading call, its description budget, the budget of the answers held as text, and that of the large rows on their way
+ * into one.
  */
 export type HostCore = ConsoleCalls &
   ObjectsCalls &
   MaintenanceCalls &
   MonitoringCalls &
   TestConnectionCalls &
-  AgentCalls & { readonly answerBudget: AnswerBudget; readonly descriptions: DescriptionBudget };
+  AgentCalls & {
+    readonly answerBudget: AnswerBudget;
+    readonly rowBudget: RowBudget;
+    readonly descriptions: DescriptionBudget;
+  };
 
 /**
- * A new host core instance, with a page, an answer and a description budget of its own, frozen, for a composition root to
- * install.
+ * A new host core instance, with a page, an answer, a row and a description budget of its own, frozen, for a
+ * composition root to install.
  */
 export function createHostCore(): HostCore {
   return Object.freeze({
@@ -69,6 +75,7 @@ export function createHostCore(): HostCore {
     testConnectionCheckCall,
     agentReadingCall,
     answerBudget: createAnswerBudget(ANSWERS_MAX_BYTES),
+    rowBudget: createRowBudget(),
     descriptions: createDescriptionBudget(objectsAtOnce(getHeapStatistics().heap_size_limit)),
   });
 }
