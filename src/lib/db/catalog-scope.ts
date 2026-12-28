@@ -3,38 +3,35 @@ import type { ComposedObjectModel, ServerLevel } from "@libredb/provider-sdk/man
 import { admitted } from "@/lib/db/admitted";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
 import { declaredSessionModel, type EngineConnection, type EngineRecord } from "@/lib/db/server-catalog";
+import { isBlankName, namesDatabase } from "@/lib/db/server-level";
 import { quoteTypeId } from "@/lib/db/type-id-sentences";
 
 /*
  * A SERVER-LEVEL CONNECTION: one whose engine states `connection.serverLevel`, the connection field that selects one
- * database of its server and the words of that level (a connection that leaves the field empty reaches every database
- * of its server), whose grant at the choice of database Studio holds (`grants.serverLevelAtCatalogChoice`), and which
- * leaves that field empty and names no connection string, the claim's own condition (`servesCatalogSessions`). Its
+ * database of its server, the other fields that name one where the engine lists any (`alsoNamedBy`), and the words of
+ * that level (a connection that names a database in none of them reaches every database of its server), whose grant at
+ * the choice of database Studio holds (`grants.serverLevelAtCatalogChoice`), and which names no database
+ * (`namesDatabase` in ./server-level) and no connection string, the claim's own condition (`servesCatalogSessions`). Its
  * object model is the declared one with the engine's level above the declared levels (`connectionObjectModel`), and
  * each request that names a catalog runs on a session opened in that database (`getOrCreateCatalogSession` in
  * src/lib/db/factory.ts), the connection with the engine's field set to that catalog (`catalogSessionConnection`).
  * Read off the engine's record, never off a session, and on no engine id and no field name of Studio's own.
  */
 
-/** The value of the field `field` of `connection`, read as its own property only, or undefined where it has none. */
-function ownField(connection: EngineConnection, field: string): unknown {
-  return Object.hasOwn(connection, field) ? (connection as Readonly<Record<string, unknown>>)[field] : undefined;
-}
-
 /**
  * The server level `connection` of `engine` serves catalog sessions at, or null where it serves none: the level the
- * record grants at the choice of database, where the connection leaves that level's field empty and names no
- * connection string. A caller that opens or names a catalog's session takes the level from here, or from
- * `assertCatalogServed`, and hands it on (`catalogSessionConnection`).
+ * record grants at the choice of database, where the connection names no database in any of that level's fields
+ * (`namesDatabase`) and no connection string. A caller that opens or names a catalog's session takes the level from
+ * here, or from `assertCatalogServed`, and hands it on (`catalogSessionConnection`).
  */
 export function catalogServerLevel(engine: EngineRecord, connection: EngineConnection): ServerLevel | null {
   const level = engine.grants.serverLevelAtCatalogChoice;
-  return level !== null && !ownField(connection, level.field) && !connection.connectionString ? level : null;
+  return level !== null && !namesDatabase(level, connection) && !connection.connectionString ? level : null;
 }
 
 /**
  * Whether `connection` of `engine` serves catalog sessions: the record grants a server level at the choice of
- * database, and the connection leaves its field empty and names no connection string (`catalogServerLevel`).
+ * database, and the connection names no database and no connection string (`catalogServerLevel`).
  */
 export function servesCatalogSessions(engine: EngineRecord, connection: EngineConnection): boolean {
   return catalogServerLevel(engine, connection) !== null;
@@ -77,23 +74,42 @@ export function catalogSessionConnection<C extends EngineConnection>(
   return { ...connection, [level.field]: catalog };
 }
 
+/** A `DatabaseConfigError` of `sentence` marked not-sent: a request refused before any session opens for it. */
+function refusedNotSent(sentence: string): DatabaseConfigError {
+  const error = new DatabaseConfigError(sentence);
+  markNotSent(error);
+  return error;
+}
+
+/**
+ * The refusal of a catalog that is no database name (`isBlankName`), whether a request's body names it or a server
+ * lists it: written into the level's field, it would read as no database, and the session would open in another one.
+ */
+function blankCatalogRefusal(catalog: string): DatabaseConfigError {
+  return refusedNotSent(
+    `Studio reads "${catalog}" as no database name, since it is empty or only white space, so it opens no session in that database`,
+  );
+}
+
 /**
  * The server level `connection` of `engine` serves `catalog`'s session at (`catalogServerLevel`), or a refusal of
  * `catalog` where the connection serves no catalog session, before anything opens: a `DatabaseConfigError` whose
  * sentence names the engine and the catalog, and which names no provider type, as a package engine's refusals do,
- * marked not-sent; it says the connection names its own database where its engine's record grants the server level.
+ * marked not-sent; it says the connection names its own database where its engine's record grants the server level. A
+ * catalog that is no database name is refused too (`blankCatalogRefusal`).
  *
- * @throws {DatabaseConfigError} Not-sent, when the connection serves no catalog session.
+ * @throws {DatabaseConfigError} Not-sent, when the connection serves no catalog session or `catalog` is a blank.
  */
 export function assertCatalogServed(engine: EngineRecord, connection: EngineConnection, catalog: string): ServerLevel {
   const level = catalogServerLevel(engine, connection);
-  if (level !== null) return level;
+  if (level !== null) {
+    if (isBlankName(catalog)) throw blankCatalogRefusal(catalog);
+    return level;
+  }
   const refusal = `This ${engine.id} connection runs every request in its own database and cannot run one in "${catalog}"`;
-  const error = new DatabaseConfigError(
+  throw refusedNotSent(
     engine.grants.serverLevelAtCatalogChoice !== null ? `${refusal}: it names its own database` : refusal,
   );
-  markNotSent(error);
-  throw error;
 }
 
 /**
@@ -110,13 +126,14 @@ export function runCatalogUnresolvedSentence(catalog: string, connectionId: stri
  * The body's `catalog`: the database a request runs in on a server-level connection (#1530). Beside
  * the connection, since a managed one's fields are discarded, and not `database`, which a key-value engine reads as its
  * own field.
+ *
+ * @throws {DatabaseConfigError} Not-sent, for a value that is no text and for a blank (`blankCatalogRefusal`).
  */
 export function requestCatalog(body: Record<string, unknown>): string | undefined {
   const catalog = body.catalog;
   if (catalog === undefined) return undefined;
-  if (typeof catalog !== "string" || catalog.trim() === "") {
-    throw new DatabaseConfigError(`"catalog" must be a non-empty string naming a database`);
-  }
+  if (typeof catalog !== "string") throw refusedNotSent(`"catalog" must be a non-empty string naming a database`);
+  if (isBlankName(catalog)) throw blankCatalogRefusal(catalog);
   return catalog;
 }
 
@@ -131,9 +148,5 @@ export function requestCatalog(body: Record<string, unknown>): string | undefine
 export function assertNotWholeServer(target: { wholeServer(): string | null }): void {
   const engine = target.wholeServer();
   if (engine === null) return;
-  const error = new DatabaseConfigError(
-    `This ${engine} connection reaches every database on its server: name the containers to read`,
-  );
-  markNotSent(error);
-  throw error;
+  throw refusedNotSent(`This ${engine} connection reaches every database on its server: name the containers to read`);
 }

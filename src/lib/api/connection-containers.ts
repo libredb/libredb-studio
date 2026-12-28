@@ -47,7 +47,8 @@ function withoutField(connection: EngineConnection, field: string): EngineConnec
 /**
  * The connection the names are read on, and whether it opens the server's own session: `connection` as typed, or, where
  * the engine states a server level, a copy without that level's field, once its record grants the level for the copy
- * (`catalogServerLevel`).
+ * (`catalogServerLevel`): one that names its database in another field of the level opens that database alone, so it
+ * has no list.
  *
  * @throws {DatabaseConfigError} Not-sent, where the engine states no container field, or a server level its record does
  *   not grant for this connection.

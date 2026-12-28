@@ -298,6 +298,7 @@ describe("OffsetUnsupportedError", () => {
     expect(err.code).toBe("QUERY_ERROR");
     expect(err.provider).toBe("cassandra");
     expect(err.query).toBe("SELECT * FROM t");
+    expect(err.outcome).toBe("not-sent");
     expect(new QueryError("syntax")).not.toBeInstanceOf(OffsetUnsupportedError);
   });
 });
@@ -318,7 +319,7 @@ describe("StudioOffsetRefusal", () => {
     expect(errorOutcome(err)).toBe("not-sent");
     expect(errorKind(err)).toBe("studio-offset-refusal");
     expect(errorKind(new OffsetUnsupportedError(sentence, "cassandra"))).toBe("offset-unsupported");
-    expect(errorOutcome(new OffsetUnsupportedError(sentence, "cassandra"))).toBe("unknown");
+    expect(errorOutcome(new OffsetUnsupportedError(sentence, "cassandra"))).toBe("not-sent");
   });
 });
 

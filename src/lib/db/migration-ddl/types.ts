@@ -62,6 +62,11 @@ export interface TableDdlWritten {
   readonly dropForeignKey: (constraint: string, table: string) => string;
   readonly addColumn: (definition: string, table: string) => string;
   readonly dropColumn: (col: ColumnDiff, column: string, table: string) => string;
+  /**
+   * The line in place of a DROP COLUMN of a column that a constraint of the source covers, or null where the engine
+   * declares none. No generator reads it yet (libredb/libredb-studio#3873), and no bundled package declares one.
+   */
+  readonly dropConstrainedColumn: ((col: ColumnDiff) => string) | null;
   readonly modifyColumn: (col: ColumnDiff, column: string, table: string) => readonly string[];
   readonly dropTable: (table: string) => string;
 }

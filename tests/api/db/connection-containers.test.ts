@@ -26,7 +26,13 @@ import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
-import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  packageRow,
+  withDeclaredFields,
+} from "../../helpers/package-catalog";
 import { DATABASE_SERVER_LEVEL, SCHEMA_MODEL, SERVER_LEVEL_ROW } from "../../helpers/server-level-package";
 
 const mockReadSession = mock(async (): Promise<unknown> => ADMIN);
@@ -79,6 +85,8 @@ const UNLISTED = "acmeunlisted";
 /** An engine that reaches a whole server when its database is empty, granted, and one its record does not grant. */
 const SERVER = "acmeserver";
 const SERVER_WITHHELD = "acmeserverwithheld";
+/** The server's engine whose database a second field, `serviceName`, names too. */
+const SERVER_SERVICE = "acmeserverservice";
 /** Long enough for an open that answers at once, short enough that a listing that never answers ends the run soon. */
 const BRIEF_BUDGET_MS = 300;
 
@@ -145,10 +153,20 @@ function listsServer(engine: EditableEngine): void {
   engine.connection.serverLevel = { ...DATABASE_SERVER_LEVEL };
 }
 
+/** Declares `serviceName` a field of the engine's own that names its database too. */
+function listsServerByService(engine: EditableEngine): void {
+  withDeclaredFields([
+    { name: "serviceName", class: "identity", cacheKey: false, fingerprint: true, agentIdentity: true },
+  ])(engine);
+  listsServer(engine);
+  engine.connection.serverLevel = { ...DATABASE_SERVER_LEVEL, alsoNamedBy: ["serviceName"] };
+}
+
 beforeAll(() => {
   installHostCore(createHostCore(), "test");
   const words = planted(LISTED_WORDS, listsDatabases);
   const server = planted(SERVER, listsServer);
+  const service = planted(SERVER_SERVICE, listsServerByService);
   const tunnelled = planted(TUNNELLED, listsDatabases);
   const tunnelledBrief = planted(TUNNELLED_BRIEF, listsDatabases);
   const composed = composeServerCatalog(
@@ -158,6 +176,7 @@ beforeAll(() => {
       planted(LISTED_BRIEF, listsDatabases),
       planted(UNLISTED),
       server,
+      service,
       tunnelled,
       tunnelledBrief,
       planted(SERVER_WITHHELD, listsServer),
@@ -167,6 +186,7 @@ beforeAll(() => {
       [
         packageRow(words, LISTED_WORDS, { ownWords: "scrubbed" }),
         packageRow(server, SERVER, SERVER_LEVEL_ROW),
+        packageRow(service, SERVER_SERVICE, SERVER_LEVEL_ROW),
         packageRow(tunnelled, TUNNELLED, { sshTunnel: null }),
         packageRow(tunnelledBrief, TUNNELLED_BRIEF, { sshTunnel: null }),
       ],
@@ -268,6 +288,20 @@ describe("POST /api/db/connection-containers", () => {
       ]);
     }
     expect(closes).toBe(3);
+  });
+
+  test("a connection that names its database in another field its server level lists is offered no list", async () => {
+    const service = (serviceName: string) => post({ connection: { ...typedOf(SERVER_SERVICE), serviceName } });
+    const { status, body } = await service("orders");
+    expect([status, body.code, body.outcome]).toEqual([400, "CONFIG_ERROR", "not-sent"]);
+    expect(body.error).toMatch(/^.+ offers no list of names for this connection\.$/);
+    expect(opens).toEqual([]);
+
+    // A blank names nothing, so the server is listed, and the package is handed no blank name.
+    expect(await service(" ")).toEqual({ status: 200, body: { containers: ["crm", "shop"] } });
+    expect(opens.map(({ connection, serverLevel }) => ["serviceName" in connection, serverLevel])).toEqual([
+      [false, true],
+    ]);
   });
 
   test("an engine that states no container field, and one whose server level is not granted, offer no list", async () => {

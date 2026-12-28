@@ -10,7 +10,12 @@ import { ConnectionModal, type ConnectionModalProps } from "@/components/Connect
 import type { ListDatabasesAnswer } from "@/hooks/use-container-list";
 import type { DatabaseConnection } from "@/lib/types";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
-import { type EditableEngine, type EditableManifest, withUrlForm } from "../helpers/package-catalog";
+import {
+  type EditableEngine,
+  type EditableManifest,
+  withDeclaredFields,
+  withUrlForm,
+} from "../helpers/package-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { DATABASE_SERVER_LEVEL, SCHEMA_MODEL, SERVER_LEVEL_ROW } from "../helpers/server-level-package";
 
@@ -30,6 +35,9 @@ const UNLISTED_NAME = "Acme Unlisted";
 /** An engine whose names are read on the server's own session, without what the box holds. */
 const SERVER_LISTED = "acmeserverlisted";
 const SERVER_LISTED_NAME = "Acme Server Listed";
+/** An engine that looks a login up in the name its own box holds, or else in the name the Vault box holds, or in `main`. */
+const LOOKED_UP = "acmelookedup";
+const LOOKED_UP_NAME = "Acme Looked Up";
 const HINT = "Leave it empty to open the login's default.";
 const LIST_ROUTE = "/api/db/connection-containers";
 const WAY_OUT = "If the name in the box is wrong, empty it and press List again.";
@@ -63,19 +71,29 @@ function serverDialogOf(name: string): (engine: EditableEngine) => void {
   };
 }
 
+/** `dialogOf` an engine that lists its names and says where its server looks a login up. */
+function lookedUpDialogOf(name: string): (engine: EditableEngine) => void {
+  return (engine) => {
+    dialogOf(name, true)(engine);
+    withDeclaredFields([{ name: "loginVault", class: "identity", cacheKey: true }])(engine);
+    Object.assign(engine.connection.dialog as object, { loginContainer: { field: "loginVault", unnamed: "main" } });
+  };
+}
+
 function offersTree(manifest: EditableManifest): void {
   (manifest.calls as Record<string, Record<string, unknown>>).objects.tree = "offered";
 }
 
 const CATALOG = plantedClientCatalog(
-  [LISTED, "acmeunlisted", SERVER_LISTED],
+  [LISTED, "acmeunlisted", SERVER_LISTED, LOOKED_UP],
   [],
   {
     [LISTED]: dialogOf(LISTED_NAME, true),
     acmeunlisted: dialogOf(UNLISTED_NAME, false),
     [SERVER_LISTED]: serverDialogOf(SERVER_LISTED_NAME),
+    [LOOKED_UP]: lookedUpDialogOf(LOOKED_UP_NAME),
   },
-  { [LISTED]: offersTree, acmeunlisted: offersTree, [SERVER_LISTED]: offersTree },
+  { [LISTED]: offersTree, acmeunlisted: offersTree, [SERVER_LISTED]: offersTree, [LOOKED_UP]: offersTree },
   { [SERVER_LISTED]: SERVER_LEVEL_ROW },
 ).client;
 
@@ -681,6 +699,61 @@ describe("the connection dialog's List button", () => {
     press();
     await answer({ containers: [long] });
     expect(screen.getByRole("menuitem").getAttribute("title")).toBe(long);
+  });
+});
+
+describe("a pick on an engine that says where its server looks a login up", () => {
+  /** Chooses `name` from the open menu. */
+  async function pick(name: string): Promise<void> {
+    fireEvent.click(screen.getByRole("menuitem", { name }));
+    await settled();
+  }
+
+  test("leaves the login where the list's was looked up, by writing the name into the empty box", async () => {
+    openTyped({}, LOOKED_UP_NAME);
+    press();
+    await answer({ containers: ["crm", "shop"] });
+    expect(box("loginVault").value).toBe("");
+    await pick("crm");
+    // The list was read with no name in the box.
+    expect([box("database").value, box("loginVault").value]).toEqual(["crm", "main"]);
+
+    // From here on the box holds a name, which the next pick leaves as it is.
+    press();
+    await answer({ containers: ["crm", "shop"] });
+    await pick("shop");
+    expect([box("database").value, box("loginVault").value]).toEqual(["shop", "main"]);
+  });
+
+  test("writes the name the list was read with, whatever the box holds since", async () => {
+    openTyped({}, LOOKED_UP_NAME);
+    type("database", "crm");
+    press();
+    box("database").focus();
+    await answer({ containers: ["crm", "shop"] });
+    type("database", "sh");
+    press();
+    await settled();
+    await pick("shop");
+    expect([box("database").value, box("loginVault").value]).toEqual(["shop", "crm"]);
+  });
+
+  test("leaves a typed name as it is, and an empty box where no user is typed", async () => {
+    openTyped({}, LOOKED_UP_NAME);
+    type("loginVault", "users");
+    press();
+    await answer({ containers: ["crm"] });
+    await pick("crm");
+    expect(box("loginVault").value).toBe("users");
+
+    cleanup();
+    openTyped({}, LOOKED_UP_NAME);
+    type("user", "");
+    type("password", "");
+    press();
+    await answer({ containers: ["crm"] });
+    await pick("crm");
+    expect([box("database").value, box("loginVault").value]).toEqual(["crm", ""]);
   });
 });
 
