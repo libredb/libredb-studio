@@ -8,6 +8,7 @@
  * the run gate refused its statement. Every function here only reads what the route already holds and never throws, so
  * recording cannot change an answer.
  */
+import type { PlanMode } from "@libredb/provider-sdk/plan";
 import { clientAddress } from "@/lib/api/client-address";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import type { HttpRunGateDecision } from "@/lib/api/run-confirmation";
@@ -133,6 +134,8 @@ export interface RefusedRequest {
   readonly connection: EngineConnection | undefined;
   readonly statement: string | null;
   readonly started: QueryEventStart;
+  /** The plan mode the request asked for, for a plan request only. */
+  readonly explain?: PlanMode;
   /** The refusal, whose code the event records. */
   readonly error: unknown;
 }
@@ -159,6 +162,8 @@ export interface GateAnsweredRequest {
   readonly connection: EngineConnection;
   readonly statement: string | null;
   readonly started: QueryEventStart;
+  /** The plan mode the request asked for, for a plan request only. */
+  readonly explain?: PlanMode;
   /** The gate's answer. */
   readonly body: Extract<HttpRunGateDecision, { kind: "answer" }>["body"];
 }
@@ -177,7 +182,7 @@ export function recordGateRefusal(request: QueryEventRequest, answered: GateAnsw
 function recordRefusal(
   request: QueryEventRequest,
   connection: QueryEventConnection,
-  { statement, started }: Pick<RefusedRequest, "statement" | "started">,
+  { statement, started, explain }: Pick<RefusedRequest, "statement" | "started" | "explain">,
   code: string | undefined,
 ): void {
   recordQueryEvent({
@@ -187,6 +192,7 @@ function recordRefusal(
     connection,
     statement,
     started,
+    explain,
     status: "refused",
     errorCode: code,
   });

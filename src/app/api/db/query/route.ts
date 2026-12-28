@@ -272,7 +272,7 @@ export async function POST(req: NextRequest) {
               : "by-request",
     });
     if (gate.kind === "answer") {
-      recordGateRefusal(events, { connection, statement: submitted, started, body: gate.body });
+      recordGateRefusal(events, { connection, statement: submitted, started, explain: explainMode, body: gate.body });
       return NextResponse.json(gate.body, { status: gate.status });
     }
 
@@ -368,7 +368,14 @@ export async function POST(req: NextRequest) {
         ended: { error },
       });
     } else if (stage === "admission" || (connection === undefined && error instanceof SeedConnectionError)) {
-      recordRefusedRequest(events, { requestedId, connection, statement: submitted, started, error });
+      recordRefusedRequest(events, {
+        requestedId,
+        connection,
+        statement: submitted,
+        started,
+        explain: explainMode,
+        error,
+      });
     }
     // Once the connection resolved, a provider may have run: its error answers with the connection's scrub, and a
     // package's failure `answeredFailure` logged gets no second line.

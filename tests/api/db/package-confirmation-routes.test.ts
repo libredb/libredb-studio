@@ -25,7 +25,13 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import { parseResponseJSON } from "../../helpers/mock-next";
-import { admittedManifest, declaredLanguageSha256, withDeclaredFields } from "../../helpers/package-catalog";
+import {
+  admittedManifest,
+  declaredLanguageSha256,
+  plantedPlanFormat,
+  withDeclaredFields,
+  withPlanByRequest,
+} from "../../helpers/package-catalog";
 import {
   admitSessionPackages,
   declaredGrammarSha256,
@@ -68,16 +74,21 @@ const factory = await import("@/lib/db/factory");
 /** The refusal sentence the planted reader answers for a text of more than one line, generated at run time. */
 const SENTENCE = `Send one statement per run (${randomUUID()}).`;
 
-/** The planted package: a language naming `drop`, deciding alone, its reader the package's own. */
+/** The explain format of the planted package's own. */
+const PLAN_FORMAT = plantedPlanFormat();
+
+/** The planted package: a language naming `drop`, deciding alone, its reader the package's own, its plan asked by request. */
 const READER: SessionPackage = {
   name: "acme-confirm-routes",
   engine: "acmeconfirmroutes",
+  honours: ["plan"],
   edit: (engine) => {
     namingConfirmationReader(engine, DROP_CONFIRMATION);
     withDeclaredFields([
       { name: "writes", class: "public", cacheKey: true },
       { name: "apiToken", class: "secret", cacheKey: true },
     ])(engine);
+    withPlanByRequest(PLAN_FORMAT)(engine);
     engine.policy = { ...(engine.policy as Record<string, unknown>), writeReach: "none" };
     const absent = { reach: "absent", proof: { module: "src/read-only.ts", symbol: "readOnly" } };
     engine.safeguards = {
@@ -335,6 +346,21 @@ describe("control 3.47: a package language's confirmation reader through the run
     expect(recordedEvents).toMatchObject([refusedEvent(command), refusedEvent(command)]);
     expect(recordedEvents).toHaveLength(2);
     expect(JSON.stringify(recordedEvents)).not.toContain(secret);
+  });
+
+  test("a plan request for a statement the reader refuses is recorded with its plan mode, so it does not read as a run", async () => {
+    for (const mode of ["estimate", "analyze"]) {
+      const answer = await post(query, "/api/db/query", {
+        connection: connection(),
+        sql: "read a\nread b",
+        explain: { mode },
+      });
+      expect(answer).toEqual({ status: 400, body: { error: SENTENCE, code: ApiErrorCode.STATEMENT_REFUSED } });
+    }
+    expect(recordedEvents.map(({ status, explain }) => [status, explain])).toEqual([
+      ["refused", "estimate"],
+      ["refused", "analyze"],
+    ]);
   });
 
   test("a script and a migration the reader refuses are recorded by their routes, and one that is asked about is not", async () => {
