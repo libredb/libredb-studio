@@ -141,7 +141,7 @@ describe("the description budget", () => {
 
 describe("objectsAtOnce", () => {
   test("is one whole inventory at the least, and more of them where the heap has room for more", () => {
-    // What V8 reports of a heap of 384 MiB, the image's, then of 640, 1,280 and 4,096 MiB.
+    // What V8 reports of a heap of 384 MiB, the Helm chart's, then of 640, 1,280 and 4,096 MiB.
     expect([408, 664, 1_304, 4_288].map((limit) => objectsAtOnce(limit * MEBIBYTE))).toEqual([
       5_000, 10_000, 25_000, 105_000,
     ]);

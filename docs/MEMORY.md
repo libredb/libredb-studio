@@ -33,8 +33,14 @@ That was measured on Node.js 24 and 26.
 | 512 MiB | A team that reads ordinary rows: ten people reading 50,000 rows each at the same time took the server to 320 MiB, and 25 people reading pages of 10 MB each to 300 MiB |
 | 1 GiB or more | Several people at a time who read values of many megabytes, such as large documents and images |
 
+Give a server that many people use 1 GiB: in 512 MiB, 25 people who asked for the largest pages at the same time left it about 40 MiB.
+
 The answers on their way to a browser share 96 MiB for their rows.
-A page that finds no room there waits until another answer was sent, within the time its statement may take.
+A page that finds no room there waits until another answer was sent, within the time its statement may take, and keeps its database connection meanwhile.
+
+All of this was measured on engines whose package reads a result as Studio asks for its rows, which the package's document says ([DATABASE_PROVIDERS.md](DATABASE_PROVIDERS.md) links it).
+Any other package reads the whole result first and needs room for it: ask such an engine for fewer rows, or give the server more memory.
+An engine that runs inside the server takes its memory from the same limit.
 
 ## Giving it more
 
