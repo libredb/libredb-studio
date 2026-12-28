@@ -9,7 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { type ContainerList, useContainerList } from "@/hooks/use-container-list";
+import { type ContainerList, nameIn, useContainerList } from "@/hooks/use-container-list";
 import { connectionFieldLabel } from "@/lib/db-ui-config";
 import type { DrawnField } from "@/lib/db/connection-field-layout";
 import { cn } from "@/lib/utils";
@@ -41,11 +41,11 @@ function lineOf({ status, names, failure }: ContainerList): string {
  * A connection field whose value the server itself can list, such as its database: the field as every other is drawn,
  * with the List button beside its box, the names in a menu under the button and what became of the list under the box.
  */
-export function ContainerListControl<Field extends DrawnField>({
+export function ContainerListControl({
   list: source,
   onPick,
   ...control
-}: Omit<ConnectionFieldControlProps<Field>, "beside" | "below" | "describedBy"> & {
+}: Omit<ConnectionFieldControlProps<DrawnField>, "beside" | "below" | "describedBy"> & {
   readonly list: Omit<Parameters<typeof useContainerList>[0], "field" | "fieldLeftOut" | "button">;
   /** Called after a name chosen in the menu filled the box, which no change event says. */
   readonly onPick: () => void;
@@ -58,6 +58,17 @@ export function ContainerListControl<Field extends DrawnField>({
   const reading = list.status === "reading";
   const line = lineOf(list);
   const lineId = `${field}-list`;
+  /**
+   * Writes where this list's login was looked up into the box that says it, where that box is empty: the chosen name
+   * would otherwise move the login, and the server may know no such user there.
+   */
+  const keepLogin = () => {
+    const { loginContainer } = config;
+    if (loginContainer === undefined) return;
+    const typed = source.connection();
+    if (nameIn(typed, "user") === "" || nameIn(typed, loginContainer.field) !== "") return;
+    onChange(loginContainer.field, list.readIn || loginContainer.unnamed);
+  };
   return (
     <ConnectionFieldControl
       {...control}
@@ -115,6 +126,7 @@ export function ContainerListControl<Field extends DrawnField>({
                 onKeyDown={(e) => pressOnce(e, NAME_KEYS)}
                 onSelect={() => {
                   onChange(field, name);
+                  keepLogin();
                   onPick();
                 }}
                 className="text-xs"

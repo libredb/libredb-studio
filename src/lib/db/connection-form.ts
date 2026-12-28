@@ -159,6 +159,13 @@ export interface ConnectionFormSpec {
    */
   containerFieldLeftOut?: true;
   /**
+   * Where the server looks a login up: in the container `field` names, else in the one `containerField` names, else in
+   * `unnamed`. A name chosen from the server's list would move the login while `field` is empty, so the dialog writes
+   * into it where that list's login was looked up. The entry's `connection.dialog.loginContainer`, absent for an engine
+   * that declares none.
+   */
+  loginContainer?: { readonly field: DialogField; readonly unnamed: string };
+  /**
    * `false` where the engine's declaration lists no TLS mode (`connection.tls.modes` empty), since its endpoint fixes
    * its own TLS, so an SSL mode would be read by nothing. Absent means the dialog offers the panel. Read through
    * `sslPanelOffered` (or `offersSslPanel` by type), never directly.
@@ -431,6 +438,14 @@ function composedForm(id: string, { entry, fields, offersUri, drawn }: FormMembe
     ...(fieldShownWhen === undefined ? {} : { fieldShownWhen }),
     ...(fieldDefaults === undefined ? {} : { fieldDefaults }),
     ...(dialog.containerField === null ? {} : { containerField: dialogField(id, dialog.containerField, names) }),
+    ...(dialog.loginContainer === null
+      ? {}
+      : {
+          loginContainer: Object.freeze({
+            field: dialogField(id, dialog.loginContainer.field, names),
+            unnamed: dialog.loginContainer.unnamed,
+          }),
+        }),
     ...(entry.tls.modes.length === 0 ? { showSslPanel: false as const } : {}),
     tlsModes: entry.tls.modes,
     ...(entry.hostUriSchemes.length === 0 ? {} : { hostAcceptsUri: entry.hostUriSchemes }),
