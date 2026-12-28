@@ -1031,6 +1031,203 @@ describe("useTabManager", () => {
     expect(parsedA.tabs[0].query).toBe("SELECT a;");
   });
 
+  // The tabs are written once the typing has paused for half a second, and a connection or the page can be left sooner.
+  describe("what was typed within the last half second", () => {
+    const key = (id: string) => `libredb_workspace_tabs_v1:${id}`;
+    const storedTexts = (id: string) => {
+      const raw = localStorage.getItem(key(id));
+      return raw === null ? null : (JSON.parse(raw) as { tabs: QueryTab[] }).tabs.map((tab) => tab.query);
+    };
+    const pageOn = (connection: string | null, persistWorkspace = true) =>
+      renderHook(
+        ({ id }) =>
+          useTabManager({
+            activeConnection: id === null ? null : makeConnection({ id }),
+            metadata: null,
+            schema: [],
+            persistWorkspace,
+          }),
+        { initialProps: { id: connection } },
+      );
+    const typedOnA = () => {
+      const page = pageOn("conn-a");
+      act(() => page.result.current.updateCurrentTab({ query: "SELECT 42" }));
+      expect(storedTexts("conn-a")).toBeNull();
+      return page;
+    };
+    /** What `work` answers while the browser refuses each call of `method` of its storage. */
+    const whileRefused = <T>(method: "getItem" | "setItem", work: () => T): T => {
+      const own = localStorage[method];
+      localStorage[method] = () => {
+        throw new DOMException("refused", method === "setItem" ? "QuotaExceededError" : "SecurityError");
+      };
+      try {
+        return work();
+      } finally {
+        Object.assign(localStorage, { [method]: own });
+      }
+    };
+    /** A page on connection A whose tabs are stored, as `SELECT 1`. */
+    const storedOnA = async () => {
+      const page = pageOn("conn-a");
+      act(() => page.result.current.updateCurrentTab({ query: "SELECT 1" }));
+      await waitFor(() => expect(storedTexts("conn-a")).toEqual(["SELECT 1"]), { timeout: 2000 });
+      return page;
+    };
+
+    test("is there when the connection is opened again", () => {
+      const { result, rerender } = typedOnA();
+      rerender({ id: "conn-b" });
+      expect(result.current.tabs.map((tab) => tab.query)).toEqual([""]);
+      rerender({ id: "conn-a" });
+      expect(result.current.tabs.map((tab) => tab.query)).toEqual(["SELECT 42"]);
+      // Nothing was typed on the other one, so nothing is written over what another browser tab may have stored of it.
+      expect(storedTexts("conn-b")).toBeNull();
+    });
+
+    test("is stored when the page is closed or loaded again", () => {
+      typedOnA();
+      window.dispatchEvent(new Event("pagehide"));
+      expect(storedTexts("conn-a")).toEqual(["SELECT 42"]);
+    });
+
+    test("is stored when another page of the application takes this one's place", () => {
+      typedOnA().unmount();
+      expect(storedTexts("conn-a")).toEqual(["SELECT 42"]);
+    });
+
+    test("is stored when it is the tab in front that changed", async () => {
+      const { result, rerender } = await storedOnA();
+      act(() => result.current.addTab());
+      await waitFor(() => expect(storedTexts("conn-a")).toEqual(["SELECT 1", ""]), { timeout: 2000 });
+      const [first] = result.current.tabs;
+      act(() => result.current.setActiveTabId(first.id));
+      rerender({ id: "conn-b" });
+      rerender({ id: "conn-a" });
+      expect(result.current.currentTab.query).toBe("SELECT 1");
+    });
+
+    // A deletion and a sign-out remove what is stored first, and the page leaves the connection after that.
+    test.each<[string, (page: Awaited<ReturnType<typeof storedOnA>>) => void]>([
+      ["another connection is opened", ({ rerender }) => rerender({ id: "conn-b" })],
+      ["no connection is left", ({ rerender }) => rerender({ id: null })],
+      ["the page is closed", () => void window.dispatchEvent(new Event("pagehide"))],
+      ["another page takes its place", ({ unmount }) => unmount()],
+    ])("does not come back once the stored tabs were removed, when %s", async (_how, leave) => {
+      const page = await storedOnA();
+      act(() => page.result.current.updateCurrentTab({ query: "SELECT 42" }));
+      localStorage.removeItem(key("conn-a"));
+      leave(page);
+      expect(storedTexts("conn-a")).toBeNull();
+    });
+
+    test("does not come back when the page had only read the tabs that were removed", async () => {
+      (await storedOnA()).unmount();
+      const { result, rerender } = pageOn("conn-a");
+      act(() => result.current.updateCurrentTab({ query: "SELECT 42" }));
+      localStorage.removeItem(key("conn-a"));
+      rerender({ id: "conn-b" });
+      expect(storedTexts("conn-a")).toBeNull();
+    });
+
+    test("does not come back when it was typed before the connection opened, and stored with it", () => {
+      const { result, rerender } = pageOn(null);
+      act(() => result.current.updateCurrentTab({ query: "SELECT 42" }));
+      rerender({ id: "conn-a" });
+      expect(storedTexts("conn-a")).toEqual(["SELECT 42"]);
+      localStorage.removeItem(key("conn-a"));
+      rerender({ id: "conn-b" });
+      expect(storedTexts("conn-a")).toBeNull();
+    });
+
+    test("does not come back when it reaches the page together with the removal", async () => {
+      const { result, rerender } = await storedOnA();
+      act(() => {
+        result.current.updateCurrentTab({ query: "SELECT 42" });
+        localStorage.removeItem(key("conn-a"));
+        rerender({ id: "conn-b" });
+      });
+      expect(storedTexts("conn-a")).toBeNull();
+    });
+
+    test("is all that is stored: an answer writes nothing over what another browser tab stored since", async () => {
+      const { result, rerender } = await storedOnA();
+      const elsewhere = localStorage.getItem(key("conn-a"))!.replace("SELECT 1", "SELECT 2");
+      localStorage.setItem(key("conn-a"), elsewhere);
+      act(() => result.current.updateCurrentTab({ isExecuting: true }));
+      rerender({ id: "conn-b" });
+      expect(localStorage.getItem(key("conn-a"))).toBe(elsewhere);
+    });
+
+    test("is not stored by a page that keeps no tabs", () => {
+      const { result, unmount } = pageOn("conn-a", false);
+      act(() => result.current.updateCurrentTab({ query: "SELECT 42" }));
+      const before = Object.keys(localStorage);
+      unmount();
+      expect(Object.keys(localStorage)).toEqual(before);
+    });
+
+    test("is not written once another tab hands the copy to a different account", () => {
+      holdWorkspaceOwner("ana@libredb.org");
+      localStorage.setItem("libredb_workspace_owner", "ana@libredb.org");
+      try {
+        const { rerender } = typedOnA();
+        localStorage.setItem("libredb_workspace_owner", "bob@libredb.org");
+        rerender({ id: "conn-b" });
+        expect(storedTexts("conn-a")).toBeNull();
+      } finally {
+        holdWorkspaceOwner(null);
+        localStorage.removeItem("libredb_workspace_owner");
+      }
+    });
+
+    test("does not hold the next connection back when the browser refuses to store it", () => {
+      const { result, rerender } = typedOnA();
+      whileRefused("setItem", () => rerender({ id: "conn-b" }));
+      expect(result.current.tabs.map((tab) => tab.query)).toEqual([""]);
+      expect(storedTexts("conn-a")).toBeNull();
+    });
+
+    test("is stored as the connection is left when the browser refused to store it as that one opened", () => {
+      const { result, rerender } = pageOn(null);
+      act(() => result.current.updateCurrentTab({ query: "SELECT 42" }));
+      whileRefused("setItem", () => rerender({ id: "conn-a" }));
+      expect(storedTexts("conn-a")).toBeNull();
+      rerender({ id: "conn-b" });
+      expect(storedTexts("conn-a")).toEqual(["SELECT 42"]);
+    });
+
+    test("is stored too on a page that could not read its storage as the connection opened, and began blank", async () => {
+      (await storedOnA()).unmount();
+      const { result, rerender } = whileRefused("getItem", () => pageOn("conn-a"));
+      expect(result.current.tabs.map((tab) => tab.query)).toEqual([""]);
+      act(() => result.current.updateCurrentTab({ query: "SELECT 42" }));
+      rerender({ id: "conn-b" });
+      expect(storedTexts("conn-a")).toEqual(["SELECT 42"]);
+    });
+
+    test("has nobody listen for it once Studio has left the screen", () => {
+      const listeners = new Set<unknown>();
+      const { addEventListener, removeEventListener } = window;
+      window.addEventListener = ((type: string, listener: EventListener) => {
+        if (type === "pagehide") listeners.add(listener);
+        addEventListener.call(window, type, listener);
+      }) as typeof addEventListener;
+      window.removeEventListener = ((type: string, listener: EventListener) => {
+        if (type === "pagehide") listeners.delete(listener);
+        removeEventListener.call(window, type, listener);
+      }) as typeof removeEventListener;
+      try {
+        const { unmount } = pageOn("conn-a");
+        expect(listeners.size).toBe(1);
+        unmount();
+        expect(listeners.size).toBe(0);
+      } finally {
+        Object.assign(window, { addEventListener, removeEventListener });
+      }
+    });
+  });
+
   // A run finds the tab for its answer by the id alone, and the editor keeps one undo history per id (#3880).
   describe("the first tab of a workspace", () => {
     const connection = (id: string) => makeConnection({ id });

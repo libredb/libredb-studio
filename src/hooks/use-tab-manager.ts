@@ -250,6 +250,11 @@ interface Workspace {
   activeTabId: string;
 }
 
+/** A workspace as a page begins with it, and whether the storage held one at all. */
+interface StoredWorkspace extends Workspace {
+  held: boolean;
+}
+
 const NO_CONNECTION_KEY = workspaceTabsKey(null);
 
 /**
@@ -294,13 +299,17 @@ function blankWorkspace(workspaceKey: string): Workspace {
 }
 
 /** What `storage` holds of a workspace: a blank one where it holds nothing, or nothing that can be read. */
-function storedWorkspace(storage: Storage, workspaceKey: string): Workspace {
+function storedWorkspace(storage: Storage, workspaceKey: string): StoredWorkspace {
+  let held = false;
   try {
     const raw = storage.getItem(workspaceKey);
-    if (!raw) return blankWorkspace(workspaceKey);
+    held = raw !== null;
+    if (!raw) return { ...blankWorkspace(workspaceKey), held };
 
     const parsed = JSON.parse(raw) as PersistedWorkspaceState;
-    if (!parsed || !Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return blankWorkspace(workspaceKey);
+    if (!parsed || !Array.isArray(parsed.tabs) || parsed.tabs.length === 0) {
+      return { ...blankWorkspace(workspaceKey), held };
+    }
 
     const tabs: QueryTab[] = parsed.tabs.map((tab) => ({
       id: loadedTabId(workspaceKey, tab),
@@ -325,18 +334,19 @@ function storedWorkspace(storage: Storage, workspaceKey: string): Workspace {
       ...(typeof tab.databaseOverride === "number" ? { databaseOverride: tab.databaseOverride } : {}),
     }));
     const inFront = parsed.tabs.findIndex((tab) => tab.id === parsed.activeTabId);
-    return { tabs, activeTabId: tabs[Math.max(inFront, 0)].id };
+    return { tabs, activeTabId: tabs[Math.max(inFront, 0)].id, held };
   } catch (error) {
     logger.warn("Failed to restore workspace tabs; falling back to a single empty tab", {
       route: "use-tab-manager",
       error: error instanceof Error ? error.message : String(error),
     });
-    return blankWorkspace(workspaceKey);
+    return { ...blankWorkspace(workspaceKey), held };
   }
 }
 
-function persistedWorkspace({ tabs, activeTabId }: Workspace): PersistedWorkspaceState {
-  return {
+/** The text a workspace is stored as. */
+function workspaceText({ tabs, activeTabId }: Workspace): string {
+  const persisted: PersistedWorkspaceState = {
     activeTabId,
     tabs: tabs.map((tab) => ({
       id: tab.id,
@@ -351,6 +361,7 @@ function persistedWorkspace({ tabs, activeTabId }: Workspace): PersistedWorkspac
       ...(tab.databaseOverride === undefined ? {} : { databaseOverride: tab.databaseOverride }),
     })),
   };
+  return JSON.stringify(persisted);
 }
 
 /** Whether `tab` is the one a workspace begins with and nobody has written in it or named it. */
@@ -492,6 +503,37 @@ export function useTabManager({
    */
   const rowActivationsInFlight = useRef(new Set<string>());
 
+  // What this page last loaded from under `loadedKey`, or stored there: the text of the workspace, a blank one where
+  // none could be read, and whether the storage held one at all.
+  const lastStored = useRef({ text: "", held: false });
+
+  /** Store the tabs on screen under the key they were loaded from. */
+  const storeTabs = useStableCallback((storage: Storage) => {
+    // A copy another tab has handed to a different account is not this page's to write.
+    if (loadedKey === null || !holdsAccountWorkspace(storage)) return;
+    const text = workspaceText({ tabs, activeTabId });
+    storage.setItem(loadedKey, text);
+    lastStored.current = { text, held: true };
+  });
+
+  /**
+   * Store at once what the SAVE EFFECT still waits to store: the connection or the page is being left. A workspace that
+   * was stored and is gone was removed since, as with its connection or at a sign-out, and is not brought back.
+   */
+  const storeUnstoredTabs = useStableCallback(() => {
+    const { text, held } = lastStored.current;
+    if (loadedKey === null || text === workspaceText({ tabs, activeTabId })) return;
+    try {
+      const storage = globalThis.localStorage;
+      if (!held || storage.getItem(loadedKey) !== null) storeTabs(storage);
+    } catch (error) {
+      logger.warn("Failed to store the last change of the tabs before they were left", {
+        route: "use-tab-manager",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  });
+
   const loadWorkspace = useStableCallback((storage: Storage) => {
     // React runs a layout effect again when it shows a page again that it had hidden, with these tabs still on it.
     if (loadedKey === workspaceKey) return;
@@ -502,12 +544,15 @@ export function useTabManager({
     setTabs(workspace.tabs);
     setActiveTabId(workspace.activeTabId);
     setLoadedKey(workspaceKey);
+    lastStored.current = { text: workspaceText(stored), held: stored.held };
 
     // What went along is stored with the connection at once, and only then no longer without one: a page that closes now
     // loses nothing, and the next one does not bring the same tabs again.
     if (workspace === stored || !holdsAccountWorkspace(storage)) return;
     try {
-      storage.setItem(workspaceKey, JSON.stringify(persistedWorkspace(workspace)));
+      const text = workspaceText(workspace);
+      storage.setItem(workspaceKey, text);
+      lastStored.current = { text, held: true };
       storage.removeItem(NO_CONNECTION_KEY);
     } catch (error) {
       logger.warn("Failed to store the tabs written before the connection opened; they stay stored without one", {
@@ -529,9 +574,12 @@ export function useTabManager({
     if (!shouldPersistWorkspace) return;
 
     const storage = typeof globalThis !== "undefined" && "localStorage" in globalThis ? globalThis.localStorage : null;
-    if (storage) loadWorkspace(storage);
+    if (storage) {
+      storeUnstoredTabs();
+      loadWorkspace(storage);
+    }
     // NOTE: hydration flag stays false — set by ready effect below.
-  }, [workspaceKey, shouldPersistWorkspace, loadWorkspace]);
+  }, [workspaceKey, shouldPersistWorkspace, storeUnstoredTabs, loadWorkspace]);
 
   // READY EFFECT — flips the flag on the first render after the LOAD EFFECT reset it
   useEffect(() => {
@@ -552,14 +600,20 @@ export function useTabManager({
     const storage = typeof globalThis !== "undefined" && "localStorage" in globalThis ? globalThis.localStorage : null;
     if (!isWorkspaceHydrated || !storage) return;
 
-    const timer = setTimeout(() => {
-      // A copy another tab has handed to a different account is not this page's to write.
-      if (!holdsAccountWorkspace(storage)) return;
-      storage.setItem(workspaceKey, JSON.stringify(persistedWorkspace({ tabs, activeTabId })));
-    }, 500);
+    const timer = setTimeout(() => storeTabs(storage), 500);
 
     return () => clearTimeout(timer);
-  }, [tabs, activeTabId, workspaceKey, shouldPersistWorkspace, isWorkspaceHydrated]);
+  }, [tabs, activeTabId, workspaceKey, shouldPersistWorkspace, isWorkspaceHydrated, storeTabs]);
+
+  // LEAVE EFFECT: the page is closed or loaded again (`pagehide`), or another page of the application takes its place
+  // (the cleanup). The LOAD EFFECT does the same for a connection that is left.
+  useEffect(() => {
+    window.addEventListener("pagehide", storeUnstoredTabs);
+    return () => {
+      window.removeEventListener("pagehide", storeUnstoredTabs);
+      storeUnstoredTabs();
+    };
+  }, [storeUnstoredTabs]);
 
   const updateTabById = useCallback((tabId: string, updates: Partial<QueryTab>) => {
     setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, ...updates } : t)));
