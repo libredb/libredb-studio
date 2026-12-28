@@ -79,7 +79,9 @@ function pageOf(record: ExecuteRecord): PageRecord {
 
 describe("the host core instance", () => {
   test("the host core holds the console calls on a page budget of its own, the tree, source, key scan, edit, content and upload calls, the maintenance calls, the monitoring calls, the health call, the Test Connection check call, the agent reading call, a description budget of its own and the budget of the answers held as text, frozen, and nothing else", () => {
+    const roomBefore = objectsAtOnce(getHeapStatistics().heap_size_limit);
     const core = createHostCore();
+    const roomAfter = objectsAtOnce(getHeapStatistics().heap_size_limit);
 
     expect(Object.keys(core).sort()).toEqual([
       "agentReadingCall",
@@ -125,12 +127,12 @@ describe("the host core instance", () => {
     expect(other).not.toBe(core);
     expect(other.executeCall).not.toBe(core.executeCall);
     expect(other.descriptions).not.toBe(core.descriptions);
-    // As many objects as this process's heap has room for, one whole inventory at the least.
-    expect(core.descriptions.state().large).toEqual({
-      objects: objectsAtOnce(getHeapStatistics().heap_size_limit),
-      described: 0,
-      waiting: 0,
-    });
+    // As many objects as this process's heap had room for when the core was made. The limit Bun reports follows the
+    // memory in use and only grows, so it is read on both sides of that moment.
+    const { objects, ...taken } = core.descriptions.state().large;
+    expect(objects).toBeGreaterThanOrEqual(roomBefore);
+    expect(objects).toBeLessThanOrEqual(roomAfter);
+    expect(taken).toEqual({ described: 0, waiting: 0 });
     expect(other.answerBudget).not.toBe(core.answerBudget);
     // Three pages of 32 MiB.
     expect(core.answerBudget.state()).toEqual({ bytes: 100_663_296, held: 0, waiting: 0 });
