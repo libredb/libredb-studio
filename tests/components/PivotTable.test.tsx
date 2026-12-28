@@ -107,6 +107,27 @@ describe("PivotTable", () => {
     ]);
   });
 
+  test("a row without a column called constructor is counted under NULL, as a row and as a column", () => {
+    const sparse: QueryResult = {
+      rows: [{ id: "a", constructor: "Lotus" }, { id: "b" }],
+      fields: ["id", "constructor"],
+      rowCount: 2,
+      executionTime: 1,
+    };
+    const { container, getByText } = render(<PivotTable result={sparse} />);
+    const [rowSelect, columnSelect] = container.querySelectorAll("select");
+    fireEvent.change(columnSelect!, { target: { value: "constructor" } });
+    fireEvent.click(getByText("Export as CSV"));
+    expect(mockDownloadText.mock.calls[0][0].split("\n")[0]).toBe("id,Lotus,NULL");
+
+    fireEvent.change(columnSelect!, { target: { value: "" } });
+    fireEvent.change(rowSelect!, { target: { value: "constructor" } });
+    expect([...container.querySelectorAll("tbody tr")].map((row) => row.querySelector("td")?.textContent)).toEqual([
+      "Lotus",
+      "NULL",
+    ]);
+  });
+
   test("shows empty state when result is null", () => {
     const { queryByText } = render(<PivotTable result={null} />);
     expect(queryByText("Pivot Table")).not.toBeNull();

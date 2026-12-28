@@ -66,6 +66,7 @@ import { withConnectedMaintenance } from "@/lib/db/types";
 import { useProviderMetadata } from "@/hooks/use-provider-metadata";
 import { useCatalogs } from "@/hooks/use-catalogs";
 import { catalogOfPath, declaresCatalogSessions } from "@/lib/db/object-kinds";
+import { cellOf } from "@/lib/export/csv";
 import { sessionActivityFigure } from "@/lib/session-activity";
 import { CatalogSelect } from "@/components/catalog-select";
 import { ConnectionTypeLabel } from "@/components/connection-type-label";
@@ -279,12 +280,12 @@ function MaintenanceResultTable({ report }: { report: Pick<MaintenanceResult, "r
           <TableBody>
             {rows.map((row) => (
               <TableRow
-                key={fields.map((field) => String(row[field] ?? "")).join("\u001f")}
+                key={fields.map((field) => String(cellOf(row, field) ?? "")).join("\u001f")}
                 className="border-hairline hover:bg-fill"
               >
                 {fields.map((field) => (
                   <TableCell key={field} className="font-mono text-xs text-fg-secondary py-2 align-top break-all">
-                    {String(row[field] ?? "")}
+                    {String(cellOf(row, field) ?? "")}
                   </TableCell>
                 ))}
               </TableRow>

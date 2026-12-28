@@ -5,6 +5,7 @@ import { CARD_ROWS } from "@/lib/agent/run-answer";
 import { type MaskingConfig, maskValueByPattern } from "@/lib/data-masking";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { cellOf } from "@/lib/export/csv";
 import type { QueryResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
@@ -70,7 +71,7 @@ function cellsOf(
   const masked = masking === null ? undefined : splitMaskedColumns(fields, masking, exempt).masked;
   return rows.slice(0, CARD_ROWS).map((row) =>
     fields.map((field): Cell => {
-      const value: unknown = row[field];
+      const value = cellOf(row, field);
       const pattern = masked?.get(field);
       if (pattern !== undefined)
         return { text: maskValueByPattern(value, pattern), className: "italic text-fg-tertiary" };
