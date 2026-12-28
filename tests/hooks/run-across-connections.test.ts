@@ -8,6 +8,7 @@ import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-cat
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 import { useQueryExecution } from "@/hooks/use-query-execution";
 import { useTabManager } from "@/hooks/use-tab-manager";
+import type { DatabaseObject } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { useQueryAdapter } from "@/workspace/hooks/use-query-adapter";
 
@@ -24,55 +25,58 @@ const connections = new Map<string, DatabaseConnection>(
 /** A statement that was sent and has no answer yet. */
 interface Asked {
   signal?: AbortSignal;
-  answer: (rows: Record<string, unknown>[]) => void;
+  answer: (rows: Record<string, unknown>[], hasMore?: boolean) => void;
   fail: (message: string) => void;
 }
 const asked = new Map<string, Asked>();
 
-const resultOf = (rows: Record<string, unknown>[]) => ({
+const resultOf = (rows: Record<string, unknown>[], hasMore = false) => ({
   rows,
   fields: Object.keys(rows[0]),
   rowCount: rows.length,
   executionTime: 1,
+  pagination: { limit: rows.length, offset: 0, hasMore, totalReturned: rows.length, wasLimited: hasMore },
 });
+
+const orders: DatabaseObject = { path: ["public", "orders"], name: "orders", kind: "table" };
 
 function useTabs(id: string) {
   const activeConnection = connections.get(id)!;
-  const { tabs, activeTabId, currentTab, setTabs } = useTabManager({
+  const { tabs, activeTabId, currentTab, setTabs, openSourceTab } = useTabManager({
     activeConnection,
     metadata: null,
     schema: [],
     persistWorkspace: true,
   });
-  return { activeConnection, tabs, activeTabId, currentTab, setTabs, fetchSchema: async () => {} };
+  return { activeConnection, tabs, activeTabId, currentTab, setTabs, openSourceTab, fetchSchema: async () => {} };
 }
 
 function useStandaloneShell({ id }: { id: string }) {
   const page = useTabs(id);
-  const { executeQuery } = useQueryExecution({
+  const { executeQuery, handleLoadMore } = useQueryExecution({
     ...page,
     metadata: null,
     transactionActive: false,
     playgroundMode: false,
     queryEditorRef: { current: null },
   });
-  return { ...page, run: executeQuery };
+  return { ...page, run: executeQuery, loadMore: handleLoadMore };
 }
 
 function useEmbeddedShell({ id }: { id: string }) {
   const page = useTabs(id);
-  const { executeQuery } = useQueryAdapter({
+  const { executeQuery, handleLoadMore } = useQueryAdapter({
     ...page,
     features: {},
     onQueryExecute: (_connectionId, sql) =>
       new Promise((resolve, reject) => {
         asked.set(sql, {
-          answer: (rows) => resolve(resultOf(rows)),
+          answer: (rows, hasMore) => resolve(resultOf(rows, hasMore)),
           fail: (message) => reject(new Error(message)),
         });
       }),
   });
-  return { ...page, run: executeQuery };
+  return { ...page, run: executeQuery, loadMore: handleLoadMore };
 }
 
 describe.each([
@@ -88,7 +92,7 @@ describe.each([
         return new Promise((resolve) => {
           asked.set(sql, {
             signal: request.signal,
-            answer: (rows) => resolve({ json: resultOf(rows) }),
+            answer: (rows, hasMore) => resolve({ json: resultOf(rows, hasMore) }),
             fail: (error) => resolve({ status: 400, json: { error } }),
           });
         });
@@ -116,7 +120,16 @@ describe.each([
   // The tabs of a browser that Studio was open in before, and of one it was not.
   const byAnEarlierVersion = () => {
     for (const id of connections.keys()) {
-      const tabs = [{ id: "default", name: "Query 1", query: `SELECT '${id}'`, type: "sql" }];
+      const tabs = [
+        { id: "default", name: "Query 1", query: `SELECT '${id}'`, type: "sql" },
+        {
+          id: "source:table:public%1Forders",
+          name: "Source: public.orders",
+          query: "",
+          type: "sql",
+          source: { path: orders.path, kind: orders.kind },
+        },
+      ];
       localStorage.setItem(recordKey(id), JSON.stringify({ activeTabId: "default", tabs }));
     }
   };
@@ -131,7 +144,7 @@ describe.each([
       open("second");
       await settle(() => asked.get("SELECT 1")!.answer([{ of: "first" }]));
 
-      expect(result.current.tabs.map((tab) => tab.result)).toEqual([null]);
+      expect(result.current.tabs.filter((tab) => tab.result !== null)).toEqual([]);
     });
 
     test("does not write its failure into the other connection's tab", async () => {
@@ -139,14 +152,26 @@ describe.each([
       open("second");
       await settle(() => asked.get("SELECT 1")!.fail("relation of first does not exist"));
 
-      expect(result.current.tabs.map((tab) => tab.runError)).toEqual([undefined]);
+      expect(result.current.tabs.filter((tab) => tab.runError !== undefined)).toEqual([]);
     });
 
+    test("does not write its rows into the other connection's Source tab of the same object", async () => {
+      const { result, run, open } = await pageThatAsked("SELECT 1");
+      act(() => result.current.openSourceTab(orders));
+      const inFront = result.current.currentTab;
+      expect(inFront.source).toEqual({ path: orders.path, kind: orders.kind });
+      await run("INSERT INTO orders VALUES (1)");
+      open("second");
+      act(() => result.current.openSourceTab(orders));
+      await settle(() => asked.get("INSERT INTO orders VALUES (1)")!.answer([{ of: "first" }]));
+
+      expect(result.current.currentTab.source).toEqual({ path: orders.path, kind: orders.kind });
+      expect(result.current.tabs.filter((tab) => tab.result !== null)).toEqual([]);
+    });
+
+    // At once: nothing of the first connection's tabs has been stored on this page by then.
     test("goes on beside a run there, and its rows are in its own tab when the person is back", async () => {
       const { result, run, open } = await pageThatAsked("SELECT 1");
-      const own = result.current.currentTab.id;
-      await waitFor(() => expect(localStorage.getItem(recordKey("first"))).toContain(own), { timeout: 2_000 });
-
       open("second");
       await run("SELECT 2");
       expect(asked.get("SELECT 1")!.signal?.aborted).not.toBe(true);
@@ -156,7 +181,23 @@ describe.each([
         asked.get("SELECT 1")!.answer([{ of: "first" }]);
       });
 
-      expect(result.current.tabs.map((tab) => tab.result?.rows)).toEqual([[{ of: "first" }]]);
+      expect(result.current.tabs.flatMap((tab) => tab.result?.rows ?? [])).toEqual([{ of: "first" }]);
+      expect(result.current.currentTab.result?.rows).toEqual([{ of: "first" }]);
     });
+  });
+
+  test("a further page is not shown as the whole result where the rows before it are gone", async () => {
+    const { result, open } = await pageThatAsked("SELECT 1");
+    await settle(() => asked.get("SELECT 1")!.answer([{ n: 1 }, { n: 2 }], true));
+    asked.clear();
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(asked.has("SELECT 1")).toBe(true));
+
+    open("second");
+    open("first");
+    await settle(() => asked.get("SELECT 1")!.answer([{ n: 3 }, { n: 4 }]));
+
+    expect(result.current.currentTab.result).toBeNull();
+    expect(result.current.currentTab.isExecuting || result.current.currentTab.isLoadingMore).toBeFalsy();
   });
 });

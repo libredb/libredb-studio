@@ -879,7 +879,8 @@ describe("useTabManager", () => {
 
     await waitFor(() => {
       expect(result.current.tabs).toHaveLength(2);
-      expect(result.current.activeTabId).toBe("tab-a");
+      expect(result.current.currentTab.name).toBe("A");
+      expect(result.current.activeTabId).toBe(result.current.currentTab.id);
     });
   });
 
@@ -906,7 +907,7 @@ describe("useTabManager", () => {
 
     await waitFor(() => {
       expect(result.current.tabs).toHaveLength(2);
-      expect(result.current.activeTabId).toBe("tab-2");
+      expect(result.current.activeTabId).toBe(result.current.tabs[1].id);
       expect(result.current.currentTab.query).toBe("SELECT 2;");
     });
   });
@@ -1077,16 +1078,45 @@ describe("useTabManager", () => {
       expect(new Set(stale.map((render) => render.tab))).toEqual(new Set([first]));
     });
 
-    test("keeps its id when the person comes back to its connection", async () => {
-      const { result, rerender } = renderHook(
-        ({ conn }) => useTabManager({ activeConnection: conn, metadata: null, schema: [], persistWorkspace: true }),
-        { initialProps: { conn: connection("conn-1") } },
-      );
+    test.each([
+      ["nothing is stored", null],
+      [
+        "an earlier version stored it",
+        JSON.stringify({ activeTabId: "default", tabs: [{ id: "default", query: "" }] }),
+      ],
+      ["the record cannot be read", "<<<INVALID JSON>>>"],
+    ])("has the same id for whoever comes back at once, and in another browser tab, where %s", (_case, record) => {
+      if (record !== null) localStorage.setItem("libredb_workspace_tabs_v1:conn-1", record);
+      const page = () =>
+        renderHook(
+          ({ conn }) => useTabManager({ activeConnection: conn, metadata: null, schema: [], persistWorkspace: true }),
+          { initialProps: { conn: connection("conn-1") } },
+        );
+      const { result, rerender } = page();
       const { id } = result.current.currentTab;
-      await waitFor(() => expect(localStorage.getItem("libredb_workspace_tabs_v1:conn-1")).toContain(id));
       rerender({ conn: connection("conn-2") });
+      expect(result.current.currentTab.id).not.toBe(id);
       rerender({ conn: connection("conn-1") });
       expect(result.current.currentTab.id).toBe(id);
+      expect(page().result.current.currentTab.id).toBe(id);
+    });
+
+    test("is in front again where an earlier version stored it behind another one", () => {
+      localStorage.setItem(
+        "libredb_workspace_tabs_v1:conn-1",
+        JSON.stringify({
+          activeTabId: "default",
+          tabs: [
+            { id: "own-2", name: "Report", query: "SELECT report", type: "sql" },
+            { id: "default", name: "Query 1", query: "SELECT first", type: "sql" },
+          ],
+        }),
+      );
+      const { result } = renderHook(() =>
+        useTabManager({ activeConnection: connection("conn-1"), metadata: null, schema: [], persistWorkspace: true }),
+      );
+      expect(result.current.currentTab.query).toBe("SELECT first");
+      expect(result.current.activeTabId).toBe(result.current.currentTab.id);
     });
 
     test("stays on screen across a connection switch when workspaces are not kept", () => {
@@ -1293,6 +1323,17 @@ describe("useTabManager", () => {
       expect(result.current.activeTabId).not.toBe(written);
     });
 
+    test("have ids of their own in every browser tab, so two connections never get the same one", () => {
+      store(null, "written", [{ id: "written", name: "Query 1", query: "SELECT 42", type: "sql" }]);
+      const pages = [pageWithoutConnection(), pageWithoutConnection()];
+      pages.forEach(({ open }, index) => open(`conn-${index}`));
+      expect(pages.map(({ result }) => result.current.currentTab.query)).toEqual(["SELECT 42", "SELECT 42"]);
+      const [first, second] = pages.map(({ result }) => result.current.currentTab.id);
+      expect(first).not.toBe(second);
+      expect(storedTabs(recordKey("conn-0"))!.tabs[0].id).toBe(first);
+      expect(storedTabs(recordKey("conn-1"))!.tabs[0].id).toBe(second);
+    });
+
     test("stand beside a stored copy of themselves under ids of their own", () => {
       // What a page leaves that could store its tabs with the connection only after the browser had refused it once.
       const both: PersistedTab[] = [{ id: "moved", name: "Mine", query: "SELECT 42", type: "sql" }];
@@ -1336,7 +1377,7 @@ describe("useTabManager", () => {
     });
 
     test("stay stored without a connection when the browser refuses to store them with one", () => {
-      store(null, "default", [{ id: "default", name: "Query 1", query: "SELECT 42", type: "sql" }]);
+      store(null, "written", [{ id: "written", name: "Query 1", query: "SELECT 42", type: "sql" }]);
       const { result, open } = pageWithoutConnection();
       const setItem = localStorage.setItem;
       localStorage.setItem = () => {
@@ -1349,6 +1390,11 @@ describe("useTabManager", () => {
       }
       expect(result.current.currentTab.query).toBe("SELECT 42");
       expect(storedTabs(NO_CONNECTION)!.tabs[0].query).toBe("SELECT 42");
+      // They are then shown on both, as two tabs: an answer for the one, or an undo in it, does not reach the other.
+      const { activeTabId } = result.current;
+      open(null);
+      expect(result.current.currentTab.query).toBe("SELECT 42");
+      expect(result.current.activeTabId).not.toBe(activeTabId);
     });
   });
 
@@ -1765,6 +1811,7 @@ describe("useTabManager opens a Source tab", () => {
 
     expect(result.current.tabs).toHaveLength(3);
     expect(result.current.tabs.map((tab) => tab.source?.kind)).toEqual([undefined, "table", "procedure"]);
+    expect(new Set(result.current.tabs.map((tab) => tab.id)).size).toBe(3);
   });
 
   test("the match is on pathKey and never on a joined string, so two depths cannot collide", () => {
@@ -1887,7 +1934,7 @@ describe("useTabManager opens a Source tab", () => {
 
     await waitFor(() => {
       expect(result.current.tabs).toHaveLength(2);
-      expect(result.current.currentTab.id).toBe("tab-src");
+      expect(result.current.activeTabId).toBe(result.current.tabs[1].id);
     });
     expect(result.current.currentTab.source).toEqual({ path: ["app", "order_total(integer)"], kind: "function" });
     expect(result.current.currentTab.source?.document).toBeUndefined();
@@ -1960,13 +2007,6 @@ describe("useTabManager opens a Source tab", () => {
   });
 
   test("View Source on an object whose RESTORED tab is already open focuses it and mints nothing", async () => {
-    /*
-     * The id a Source tab gets from this hook is derived from its address, and this is the
-     * one case where the open tab's id was NOT chosen by this hook: a workspace restored from
-     * `localStorage` keeps whatever id the record carried, including one written before the
-     * id was derived at all. Without the find against the committed list, the open tab is
-     * matched by nothing, the derived id names no tab, and the reader lands on `tabs[0]`.
-     */
     localStorage.setItem(
       "libredb_workspace_tabs_v1:source-focus",
       JSON.stringify({
@@ -1974,7 +2014,7 @@ describe("useTabManager opens a Source tab", () => {
         tabs: [
           { id: "tab-1", name: "Query 1", query: "", type: "sql" },
           {
-            id: "a-minted-id-from-an-older-record",
+            id: "source:function:app%1Forder_total(integer)",
             name: "Source: app.order_total(integer)",
             query: "",
             type: "sql",
@@ -1999,8 +2039,40 @@ describe("useTabManager opens a Source tab", () => {
     });
 
     expect(result.current.tabs).toHaveLength(2);
-    expect(result.current.activeTabId).toBe("a-minted-id-from-an-older-record");
-    expect(result.current.currentTab.id).toBe("a-minted-id-from-an-older-record");
+    expect(result.current.activeTabId).toBe(result.current.tabs[1].id);
+  });
+
+  test("the Source tab of one object has an id of its own on each connection, and the same one each time", () => {
+    // Earlier versions named a Source tab by its object alone, so two connections stored the same id.
+    const record = JSON.stringify({
+      activeTabId: "source:function:app%1Forder_total(integer)",
+      tabs: [
+        {
+          id: "source:function:app%1Forder_total(integer)",
+          name: "Source: app.order_total(integer)",
+          query: "",
+          type: "sql",
+          source: { path: ["app", "order_total(integer)"], kind: "function" },
+        },
+      ],
+    });
+    for (const id of ["stored-1", "stored-2"]) localStorage.setItem(`libredb_workspace_tabs_v1:${id}`, record);
+    const { result, rerender } = renderHook(
+      ({ id }) =>
+        useTabManager({ activeConnection: makeConnection({ id }), metadata: null, schema: [], persistWorkspace: true }),
+      { initialProps: { id: "stored-1" } },
+    );
+    const idOn = (id: string) => {
+      rerender({ id });
+      act(() => result.current.openSourceTab(orderTotal));
+      expect(result.current.currentTab.source).toBeDefined();
+      return result.current.currentTab.id;
+    };
+
+    const connections = ["stored-1", "stored-2", "new-1", "new-2"];
+    const ids = connections.map(idOn);
+    expect(new Set(ids).size).toBe(connections.length);
+    expect(connections.map(idOn)).toEqual(ids);
   });
 
   test("a stored source that is not an ADDRESS is dropped, and the tab restores as an ordinary one", async () => {
@@ -2054,7 +2126,9 @@ describe("useTabManager opens a Source tab", () => {
     await waitFor(() => expect(result.current.tabs).toHaveLength(6));
     // Every malformed address is gone, and the tab it was attached to is still here: a bad
     // key costs its own tab's source arm and nothing else in the workspace.
-    expect(result.current.tabs.filter((tab) => tab.source !== undefined).map((tab) => tab.id)).toEqual(["keep"]);
+    expect(result.current.tabs.filter((tab) => tab.source !== undefined).map((tab) => tab.name)).toEqual([
+      "Source: app.order_total(integer)",
+    ]);
     expect(result.current.tabs.map((tab) => tab.name)).toEqual([
       "A",
       "B",
@@ -2104,7 +2178,7 @@ describe("useTabManager opens a Source tab", () => {
       }),
     );
 
-    await waitFor(() => expect(result.current.currentTab.id).toBe("t"));
+    await waitFor(() => expect(result.current.currentTab.name).toBe("Source: app.f"));
     expect(result.current.currentTab.source).toEqual({ path: ["app", "f"], kind: "function" });
   });
 });
