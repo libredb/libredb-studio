@@ -277,14 +277,28 @@ export function KeyBrowser({
   const [databaseOpen, setDatabaseOpen] = useState(true);
   const [answered, setAnswered] = useState<KeyPatternRequest | undefined>(request);
 
+  /**
+   * The walk's shape, read once through the one helper (spec 3.4). Every text below that names a
+   * separator or a pattern is derived from it, so a `glob` declaration draws today's panel byte for
+   * byte and a `prefix` one draws a prefix walk's.
+   */
+  const shape = useMemo(() => keyScanShape(capability), [capability]);
+  /**
+   * Whether this engine lists its key space one level at a time (Keys panel levels, spec 3.6). Every
+   * behaviour and every sentence below that differs from today's is gated on it, so an engine without
+   * `levels` draws and asks exactly what it did.
+   */
+  const levels = capability.levels !== undefined;
+
   /*
    * A REQUEST IS APPLIED ON THE RENDER IT ARRIVES, which is React's own escape hatch for state derived
    * from a prop and the shape `useProviderMetadata` uses for its reset. An effect would commit one
    * render showing the OLD pattern — and that render already walks, because the walk follows the
    * pattern — so the panel would take a page of the previous question and then throw it away.
    *
-   * IDENTITY IS THE QUESTION AND NOT THE TEXT: a request for the pattern already on screen changes
-   * nothing, because the sample in the tree IS the answer to it.
+   * IDENTITY IS THE QUESTION AND NOT THE TEXT: a request for the pattern already on screen is still an
+   * ask to see it, so what it names is opened again if the reader had closed it. It lists nothing again,
+   * because the sample in the tree IS the answer to it, unless that listing failed (see `retryFailed`).
    */
   if (answered !== request) {
     setAnswered(request);
@@ -296,25 +310,20 @@ export function KeyBrowser({
       // The filter belongs to the keys that were on screen, and those are about to be replaced: left
       // on, it would hide the answer to the request that was just made.
       setTerm("");
+      setDatabaseOpen(true);
+      // From the request's own pattern, because `scope` below is still the last one's on this render.
+      // Added to what is open: where the question is a new one, the block below replaces the set.
+      if (levels) {
+        const asks = scopeChain(levelScope(sentPattern(request.pattern, shape), shape));
+        setOpen((previous) => new Set([...previous, ...asks]));
+      }
     }
   }
 
-  /**
-   * The walk's shape, read once through the one helper (spec 3.4). Every text below that names a
-   * separator or a pattern is derived from it, so a `glob` declaration draws today's panel byte for
-   * byte and a `prefix` one draws a prefix walk's.
-   */
-  const shape = useMemo(() => keyScanShape(capability), [capability]);
   const separator = shape.separator;
   const prefixed = shape.pattern === "prefix";
   /** What the box sends for the text in it: the text under `glob`, the text as a prefix under `prefix`. */
   const sent = sentPattern(pattern, shape);
-  /**
-   * Whether this engine lists its key space one level at a time (Keys panel levels, spec 3.6). Every
-   * behaviour and every sentence below that differs from today's is gated on it, so an engine without
-   * `levels` draws and asks exactly what it did.
-   */
-  const levels = capability.levels !== undefined;
   /** The path whose level the panel's own walk lists, and its identity as a map key. */
   const scope = useMemo(() => levelScope(sent, shape), [sent, shape]);
   const scopeKey = pathKey(scope);
@@ -409,6 +418,7 @@ export function KeyBrowser({
     scanMore,
     scanAll,
     loadMoreUnder,
+    retryFailed,
     rereadKey,
     stop,
     reset,
@@ -466,6 +476,18 @@ export function KeyBrowser({
     if (waitingForChosenDatabase) return;
     restart();
   }, [restart, waitingForChosenDatabase]);
+
+  /*
+   * A request handed over again asks again where the walk's last page failed.
+   *
+   * AFTER THE EFFECT ABOVE, and the order matters: a request that changed the question has restarted the
+   * walk by now, which cleared the failure, so it is not asked twice. It waits for the database list as
+   * that effect does, because until then the walk still points at the database the request left.
+   */
+  useEffect(() => {
+    if (request === undefined || waitingForChosenDatabase) return;
+    retryFailed();
+  }, [request, retryFailed, waitingForChosenDatabase]);
 
   /**
    * Hand a leaf to the shell, with the type this panel already has for it.

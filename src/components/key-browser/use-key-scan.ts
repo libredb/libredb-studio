@@ -193,6 +193,11 @@ export interface KeyScanControls {
    * counted. Adding them would push the progress line above its own denominator.
    */
   readonly loadMoreUnder: (path: readonly string[]) => Promise<void>;
+  /**
+   * Take the walk's failed page again, from the cursor it failed at. Asks for nothing where the walk's
+   * last page answered: a folder's own refusal (`nodeFailed`) is not the walk's, though `error` says both.
+   */
+  readonly retryFailed: () => void;
   /** Read again what the engine says of one held key, whose value was replaced. Nothing else of the walk moves. */
   readonly rereadKey: (name: string) => Promise<void>;
   /** Ask a running `Scan all` to stop after the page in flight. */
@@ -576,6 +581,10 @@ export function useKeyScan(options: {
     return true;
   }, [absorb, absorbFolders, absorbTypes, asked, capability, heldEntries, pattern, readPageAt, stillAsked]);
 
+  const retryFailed = useCallback((): void => {
+    if (failure.current !== null) void scanMore();
+  }, [scanMore]);
+
   const scanAll = useCallback(async (): Promise<void> => {
     // A page in flight for the CURRENT walk is one this loop is already waiting on, so a second press
     // is refused. An abandoned walk's page is not: `reset` stopped that loop by flag, and this one is
@@ -855,6 +864,7 @@ export function useKeyScan(options: {
     scanMore,
     scanAll,
     loadMoreUnder,
+    retryFailed,
     rereadKey,
     stop,
     reset,
