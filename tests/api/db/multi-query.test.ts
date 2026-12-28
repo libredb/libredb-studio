@@ -1494,8 +1494,8 @@ describe("control 3.43: POST /api/db/multi-query", () => {
       ),
     );
     const after = Date.now();
-    controller.abort(new DOMException("The request went away.", "AbortError"));
     const data = await parseResponseJSON<Record<string, unknown>>(res);
+    controller.abort(new DOMException("The request went away.", "AbortError"));
 
     expect(res.status).toBe(200);
     expect(data.openTransaction).toBe("rolled-back");

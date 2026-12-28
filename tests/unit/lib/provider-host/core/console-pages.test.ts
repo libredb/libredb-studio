@@ -1,8 +1,8 @@
 /**
  * The console execute under the host's page budget (src/lib/provider-host/core/console.ts and page-budget.ts):
- * every page takes its first batch without waiting, a page that needs a second batch takes the one large-page slot
- * first and holds it until its record is released, and every path that ends without a page gives the slot back before
- * the call answers.
+ * every page takes its first batch without waiting, a page that holds a full batch and needs more takes the one
+ * large-page slot first and holds it until its record is released, every path that ends without a page gives the slot
+ * back before the call answers, and a page whose limits name a taker hands its rows to that and takes no slot.
  *
  * Each call runs on `consoleCalls` over a budget of one slot this file creates per test, with fake sessions whose
  * sources answer one row per pull and record the budget at each pull. The test waits on what its fixtures signal, a
@@ -12,7 +12,6 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
-  BATCH_MAX_BYTES,
   type CallContext,
   CallRefusalError,
   deadlineSignal,
@@ -22,6 +21,7 @@ import {
   PAGE_MAX_BYTES,
   type ResultSource,
 } from "@libredb/provider-sdk/calls";
+import type { MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
 import {
   type ConsoleCalls,
   type ConsoleSession,
@@ -34,7 +34,8 @@ import {
 import { createPageBudget, type PageBudget } from "@/lib/provider-host/core/page-budget";
 
 const HOUR = 3_600_000;
-const LIMITS: PageLimits = { maxRows: 100, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES };
+/** A batch is full with three bytes, one row of one digit, so a page of two such rows is a large one. */
+const LIMITS: PageLimits = { maxRows: 100, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: 3 };
 
 let budget: PageBudget;
 let calls: ConsoleCalls;
@@ -251,6 +252,119 @@ describe("the console execute under the page budget", () => {
     expect(budget.state()).toEqual({ slots: 1, held: 0, waiting: 0 });
   });
 
+  test("a page that needs a second batch and holds no full one yet waits for nobody", async () => {
+    const large = pageOf(await run([paged(3).source]));
+    expect(budget.state().held).toBe(1);
+
+    // Two rows fill a batch of six bytes, which this page holds only after its second pull, its last.
+    const small = paged(2);
+    const record = pageOf(await run([small.source], { limits: { ...LIMITS, batchMaxBytes: 6 } }));
+
+    expect(record.page.rows).toEqual(rowsUpTo(2));
+    expect(budget.state()).toEqual({ slots: 1, held: 1, waiting: 0 });
+    record.release();
+    large.release();
+  });
+
+  test("a page whose limits name a taker hands it each batch as it is read, keeps no row and takes no slot", async () => {
+    const holder = pageOf(await run([paged(2).source]));
+    const read = paged(3);
+    const taken: unknown[] = [];
+    const into = {
+      take: (rows: readonly (readonly unknown[])[], bytes: number) => taken.push([read.seen.pulls, rows, bytes]),
+      room: () => undefined,
+    };
+
+    const record = pageOf(await run([read.source], { limits: { ...LIMITS, into } }));
+
+    expect(taken).toEqual([
+      [1, [[1]], 3],
+      [2, [[2]], 3],
+      [3, [[3]], 3],
+    ]);
+    expect(record.page).toEqual({ rows: [], bytes: 9, end: "done" });
+    expect(budget.state()).toEqual({ slots: 1, held: 1, waiting: 0 });
+    record.release();
+    holder.release();
+  });
+
+  test("each pull of a page with a taker waits for the room it asks for, a stop in that wait is marked, and what its take throws is the call's failure", async () => {
+    const read = paged(3);
+    const room = Promise.withResolvers<void>();
+    const asked: AbortSignal[] = [];
+    const into = {
+      take: () => {},
+      room: (signal: AbortSignal) => (asked.push(signal) === 2 ? room.promise : undefined),
+    };
+    const running = run([read.source], { limits: { ...LIMITS, into } });
+    await until("the second pull waiting for its room", () => asked.length === 2);
+    await turn();
+    expect(read.seen.pulls).toBe(1);
+    room.resolve();
+    expect(pageOf(await running).page.end).toBe("done");
+    expect(asked).toHaveLength(3);
+
+    const controller = new AbortController();
+    const reason = new DOMException("The request went away.", "AbortError");
+    const waiting = {
+      take: () => {},
+      room: (signal: AbortSignal) =>
+        new Promise<void>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+    };
+    const stopped = run([paged(3).source], { controller, limits: { ...LIMITS, into: waiting } });
+    await turn();
+    controller.abort(reason);
+    expect(await stopped).toMatchObject({ kind: "stopped", reason, waitingFor: "large-page-slot" });
+
+    const refused = new Error(randomUUID());
+    const refusing = {
+      take: () => {
+        throw refused;
+      },
+      room: () => undefined,
+    };
+    const failing = paged(3);
+    expect(await failure(run([failing.source], { limits: { ...LIMITS, into: refusing } }))).toBe(refused);
+    expect(failing.seen).toMatchObject({ pulls: 1, closes: 1 });
+  });
+
+  test("a taker is handed the rows of an answer held to a metadata-only operation only once every cell was checked", async () => {
+    const operation: MetadataOnlyOperation = { operation: "counts", columns: [{ column: "v", kind: "count" }] };
+    const session = (source: ResultSource): ConsoleSession => ({
+      ...sessionOf([source]),
+      calls: {
+        ...sessionOf([]).calls,
+        console: { ...sessionOf([]).calls.console, execute: { honours: ["readOnly"] } },
+      },
+      readOnlyStatements: true,
+      metadataOnly: [operation],
+    });
+    const taken: unknown[] = [];
+    const into = {
+      take: (rows: readonly unknown[], bytes: number) => taken.push([rows, bytes]),
+      room: () => undefined,
+    };
+    const execute = (source: ResultSource) =>
+      calls.executeCall(
+        session(source),
+        { ...requestOf(), readOnly: { budget: { maxRows: 10, maxBytes: 1_000 } } },
+        contextOf(),
+        () => ({ ...LIMITS, into }),
+        portsOf().ports,
+      );
+
+    pageOf(await execute(paged(2).source)).release();
+    expect(taken).toEqual([[[[1], [2]], 6]]);
+
+    const text: ResultSource = {
+      columns: [{ name: "v" }],
+      next: async () => ({ rows: [["a text of the data"]], done: true }),
+      close: async () => {},
+    };
+    expect((await execute(text)).kind).toBe("refused");
+    expect(taken).toHaveLength(1);
+  });
+
   test("a page whose pump is refused or fails, or whose other results fail to close, gives its slot back before the call answers", async () => {
     // A second batch whose row is larger than the whole page.
     const overPage: ResultSource = {
@@ -259,7 +373,7 @@ describe("the console execute under the page budget", () => {
         budget.state().held === 0 ? { rows: [[1]], done: false } : { rows: [["x".repeat(64)]], done: true },
       close: async () => {},
     };
-    const refused = await run([overPage], { limits: { maxRows: 100, maxBytes: 16, batchMaxBytes: 16 } });
+    const refused = await run([overPage], { limits: { maxRows: 100, maxBytes: 16, batchMaxBytes: 3 } });
     expect(refused).toEqual({
       kind: "refused",
       called: true,
@@ -309,6 +423,24 @@ describe("the console execute under the page budget", () => {
     expect(Object.hasOwn(page, "rowsRead")).toBe(false);
     expect(paging.seen).toEqual({ pulls: 1, closes: 1, heldAtPull: [0] });
     page.release();
+  });
+
+  test("a result that says its statement runs whole is closed at its page, though its caller reads it whole", async () => {
+    const { source, seen } = paged(4);
+    const limits = { ...LIMITS, maxRows: 1, wholeRead: true };
+    const record = pageOf(await run([{ ...source, runsWhole: true }], { limits }));
+
+    expect(record.page.rows).toEqual([[1]]);
+    expect(Object.hasOwn(record, "rowsRead")).toBe(false);
+    expect(seen).toEqual({ pulls: 1, closes: 1, heldAtPull: [0] });
+    record.release();
+
+    // Unless the caller needs its rows counted.
+    const counted = paged(4);
+    const limitsOfCount = { ...limits, countsRows: true };
+    const all = pageOf(await run([{ ...counted.source, runsWhole: true }], { limits: limitsOfCount }));
+    expect([all.page.rows, all.rowsRead, counted.seen.pulls]).toEqual([[[1]], 4, 4]);
+    all.release();
   });
 
   test("what the first result says as it closes completes its record: its count, its later warnings and results", async () => {

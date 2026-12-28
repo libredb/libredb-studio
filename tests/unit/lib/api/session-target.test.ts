@@ -8,7 +8,6 @@ import { randomUUID } from "node:crypto";
 import {
   BATCH_MAX_BYTES,
   type Column,
-  encodedRowBytes,
   envReader,
   type ExecuteAnswer,
   type ExecuteRequest,
@@ -19,6 +18,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import { hostPorts } from "@/lib/api/editor-query";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
 import {
   entryAgentReadingTarget,
   entryConsoleTarget,
@@ -432,6 +432,7 @@ describe("the console target's run forms", () => {
     const form = scrubbed.target.statement({
       statement: "SELECT n, label FROM t",
       options: { limit: 2, offset: 4 },
+      rows: VALUE_ROWS,
       scrub,
       route: ROUTE,
     });
@@ -451,6 +452,7 @@ describe("the console target's run forms", () => {
     const limits = scrubbed.target.statement({
       statement: "SELECT n, label FROM t",
       options: { limit: 2 },
+      rows: VALUE_ROWS,
       scrub,
       route: ROUTE,
     });
@@ -481,6 +483,7 @@ describe("the console target's run forms", () => {
       const own = codeOnly.target.statement({
         statement: "SELECT n, label FROM t",
         options: { limit: 2 },
+        rows: VALUE_ROWS,
         scrub,
         route: ROUTE,
       });
@@ -531,7 +534,7 @@ describe("the console target's run forms", () => {
     };
 
     // Before the last: two rows and the one that says there are more, and the statement runs to its end behind them.
-    const middle = target.transactionScriptUnit({ unit, read: { rows: 2 } });
+    const middle = target.transactionScriptUnit({ unit, read: { rows: 2 }, rows: VALUE_ROWS });
     expect(middle.session).toBe(session);
     expect(middle).toMatchObject({ statement: unit.sql, page: { unlimited: true } });
     expect(middle.pumpLimits(empty)).toEqual({
@@ -539,6 +542,7 @@ describe("the console target's run forms", () => {
       maxBytes: PAGE_MAX_BYTES,
       batchMaxBytes: BATCH_MAX_BYTES,
       wholeRead: true,
+      countsRows: false,
     });
     const first = (await core.executeCall(
       session,
@@ -554,11 +558,11 @@ describe("the console target's run forms", () => {
         rowCount: 9,
         pagination: { limit: 2, offset: 0, hasMore: false, totalReturned: 2, wasLimited: true },
       },
-      size: { rowBytes: first.page.bytes - encodedRowBytes([BigInt(3), "c"]), textBytes: 0 },
+      textBytes: 0,
     });
     first.release();
     // One that holds every row is not limited.
-    const whole = target.transactionScriptUnit({ unit, read: { rows: 3 } });
+    const whole = target.transactionScriptUnit({ unit, read: { rows: 3 }, rows: VALUE_ROWS });
     whole.pumpLimits({ ...empty, results: [rowsSource(COLUMNS, rows)] });
     expect(whole.answered({ ...first, page: { ...first.page, end: "done" } }).body.pagination).toEqual({
       limit: 3,
@@ -569,13 +573,14 @@ describe("the console target's run forms", () => {
     });
 
     // The last: the request's page, and the rows answered as its count, since the package counted the page's.
-    const last = target.transactionScriptUnit({ unit, read: { page: { limit: 2, offset: 4 } } });
+    const last = target.transactionScriptUnit({ unit, read: { page: { limit: 2, offset: 4 } }, rows: VALUE_ROWS });
     expect(last).toMatchObject({ statement: unit.sql, page: { limit: 3, offset: 4 } });
     expect(last.pumpLimits(empty)).toEqual({
       maxRows: 3,
       maxBytes: PAGE_MAX_BYTES,
       batchMaxBytes: BATCH_MAX_BYTES,
       wholeRead: false,
+      countsRows: false,
     });
     const paged = (await core.executeCall(
       session,
@@ -593,7 +598,7 @@ describe("the console target's run forms", () => {
     expect(requests.map((request) => request.page)).toEqual([{ unlimited: true }, { limit: 3, offset: 4 }]);
 
     // A request for every row asks for no page.
-    const every = target.transactionScriptUnit({ unit, read: { page: { unlimited: true } } });
+    const every = target.transactionScriptUnit({ unit, read: { page: { unlimited: true } }, rows: VALUE_ROWS });
     expect(every.page).toEqual({ unlimited: true });
     expect(every.pumpLimits({ ...empty, pageApplied: false }).maxRows).toBe(Number.MAX_SAFE_INTEGER);
   });
@@ -620,7 +625,7 @@ describe("the console target's run forms", () => {
       [{ rows: 500 }, 40, 500],
       [{ page: { limit: 50 } }, 1, 50],
     ] as const) {
-      const form = target.transactionScriptUnit({ unit, read });
+      const form = target.transactionScriptUnit({ unit, read, rows: VALUE_ROWS });
       form.pumpLimits({ results: [rowsSource(COLUMNS, [])], warnings: [], executionTimeMs: 0, pageApplied: false });
       expect(form.answered(record)).toEqual({
         body: {
@@ -631,7 +636,7 @@ describe("the console target's run forms", () => {
           executionTime: 1,
           pagination: { limit, offset: 0, hasMore: false, totalReturned: 1, wasLimited: true },
         },
-        size: { rowBytes: PAGE_MAX_BYTES, textBytes: 0 },
+        textBytes: 0,
       });
     }
   });
@@ -650,7 +655,7 @@ describe("the console target's run forms", () => {
       executionTimeMs: 2,
       pageApplied: true,
     }));
-    const form = target.statement({ statement: "find", options: { limit: 2 }, scrub, route: ROUTE });
+    const form = target.statement({ statement: "find", options: { limit: 2 }, rows: VALUE_ROWS, scrub, route: ROUTE });
     const record = await core.executeCall(
       form.session,
       { statement: "find", page: form.page },
@@ -684,7 +689,7 @@ describe("the console target's run forms", () => {
     } as PageRecord;
     const [unit] = splitExecutionUnits("find", POSTGRES_GRAMMAR);
     if (unit === undefined) throw new Error("the splitter answered no unit");
-    const unitForm = target.transactionScriptUnit({ unit, read: { rows: 500 } });
+    const unitForm = target.transactionScriptUnit({ unit, read: { rows: 500 }, rows: VALUE_ROWS });
     unitForm.pumpLimits({ results: [rowsSource(columns, [])], warnings: [], executionTimeMs: 0, pageApplied: false });
     for (const result of [unitForm.answered(unitRecord).body, readOnlyPageResult(unitRecord, columns)]) {
       expect(result.fields).toEqual(["id", "state", "label"]);
@@ -702,7 +707,7 @@ describe("the console target's run forms", () => {
     const { target } = packageEntryOf(() => {
       throw new Error("the form's answer reads the page record alone");
     });
-    const form = target.transactionScriptUnit({ unit, read: { rows: 500 } });
+    const form = target.transactionScriptUnit({ unit, read: { rows: 500 }, rows: VALUE_ROWS });
     form.pumpLimits({
       results: [rowsSource(TAGGED_COLUMNS, [])],
       warnings: [],
@@ -721,11 +726,15 @@ describe("the console target's run forms", () => {
     } as PageRecord;
     const legacyText = JSON.stringify(rowsWithNonFiniteWords([legacyRow()]));
 
-    for (const result of [form.answered(record).body, readOnlyPageResult(record, TAGGED_COLUMNS)]) {
+    for (const [result, nan] of [
+      // A unit's rows are written for its answer, so a number JSON has no form for is its word already.
+      [form.answered(record).body, "NaN"],
+      [readOnlyPageResult(record, TAGGED_COLUMNS), Number.NaN],
+    ] as const) {
       const [row] = result.rows;
       // In process: a Buffer, the number, the digits and the Date, as a legacy provider's row holds them.
       expect(Buffer.isBuffer(row?.blob)).toBe(true);
-      expect(row?.nan).toBeNaN();
+      expect(row?.nan).toBe(nan);
       expect(row?.big).toBe("9223372036854775807");
       expect(row?.at).toBeInstanceOf(Date);
       expect(row?.doc).toEqual({ $: "bytes", v: "3q2+7w==" });
@@ -759,8 +768,8 @@ describe("the console target's run forms", () => {
     };
     const read = { rows: 500 };
     for (const form of [
-      target.scriptUnit({ unit, read, scrub, route: ROUTE }),
-      target.transactionScriptUnit({ unit, read }),
+      target.scriptUnit({ unit, read, rows: VALUE_ROWS, scrub, route: ROUTE }),
+      target.transactionScriptUnit({ unit, read, rows: VALUE_ROWS }),
     ]) {
       form.pumpLimits(opened);
       expect(form.answered(record).body.vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
@@ -830,7 +839,7 @@ describe("the console target's run forms", () => {
       const scrubbed = packageEntryOf(answer);
       /** The result of the script unit `open` names on `entry`, run through the core on the form it states. */
       const run = async (entry: typeof scrubbed, open: { rows: number } | { page: { limit: number } }) => {
-        const form = entry.target.scriptUnit({ unit, read: open, scrub, route: ROUTE });
+        const form = entry.target.scriptUnit({ unit, read: open, rows: VALUE_ROWS, scrub, route: ROUTE });
         expect(form.session).toBe(entry.session);
         expect(form.cancelSent()).toBe(false);
         const record = (await core.executeCall(

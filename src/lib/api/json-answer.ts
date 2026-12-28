@@ -136,17 +136,15 @@ function* inPieces(body: object): Generator<Uint8Array, void, undefined> {
 function* jsonParts(value: unknown): Generator<string | Uint8Array, void, undefined> {
   if (value instanceof HeldJson) {
     yield* value.json();
-  } else if (!holdsJson(value)) {
-    yield JSON.stringify(value);
   } else if (Array.isArray(value)) {
     let before = "[";
     for (const item of value) {
       yield before;
-      yield* jsonParts(item);
+      yield* jsonParts(item ?? null);
       before = ",";
     }
-    yield "]";
-  } else {
+    yield before === "[" ? "[]" : "]";
+  } else if (holdsJson(value)) {
     let before = "{";
     for (const [name, member] of Object.entries(value)) {
       if (member === undefined) continue;
@@ -155,10 +153,12 @@ function* jsonParts(value: unknown): Generator<string | Uint8Array, void, undefi
       before = ",";
     }
     yield "}";
+  } else {
+    yield JSON.stringify(value);
   }
 }
 
-/** Whether `value` is an object or a list with a `HeldJson` in it, at any depth. */
+/** Whether `value` is an object with a `HeldJson` in it, at any depth. */
 function holdsJson(value: unknown): value is object {
   if (typeof value !== "object" || value === null) return false;
   return value instanceof HeldJson || Object.values(value).some(holdsJson);

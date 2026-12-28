@@ -186,7 +186,10 @@ export function scrubProviderWarnings(scrub: ProviderTextScrub, warnings: readon
 }
 
 /** The same result when it carries no warnings, otherwise a copy whose warnings are scrubbed. */
-export function withScrubbedWarnings(scrub: ProviderTextScrub, result: QueryResult): QueryResult {
+export function withScrubbedWarnings<Result extends Pick<QueryResult, "warnings">>(
+  scrub: ProviderTextScrub,
+  result: Result,
+): Result {
   if (result.warnings === undefined) return result;
   return { ...result, warnings: scrubProviderWarnings(scrub, result.warnings) };
 }

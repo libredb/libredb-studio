@@ -14,10 +14,8 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
-  BATCH_MAX_BYTES,
   type CallContext,
   CLEANUP_DEADLINE_MS,
-  encodedRowBytes,
   envReader,
   type EndScopeRequest,
   type ExecuteAnswer,
@@ -37,6 +35,7 @@ import {
   type TransactionScriptRun,
   type TransactionUnitOutcome,
 } from "@/lib/api/editor-script";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
 import { type ConsoleTarget, entryConsoleTarget } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
@@ -153,6 +152,7 @@ function scriptOf(sql: string, over: Partial<EditorScriptRun> = {}): EditorScrip
   return {
     units: splitExecutionUnits(sql, POSTGRES_GRAMMAR),
     options: { limit: 50 },
+    rows: VALUE_ROWS,
     scrub: providerTextScrub(
       { id: "c1", name: "Prod", type: "postgres", host: "db.internal" } as DatabaseConnection,
       "any",
@@ -285,7 +285,8 @@ async function holdLargePageSlot(): Promise<{ readonly release: () => Promise<vo
     },
     { statement: "SELECT 1", page: { limit: 10, offset: 0 } },
     { deadline: Date.now() + 60_000, signal: new AbortController().signal, env: envReader([], () => undefined) },
-    () => ({ maxRows: 10, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES }),
+    // A row of one digit takes three bytes, a full batch here, so the second pull needs the slot.
+    () => ({ maxRows: 10, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: 3 }),
     { late: () => {}, cancelFailed: () => {} },
   );
   await secondPull.promise;
@@ -353,13 +354,13 @@ describe("openEditorScript", () => {
     expect(provider.prepareQuery).not.toHaveBeenCalled();
   });
 
-  test("a unit before the last is sent as written and read to its end, and answers the first rows the request's page could hold, the statement's own count and what they take", async () => {
+  test("a unit before the last is sent as written and read to its end, and answers the first rows the request's page could hold and the statement's own count", async () => {
     const { rows, source, pulled } = countedSource(1200);
     const { entry, seen } = packageScriptEntry(async () => sourceAnswer(source()));
     const target = entryConsoleTarget(entry, PACKAGE_CONNECTION);
     const answerOf = async (options: QueryPrepareOptions) => {
       const script = scriptOf("SELECT n FROM t; SELECT 1", { options });
-      const outcome = await openEditorScript(target, script).runUnit(0, (body, size) => ({ body, size }));
+      const outcome = await openEditorScript(target, script).runUnit(0, (body, textBytes) => ({ body, textBytes }));
       if (outcome.kind !== "answered") throw outcome.error;
       return outcome.value;
     };
@@ -372,7 +373,7 @@ describe("openEditorScript", () => {
     ] as const) {
       const held = rows.slice(0, limit);
       // oxlint-disable-next-line no-await-in-loop -- each script runs on its own source, one after another.
-      const { body, size } = await answerOf(options);
+      const { body, textBytes } = await answerOf(options);
       expect([limit, body]).toEqual([
         limit,
         {
@@ -389,7 +390,7 @@ describe("openEditorScript", () => {
           },
         },
       ]);
-      expect([limit, size]).toEqual([limit, { rowBytes: bytesOf(held), textBytes: 0 }]);
+      expect([limit, textBytes]).toEqual([limit, 0]);
       expect([limit, pulled.splice(0).reduce((sum, count) => sum + count, 0)]).toEqual([limit, 1200]);
     }
     expect(new Set(seen.map((call) => call.request.statement))).toEqual(new Set(["SELECT n FROM t"]));
@@ -672,15 +673,18 @@ const sourceAnswer = (source: ResultSource): ExecuteAnswer => ({
 
 /**
  * `count` rows of one column, a source over them made for each call that states `stated` as their count, or none for
- * null, and how many rows each pull of any of them took.
+ * null, and how many rows each pull of any of them took. The source does not say that its statement runs whole without
+ * its rows being pulled, as one over a cursor does not.
  */
 function countedSource(count: number, stated: number | null = count) {
   const pulled: number[] = [];
   const cells = Array.from({ length: count }, (_, n) => [n]);
   const source = (): ResultSource => {
-    const rows = rowsSource([{ name: "n" }], cells, stated ?? undefined);
+    const { columns, rowCount, close, ...rows } = rowsSource([{ name: "n" }], cells, stated ?? undefined);
     return {
-      ...rows,
+      columns,
+      rowCount,
+      close,
       next: async (limit) => {
         const batch = await rows.next(limit);
         pulled.push(batch.rows.length);
@@ -690,10 +694,6 @@ function countedSource(count: number, stated: number | null = count) {
   };
   return { rows: cells.map(([n]) => ({ n })), source, pulled };
 }
-
-/** What `rows`, records of one cell each, take of a page as the pump measures them. */
-const bytesOf = (rows: readonly { readonly n: unknown }[]): number =>
-  rows.reduce((sum, { n }) => sum + encodedRowBytes([n]), 0);
 
 /** The record of an engine that states no paging, its own words through core's scrub. */
 const NO_PAGING = { grants: { ownWords: "scrubbed" }, paging: null } as unknown as Pick<
@@ -1410,6 +1410,7 @@ function transactionScriptOf(sql: string, over: Partial<TransactionScriptRun> = 
   return {
     units: splitExecutionUnits(sql, POSTGRES_GRAMMAR),
     options: { limit: 50 },
+    rows: VALUE_ROWS,
     signal: new AbortController().signal,
     route: TRANSACTION_ROUTE,
     ...over,

@@ -295,7 +295,7 @@ async function readOnlySessionPage(
     try {
       // The model, MCP and the library's `queryReadOnly` read this answer too and show no text, so it does not say
       // where its documents go without theirs.
-      ({ jsonTexts } = rowsHeldWithTexts(record, result.rows.length, maxBytes, false));
+      ({ jsonTexts } = rowsHeldWithTexts(record, result.rows.length, maxBytes, null));
     } catch (error) {
       // The package makes each text as it is walked, so it can fail here as it can in its execute.
       throw packageAnswer(error);

@@ -60,7 +60,7 @@ describe("jsonAnswer", () => {
     const body = (held: (value: unknown) => unknown) => ({
       first: held(value),
       none: undefined,
-      list: [1, { deep: held(value), empty: [], nothing: {} }, held([]), "x"],
+      list: [1, { deep: held(value), empty: [], nothing: {} }, held([]), "x", undefined, [undefined, [2]]],
       last: { ok: true, at: new Date(0) },
     });
 
@@ -95,6 +95,21 @@ describe("jsonAnswer", () => {
     expect(pieces.length).toBeGreaterThan(20);
     expect(Buffer.concat(pieces).toString()).toBe(JSON.stringify({ rows: list(1_000) }));
     expect(answer.over).toBe(1);
+  });
+
+  test("a list beside something held is written an item at a time", async () => {
+    let written = 0;
+    const items = list(500).map((item) => ({
+      toJSON: () => {
+        written += 1;
+        return item;
+      },
+    }));
+    const reader = readerOf(answered({ held: new Held([]), items }).response);
+    const { value } = await reader.read();
+    expect(value?.length).toBeLessThan(2 * PIECE_BYTES);
+    expect(written).toBeLessThan(50);
+    await reader.cancel();
   });
 
   test("a client that leaves ends it, whether it closes the response or its request ends", async () => {

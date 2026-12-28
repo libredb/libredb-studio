@@ -49,6 +49,7 @@ const { HostDefectError, refusalError } = await import("@/lib/provider-host/acce
 const { logger } = await import("@/lib/logger");
 const { installHostCore } = await import("@/lib/provider-host/instance");
 const { runEditorQuery } = await import("@/lib/api/editor-query");
+const { VALUE_ROWS } = await import("@/lib/api/page-rows");
 const { entryConsoleTarget } = await import("@/lib/api/session-target");
 const { providerTextScrub } = await import("@/lib/db/operations/provider-text");
 type EngineRecord = import("@/lib/db/server-catalog").EngineRecord;
@@ -290,6 +291,7 @@ describe("the sessions of a provider package's engine", () => {
     const run = (queryId: string) => ({
       statement: "list",
       options: { limit: 2 },
+      rows: VALUE_ROWS,
       queryId,
       signal: new AbortController().signal,
       route: "test",
@@ -352,6 +354,7 @@ describe("the sessions of a provider package's engine", () => {
       await runEditorQuery(entryConsoleTarget(cached, connection), {
         statement: "list",
         options: { limit: 2 },
+        rows: VALUE_ROWS,
         signal: new AbortController().signal,
         route: "test",
         scrub: providerTextScrub(connection as never, "any"),
@@ -401,6 +404,7 @@ describe("the sessions of a provider package's engine", () => {
     const run = {
       statement: "BEGIN",
       options: {},
+      rows: VALUE_ROWS,
       signal: new AbortController().signal,
       route: "test",
       scrub: providerTextScrub(connectionOf(SCOPE) as never, "any"),
