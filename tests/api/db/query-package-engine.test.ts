@@ -1153,18 +1153,21 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     const explain400 = { error: 'explain must be { "mode": "estimate" } or { "mode": "analyze" }' };
     const database400 = { error: '"database" must be a non-negative integer' };
     const catalog400 = {
-      error: '"catalog" must be a non-empty string naming a database',
+      error:
+        'Studio reads "" as no database name, since it is empty or only white space, so it opens no session in that database',
       code: "CONFIG_ERROR",
       statusCode: 400,
       kind: "config",
-      outcome: "unknown",
+      outcome: "not-sent",
     };
+    const catalogType400 = { ...catalog400, error: '"catalog" must be a non-empty string naming a database' };
     for (const [fields, body] of [
       [{ explain: { mode: "plan" } }, explain400],
       [{ explain: { mode: "plan" }, database: 2 }, explain400],
       [{ database: -1 }, database400],
       [{ explain: { mode: "estimate" }, database: -1 }, database400],
       [{ catalog: "" }, catalog400],
+      [{ catalog: 5 }, catalogType400],
       [{ explain: { mode: "estimate" }, catalog: "" }, catalog400],
       [{ options: { limit: -1 } }, { error: "options.limit must be a non-negative integer" }],
     ] as const) {

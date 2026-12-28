@@ -169,6 +169,12 @@ describe("provider-meta on a server-level connection", () => {
     }
   });
 
+  test("a blank is handed on as written where the grant withholds the server level", async () => {
+    const opens = serverLevelHooks(WITHHELD, DATABASES);
+    await post("objects/containers", { connection: serverConnection(WITHHELD, { database: " " }) });
+    expect(opens.map(openedDatabase)).toEqual([" "]);
+  });
+
   test("an engine whose grant withholds the server level answers the declared model", async () => {
     const answer = await meta(serverConnection(WITHHELD));
     expect(answer.status).toBe(200);
@@ -369,6 +375,29 @@ describe("the object routes on a server-level connection", () => {
         { action: "plan", path: ["public", "thing"], kind: "item", partId: "definition", text: "SELECT 2" },
       ],
     ]);
+  });
+
+  test("a database whose name is only white space is refused before any session opens for it, by one sentence in a path and in a body", async () => {
+    const { opens } = routedServerHooks(ROUTED, [" ", ...DATABASES]);
+    const connection = serverConnection(ROUTED);
+    const text = { kind: "item", partId: "definition", text: "SELECT 2" };
+    for (const [route, body] of [
+      ["objects/containers", { connection, parent: [" "] }],
+      ["objects/list", { connection, container: [" ", "public"], kind: "item" }],
+      ["objects/edit-plan", { connection, path: [" ", "public", "thing"], ...text }],
+      ["query", { connection, catalog: " ", sql: "SELECT 1" }],
+      ["health", { connection, catalog: " " }],
+    ] as [string, Record<string, unknown>][]) {
+      const answer = await post(route, body);
+      expect([route, answer.status]).toEqual([route, 400]);
+      expect(answer.body).toMatchObject({
+        error:
+          'Studio reads " " as no database name, since it is empty or only white space, so it opens no session in that database',
+        code: "CONFIG_ERROR",
+        outcome: "not-sent",
+      });
+    }
+    expect(opened(opens).filter(([server]) => server === false)).toEqual([]);
   });
 
   test("a catalog the server session does not list, and a read below the top level that names no database, are refused before any session opens in it", async () => {

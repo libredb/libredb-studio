@@ -12,11 +12,19 @@ interface NamingFields {
   readonly alsoNamedBy?: readonly string[];
 }
 
-/** Whether the own property `field` of `fields` holds a name: a value that is not empty and not only white space. */
+/** Whether `text` is no database name: empty, or only white space. */
+export function isBlankName(text: string): boolean {
+  return text.trim() === "";
+}
+
+/**
+ * Whether the own property `field` of `fields` holds a name: any value but none and a blank text. A value that is no
+ * text counts as one, so that whoever checks the field's type refuses it, and it is never read as a name left out.
+ */
 function holdsName(fields: object, field: string): boolean {
   if (!Object.hasOwn(fields, field)) return false;
   const value = (fields as Readonly<Record<string, unknown>>)[field];
-  return typeof value === "string" ? value.trim() !== "" : Boolean(value);
+  return typeof value === "string" ? !isBlankName(value) : value !== undefined && value !== null;
 }
 
 /** The fields that name a database at `level`, its own first. */

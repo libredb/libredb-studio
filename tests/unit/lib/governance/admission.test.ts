@@ -355,6 +355,9 @@ describe("admitConnectionRows", () => {
           [skipItem(ID, "SERVER_LEVEL_NOT_ALLOWED", { path: "database" })],
         ]);
       }
+      // A value that is no text is a fault of its own key, never read as a name left out.
+      const untyped = admit([connectionRow({ definition: { ...place, serviceName: 0 } })]);
+      expect(itemsOf(untyped)).toEqual([skipItem(ID, "DEFINITION_INVALID", { path: "serviceName" })]);
     });
     expect(opened).toEqual([]);
   });

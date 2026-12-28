@@ -5,7 +5,8 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { ServerLevel } from "@libredb/provider-sdk/manifest";
-import { catalogServerLevel, servesCatalogSessions } from "@/lib/db/catalog-scope";
+import { assertCatalogServed, catalogServerLevel, requestCatalog, servesCatalogSessions } from "@/lib/db/catalog-scope";
+import { errorOutcome } from "@/lib/db/error-record";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { leavesBlank, namesDatabase } from "@/lib/db/server-level";
 
@@ -32,6 +33,12 @@ describe("a connection names its database", () => {
     }
     expect(namesDatabase(SERVICE_TOO, {})).toBe(false);
     expect(namesDatabase(SERVICE_TOO, Object.create({ database: "shop" }) as object)).toBe(false);
+  });
+
+  test("by any other value, one that is no text among them, which the open then refuses", () => {
+    for (const value of [0, false, 5])
+      expect([value, namesDatabase(LEVEL, { database: value })]).toEqual([value, true]);
+    expect(leavesBlank(LEVEL, { database: 0 }, "database")).toBe(false);
   });
 
   test("a field left blank is one of the level's own that names nothing", () => {
@@ -62,5 +69,39 @@ describe("the server level a connection serves catalog sessions at", () => {
 
   test("is none where the record grants none", () => {
     expect(catalogServerLevel(engineAt(null), connection({}))).toBeNull();
+  });
+});
+
+describe("a catalog that is no database name", () => {
+  const refusalOf = (ask: () => unknown): [string, string] => {
+    try {
+      ask();
+    } catch (error) {
+      return [(error as Error).message, errorOutcome(error)];
+    }
+    throw new Error("expected a refusal");
+  };
+
+  test("is refused not-sent by one sentence, in a request's body and where its session would open", () => {
+    for (const catalog of ["", " ", "\t"]) {
+      const refusal: [string, string] = [
+        `Studio reads "${catalog}" as no database name, since it is empty or only white space, so it opens no session in that database`,
+        "not-sent",
+      ];
+      expect(refusalOf(() => requestCatalog({ catalog }))).toEqual(refusal);
+      expect(refusalOf(() => assertCatalogServed(engineAt(LEVEL), connection({}), catalog))).toEqual(refusal);
+    }
+  });
+
+  test("is refused not-sent where it is no text", () => {
+    expect(refusalOf(() => requestCatalog({ catalog: 5 }))).toEqual([
+      '"catalog" must be a non-empty string naming a database',
+      "not-sent",
+    ]);
+  });
+
+  test("is no name that only begins or ends with a blank", () => {
+    expect(requestCatalog({ catalog: " shop" })).toBe(" shop");
+    expect(assertCatalogServed(engineAt(LEVEL), connection({}), "shop ")).toBe(LEVEL);
   });
 });

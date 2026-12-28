@@ -33,7 +33,8 @@ export class DatabaseError extends Error {
 
   /**
    * `not-sent` when the statement this error answers never reached the database. Written in these places: the
-   * constructor of `RefusedBeforeSendError`, so every refusal before send carries it; the constructor of
+   * constructor of `RefusedBeforeSendError`, so every refusal before send carries it; the constructors of
+   * `OffsetUnsupportedError`, which `StudioOffsetRefusal` inherits, and `StudioObjectModelRefusal`; the constructor of
    * `TransactionLostError`, when the provider raising it says it found the held session ended before sending;
    * `connectPhase`, on what a provider's connect raised, the `ConnectionError` of an open a removal or a cache close overtook included (the
    * factory raises it inside the connect it runs there); `buildPhase`, which the factory's `openEngineOnce` runs around the one open function
