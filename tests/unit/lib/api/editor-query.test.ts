@@ -1099,7 +1099,7 @@ describe("control 3.43: runEditorQuery on the host core", () => {
 
     expect(timedOut).toBeInstanceOf(StudioTimeoutRefusal);
     expect((timedOut as Error).message).toBe(
-      `The statement answered, but Studio did not finish reading its page within its timeout of ${waitedSeconds(queryTimeout)} and ${waitedSeconds(EXECUTE_SLACK_MS)} more, so it stopped waiting for it.`,
+      `The statement answered, but Studio did not finish reading its rows within its timeout of ${waitedSeconds(queryTimeout)} and ${waitedSeconds(EXECUTE_SLACK_MS)} more, so it stopped waiting for it.`,
     );
     expect(errorKind(timedOut)).toBe("studio-timeout-refusal");
     expect(errorOutcome(timedOut)).toBe("unknown");

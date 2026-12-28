@@ -24,6 +24,8 @@ interface HeldRows {
   readonly rows: number;
   /** The texts of those rows, none where the answer goes without them. */
   readonly jsonTexts: readonly JsonCellText[];
+  /** What those texts take in the answer. */
+  readonly textBytes: number;
   /** Studio's word that it goes without them, none otherwise. */
   readonly warnings: readonly QueryWarning[];
 }
@@ -52,16 +54,20 @@ export function rowsHeldWithTexts(record: PageRecord, asked: number, maxBytes: n
     bytes += size;
     if (bytes > room) break;
   }
-  if (jsonTexts.length === 0 || page.bytes + bytes <= maxBytes) return { rows: asked, jsonTexts, warnings: [] };
-  if (!nextPage) return { rows: asked, jsonTexts: [], warnings: [TEXTS_LEFT_OUT] };
+  if (jsonTexts.length === 0 || page.bytes + bytes <= maxBytes) {
+    return { rows: asked, jsonTexts, textBytes: bytes, warnings: [] };
+  }
+  if (!nextPage) return { rows: asked, jsonTexts: [], textBytes: 0, warnings: [TEXTS_LEFT_OUT] };
   bytes = 0;
   const past = page.rows.slice(0, asked).findIndex((cells, row) => {
     bytes += encodedRowBytes(cells.map((cell) => cell ?? null)) + (sizes.get(row) ?? 0);
     return bytes > maxBytes;
   });
-  if (past === 0) return { rows: 1, jsonTexts: [], warnings: [TEXTS_LEFT_OUT] };
+  if (past === 0) return { rows: 1, jsonTexts: [], textBytes: 0, warnings: [TEXTS_LEFT_OUT] };
   const rows = past === -1 ? asked : past;
-  return { rows, jsonTexts: jsonTexts.filter(({ row }) => row < rows), warnings: [] };
+  let textBytes = 0;
+  for (const [row, size] of sizes) if (row < rows) textBytes += size;
+  return { rows, jsonTexts: jsonTexts.filter(({ row }) => row < rows), textBytes, warnings: [] };
 }
 
 /** `result` without the texts it carries. */

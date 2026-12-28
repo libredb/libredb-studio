@@ -350,14 +350,14 @@ describe("the editor's page on a package engine that states no paging", () => {
     const unpaged = fakeEngine(plantedSqlEngine().record, 1200);
     const form = entryConsoleTarget(unpaged.entry, connection).scriptUnit({
       unit: { sql: "READ t" } as never,
-      lastUnitOptions: { limit: 500 },
+      read: { page: { limit: 500 } },
       scrub,
       route: ROUTE,
-    } as never);
+    });
     const limits = (pageApplied: boolean) =>
       form.pumpLimits({ results: [], warnings: [], executionTimeMs: 0, pageApplied }).maxRows;
     expect(limits(false)).toBe(Number.MAX_SAFE_INTEGER);
-    expect(limits(true)).toBe(500);
+    expect(limits(true)).toBe(501);
   });
 });
 

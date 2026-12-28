@@ -20,7 +20,6 @@ import {
   type ExecuteAnswer,
   type ExecuteRequest,
   PAGE_MAX_BYTES,
-  type PumpLimits,
   type ResultSource,
 } from "@libredb/provider-sdk/calls";
 import {
@@ -29,12 +28,13 @@ import {
   consoleCalls,
   type ExecuteRecord,
   type HostCallPorts,
+  type PageLimits,
   type PageRecord,
 } from "@/lib/provider-host/core/console";
 import { createPageBudget, type PageBudget } from "@/lib/provider-host/core/page-budget";
 
 const HOUR = 3_600_000;
-const LIMITS: PumpLimits = { maxRows: 100, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES };
+const LIMITS: PageLimits = { maxRows: 100, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES };
 
 let budget: PageBudget;
 let calls: ConsoleCalls;
@@ -132,7 +132,7 @@ function portsOf() {
 /** One execute of `results` on the file's console calls. */
 function run(
   results: readonly ResultSource[],
-  options: { readonly controller?: AbortController; readonly limits?: PumpLimits; readonly ports?: HostCallPorts } = {},
+  options: { readonly controller?: AbortController; readonly limits?: PageLimits; readonly ports?: HostCallPorts } = {},
 ): Promise<ExecuteRecord> {
   return calls.executeCall(
     sessionOf(results),
@@ -292,6 +292,53 @@ describe("the console execute under the page budget", () => {
     const large = paged(2);
     expect(await failure(run([large.source, brokenClose]))).toBe(closeError);
     expect(large.seen.heldAtPull).toEqual([0, 1]);
+    expect(budget.state()).toEqual({ slots: 1, held: 0, waiting: 0 });
+  });
+
+  test("a result its caller reads whole runs to its end behind its page, the rest under no slot, and any other is closed at its page", async () => {
+    const whole = paged(4);
+    const record = pageOf(await run([whole.source], { limits: { ...LIMITS, maxRows: 1, wholeRead: true } }));
+
+    expect(record.page).toEqual({ rows: [[1]], bytes: 3, end: "row-limit" });
+    expect(whole.seen).toEqual({ pulls: 4, closes: 1, heldAtPull: [0, 0, 0, 0] });
+    record.release();
+
+    const paging = paged(4);
+    pageOf(await run([paging.source], { limits: { ...LIMITS, maxRows: 1 } })).release();
+    expect(paging.seen).toEqual({ pulls: 1, closes: 1, heldAtPull: [0] });
+  });
+
+  test("a statement read whole that fails past its page is the call's failure, and a batch no page reader takes a refused record, called", async () => {
+    const failing = (answer: () => unknown): ResultSource => {
+      let pulls = 0;
+      return {
+        columns: [{ name: "v" }],
+        next: async () => {
+          pulls += 1;
+          return (pulls === 1 ? { rows: [[1]], done: false } : answer()) as Awaited<ReturnType<ResultSource["next"]>>;
+        },
+        close: async () => {},
+      };
+    };
+    const limits = { ...LIMITS, maxRows: 1, wholeRead: true };
+    const late = new Error(randomUUID());
+
+    const thrown = await failure(
+      run(
+        [
+          failing(() => {
+            throw late;
+          }),
+        ],
+        { limits },
+      ),
+    );
+    expect(thrown).toBe(late);
+    expect(await run([failing(() => ({ rows: [], done: false }))], { limits })).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [{ rule: "batch-empty-not-done", pointer: "" }],
+    });
     expect(budget.state()).toEqual({ slots: 1, held: 0, waiting: 0 });
   });
 

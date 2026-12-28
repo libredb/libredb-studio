@@ -39,9 +39,8 @@ import {
   transactionOffered,
   type UnansweredCall,
 } from "@/lib/api/editor-transaction";
-import { withoutJsonTexts } from "@/lib/api/json-texts";
+import { scriptStatements, type StatementResult } from "@/lib/api/script-answer";
 import { logger } from "@/lib/logger";
-import type { JsonCellText, QueryWarning } from "@/lib/types";
 import {
   connectionTextScrub,
   type ProviderTextScrub,
@@ -86,23 +85,6 @@ import {
 /** The label every log line of this route is written under. */
 const ROUTE = "api/db/transaction";
 
-/** One statement's entry in a script's answer. */
-interface ScriptStatement {
-  readonly index: number;
-  readonly sql: string;
-  readonly startLine: number;
-  readonly status: "success" | "error";
-  readonly rows?: Record<string, unknown>[];
-  readonly fields?: string[];
-  readonly rowCount?: number;
-  /** The texts of its rows' JSON documents (`QueryResult.jsonTexts`), which the answer states in its main result alone. */
-  readonly jsonTexts?: readonly JsonCellText[];
-  /** Studio's word that its rows go without those texts (`rowsHeldWithTexts`), absent otherwise. */
-  readonly warnings?: readonly QueryWarning[];
-  readonly executionTime: number;
-  readonly error?: string;
-}
-
 /**
  * Run a script's statements in order on the transaction's connection, stopping at the first one
  * that fails (#1390).
@@ -131,10 +113,10 @@ async function runScriptInTransaction(
   scrub: ProviderTextScrub,
   answers: PackageAnswers,
 ) {
-  const statements: ScriptStatement[] = [];
+  const statements = scriptStatements();
   // The last successful statement is the script's own outcome (#2271): a write or an empty
   // SELECT is shown as itself, not by the last result that happened to carry rows.
-  let shown: ScriptStatement | undefined;
+  let shown: StatementResult | undefined;
   let totalExecutionTime = 0;
   let stopped: UnansweredCall | undefined;
   for (const [index, unit] of units.entries()) {
@@ -142,24 +124,29 @@ async function runScriptInTransaction(
     const identity = { index, sql: unit.sql, startLine: unit.startLine };
     // Each unit runs after the one before it settled.
     // oxlint-disable-next-line no-await-in-loop -- a script's order is its meaning.
-    const outcome = await script.runUnit(index, (result) => ({
-      rows: rowsWithNonFiniteWords(result.rows),
-      fields: result.fields,
-      rowCount: result.rowCount,
-      ...(result.jsonTexts && { jsonTexts: result.jsonTexts }),
-      ...(result.warnings && { warnings: result.warnings }),
+    const outcome = await script.runUnit(index, (result, size) => ({
+      page: {
+        rows: rowsWithNonFiniteWords(result.rows),
+        fields: result.fields,
+        rowCount: result.rowCount,
+        pagination: result.pagination,
+        ...(result.jsonTexts && { jsonTexts: result.jsonTexts }),
+        ...(result.warnings && { warnings: result.warnings }),
+      },
+      size,
     }));
     const executionTime = Math.round(performance.now() - startTime);
     totalExecutionTime += executionTime;
     if (outcome.kind === "answered") {
-      shown = { ...identity, status: "success", ...outcome.value, executionTime };
+      const answered = { ...identity, status: "success" as const, ...outcome.value.page, executionTime };
       // Its JSON texts are sent once, in the main result, as `/api/db/multi-query` sends a script's.
-      statements.push(withoutJsonTexts(shown));
+      statements.answered(answered, outcome.value.size);
+      shown = answered;
       continue;
     }
     const failure = answers.answer("execute", outcome.error);
     const answered = withholdProviderError(scrub, failure);
-    statements.push({
+    statements.failed({
       ...identity,
       status: "error",
       executionTime,
@@ -168,18 +155,20 @@ async function runScriptInTransaction(
     if (outcome.kind === "unanswered") stopped = { ...outcome, error: failure as Error };
     break;
   }
+  const { entries } = statements;
   const answer = {
     rows: shown?.rows ?? [],
     fields: shown?.fields ?? [],
     rowCount: shown?.rowCount ?? 0,
+    ...(shown?.pagination && { pagination: shown.pagination }),
     ...(shown?.jsonTexts && { jsonTexts: shown.jsonTexts }),
     ...(shown?.warnings && { warnings: shown.warnings }),
     executionTime: totalExecutionTime,
     multiStatement: true,
     statementCount: units.length,
-    executedCount: statements.length,
-    hasError: statements.some((r) => r.status === "error"),
-    statements,
+    executedCount: entries.length,
+    hasError: entries.some((r) => r.status === "error"),
+    statements: entries,
   };
   return { answer, stopped };
 }

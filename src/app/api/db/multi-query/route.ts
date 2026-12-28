@@ -18,10 +18,9 @@ import { assertEditorFieldsOffered, editorTarget } from "@/lib/api/editor-provid
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { rowTextByteLimit } from "@/lib/db/statement-language-row";
-import type { JsonCellText, QueryResult, QueryWarning } from "@/lib/types";
-import { openWithinBudget, queryTimeoutError } from "@/lib/api/editor-query";
-import { withoutJsonTexts } from "@/lib/api/json-texts";
+import { type EditorQueryBody, openWithinBudget, type PageSize, queryTimeoutError } from "@/lib/api/editor-query";
 import { type EditorScript, openEditorScript } from "@/lib/api/editor-script";
+import { type AnsweredStatement, scriptStatements, type StatementResult } from "@/lib/api/script-answer";
 import type { OpenQueryTransactionOutcome } from "@/lib/db/types";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { admitQueryExecution } from "@/lib/query-events/admission";
@@ -41,39 +40,19 @@ import { uuidv7 } from "@/lib/query-events/uuidv7";
 /** The label every log line of this route is written under. */
 const ROUTE = "api/db/multi-query";
 
-export interface StatementResult {
-  index: number;
-  sql: string;
-  startLine: number;
-  status: "success" | "error";
-  rows?: Record<string, unknown>[];
-  fields?: string[];
-  rowCount?: number;
-  executionTime: number;
-  error?: string;
-  /**
-   * The two additive channels #273 gave the shared result, carried per statement
-   * because that is where they are attributable: a notice belongs to the run that
-   * produced it, and a declared type describes that run's own projection. Absent
-   * when the engine reported none, never empty — the grid decides whether to
-   * render anything from the field's presence alone (#285).
-   */
-  warnings?: QueryWarning[];
-  columnTypes?: Record<string, string>;
-  /** The texts of its rows' JSON documents (`QueryResult.jsonTexts`), which the answer states in its main result alone. */
-  jsonTexts?: readonly JsonCellText[];
-}
-
 /**
- * The channels a result carries beyond its rows, kept absent when the source has
+ * What a result carries beyond its rows, kept absent when the source has
  * none — the grid decides whether to render a section from the field's presence
  * alone, so an empty array would announce one with nothing in it (#285).
  *
  * Shared by the per-statement result and the main one, which is why it takes the
- * fields rather than a whole result: both shapes have exactly these three.
+ * fields rather than a whole result: both shapes have exactly these four.
  */
-function carriedChannels(source: Pick<StatementResult, "warnings" | "columnTypes" | "jsonTexts"> | undefined) {
+function carriedChannels(
+  source: Pick<StatementResult, "pagination" | "warnings" | "columnTypes" | "jsonTexts"> | undefined,
+) {
   return {
+    ...(source?.pagination && { pagination: source.pagination }),
     ...(source?.warnings && { warnings: source.warnings }),
     ...(source?.columnTypes && { columnTypes: source.columnTypes }),
     ...(source?.jsonTexts && { jsonTexts: source.jsonTexts }),
@@ -89,7 +68,7 @@ function carriedChannels(source: Pick<StatementResult, "warnings" | "columnTypes
  * `INSERT INTO t VALUES (1),(2); SELECT * FROM t` would report 2 beside five rows. A batch
  * that returned no set at all keeps the engine's count, the only one it has.
  */
-function shownSet(result: QueryResult, unit: ExecutionUnit) {
+function shownSet(result: EditorQueryBody, unit: ExecutionUnit) {
   const batch = unit.statements.length > 1;
   const rowCount = batch && result.fields.length > 0 ? result.rows.length : result.rowCount;
   return { rows: result.rows, fields: result.fields, rowCount, columnTypes: result.columnTypes };
@@ -115,13 +94,18 @@ function statementError(scrub: ProviderTextScrub, error: unknown): string {
   return answered instanceof Error ? answered.message : "Unknown error";
 }
 
+/** What one unit of a script came to: its answer and what that takes, or its failure. */
+type UnitAnswer =
+  | { readonly statement: AnsweredStatement; readonly size: PageSize }
+  | { readonly statement: StatementResult; readonly size?: undefined };
+
 /**
  * Run one unit of the script through the editor's script facade and describe the outcome, including the error when it
  * failed: the loop decides what to do about it. The unit's text, and the bound the last one is sent with, are the
- * facade's to send (`openEditorScript`, src/lib/api/editor-script.ts); its answer is built here, from the unit's result
- * before the facade releases the unit's page, a provider package's unit
- * from its page. A failed unit's error is answered once through the request's record of a provider package's failures
- * (`answers`, as an execute's), and that answer is what its query event records and the script answers.
+ * facade's to send (`openEditorScript`, src/lib/api/editor-script.ts); its answer is built here, from the page the unit
+ * answers and with what that page takes, before the facade releases it. A failed unit's error is answered once through
+ * the request's record of a provider package's failures (`answers`, as an execute's), and that answer is what its query
+ * event records and the script answers.
  */
 async function runStatement(
   script: EditorScript,
@@ -130,7 +114,7 @@ async function runStatement(
   events: UnitEvents,
   scrub: ProviderTextScrub,
   answers: PackageAnswers,
-): Promise<StatementResult> {
+): Promise<UnitAnswer> {
   const startTime = performance.now();
   const started = queryEventStart();
   // The unit as the user wrote it, never with the bound added to the last one.
@@ -143,13 +127,14 @@ async function runStatement(
   };
   const identity = { index, sql: stmt.sql, startLine: stmt.startLine };
 
-  const outcome = await script.runUnit(index, (result: QueryResult): StatementResult => {
+  const outcome = await script.runUnit(index, (result, size): UnitAnswer => {
     const { columnTypes, ...shown } = shownSet(result, stmt);
     recordExecutedUnit(events.request, { ...unit, ended: { rowCount: shown.rowCount } });
-    return {
+    const statement = {
       ...identity,
-      status: "success",
+      status: "success" as const,
       ...shown,
+      pagination: result.pagination,
       // NaN and the infinities as words, which `JSON.stringify` would write as null
       // (`src/lib/non-finite.ts`). The main result reuses this array, so it carries them too.
       rows: rowsWithNonFiniteWords(shown.rows),
@@ -161,17 +146,19 @@ async function runStatement(
         jsonTexts: result.jsonTexts,
       }),
     };
+    return { statement, size };
   });
   if (outcome.kind === "answered") return outcome.value;
   // The last statement's bound, when an error names it, was already said to be Studio's by the facade.
   const failure = answers.answer("execute", outcome.error);
   recordExecutedUnit(events.request, { ...unit, ended: { error: failure } });
-  return {
+  const statement = {
     ...identity,
-    status: "error",
+    status: "error" as const,
     executionTime: Math.round(performance.now() - startTime),
     error: statementError(scrub, failure),
   };
+  return { statement };
 }
 
 /**
@@ -179,7 +166,7 @@ async function runStatement(
  * time, and what became of its transaction.
  */
 interface ScriptRun {
-  readonly results: StatementResult[];
+  readonly results: readonly StatementResult[];
   readonly shown?: StatementResult;
   readonly totalExecutionTime: number;
   readonly openTransaction: OpenQueryTransactionOutcome;
@@ -239,7 +226,7 @@ async function runScript(
   answers: PackageAnswers,
   signal: AbortSignal,
 ): Promise<ScriptRun> {
-  const results: StatementResult[] = [];
+  const statements = scriptStatements();
   let shown: StatementResult | undefined;
   let totalExecutionTime = 0;
   let openTransaction: OpenQueryTransactionOutcome = "none";
@@ -249,13 +236,16 @@ async function runScript(
       // Each unit runs after the one before it settled.
       // oxlint-disable-next-line no-await-in-loop -- a script's order is its meaning.
       const outcome = await runStatement(script, unit, index, events, scrub, answers);
-      totalExecutionTime += outcome.executionTime;
+      totalExecutionTime += outcome.statement.executionTime;
+      // Stop execution on error
+      if (outcome.size === undefined) {
+        statements.failed(outcome.statement);
+        break;
+      }
       // The rows of the statement shown are in the answer twice, and the screen reads them in the main result. Its texts
       // are sent there alone, and those of a statement before it are let go here: they are as large as the rows.
-      results.push(withoutJsonTexts(outcome));
-      // Stop execution on error
-      if (outcome.status === "error") break;
-      shown = outcome;
+      statements.answered(outcome.statement, outcome.size);
+      shown = outcome.statement;
     }
   } finally {
     const ended = await script.end().catch((error: unknown) => {
@@ -263,7 +253,7 @@ async function runScript(
     });
     if (ended.offered) openTransaction = ended.openTransaction;
   }
-  return { results, shown, totalExecutionTime, openTransaction };
+  return { results: statements.entries, shown, totalExecutionTime, openTransaction };
 }
 
 /** Studio's sentence for a script on an engine whose record states no SQL text, which no grammar can split. */

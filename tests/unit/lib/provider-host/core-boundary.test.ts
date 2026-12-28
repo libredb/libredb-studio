@@ -129,6 +129,7 @@ describe("the host core's boundary", () => {
       "teardown.ts",
       "test-connection.ts",
       "turns.ts",
+      "whole-read.ts",
     ]);
     expect(await importRefusals(REPOSITORY_ROOT, CORE_DIRECTORY, files)).toEqual([]);
   });

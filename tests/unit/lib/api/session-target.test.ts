@@ -503,86 +503,111 @@ describe("the console target's run forms", () => {
   // which no engine reaches since LibreDB, the last legacy engine, moved into its provider package (#3182); it goes
   // with the legacy machinery in M18a (backlog PP398).
 
-  test("a package entry's transaction script unit is its session, every row for a unit but the last and the request's limit for the last, its result the page's rows keyed by column name in a legacy provider's row form", async () => {
+  test("a package entry's transaction script unit is its session: a unit before the last is sent as written and read to its end, its first rows answered, and the last asks the request's page and one row past it", async () => {
     const [unit] = splitExecutionUnits("SELECT n, label FROM t", POSTGRES_GRAMMAR);
     if (unit === undefined) throw new Error("the splitter answered no unit");
+    const rows = [
+      [BigInt(1), "a"],
+      [BigInt(2), "b"],
+      [BigInt(3), "c"],
+    ];
     const { target, session, requests } = packageEntryOf(() => ({
-      results: [
-        rowsSource(
-          COLUMNS,
-          [
-            [BigInt(1), "a"],
-            [BigInt(2), "b"],
-            [BigInt(3), "c"],
-          ],
-          9,
-        ),
-      ],
+      results: [rowsSource(COLUMNS, rows, 9)],
       warnings: [],
       executionTimeMs: 4,
       pageApplied: true,
       sessionState: "in-transaction",
     }));
     const empty: ExecuteAnswer = { results: [], warnings: [], executionTimeMs: 0, pageApplied: true };
-
-    const middle = target.transactionScriptUnit({ unit });
-    expect(middle.session).toBe(session);
-    expect(middle.pumpLimits(empty).maxRows).toBe(Number.MAX_SAFE_INTEGER);
-    expect(target.transactionScriptUnit({ unit, lastUnitOptions: { unlimited: true } }).pumpLimits(empty)).toEqual({
-      maxRows: Number.MAX_SAFE_INTEGER,
-      maxBytes: PAGE_MAX_BYTES,
-      batchMaxBytes: BATCH_MAX_BYTES,
-    });
-
-    // Every row of a unit but the last: the page holds them all, and the row count is the package's own.
-    const whole = await core.executeCall(
-      session,
-      { statement: unit.sql, page: { unlimited: true }, transaction: true },
-      contextOf(),
-      middle.pumpLimits,
-      hostPorts(ROUTE),
-    );
-    expect(middle.answered(whole as PageRecord)).toEqual({
+    const shown = {
       rows: [
         { n: "1", label: "a" },
         { n: "2", label: "b" },
-        { n: "3", label: "c" },
       ],
       fields: ["n", "label"],
       columnTypes: { n: "int8" },
-      rowCount: 9,
       executionTime: 4,
-    });
-    (whole as PageRecord).release();
+    };
 
-    // The last unit asks the request's page and no row past it: its row count is the rows answered.
-    const last = target.transactionScriptUnit({ unit, lastUnitOptions: { limit: 2 } });
-    const paged = await core.executeCall(
+    // Before the last: two rows and the one that says there are more, and the statement runs to its end behind them.
+    const middle = target.transactionScriptUnit({ unit, read: { rows: 2 } });
+    expect(middle.session).toBe(session);
+    expect(middle).toMatchObject({ statement: unit.sql, page: { unlimited: true } });
+    expect(middle.pumpLimits(empty)).toEqual({
+      maxRows: 3,
+      maxBytes: PAGE_MAX_BYTES,
+      batchMaxBytes: BATCH_MAX_BYTES,
+      wholeRead: true,
+    });
+    const first = (await core.executeCall(
       session,
-      { statement: unit.sql, page: { limit: 2, offset: 0 }, transaction: true },
+      { statement: middle.statement, page: middle.page, transaction: true },
+      contextOf(),
+      middle.pumpLimits,
+      hostPorts(ROUTE),
+    )) as PageRecord;
+    // The statement ran whole, so the count is the package's own, beside the rows answered.
+    expect(middle.answered(first)).toEqual({
+      body: {
+        ...shown,
+        rowCount: 9,
+        pagination: { limit: 2, offset: 0, hasMore: false, totalReturned: 2, wasLimited: true },
+      },
+      size: { rowBytes: first.page.bytes, textBytes: 0 },
+    });
+    first.release();
+    // One that holds every row is not limited.
+    const whole = target.transactionScriptUnit({ unit, read: { rows: 3 } });
+    whole.pumpLimits({ ...empty, results: [rowsSource(COLUMNS, rows)] });
+    expect(whole.answered({ ...first, page: { ...first.page, end: "done" } }).body.pagination).toEqual({
+      limit: 3,
+      offset: 0,
+      hasMore: false,
+      totalReturned: 3,
+      wasLimited: false,
+    });
+
+    // The last: the request's page, and the rows answered as its count, since the package counted the page's.
+    const last = target.transactionScriptUnit({ unit, read: { page: { limit: 2, offset: 4 } } });
+    expect(last).toMatchObject({ statement: unit.sql, page: { limit: 3, offset: 4 } });
+    expect(last.pumpLimits(empty)).toEqual({
+      maxRows: 3,
+      maxBytes: PAGE_MAX_BYTES,
+      batchMaxBytes: BATCH_MAX_BYTES,
+      wholeRead: false,
+    });
+    const paged = (await core.executeCall(
+      session,
+      { statement: last.statement, page: last.page, transaction: true },
       contextOf(),
       last.pumpLimits,
       hostPorts(ROUTE),
-    );
-    expect(last.answered(paged as PageRecord)).toMatchObject({ rowCount: 2, fields: ["n", "label"] });
-    expect((last.answered(paged as PageRecord) as QueryResult).rows).toHaveLength(2);
-    (paged as PageRecord).release();
-    expect(requests.map((request) => request.page)).toEqual([{ unlimited: true }, { limit: 2, offset: 0 }]);
+    )) as PageRecord;
+    expect(last.answered(paged).body).toEqual({
+      ...shown,
+      rowCount: 2,
+      pagination: { limit: 2, offset: 4, hasMore: false, totalReturned: 2, wasLimited: true },
+    });
+    paged.release();
+    expect(requests.map((request) => request.page)).toEqual([{ unlimited: true }, { limit: 3, offset: 4 }]);
+
+    // A request for every row asks for no page.
+    const every = target.transactionScriptUnit({ unit, read: { page: { unlimited: true } } });
+    expect(every.page).toEqual({ unlimited: true });
+    expect(every.pumpLimits({ ...empty, pageApplied: false }).maxRows).toBe(Number.MAX_SAFE_INTEGER);
   });
 
-  test("a package transaction script unit whose page the host cut by bytes is the unit's StudioByteBudgetRefusal, never a shorter result", () => {
-    const value = randomUUID();
+  test("a package script unit whose page the host cut by bytes answers the rows that fit and says it is limited", () => {
     const [unit] = splitExecutionUnits("SELECT n FROM t", POSTGRES_GRAMMAR);
     if (unit === undefined) throw new Error("the splitter answered no unit");
     const { target } = packageEntryOf(() => {
       throw new Error("the form's answer reads the page record alone");
     });
-    const form = target.transactionScriptUnit({ unit });
-    form.pumpLimits({ results: [rowsSource(COLUMNS, [])], warnings: [], executionTimeMs: 0, pageApplied: false });
     const record = {
       kind: "page",
-      page: { rows: [[BigInt(1), value]], bytes: PAGE_MAX_BYTES, end: "byte-limit" },
+      page: { rows: [[BigInt(1), "a"]], bytes: PAGE_MAX_BYTES, end: "byte-limit" },
       resultCount: 1,
+      rowCount: 40,
       pageApplied: false,
       executionTimeMs: 1,
       warnings: [],
@@ -590,18 +615,24 @@ describe("the console target's run forms", () => {
       release: () => undefined,
     } as PageRecord;
 
-    let caught: unknown;
-    try {
-      form.answered(record);
-    } catch (error) {
-      caught = error;
+    for (const [read, rowCount, limit] of [
+      [{ rows: 500 }, 40, 500],
+      [{ page: { limit: 50 } }, 1, 50],
+    ] as const) {
+      const form = target.transactionScriptUnit({ unit, read });
+      form.pumpLimits({ results: [rowsSource(COLUMNS, [])], warnings: [], executionTimeMs: 0, pageApplied: false });
+      expect(form.answered(record)).toEqual({
+        body: {
+          rows: [{ n: "1", label: "a" }],
+          fields: ["n", "label"],
+          columnTypes: { n: "int8" },
+          rowCount,
+          executionTime: 1,
+          pagination: { limit, offset: 0, hasMore: false, totalReturned: 1, wasLimited: true },
+        },
+        size: { rowBytes: PAGE_MAX_BYTES, textBytes: 0 },
+      });
     }
-    expect(caught).toBeInstanceOf(StudioByteBudgetRefusal);
-    expect((caught as Error).message).toBe(
-      `The unit's result is more than the ${PAGE_MAX_BYTES} bytes one page of a result may hold, and a script's answer has no field to say where a page ends, so Studio answers none of its rows.`,
-    );
-    expect(errorOutcome(caught)).toBe("unknown");
-    expect((caught as Error).message).not.toContain(value);
   });
 
   test("a sparse page's body rows lack the absent members and its fields name every column", async () => {
@@ -652,9 +683,9 @@ describe("the console target's run forms", () => {
     } as PageRecord;
     const [unit] = splitExecutionUnits("find", POSTGRES_GRAMMAR);
     if (unit === undefined) throw new Error("the splitter answered no unit");
-    const unitForm = target.transactionScriptUnit({ unit });
+    const unitForm = target.transactionScriptUnit({ unit, read: { rows: 500 } });
     unitForm.pumpLimits({ results: [rowsSource(columns, [])], warnings: [], executionTimeMs: 0, pageApplied: false });
-    for (const result of [unitForm.answered(unitRecord) as QueryResult, readOnlyPageResult(unitRecord, columns)]) {
+    for (const result of [unitForm.answered(unitRecord).body, readOnlyPageResult(unitRecord, columns)]) {
       expect(result.fields).toEqual(["id", "state", "label"]);
       expect(result.rows).toEqual([
         { id: "a", label },
@@ -670,7 +701,7 @@ describe("the console target's run forms", () => {
     const { target } = packageEntryOf(() => {
       throw new Error("the form's answer reads the page record alone");
     });
-    const form = target.transactionScriptUnit({ unit });
+    const form = target.transactionScriptUnit({ unit, read: { rows: 500 } });
     form.pumpLimits({
       results: [rowsSource(TAGGED_COLUMNS, [])],
       warnings: [],
@@ -689,7 +720,7 @@ describe("the console target's run forms", () => {
     } as PageRecord;
     const legacyText = JSON.stringify(rowsWithNonFiniteWords([legacyRow()]));
 
-    for (const result of [form.answered(record) as QueryResult, readOnlyPageResult(record, TAGGED_COLUMNS)]) {
+    for (const result of [form.answered(record).body, readOnlyPageResult(record, TAGGED_COLUMNS)]) {
       const [row] = result.rows;
       // In process: a Buffer, the number, the digits and the Date, as a legacy provider's row holds them.
       expect(Buffer.isBuffer(row?.blob)).toBe(true);
@@ -719,19 +750,23 @@ describe("the console target's run forms", () => {
       warnings: [],
       release: () => undefined,
     } as PageRecord;
+    const opened: ExecuteAnswer = {
+      results: [rowsSource(VECTOR_RESULT_COLUMNS, [])],
+      warnings: [],
+      executionTimeMs: 0,
+      pageApplied: false,
+    };
+    const read = { rows: 500 };
     for (const form of [
-      target.scriptUnit({ unit, scrub, route: ROUTE }),
-      target.transactionScriptUnit({ unit }),
-      target.sampleRead(run, 5),
-      target.composedRead(run),
+      target.scriptUnit({ unit, read, scrub, route: ROUTE }),
+      target.transactionScriptUnit({ unit, read }),
     ]) {
-      form.pumpLimits({
-        results: [rowsSource(VECTOR_RESULT_COLUMNS, [])],
-        warnings: [],
-        executionTimeMs: 0,
-        pageApplied: false,
-      });
-      expect((form.answered(record) as QueryResult).vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
+      form.pumpLimits(opened);
+      expect(form.answered(record).body.vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
+    }
+    for (const form of [target.sampleRead(run, 5), target.composedRead(run)]) {
+      form.pumpLimits(opened);
+      expect(form.answered(record).vectorColumns).toEqual({ ...VECTOR_RESULT_VECTOR_COLUMNS });
     }
   });
 
@@ -771,7 +806,7 @@ describe("the console target's run forms", () => {
     // which no engine reaches since LibreDB, the last legacy engine, moved into its provider package (#3182); it goes
     // with the legacy machinery in M18a (backlog PP398).
 
-    test("a package entry's console target runs each unit of a script on its session, every row for a unit but the last and the request's limit for the last, its warnings answered by the record's grant of its own words", async () => {
+    test("a package entry's console target runs each unit of a script on its session, its warnings answered by the record's grant of its own words", async () => {
       const [unit] = splitExecutionUnits("SELECT n, label FROM t", POSTGRES_GRAMMAR);
       if (unit === undefined) throw new Error("the splitter answered no unit");
       const said = `notice ${randomUUID()}`;
@@ -791,26 +826,26 @@ describe("the console target's run forms", () => {
         executionTimeMs: 5,
         pageApplied: true,
       });
-      const empty: ExecuteAnswer = { results: [], warnings: [], executionTimeMs: 0, pageApplied: true };
       const scrubbed = packageEntryOf(answer);
+      /** The result of the script unit `open` names on `entry`, run through the core on the form it states. */
+      const run = async (entry: typeof scrubbed, open: { rows: number } | { page: { limit: number } }) => {
+        const form = entry.target.scriptUnit({ unit, read: open, scrub, route: ROUTE });
+        expect(form.session).toBe(entry.session);
+        expect(form.cancelSent()).toBe(false);
+        const record = (await core.executeCall(
+          form.session,
+          { statement: form.statement, page: form.page },
+          contextOf(),
+          form.pumpLimits,
+          hostPorts(ROUTE),
+        )) as PageRecord;
+        const { body } = form.answered(record);
+        record.release();
+        return body;
+      };
 
-      // A unit but the last: the session itself, every row, and its warnings scrubbed where the record grants words.
-      const middle = scrubbed.target.scriptUnit({ unit, scrub, route: ROUTE });
-      expect(middle.session).toBe(scrubbed.session);
-      expect(middle.cancelSent()).toBe(false);
-      expect(middle.pumpLimits(empty)).toEqual({
-        maxRows: Number.MAX_SAFE_INTEGER,
-        maxBytes: PAGE_MAX_BYTES,
-        batchMaxBytes: BATCH_MAX_BYTES,
-      });
-      const whole = await core.executeCall(
-        middle.session,
-        { statement: unit.sql, page: { unlimited: true } },
-        contextOf(),
-        middle.pumpLimits,
-        hostPorts(ROUTE),
-      );
-      expect(middle.answered(whole as PageRecord)).toEqual({
+      // A unit before the last, its warnings scrubbed where the record grants words.
+      expect(await run(scrubbed, { rows: 500 })).toEqual({
         rows: [
           { n: "1", label: "a" },
           { n: "2", label: "b" },
@@ -820,42 +855,25 @@ describe("the console target's run forms", () => {
         rowCount: 2,
         executionTime: 5,
         warnings: [{ message: said }],
+        pagination: { limit: 500, offset: 0, hasMore: false, totalReturned: 2, wasLimited: false },
       });
-      (whole as PageRecord).release();
-
-      // The last unit asks the request's limit and no row past it.
-      const last = scrubbed.target.scriptUnit({ unit, lastUnitOptions: { limit: 1 }, scrub, route: ROUTE });
-      expect(last.pumpLimits(empty).maxRows).toBe(1);
-      const paged = await core.executeCall(
-        last.session,
-        { statement: unit.sql, page: { limit: 1, offset: 0 } },
-        contextOf(),
-        last.pumpLimits,
-        hostPorts(ROUTE),
-      );
-      expect(last.answered(paged as PageRecord)).toMatchObject({ rowCount: 1, rows: [{ label: "a" }] });
-      (paged as PageRecord).release();
-      expect(scrubbed.requests.map((request) => request.page)).toEqual([{ unlimited: true }, { limit: 1, offset: 0 }]);
+      // The last asks the request's page and one row past it.
+      expect(await run(scrubbed, { page: { limit: 1 } })).toMatchObject({
+        rowCount: 1,
+        rows: [{ label: "a" }],
+        pagination: { limit: 1, offset: 0, hasMore: false, totalReturned: 1, wasLimited: true },
+      });
+      expect(scrubbed.requests.map((request) => request.page)).toEqual([{ unlimited: true }, { limit: 2, offset: 0 }]);
 
       // A record that grants the package no words of its own answers Studio's sentence naming their count, logged.
-      const codeOnly = packageEntryOf(answer, "code-only");
       const logged: unknown[][] = [];
       const warn = spyOn(logger, "warn").mockImplementation((...args: unknown[]) => {
         logged.push(args);
       });
       try {
-        const own = codeOnly.target.scriptUnit({ unit, scrub, route: ROUTE });
-        const ownRecord = await core.executeCall(
-          own.session,
-          { statement: unit.sql, page: { unlimited: true } },
-          contextOf(),
-          own.pumpLimits,
-          hostPorts(ROUTE),
-        );
-        expect(own.answered(ownRecord as PageRecord).warnings).toEqual([
+        expect((await run(packageEntryOf(answer, "code-only"), { rows: 500 })).warnings).toEqual([
           { message: "The provider package returned 1 warning; the server's log holds their words." },
         ]);
-        (ownRecord as PageRecord).release();
       } finally {
         warn.mockRestore();
       }
@@ -864,16 +882,7 @@ describe("the console target's run forms", () => {
 
       // A unit that reported no warning answers none, never an empty list.
       warned = false;
-      const quiet = scrubbed.target.scriptUnit({ unit, scrub, route: ROUTE });
-      const quietRecord = await core.executeCall(
-        quiet.session,
-        { statement: unit.sql, page: { unlimited: true } },
-        contextOf(),
-        quiet.pumpLimits,
-        hostPorts(ROUTE),
-      );
-      expect(Object.hasOwn(quiet.answered(quietRecord as PageRecord), "warnings")).toBe(false);
-      (quietRecord as PageRecord).release();
+      expect(Object.hasOwn(await run(scrubbed, { rows: 500 }), "warnings")).toBe(false);
     });
   });
 
