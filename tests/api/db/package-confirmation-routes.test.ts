@@ -17,14 +17,14 @@
 // oxlint-disable no-await-in-loop -- each post runs after the one before, on one rate limiter cleared per post.
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { ConfirmationReading } from "@libredb/provider-sdk/calls";
+import type { ConfirmationConnection, ConfirmationReading } from "@libredb/provider-sdk/calls";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import { parseResponseJSON } from "../../helpers/mock-next";
-import { admittedManifest, declaredLanguageSha256 } from "../../helpers/package-catalog";
+import { admittedManifest, declaredLanguageSha256, withDeclaredFields } from "../../helpers/package-catalog";
 import {
   admitSessionPackages,
   declaredGrammarSha256,
@@ -69,15 +69,33 @@ const SENTENCE = `Send one statement per run (${randomUUID()}).`;
 const READER: SessionPackage = {
   name: "acme-confirm-routes",
   engine: "acmeconfirmroutes",
-  edit: (engine) => namingConfirmationReader(engine, DROP_CONFIRMATION),
+  edit: (engine) => {
+    namingConfirmationReader(engine, DROP_CONFIRMATION);
+    withDeclaredFields([
+      { name: "writes", class: "public", cacheKey: true },
+      { name: "apiToken", class: "secret", cacheKey: true },
+    ])(engine);
+    engine.policy = { ...(engine.policy as Record<string, unknown>), writeReach: "none" };
+    const absent = { reach: "absent", proof: { module: "src/read-only.ts", symbol: "readOnly" } };
+    engine.safeguards = {
+      ...(engine.safeguards as Record<string, unknown>),
+      writePaths: { editor: absent, objectEdit: absent, maintenance: absent, transaction: absent },
+    };
+  },
 };
 
 /** Every call the package's hooks received, by name. */
 const called: string[] = [];
 
-/** The planted reader: a text of more than one line is refused, one starting with `drop` names `drop`. */
-function confirmationReader(text: string): ConfirmationReading {
+/** The planted reader: a text of more than one line is refused, a write on a restricted connection is refused, and one starting with `drop` names `drop`. */
+function confirmationReader(text: string, conn?: ConfirmationConnection): ConfirmationReading {
   if (text.includes("\n")) return { kind: "refusal", sentence: SENTENCE };
+  if (text.startsWith("drop") && conn !== undefined) {
+    if (conn.readOnly) return { kind: "refusal", sentence: "Read-only connection." };
+    if (!conn.withheld.includes("writes") && conn.fields.writes === "refuse") {
+      return { kind: "refusal", sentence: "Writes are not allowed." };
+    }
+  }
   return { kind: "operations", operations: text.startsWith("drop") ? ["drop"] : [] };
 }
 
@@ -96,7 +114,7 @@ beforeAll(async () => {
     execute: record("execute"),
     [PLANTED_CONFIRMATION_FUNCTION]: (...args: unknown[]) => {
       called.push(PLANTED_CONFIRMATION_FUNCTION);
-      return confirmationReader(args[0] as string);
+      return confirmationReader(args[0] as string, args[1] as ConfirmationConnection | undefined);
     },
   });
   await admitSessionPackages(providers, [READER], {
@@ -106,6 +124,8 @@ beforeAll(async () => {
       languageSha256: declaredLanguageSha256(admittedManifest(READER.engine, READER.edit)),
       decidesAlone: true,
       readsSqlText: false,
+      writeReach: "none",
+      connectionFieldClasses: [{ field: "writes", class: "public" }],
     },
   });
 });
@@ -208,6 +228,78 @@ describe("control 3.47: a package language's confirmation reader through the run
     process.env.LIBREDB_RUN_CONFIRMATION = "required";
     const required = await answers("read a\nread b", "ask");
     expect([required.query.status, required.transaction.status]).toEqual([400, 400]);
+    expect(called.filter((name) => name !== PLANTED_CONFIRMATION_FUNCTION)).toEqual([]);
+    expect(recordedEvents).toEqual([]);
+  });
+
+  test("the run and analyze routes agree for connection-aware confirmation as read-only and Writes settings change", async () => {
+    const secret = randomUUID();
+    const command = "drop items";
+    const conn = (writes?: string, readOnly?: boolean): Record<string, unknown> => ({
+      id: "conn-planted-route",
+      name: "Keys",
+      type: READER.engine,
+      host: "kv.local",
+      password: secret,
+      apiToken: secret,
+      ...(writes === undefined ? {} : { writes }),
+      ...(readOnly === undefined ? {} : { readOnly }),
+    });
+    const check = async (connectionRecord: Record<string, unknown>) => ({
+      query: await post(query, "/api/db/query", { connection: connectionRecord, sql: command, confirmation: "ask" }),
+      transaction: await post(transaction, "/api/db/transaction", {
+        connection: connectionRecord,
+        action: "query",
+        sql: command,
+        confirmation: "ask",
+      }),
+      analyze: await post(analyze, "/api/db/statement/analyze", {
+        connection: connectionRecord,
+        text: command,
+        selection: { start: 0, end: command.length },
+        cursor: 0,
+      }),
+    });
+
+    const restricted = await check(conn("refuse"));
+    expect(restricted.query).toEqual({
+      status: 400,
+      body: { error: "Writes are not allowed.", code: ApiErrorCode.STATEMENT_REFUSED },
+    });
+    expect(restricted.transaction).toEqual(restricted.query);
+    expect(restricted.analyze).toEqual({
+      status: 200,
+      body: {
+        decision: "refuse",
+        statement: command,
+        range: { start: 0, end: command.length },
+        refusal: "Writes are not allowed.",
+      },
+    });
+    expect(JSON.stringify(restricted)).not.toContain(secret);
+
+    const writable = await check(conn("allow"));
+    expect(writable.query.status).toBe(428);
+    expect(writable.transaction.status).toBe(428);
+    expect(writable.analyze).toEqual({
+      status: 200,
+      body: {
+        decision: "confirm",
+        statement: command,
+        range: { start: 0, end: command.length },
+        route: "query",
+        unreadable: false,
+        typedConfirmation: null,
+      },
+    });
+
+    const readOnly = await check(conn("allow", true));
+    expect(readOnly.query).toEqual({
+      status: 400,
+      body: { error: "Read-only connection.", code: ApiErrorCode.STATEMENT_REFUSED },
+    });
+    expect(readOnly.transaction).toEqual(readOnly.query);
+    expect(readOnly.analyze.body).toMatchObject({ decision: "refuse", refusal: "Read-only connection." });
     expect(called.filter((name) => name !== PLANTED_CONFIRMATION_FUNCTION)).toEqual([]);
     expect(recordedEvents).toEqual([]);
   });

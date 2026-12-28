@@ -117,6 +117,7 @@ import {
 import { schemaObjects } from "./schema-objects";
 import { sqlWritingInput, writeEngineSql as writeServerSql } from "./server-sql-writing";
 import { cachedSessionBackedProvider, cachedSessionProfile, sessionBackedProvider } from "./session-backed-provider";
+import { packageConfirmationConnection } from "./open-context";
 
 /** The route the library's admission logs a late settle under, as the composed admission logs its other lines. */
 const ROUTE = "library-admission";
@@ -478,7 +479,11 @@ export function libraryAdmission(composed: () => Promise<readonly ComposedPackag
         throw new Error(VERDICT_READ_IN_BROWSER_SENTENCE);
       }
       // No environment is passed: the embedded workspace escalates no connection by its environment.
-      return statementVerdict(statement, readingOfRecord(engine), connection.name);
+      return statementVerdict(
+        statement,
+        readingOfRecord(engine, packageConfirmationConnection(connection, engine)),
+        connection.name,
+      );
     },
   });
 }
@@ -621,10 +626,12 @@ export const writeEngineSql = LIBRARY_ADMISSION.writeEngineSql;
  * under no declared bound is asked about unread, and a reader that fails is read as unreadable, so the verdict asks.
  * Called after the library's admission when the type asks for it.
  *
- * Only `connection.type` and `connection.name` are read; the whole connection is taken, as the other entry points take
- * it. A typed ask of the connection's name expects `connection.name`, so a host passes the connection under the name its
- * workspace lists; a connection with no name is refused with `TYPED_NAME_MISSING_REFUSAL`. The connection's environment
- * is not read: the embedded workspace asks the same on every environment.
+ * `connection.type`, `connection.name`, `connection.readOnly`, `seedId` for an operator seed, and the engine's granted
+ * non-secret declared fields (`packageConfirmationConnection`, never a secret or contract field) are read; the whole
+ * connection is taken, as the other entry points take it. A typed ask of the connection's name expects
+ * `connection.name`, so a host passes the connection under the name its workspace lists; a connection with no name is
+ * refused with `TYPED_NAME_MISSING_REFUSAL`. The connection's environment is not read: the embedded workspace asks the
+ * same on every environment.
  *
  * ADVISORY: the verdict tells the workspace what to ask the person, and authorizes nothing; what runs is the host's
  * `onQueryExecute` and, under it, the package's own session. It opens no connection, sends nothing to the engine and
