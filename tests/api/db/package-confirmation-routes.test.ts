@@ -5,8 +5,9 @@
  * reviews its grammar and that data. A statement the reader names an operation of is asked about by the run routes
  * (428) and by the analysis (`confirm`) with the same members; a statement it refuses is answered 400
  * `STATEMENT_REFUSED` with its sentence by both run routes, in advisory mode with no confirmation field off production
- * among them, and `refuse` with the same sentence by the analysis; and nothing is opened, executed or recorded for
- * either.
+ * among them, and `refuse` with the same sentence by the analysis; and nothing is opened or executed for either. A
+ * refused statement leaves one `refused` query event on the query, script and migration routes and none on the
+ * transaction route, and one that is asked about leaves none.
  *
  * The package is written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each of its functions calls the hook a case sets, its confirmation reader
@@ -24,7 +25,13 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import { parseResponseJSON } from "../../helpers/mock-next";
-import { admittedManifest, declaredLanguageSha256, withDeclaredFields } from "../../helpers/package-catalog";
+import {
+  admittedManifest,
+  declaredLanguageSha256,
+  plantedPlanFormat,
+  withDeclaredFields,
+  withPlanByRequest,
+} from "../../helpers/package-catalog";
 import {
   admitSessionPackages,
   declaredGrammarSha256,
@@ -60,27 +67,44 @@ mock.module("@/lib/query-events/sink", () => ({
 const query = await import("@/app/api/db/query/route");
 const transaction = await import("@/app/api/db/transaction/route");
 const analyze = await import("@/app/api/db/statement/analyze/route");
+const multiQuery = await import("@/app/api/db/multi-query/route");
+const migration = await import("@/app/api/db/schema-migration/route");
 const factory = await import("@/lib/db/factory");
 
 /** The refusal sentence the planted reader answers for a text of more than one line, generated at run time. */
 const SENTENCE = `Send one statement per run (${randomUUID()}).`;
 
-/** The planted package: a language naming `drop`, deciding alone, its reader the package's own. */
+/** The explain format of the planted package's own. */
+const PLAN_FORMAT = plantedPlanFormat();
+
+/** The planted package: a language naming `drop`, deciding alone, its reader the package's own, its plan asked by request. */
 const READER: SessionPackage = {
   name: "acme-confirm-routes",
   engine: "acmeconfirmroutes",
+  honours: ["plan"],
   edit: (engine) => {
     namingConfirmationReader(engine, DROP_CONFIRMATION);
     withDeclaredFields([
       { name: "writes", class: "public", cacheKey: true },
       { name: "apiToken", class: "secret", cacheKey: true },
     ])(engine);
+    withPlanByRequest(PLAN_FORMAT)(engine);
     engine.policy = { ...(engine.policy as Record<string, unknown>), writeReach: "none" };
     const absent = { reach: "absent", proof: { module: "src/read-only.ts", symbol: "readOnly" } };
     engine.safeguards = {
       ...(engine.safeguards as Record<string, unknown>),
       writePaths: { editor: absent, objectEdit: absent, maintenance: absent, transaction: absent },
     };
+  },
+};
+
+/** A second planted package with the same reader, whose text is SQL and whose writes are open, so it takes a script and a migration. */
+const SCRIPTS: SessionPackage = {
+  name: "acme-confirm-scripts",
+  engine: "acmeconfirmscripts",
+  edit: (engine) => {
+    namingConfirmationReader(engine, DROP_CONFIRMATION);
+    (engine.sqlText as Record<string, unknown>).readsSqlText = true;
   },
 };
 
@@ -107,17 +131,19 @@ beforeAll(async () => {
     called.push(name);
     return Promise.reject(new Error(`a route called ${name}`));
   };
-  setHooks(READER.engine, {
-    open: record("open"),
-    close: record("close"),
-    health: record("health"),
-    execute: record("execute"),
-    [PLANTED_CONFIRMATION_FUNCTION]: (...args: unknown[]) => {
-      called.push(PLANTED_CONFIRMATION_FUNCTION);
-      return confirmationReader(args[0] as string, args[1] as ConfirmationConnection | undefined);
-    },
-  });
-  await admitSessionPackages(providers, [READER], {
+  for (const { engine } of [READER, SCRIPTS]) {
+    setHooks(engine, {
+      open: record("open"),
+      close: record("close"),
+      health: record("health"),
+      execute: record("execute"),
+      [PLANTED_CONFIRMATION_FUNCTION]: (...args: unknown[]) => {
+        called.push(PLANTED_CONFIRMATION_FUNCTION);
+        return confirmationReader(args[0] as string, args[1] as ConfirmationConnection | undefined);
+      },
+    });
+  }
+  await admitSessionPackages(providers, [READER, SCRIPTS], {
     [READER.engine]: {
       grammarSha256: declaredGrammarSha256(READER),
       statementLanguage: PLANTED_CONFIRMATION_LANGUAGE,
@@ -126,6 +152,14 @@ beforeAll(async () => {
       readsSqlText: false,
       writeReach: "none",
       connectionFieldClasses: [{ field: "writes", class: "public" }],
+    },
+    [SCRIPTS.engine]: {
+      grammarSha256: declaredGrammarSha256(SCRIPTS),
+      statementLanguage: PLANTED_CONFIRMATION_LANGUAGE,
+      languageSha256: declaredLanguageSha256(admittedManifest(SCRIPTS.engine, SCRIPTS.edit)),
+      decidesAlone: true,
+      readsSqlText: true,
+      writeReach: "open",
     },
   });
 });
@@ -138,6 +172,11 @@ beforeEach(() => {
   called.length = 0;
   recordedEvents.length = 0;
 });
+
+/** What a run route hands the query event sink for `statement`, refused by the planted reader: the query route's by default. */
+function refusedEvent(statement: string, source = "editor") {
+  return { source, status: "refused", errorCode: "STATEMENT_REFUSED", statement };
+}
 
 /** A connection of the planted engine with its own id and a generated secret. */
 function connection(): Record<string, unknown> {
@@ -205,7 +244,7 @@ describe("control 3.47: a package language's confirmation reader through the run
     expect(recordedEvents).toEqual([]);
   });
 
-  test("a statement the reader refuses is refused 400 with its sentence on both run routes and by the analysis, and nothing is opened, executed or recorded", async () => {
+  test("a statement the reader refuses is refused 400 with its sentence on both run routes and by the analysis, nothing is opened or executed, and the query route records each refusal", async () => {
     // Advisory mode with no confirmation field off production, the mode that spares an ask, and the other two fields.
     for (const confirmation of [undefined, "ask"]) {
       const { query: queried, transaction: transacted, analysis } = await answers("read a\nread b", confirmation);
@@ -229,7 +268,9 @@ describe("control 3.47: a package language's confirmation reader through the run
     const required = await answers("read a\nread b", "ask");
     expect([required.query.status, required.transaction.status]).toEqual([400, 400]);
     expect(called.filter((name) => name !== PLANTED_CONFIRMATION_FUNCTION)).toEqual([]);
-    expect(recordedEvents).toEqual([]);
+    // One per refused query request; the transaction route and the analysis record none.
+    expect(recordedEvents).toMatchObject(Array.from({ length: 3 }, () => refusedEvent("read a\nread b")));
+    expect(recordedEvents).toHaveLength(3);
   });
 
   test("the run and analyze routes agree for connection-aware confirmation as read-only and Writes settings change", async () => {
@@ -301,6 +342,47 @@ describe("control 3.47: a package language's confirmation reader through the run
     expect(readOnly.transaction).toEqual(readOnly.query);
     expect(readOnly.analyze.body).toMatchObject({ decision: "refuse", refusal: "Read-only connection." });
     expect(called.filter((name) => name !== PLANTED_CONFIRMATION_FUNCTION)).toEqual([]);
+    // The restricted and the read-only run, and not the writable one, which was asked about.
+    expect(recordedEvents).toMatchObject([refusedEvent(command), refusedEvent(command)]);
+    expect(recordedEvents).toHaveLength(2);
+    expect(JSON.stringify(recordedEvents)).not.toContain(secret);
+  });
+
+  test("a plan request for a statement the reader refuses is recorded with its plan mode, so it does not read as a run", async () => {
+    for (const mode of ["estimate", "analyze"]) {
+      const answer = await post(query, "/api/db/query", {
+        connection: connection(),
+        sql: "read a\nread b",
+        explain: { mode },
+      });
+      expect(answer).toEqual({ status: 400, body: { error: SENTENCE, code: ApiErrorCode.STATEMENT_REFUSED } });
+    }
+    expect(recordedEvents.map(({ status, explain }) => [status, explain])).toEqual([
+      ["refused", "estimate"],
+      ["refused", "analyze"],
+    ]);
+  });
+
+  test("a script and a migration the reader refuses are recorded by their routes, and one that is asked about is not", async () => {
+    const target = { ...connection(), type: SCRIPTS.engine };
+    const send = (sql: string) => [
+      () => post(multiQuery, "/api/db/multi-query", { connection: target, sql, confirmation: "ask" }),
+      () => post(migration, "/api/db/schema-migration", { connection: target, sql, confirmation: "ask" }),
+    ];
+    const refused = "CREATE TABLE a (id INTEGER);\nCREATE TABLE b (id INTEGER)";
+    for (const run of send(refused)) {
+      expect(await run()).toEqual({
+        status: 400,
+        body: { error: SENTENCE, code: ApiErrorCode.STATEMENT_REFUSED },
+      });
+    }
+    expect(recordedEvents).toMatchObject([
+      refusedEvent(refused, "multi-query"),
+      refusedEvent(refused, "schema-migration"),
+    ]);
+    recordedEvents.length = 0;
+    for (const run of send("drop table a")) expect((await run()).status).toBe(428);
     expect(recordedEvents).toEqual([]);
+    expect(called.filter((name) => name !== PLANTED_CONFIRMATION_FUNCTION)).toEqual([]);
   });
 });

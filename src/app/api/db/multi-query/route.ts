@@ -32,6 +32,7 @@ import {
   type QueryEventRequest,
   queryEventRequest,
   recordExecutedUnit,
+  recordGateRefusal,
   recordRefusedRequest,
   requestedConnectionId,
 } from "@/lib/query-events/route-events";
@@ -301,7 +302,8 @@ export async function POST(req: NextRequest) {
   if ("response" in guard) return guard.response;
 
   // A request refused before any unit ran records one `refused` event (docs/GOVERNANCE.md#query-events): before its
-  // connection resolved, or at the admission gate. What that event names is held out here for the `catch` below.
+  // connection resolved, at the run gate, or at the admission gate. What that event names is held out here for the
+  // `catch` below.
   const started = queryEventStart();
   const events = queryEventRequest("multi-query", guard.session, req);
   let requestedId: string | undefined;
@@ -405,7 +407,7 @@ export async function POST(req: NextRequest) {
 
     // The server's confirmation gate, over the whole submitted
     // script: after every field check, and before the admission gate and any provider, so a request it answers opens
-    // nothing, runs nothing and records no query event.
+    // nothing and runs nothing, and records a query event only where the gate refused the script.
     const gate = await gateHttpRun({
       route: "multi-query",
       issuer: runConfirmationIssuerForSession(guard.session),
@@ -417,7 +419,10 @@ export async function POST(req: NextRequest) {
       confirmation: body.confirmation,
       explain: false,
     });
-    if (gate.kind === "answer") return NextResponse.json(gate.body, { status: gate.status });
+    if (gate.kind === "answer") {
+      recordGateRefusal(events, { connection, statement: submitted, started, body: gate.body });
+      return NextResponse.json(gate.body, { status: gate.status });
+    }
 
     // Before the provider: a request the gate refuses opens nothing and runs nothing.
     admitting = true;

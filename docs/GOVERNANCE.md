@@ -751,6 +751,8 @@ How the editor and a multi-statement run record:
 - A request for a well-formed `seed:` id that Studio refuses before anything runs records one `refused` event with the refusal's API code in `error_code`.
   For a connection the caller holds no grant on, or while the snapshot cannot be served, `engine` and `access_level` are NULL.
   A refusal of the admission gate, an object edit's apply and a maintenance action included, records one `refused` row with its route's source, the connection's engine and access level, and `error_code` `AUDIT_UNAVAILABLE`; an interactive transaction's `BEGIN`, statement, `COMMIT` or `ROLLBACK` the gate refuses records none.
+  A statement, a script or a migration that its engine's own reader refuses at the run gate records one `refused` row the same way, with `error_code` `STATEMENT_REFUSED`; a statement refused there in an interactive transaction records none.
+  An answer of the run gate that asks for a confirmation, or says why the one sent does not hold, is no refusal of the statement and records nothing.
 - A request Studio rejects as malformed, such as one without a statement or a plan request for a statement the engine cannot explain, leaves no row, because nothing ran.
 - `error_code` of a failed statement is the SQLSTATE or the driver's code, else Studio's API code for the error, such as `QUERY_ERROR`, cut to 64 characters, in every mode.
 - Catalog and metadata reads, schema browsing, monitoring, health checks and pool statistics are not query events.
