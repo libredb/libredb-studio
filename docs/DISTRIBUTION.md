@@ -26,18 +26,22 @@ Each release attaches the payload's archives and packages to its [GitHub release
 `ghcr.io/libredb/libredb-studio` is the canonical image; `libredb/libredb-studio` on Docker Hub is a mirror.
 
 ```bash
-docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
+docker run --name libredb-studio -p 3000:3000 --restart unless-stopped \
+  -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
   ghcr.io/libredb/libredb-studio:latest
 docker logs libredb-studio   # the first run prints the generated admin password
 ```
 
+Docker starts the container again after a crash or a reboot, until you stop it with Ctrl-C or `docker stop`.
+The server's heap follows the container's memory: add `--memory 1g` to give it 1 GiB ([MEMORY.md](MEMORY.md)).
 The `/app/data` volume keeps the generated credentials and the server-side SQLite storage; without it a new container generates new credentials ([Zero-config first run](#zero-config-first-run)).
 Without `STORAGE_PROVIDER` the image keeps connections in the browser, and **Admin, Settings** can only be read ([STORAGE.md](STORAGE.md)).
 An administrator's SQL reaches the connection's own database file and no other file in the container; `LIBREDB_ADMIN_FILE_ACCESS=full` lifts that, for example to query with DuckDB a CSV file you mounted or a Parquet file at an address ([`.env.example`](../.env.example)).
 For production, set the secrets yourself and turn generation off:
 
 ```bash
-docker run --name libredb-studio -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
+docker run --name libredb-studio -p 3000:3000 --restart unless-stopped \
+  -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite \
   -e AUTH_BOOTSTRAP=off -e JWT_SECRET="<a secret of at least 32 characters you keep>" \
   -e ADMIN_EMAIL=admin@libredb.org -e ADMIN_PASSWORD="<password>" \
   ghcr.io/libredb/libredb-studio:<version>
@@ -493,7 +497,7 @@ How each channel brings the server back after code 70:
 |---|---|---|
 | Helm chart, OpenShift operator | The kubelet, waiting longer each time (`CrashLoopBackOff`) | `kubectl logs <pod> --previous`; the pod's `lastState.terminated.exitCode` |
 | [`docker-compose.example.yml`](../docker-compose.example.yml) | `restart: unless-stopped` | `docker logs libredb-studio`; `docker events --since 1h --until 0s --filter container=libredb-studio --filter event=die` shows `exitCode=70` |
-| `docker run` | Nothing, unless started with a restart policy such as `--restart unless-stopped` | `docker logs <container>`; `docker inspect -f '{{.State.ExitCode}}' <container>` |
+| `docker run` | The container's restart policy, `--restart unless-stopped` in [the commands above](#docker); nothing without one | `docker logs <container>`; `docker events` as above, since `docker inspect` forgets the code once the container runs again |
 | npx | Nothing: the launcher exits with 70 | The terminal |
 | .deb, .rpm, AUR | The unit's `Restart=on-failure`, after 5 s | `journalctl -u libredb-studio` |
 | Snap | The daemon's `restart-condition: on-failure` | `sudo snap logs -n=all libredb-studio`; `journalctl -u snap.libredb-studio.libredb-studio.service` shows systemd's `status=70/SOFTWARE` |

@@ -31,6 +31,7 @@ The full list is generated from the provider packages: [Database providers](http
 docker run \
   --name libredb-studio \
   -p 3000:3000 \
+  --restart unless-stopped \
   -v libredb-data:/app/data \
   -e STORAGE_PROVIDER=sqlite \
   -e ADMIN_EMAIL=admin@libredb.org \

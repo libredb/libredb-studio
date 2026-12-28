@@ -235,6 +235,7 @@ Turning the plugin on changes every console session, so a cluster admin does it 
 
 The ConfigMap writes `NODE_OPTIONS` as `--max-old-space-size=<maxOldSpaceSizeMiB> --max-semi-space-size=8`.
 `maxOldSpaceSizeMiB` is V8's old-space limit, one explicit value set together with `resources.limits.memory` from the table below; the chart computes nothing from the memory limit.
+The image without the chart sets none, and Node.js derives it from the container's memory ([MEMORY.md](MEMORY.md)).
 `--max-semi-space-size=8` is fixed: without it V8 grows the young generation to 64 MB or more at start-up and after bursts and keeps it resident, and with it the server is ready at about 190 MB instead of about 240 MB.
 
 | `resources.limits.memory` | `maxOldSpaceSizeMiB` |
