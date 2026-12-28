@@ -228,6 +228,54 @@ describe("rowWriter", () => {
     expect(sent(long.first(33_333, keeps))).toBe(ofRecords(names, many.slice(0, 33_333)));
   });
 
+  describe("a long value is written a part at a time, with no copy of the whole", () => {
+    const long = 3 * 1_048_576;
+    const wide = `${"x".repeat(49_151)}\u{1F600}${"ğ\u{1F600}\n".repeat(200_000)}`;
+    const binary = Uint8Array.from({ length: long + 1 }, (_, index) => index % 251);
+
+    test.each<[string, unknown]>([
+      ["a text", "x".repeat(long)],
+      ["a text whose characters take two units, some of them where it is cut", wide],
+      // The first two units are a half of a character each, and the third is the other half of the second.
+      [
+        "a text with a half of a character where it is cut",
+        `${"x".repeat(49_151)}\uD83D\uD83D\uDE00${"y".repeat(long)}`,
+      ],
+      ["a text that ends in a half of a character", `${"y".repeat(long)}\uD83D`],
+      ["a binary value", binary],
+      ["a list of numbers", Array.from({ length: 500_000 }, (_, index) => index)],
+      ["a list of texts", Array.from({ length: 40 }, (_, index) => `${index}`.repeat(50_000))],
+      ["an object", { a: 1, text: "x".repeat(long), none: undefined, b: { bytes: binary, list: [wide, 2] }, c: null }],
+      [
+        "an object of many members",
+        Object.fromEntries(Array.from({ length: 200_000 }, (_, index) => [`m${index}`, index])),
+      ],
+    ])("%s", (_, value) => {
+      const names = ["before", "value", "after"];
+      const rows = [
+        [1, value, "x"],
+        [2, "short", null],
+      ];
+      const [texts, buffers] = [spyOn(JSON, "stringify"), spyOn(Buffer, "allocUnsafeSlow")];
+      let writer: ReturnType<typeof written>;
+      let longest: number;
+      try {
+        writer = written(names, rows);
+        longest = Math.max(
+          ...texts.mock.results.map(({ value: text }) => String(text).length),
+          ...buffers.mock.calls.map(([bytes]) => bytes),
+        );
+      } finally {
+        texts.mockRestore();
+        buffers.mockRestore();
+      }
+
+      // Compared as a whole, since the difference of two such texts is no use to a reader.
+      expect(sent(writer.first(2, keeps)) === ofRecords(names, rows)).toBe(true);
+      expect(longest).toBeLessThan(5 * PIECE_BYTES);
+    });
+  });
+
   test("rows let go of give their memory back at once, and so do the ones past the last one held", () => {
     // Until its next full collection the runtime keeps a buffer nothing refers to, beside the ones of the next page.
     const made: Buffer[] = [];
@@ -273,8 +321,10 @@ describe("rowWriter", () => {
     // Inside a document or a list too, a hole of one among them.
     expect(() => written(["a"], [[{ b: [new Map()] }]])).toThrow("an instance of Map");
     expect(() => written(["a"], [[Array(2)]])).toThrow("a value of type undefined");
-    let deep: unknown = 1;
-    for (let depth = 0; depth <= MAX_VALUE_DEPTH; depth += 1) deep = [deep];
-    expect(() => written(["a"], [[deep]])).toThrow(`nested deeper than ${MAX_VALUE_DEPTH}`);
+    for (const nest of [(inner: unknown) => [inner], (inner: unknown) => ({ inner })]) {
+      let deep: unknown = 1;
+      for (let depth = 0; depth <= MAX_VALUE_DEPTH; depth += 1) deep = nest(deep);
+      expect(() => written(["a"], [[deep]])).toThrow(`nested deeper than ${MAX_VALUE_DEPTH}`);
+    }
   });
 });
