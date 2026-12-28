@@ -145,6 +145,8 @@ test.describe("Snowflake in the connection dialog", () => {
     );
     const dialog = await chooseSnowflake(page);
     await page.setViewportSize({ width: 390, height: 844 });
+    // The dialog becomes a drawer. A field filled before that is the closing dialog's, and the drawer opens without it.
+    await expect(page.locator('[data-slot="drawer-content"]')).toBeVisible();
     await dialog.locator("#host").fill("myorg-myacct");
     await dialog.locator("#user").fill("studio_svc");
     await dialog.locator("#role").fill("STUDIO_RO");
