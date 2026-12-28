@@ -289,6 +289,14 @@ export function KeyBrowser({
    * `levels` draws and asks exactly what it did.
    */
   const levels = capability.levels !== undefined;
+  const retriedDatabaseRequestRef = useRef<KeyPatternRequest | undefined>(undefined);
+  const {
+    names,
+    answered: databasesAnswered,
+    sessionDefault,
+    error: databasesError,
+    retry: retryDatabases,
+  } = useKeyDatabases(connection, databaseLevel);
 
   /*
    * A REQUEST IS APPLIED ON THE RENDER IT ARRIVES, which is React's own escape hatch for state derived
@@ -327,12 +335,6 @@ export function KeyBrowser({
   /** The path whose level the panel's own walk lists, and its identity as a map key. */
   const scope = useMemo(() => levelScope(sent, shape), [sent, shape]);
   const scopeKey = pathKey(scope);
-  const {
-    names,
-    answered: databasesAnswered,
-    sessionDefault,
-    error: databasesError,
-  } = useKeyDatabases(connection, databaseLevel);
 
   /*
    * THE DATABASE THE WALK READS, which is a name until the last moment because that is what the
@@ -360,6 +362,11 @@ export function KeyBrowser({
    * refused list is a real answer about the list, and the walk then goes where the panel says it does.
    */
   const waitingForChosenDatabase = chosen !== null && !databasesAnswered && databasesError === null;
+  /**
+   * Whether a database was explicitly requested but cannot be resolved because reading the list
+   * failed: the panel must not substitute the session database for that request.
+   */
+  const databaseUnavailable = chosen !== null && databasesError !== null;
   /** What the panel says the walk is reading: the choice, or the engine's own session database. */
   const walked = listed ?? sessionDefault;
   const database = listed === null ? undefined : Number(listed);
@@ -455,8 +462,26 @@ export function KeyBrowser({
    */
   const refresh = useCallback(() => {
     if (levels) setOpen(scopeChain(scope));
+    if (databasesError !== null) retryDatabases();
+    if (databaseUnavailable) {
+      reset();
+      return;
+    }
     restart();
-  }, [levels, restart, scope]);
+  }, [databaseUnavailable, databasesError, levels, reset, restart, retryDatabases, scope]);
+
+  /*
+   * A request that names a database retries a failed database list at most once, from an effect so
+   * render stays pure. While the list is unavailable, `databaseUnavailable` prevents the walk effects
+   * below from scanning the session database as a substitute.
+   */
+  useEffect(() => {
+    if (request === undefined || request.database === undefined) return;
+    if (databasesError === null) return;
+    if (retriedDatabaseRequestRef.current === request) return;
+    retriedDatabaseRequestRef.current = request;
+    retryDatabases();
+  }, [databasesError, request, retryDatabases]);
 
   /*
    * The first page loads itself, and it is re-taken when the walk's question changes.
@@ -474,8 +499,12 @@ export function KeyBrowser({
    */
   useEffect(() => {
     if (waitingForChosenDatabase) return;
+    if (databaseUnavailable) {
+      reset();
+      return;
+    }
     restart();
-  }, [restart, waitingForChosenDatabase]);
+  }, [databaseUnavailable, reset, restart, waitingForChosenDatabase]);
 
   /*
    * A request handed over again asks again where the walk's last page failed.
@@ -485,9 +514,9 @@ export function KeyBrowser({
    * that effect does, because until then the walk still points at the database the request left.
    */
   useEffect(() => {
-    if (request === undefined || waitingForChosenDatabase) return;
+    if (request === undefined || waitingForChosenDatabase || databaseUnavailable) return;
     retryFailed();
-  }, [request, retryFailed, waitingForChosenDatabase]);
+  }, [databaseUnavailable, request, retryFailed, waitingForChosenDatabase]);
 
   /**
    * Hand a leaf to the shell, with the type this panel already has for it.
@@ -1229,7 +1258,7 @@ export function KeyBrowser({
 
       {/* Suppressed by an error because it is a claim about the DATABASE, and a read that failed is
           not evidence about what the database holds. */}
-      {error === null && rows.length === 0 && (
+      {error === null && !databaseUnavailable && rows.length === 0 && (
         <div
           className="flex flex-col items-center px-2 py-6 text-center text-muted-foreground"
           data-testid="key-browser-empty"

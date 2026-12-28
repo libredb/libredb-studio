@@ -188,4 +188,194 @@ describe("useKeyDatabases", () => {
     expect(result.current.names).toEqual(["7"]);
     expect(result.current.sessionDefault).toBe("7");
   });
+
+  test("reads an answered list only once when retry is called", async () => {
+    const fetchMock = mockGlobalFetch({ "/api/db/objects/containers": { json: DATABASES } });
+
+    const { result } = hook();
+
+    await waitFor(() => {
+      expect(result.current.answered).toBe(true);
+      expect(result.current.names).toEqual(["0", "1", "2"]);
+    });
+
+    act(() => {
+      result.current.retry();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(fetchMock.mock.calls.length).toBe(1);
+    expect(result.current.names).toEqual(["0", "1", "2"]);
+    expect(result.current.error).toBeNull();
+  });
+
+  test("retries a failed list once and ignores repeated retry calls while in flight", async () => {
+    let calls = 0;
+    let releaseRetry: () => void = () => {};
+    const retryGate = new Promise<void>((resolve) => {
+      releaseRetry = resolve;
+    });
+
+    const fetchMock = mockGlobalFetch({
+      "/api/db/objects/containers": async () => {
+        calls += 1;
+        if (calls === 1) return { status: 503, json: { error: "Service unavailable" } };
+        await retryGate;
+        return { json: DATABASES };
+      },
+    });
+
+    const { result } = hook();
+
+    await waitFor(() => {
+      expect(result.current.answered).toBe(true);
+      expect(result.current.error).toBe("Service unavailable");
+    });
+
+    act(() => {
+      result.current.retry();
+      result.current.retry();
+    });
+
+    expect(result.current.answered).toBe(false);
+    expect(result.current.error).toBeNull();
+
+    releaseRetry();
+
+    await waitFor(() => {
+      expect(result.current.answered).toBe(true);
+      expect(result.current.names).toEqual(["0", "1", "2"]);
+      expect(result.current.error).toBeNull();
+    });
+    expect(fetchMock.mock.calls.length).toBe(2);
+  });
+
+  test("clears prior failure marker when a rebuilt connection with the same id starts a fresh fetch", async () => {
+    let calls = 0;
+    let releaseSecond: () => void = () => {};
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+
+    const fetchMock = mockGlobalFetch({
+      "/api/db/objects/containers": async () => {
+        calls += 1;
+        if (calls === 1) return { status: 503, json: { error: "Temporary outage" } };
+        await secondGate;
+        return { json: DATABASES };
+      },
+    });
+
+    let connection = CONNECTION;
+    const { result, rerender } = renderHook(() => useKeyDatabases(connection, LEVEL));
+
+    await waitFor(() => {
+      expect(result.current.error).toBe("Temporary outage");
+    });
+
+    // New object reference with the same connection id triggers a fresh fetch in useEffect.
+    connection = { ...CONNECTION };
+    rerender();
+
+    // Calling retry() while the fresh fetch is in flight must not start a duplicate request.
+    act(() => {
+      result.current.retry();
+    });
+
+    releaseSecond();
+
+    await waitFor(() => {
+      expect(result.current.names).toEqual(["0", "1", "2"]);
+      expect(result.current.error).toBeNull();
+      expect(result.current.answered).toBe(true);
+    });
+    expect(fetchMock.mock.calls.length).toBe(2);
+  });
+
+  test("drops a retry response that lands after switching to another connection", async () => {
+    let firstCalls = 0;
+    let releaseRetry: () => void = () => {};
+    const retryGate = new Promise<void>((resolve) => {
+      releaseRetry = resolve;
+    });
+
+    mockGlobalFetch({
+      "/api/db/objects/containers": async (req: Request) => {
+        const body = (await req.json()) as { connection?: { id?: string } };
+        if (body.connection?.id === CONNECTION.id) {
+          firstCalls += 1;
+          if (firstCalls === 1) return { status: 503, json: { error: "First outage" } };
+          await retryGate;
+          return { json: DATABASES };
+        }
+        return { json: [{ path: ["7"], name: "7", level: 0, isSessionDefault: true }] };
+      },
+    });
+
+    let connection = CONNECTION;
+    const { result, rerender } = renderHook(() => useKeyDatabases(connection, LEVEL));
+
+    await waitFor(() => {
+      expect(result.current.error).toBe("First outage");
+    });
+
+    act(() => {
+      result.current.retry();
+    });
+
+    connection = OTHER;
+    rerender();
+
+    await waitFor(() => {
+      expect(result.current.names).toEqual(["7"]);
+      expect(result.current.sessionDefault).toBe("7");
+      expect(result.current.error).toBeNull();
+    });
+
+    releaseRetry();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(result.current.names).toEqual(["7"]);
+    expect(result.current.sessionDefault).toBe("7");
+    expect(result.current.error).toBeNull();
+  });
+
+  test("ignores a retry response that settles after unmount", async () => {
+    let calls = 0;
+    let releaseRetry: () => void = () => {};
+    const retryGate = new Promise<void>((resolve) => {
+      releaseRetry = resolve;
+    });
+
+    mockGlobalFetch({
+      "/api/db/objects/containers": async () => {
+        calls += 1;
+        if (calls === 1) return { status: 503, json: { error: "Outage" } };
+        await retryGate;
+        return { json: DATABASES };
+      },
+    });
+
+    const { result, unmount } = hook();
+
+    await waitFor(() => {
+      expect(result.current.error).toBe("Outage");
+    });
+
+    act(() => {
+      result.current.retry();
+    });
+
+    unmount();
+
+    releaseRetry();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(calls).toBe(2);
+  });
 });

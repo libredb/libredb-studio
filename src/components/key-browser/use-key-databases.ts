@@ -18,7 +18,7 @@
  * because an absent database means the session's own. A refused read is kept as a sentence and shown
  * beside a panel that still walks, rather than blanking the one thing the reader asked for.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ContainerLevelSpec } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { buildConnectionPayload } from "@/hooks/use-connection-payload";
@@ -39,6 +39,8 @@ export interface KeyDatabaseList {
   readonly sessionDefault: string | null;
   /** Why the read failed, in the route's own words where it gave one, or null. */
   readonly error: string | null;
+  /** Re-reads the list only when the last read for this connection failed; otherwise a no-op. */
+  readonly retry: () => void;
 }
 
 interface DatabasesRead {
@@ -84,17 +86,31 @@ export function useKeyDatabases(
   level: ContainerLevelSpec | undefined,
 ): KeyDatabaseList {
   const [stored, setStored] = useState<DatabasesRead>(() => unread(connection.id));
+  const [attempt, setAttempt] = useState(0);
+  // Tracks which connection's latest settled read failed so repeated synchronous retry() calls
+  // trigger only one re-fetch and never re-read an answered or in-flight list.
+  const failedConnectionRef = useRef<string | null>(null);
 
   // An answer about another connection is not an answer about this one, so it is not shown while this
   // connection's read is in flight — the derivation `useTreeNodes` uses, for the same reason.
   const fresh = useMemo(() => unread(connection.id), [connection.id]);
   const read = stored.connectionId === connection.id ? stored : fresh;
 
+  const retry = useCallback(() => {
+    if (level === undefined || failedConnectionRef.current !== connection.id) return;
+    failedConnectionRef.current = null;
+    setStored(unread(connection.id));
+    setAttempt((count) => count + 1);
+  }, [connection.id, level]);
+
   useEffect(() => {
     // No level to choose from means no question to ask: an engine with no container level is walked
     // as a whole, and its own answer for "which database" is the only one there is.
     if (level === undefined) return;
 
+    // A fresh fetch (including a rebuilt connection object with the same id) supersedes any prior
+    // failure marker so retry() cannot launch a duplicate request while this fetch is in flight.
+    failedConnectionRef.current = null;
     let live = true;
     void (async () => {
       try {
@@ -111,6 +127,7 @@ export function useKeyDatabases(
         }
 
         if (!live) return;
+        failedConnectionRef.current = null;
         const session = body.find((entry) => entry.isSessionDefault === true);
         setStored({
           connectionId: connection.id,
@@ -121,6 +138,7 @@ export function useKeyDatabases(
         });
       } catch (thrown) {
         if (!live) return;
+        failedConnectionRef.current = connection.id;
         setStored({
           connectionId: connection.id,
           names: [],
@@ -138,7 +156,13 @@ export function useKeyDatabases(
     return () => {
       live = false;
     };
-  }, [connection, level]);
+  }, [connection, level, attempt]);
 
-  return { names: read.names, answered: read.answered, sessionDefault: read.sessionDefault, error: read.error };
+  return {
+    names: read.names,
+    answered: read.answered,
+    sessionDefault: read.sessionDefault,
+    error: read.error,
+    retry,
+  };
 }
