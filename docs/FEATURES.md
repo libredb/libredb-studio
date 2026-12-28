@@ -22,6 +22,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Completion:** keywords, functions, tables and columns from the connected schema, with table aliases resolved; an engine that is not SQL completes from its own declared table.
 - **Run target:** Run sends the selection, else the statement under the caret.
 - **Multi-tab workspace:** each tab keeps its own connection, text, results and run state; tabs can be renamed.
+  What you write before a connection is open goes along to the connection that opens next.
 - **Format:** the query is formatted in the engine's language.
 - **Confirmations:** a statement that changes or removes data asks before it runs, and on a production connection asks for the connection's name to be typed.
 - **Query safety analysis:** with a model configured, the confirmation can ask the model to assess the statement's risk first.

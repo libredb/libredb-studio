@@ -380,6 +380,7 @@ describe("local-storage: clearAccountWorkspace", () => {
     for (const collection of STORAGE_COLLECTIONS) localStorage.setItem(getKey(collection), "x");
     localStorage.setItem(workspaceTabsKey("c1"), "[]");
     localStorage.setItem(workspaceTabsKey("seed:sample"), "[]");
+    localStorage.setItem(workspaceTabsKey(null), "[]");
     // The database last picked on a server-level connection names one of this account's (#1530).
     localStorage.setItem(getKey(activeCatalogKey("c1")), "payroll");
     localStorage.setItem(SOURCE_DRAFTS_KEY, "{}");
@@ -441,7 +442,7 @@ describe("local-storage: claimAccountWorkspace", () => {
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem(getKey("connections"), '[{"id":"c1"}]');
-    localStorage.setItem(workspaceTabsKey("default"), "[]");
+    localStorage.setItem(workspaceTabsKey(null), "[]");
   });
 
   afterEach(() => {
@@ -464,7 +465,7 @@ describe("local-storage: claimAccountWorkspace", () => {
     claimAccountWorkspace("user@libredb.org");
 
     expect(localStorage.getItem(getKey("connections"))).not.toBeNull();
-    expect(localStorage.getItem(workspaceTabsKey("default"))).toBe("[]");
+    expect(localStorage.getItem(workspaceTabsKey(null))).toBe("[]");
   });
 
   test("a copy with no owner that was never handed to a server account is kept for the signed-in account", () => {
@@ -493,7 +494,7 @@ describe("local-storage: claimAccountWorkspace", () => {
     claimAccountWorkspace("user@libredb.org");
 
     expect(localStorage.getItem(getKey("connections"))).toBeNull();
-    expect(localStorage.getItem(workspaceTabsKey("default"))).toBeNull();
+    expect(localStorage.getItem(workspaceTabsKey(null))).toBeNull();
     expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBe("user@libredb.org");
     expect(localStorage.getItem(SERVER_MIGRATED_KEY)).not.toBeNull();
   });
