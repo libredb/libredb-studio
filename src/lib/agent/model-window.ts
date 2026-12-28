@@ -95,7 +95,12 @@ export async function modelWindowAnswer(): Promise<ModelWindowAnswer> {
       : { ...about, window: windowOf(reading, setting) };
   });
   keptAnswer = { key, expiresAt: Number.POSITIVE_INFINITY, answer };
-  await answer;
+  try {
+    await answer;
+  } catch (error) {
+    if (keptAnswer?.answer === answer) keptAnswer = null;
+    throw error;
+  }
   // Only while this answer still holds the place: another configuration may have taken it meanwhile.
   if (keptAnswer?.answer === answer) keptAnswer = { key, expiresAt: Date.now() + WINDOW_ANSWER_TTL_MS, answer };
   return answer;
