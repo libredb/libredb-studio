@@ -33,7 +33,8 @@
  * fresh frozen list, so no caller re-checks them and none reads the session's answer again. A result whose rows were
  * still coming when the execute answered says the rest as it closes, which the pump reads (`Page.sourceEnd`): its row
  * count where it stated none, the warnings and the results that came after the answer's, and the session state after
- * the statement.
+ * the statement. Its statement ran on while the page was read, so the time its pulls and its close took is added to the
+ * execute's (`withReadTime`).
  *
  * A read-only execute on a session that states its engine's metadata-only operations (`metadataOnly`) is
  * held to them too: right after that check, before the abort check and the pump, `checkMetadataOnlyColumns` answers
@@ -122,6 +123,7 @@ import type { ComposedCalls, MetadataOnlyOperation } from "@libredb/provider-sdk
 import { cleanupCallContext } from "./call-deadline";
 import { callRefusalRecord } from "./call-refusal-record";
 import { type PageBudget, type PageHold, withLargePageSlot } from "./page-budget";
+import { withReadTime } from "./read-time";
 import { withTurns } from "./turns";
 import { withWholeRead } from "./whole-read";
 
@@ -240,6 +242,11 @@ export interface PageRecord {
   readonly jsonTexts?: Iterable<JsonCellText>;
   readonly pageApplied: boolean;
   readonly boundApplied?: true;
+  /**
+   * How long the statement took: the package's own number and, of a result whose rows were still coming when the
+   * execute answered, as one that says something as it closes was (`Page.sourceEnd`), the time its pulls and its close
+   * took after that (`withReadTime`).
+   */
   readonly executionTimeMs: number;
   /** The execute's warnings, then those the first result told as it closed. */
   readonly warnings: readonly Warning[];
@@ -551,6 +558,7 @@ async function runExecute(
   const first = sources.length === 0 ? undefined : (sources[0] as ResultSource);
   let page: Page;
   let rowsRead = 0;
+  let waitedMs = 0;
   // The wrapped source is frozen, so the statement the record carries is the one the pump read.
   let sparseRows = false;
   let jsonTexts: Iterable<JsonCellText> | undefined;
@@ -558,7 +566,10 @@ async function runExecute(
   try {
     if (first === undefined) page = EMPTY_PAGE;
     else {
-      const turned = withTurns(first, ctx);
+      const turned = withTurns(
+        withReadTime(first, (ms) => (waitedMs += ms)),
+        ctx,
+      );
       const read = limits.wholeRead ? withWholeRead(turned, (rows) => (rowsRead += rows)) : turned;
       // The rest is pulled inside the wrap that takes the slot: rows nobody keeps never wait for one.
       const pumped = withLargePageSlot(read, budget, ctx, hold);
@@ -583,6 +594,7 @@ async function runExecute(
     sessionState,
   } = page.sourceEnd ?? {};
   const rowCount = first?.rowCount ?? countedAtClose;
+  const executionTimeMs = answer.executionTimeMs + (page.sourceEnd === undefined ? 0 : Math.round(waitedMs));
   if (operation !== undefined) {
     const cells = checkMetadataOnlyRows(operation, page.rows);
     if (cells.kind === "refused") {
@@ -613,7 +625,7 @@ async function runExecute(
     ...(jsonTexts === undefined ? {} : { jsonTexts }),
     pageApplied: answer.pageApplied,
     ...(answer.boundApplied === true ? { boundApplied: true as const } : {}),
-    executionTimeMs: answer.executionTimeMs,
+    executionTimeMs,
     warnings: checkedWarnings(answer.warnings, laterWarnings),
     ...(inTransaction ? { sessionState: sessionState ?? (answer.sessionState as SessionState) } : {}),
     ...(operation === undefined

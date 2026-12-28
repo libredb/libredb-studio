@@ -9,7 +9,7 @@
  * pull reached or a batch it holds, and on the budget's state through a bounded poll over turns that fails by name; no
  * timer is awaited and no assertion follows one.
  */
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
   BATCH_MAX_BYTES,
@@ -350,6 +350,50 @@ describe("the console execute under the page budget", () => {
       refusals: [{ rule: "close-answer-unreadable", pointer: "/rowCount" }],
     });
     expect(budget.state()).toEqual({ slots: 1, held: 0, waiting: 0 });
+  });
+
+  test("the time of a statement whose rows were still coming runs to its end, and any other's is the package's own", async () => {
+    let now = 0;
+    const clock = spyOn(performance, "now").mockImplementation(() => now);
+    /** Four rows, each 100 ms after its pull, and a close that takes 50 ms more and answers `end`. */
+    const slow = (end: Awaited<ReturnType<ResultSource["close"]>>): ResultSource => {
+      const { source } = paged(4);
+      return {
+        ...source,
+        next: async (limit) => {
+          now += 100;
+          return source.next(limit);
+        },
+        close: async () => {
+          now += 50;
+          return end;
+        },
+      };
+    };
+    const timeOf = async (end: Awaited<ReturnType<ResultSource["close"]>>, limits: PageLimits = LIMITS) => {
+      const page = pageOf(await run([slow(end)], { limits }));
+      page.release();
+      return page.executionTimeMs;
+    };
+
+    try {
+      // The execute's own 1 ms, each pull, and the close, which reads to the statement's end what the page left.
+      expect(await timeOf({ rowCount: 4 })).toBe(451);
+      expect(await timeOf({ rowCount: 4 }, { ...LIMITS, maxRows: 1 })).toBe(151);
+      expect(await timeOf({ rowCount: 4 }, { ...LIMITS, maxRows: 1, wholeRead: true })).toBe(451);
+      // A result that was whole as the execute answered says nothing as it closes: its rows took Studio's time only.
+      expect(await timeOf(undefined)).toBe(1);
+
+      // What a page waits for beside the other large pages is no part of its statement's time.
+      const other = pageOf(await run([paged(2).source]));
+      const waiting = timeOf({ rowCount: 4 });
+      await until("the page waits for the slot", () => budget.state().waiting === 1);
+      now += 10_000;
+      other.release();
+      expect(await waiting).toBe(451);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   test("a statement read whole that fails past its page is the call's failure, and a batch no page reader takes a refused record, called", async () => {
