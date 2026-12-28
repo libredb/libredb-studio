@@ -131,6 +131,52 @@ describe("withSyntaxParser", () => {
     ).rejects.toThrow("the callback failed");
     await expect(escaped?.parse("src/a.ts", "const a = 1;\n")).rejects.toThrow();
   });
+
+  test("a parser that stalls at the start, on answers, or at the end fails by name with what it was waiting for", async () => {
+    const never = (): Promise<never> => new Promise(() => {});
+    const fakeApi = (mode: "start" | "answers" | "end") => {
+      let calls = 0;
+      return {
+        getCanonicalFileName: (file: string) => file,
+        createSourceFile: async (fileName: string) => {
+          calls++;
+          if (mode === "start" || (mode === "answers" && calls > 1)) return never();
+          return {
+            sourceFile: { fileName } as unknown as ts.SourceFile,
+            dispose: async () => {},
+          };
+        },
+        createProgram: async () => never(),
+        close: async () => {
+          if (mode === "end") return never();
+        },
+      };
+    };
+
+    await expect(
+      withSyntaxParser((parser) => parser.parse("src/a.ts", "const a = 1;\n"), {
+        stallTimeoutMs: 20,
+        api: fakeApi("start") as never,
+      }),
+    ).rejects.toThrow(/waiting for the start.*0\/1 answered.*1 in flight.*src\/a\.ts/);
+
+    await expect(
+      withSyntaxParser(
+        async (parser) => {
+          await parser.parse("src/a.ts", "const a = 1;\n");
+          await parser.parse("src/b.ts", "const b = 2;\n");
+        },
+        { stallTimeoutMs: 20, api: fakeApi("answers") as never },
+      ),
+    ).rejects.toThrow(/waiting for 1 answers.*1\/2 answered.*1 in flight.*src\/b\.ts/);
+
+    await expect(
+      withSyntaxParser((parser) => parser.parse("src/a.ts", "const a = 1;\n"), {
+        stallTimeoutMs: 20,
+        api: fakeApi("end") as never,
+      }),
+    ).rejects.toThrow(/waiting for the end.*api\.close\(\).*1\/1 answered/);
+  });
 });
 
 describe("importedModuleNames", () => {

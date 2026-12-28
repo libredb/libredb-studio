@@ -59,6 +59,22 @@ const SYNTAX_PROGRAM_OPTIONS: RawCompilerOptions = { allowJs: true, noLib: true,
  */
 const REQUESTS_IN_FLIGHT = 32;
 
+/**
+ * How long a parser may wait with no progress (waiting for the compiler to start, for an in-flight request to
+ * answer, or for `api.close()` to settle) before failing by name. Half the Windows per-test budget (60 s), so a
+ * wedged compiler reports what it was waiting for instead of dying as a generic 60 s test timeout.
+ */
+const STALL_TIMEOUT_MS = 30_000;
+
+/** The subset of `typescript/async`'s `API` that `withSyntaxParser` calls. */
+type SyntaxParserApi = Pick<API, "getCanonicalFileName" | "createSourceFile" | "createProgram" | "close">;
+
+/** Options for `withSyntaxParser`, used by tests to exercise stall reporting. */
+interface SyntaxParserOptions {
+  readonly stallTimeoutMs?: number;
+  readonly api?: SyntaxParserApi;
+}
+
 /** One file to parse. */
 export interface SourceText {
   readonly path: string;
@@ -86,7 +102,11 @@ export interface SyntaxParser {
 }
 
 /** Starts a parser for `work` and stops it when `work` settles, with the value or the error `work` settles with. */
-export async function withSyntaxParser<T>(work: (parser: SyntaxParser) => Promise<T>): Promise<T> {
+export async function withSyntaxParser<T>(
+  work: (parser: SyntaxParser) => Promise<T>,
+  parserOptions?: SyntaxParserOptions,
+): Promise<T> {
+  const stallTimeoutMs = parserOptions?.stallTimeoutMs ?? STALL_TIMEOUT_MS;
   /** The texts `syntaxErrors` is reading, by absolute path with `/` separators. */
   const programTexts = new Map<string, string>();
   /**
@@ -108,27 +128,100 @@ export async function withSyntaxParser<T>(work: (parser: SyntaxParser) => Promis
     writeFile: serverFS.error,
     removeFile: serverFS.error,
   };
-  const api = new API({ cwd: ROOT, fs });
+  const api: SyntaxParserApi = parserOptions?.api ?? new API({ cwd: ROOT, fs });
   /** How many requests are in flight, and the starts of those waiting for one of them to settle, oldest first. */
   let inFlight = 0;
   const waiting: (() => void)[] = [];
+  let nextRequestId = 0;
+  let sent = 0;
+  let answered = 0;
+  let closing = false;
+  const active = new Map<number, string>();
+  let phaseStart = Date.now();
+  let stallTimer: ReturnType<typeof setTimeout> | undefined;
+  let stalledError: Error | undefined;
+  let rejectStall: ((error: Error) => void) | undefined;
+
+  const stallMessage = (elapsedMs: number): string => {
+    const counts = `${answered}/${sent} answered, ${inFlight} in flight, ${waiting.length} queued`;
+    if (closing) {
+      return `SyntaxParser stalled after ${elapsedMs}ms waiting for the end (api.close(); ${counts})`;
+    }
+    const pending = [...active.values()].slice(0, 5).join(", ");
+    const more = active.size > 5 ? `, +${active.size - 5} more` : "";
+    const detail = pending ? `; pending: ${pending}${more}` : "";
+    if (answered === 0) {
+      return `SyntaxParser stalled after ${elapsedMs}ms waiting for the start (${counts}${detail})`;
+    }
+    return `SyntaxParser stalled after ${elapsedMs}ms waiting for ${inFlight} answers (${counts}${detail})`;
+  };
+
+  const disarm = (): void => {
+    if (stallTimer !== undefined) {
+      clearTimeout(stallTimer);
+      stallTimer = undefined;
+    }
+  };
+
+  const arm = (): void => {
+    disarm();
+    if (stalledError !== undefined || (inFlight === 0 && !closing)) return;
+    phaseStart = Date.now();
+    stallTimer = setTimeout(() => {
+      stallTimer = undefined;
+      const error = new Error(stallMessage(Date.now() - phaseStart));
+      stalledError = error;
+      rejectStall?.(error);
+    }, stallTimeoutMs);
+  };
+
+  const raceStall = <R,>(promise: Promise<R>): Promise<R> =>
+    Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        if (stalledError !== undefined) {
+          reject(stalledError);
+          return;
+        }
+        rejectStall = reject;
+      }),
+    ]);
+
   /** Sends `request` once fewer than `REQUESTS_IN_FLIGHT` others are in flight, and hands its place on when it settles. */
-  const inTurn = async <T,>(request: () => Promise<T>): Promise<T> => {
+  const inTurn = async <R,>(label: string, request: (setStep: (step: string) => void) => Promise<R>): Promise<R> => {
+    if (stalledError !== undefined) throw stalledError;
     if (inFlight < REQUESTS_IN_FLIGHT) inFlight++;
     else await new Promise<void>((start) => waiting.push(start));
-    try {
-      return await request();
-    } finally {
+    if (stalledError !== undefined) {
       const next = waiting.shift();
       if (next === undefined) inFlight--;
       else next();
+      throw stalledError;
+    }
+    const id = nextRequestId++;
+    sent++;
+    active.set(id, label);
+    arm();
+    try {
+      return await request((step) => {
+        active.set(id, `${label} (${step})`);
+      });
+    } finally {
+      active.delete(id);
+      answered++;
+      const next = waiting.shift();
+      if (next === undefined) inFlight--;
+      else next();
+      arm();
     }
   };
   const parser: SyntaxParser = {
     parse(path, text, kind) {
-      return inTurn(async () => {
+      return inTurn(`parse ${path}`, async (setStep) => {
+        setStep("createSourceFile");
         const options = kind === undefined ? undefined : { scriptKind: kind };
         const retained = await api.createSourceFile(compilerPath(path), text, options);
+        setStep("releaseSourceFile");
         await retained.dispose();
         return retained.sourceFile;
       });
@@ -146,11 +239,18 @@ export async function withSyntaxParser<T>(work: (parser: SyntaxParser) => Promis
           programTexts.set(file, text);
           added.push(file);
         }
-        return await inTurn(async () => {
+        const label =
+          files.length === 1
+            ? `syntaxErrorsOf ${files[0].path}`
+            : `syntaxErrorsOf ${files.length} files (${files[0]?.path ?? ""})`;
+        return await inTurn(label, async (setStep) => {
+          setStep("createProgram");
           const program = await api.createProgram(added, SYNTAX_PROGRAM_OPTIONS);
           try {
+            setStep("getSyntacticDiagnostics");
             return await Promise.all(added.map((file) => program.getSyntacticDiagnostics(file)));
           } finally {
+            setStep("disposeProgram");
             await program.dispose();
           }
         });
@@ -160,9 +260,31 @@ export async function withSyntaxParser<T>(work: (parser: SyntaxParser) => Promis
     },
   };
   try {
-    return await work(parser);
+    const workPromise = work(parser);
+    workPromise.catch(() => {});
+    return await raceStall(workPromise);
   } finally {
-    await api.close();
+    disarm();
+    closing = true;
+    rejectStall = undefined;
+    const closePromise = Promise.resolve(api.close());
+    closePromise.catch(() => {});
+    if (stalledError !== undefined) {
+      await Promise.race([
+        closePromise,
+        new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, Math.min(stallTimeoutMs, 5_000));
+          timer.unref?.();
+        }),
+      ]);
+    } else {
+      arm();
+      try {
+        await raceStall(closePromise);
+      } finally {
+        disarm();
+      }
+    }
   }
 }
 
