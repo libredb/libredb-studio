@@ -11,15 +11,15 @@ const MIB = 1024 * 1024;
 /**
  * The byte budgets a VSIX is held to: `vsixBytes` bounds the packed file, `unpackedBytes` the sum of its entries' sizes,
  * and `backendBytes` the backend child bundle extension/dist/backend.js.
- * The unpacked budget rests on the content measured at 05978d406.
- * There the VSIX held 26,308,352 bytes unpacked, packed into 7,146,241.
- * Of those, 23,318,241 were the bundled providers directory of 41 packages, the largest package at 3,031,592.
- * Below, the budget admits that content plus one more package as large as the largest, 29,339,944 bytes.
- * Above, it stays within what the VSIX budget admits at that packing ratio, 30,882,033 bytes, so content that compresses
+ * Both file budgets rest on the content measured on 2026-12-29 with the 50 provider packages released with SDK 0.16.0.
+ * There the VSIX held 31,268,976 bytes unpacked, packed into 8,652,893.
+ * Of those, 28,136,194 were the bundled providers directory, the largest package at 2,864,801.
+ * Below, the unpacked budget admits that content plus one more package as large as the largest, 34,133,777 bytes.
+ * Above, it stays within what the VSIX budget admits at that packing ratio, 37,892,410 bytes, so content that compresses
  * better than today's meets this check first.
- * The earlier 24 MiB dated from #1882, before the engines moved into self-contained packages (#3240).
+ * The earlier 29 MiB was set from the content of 41 packages.
  */
-export const BUDGET = { vsixBytes: 8 * MIB, unpackedBytes: 29 * MIB, backendBytes: 16 * MIB };
+export const BUDGET = { vsixBytes: 10 * MIB, unpackedBytes: 33 * MIB, backendBytes: 16 * MIB };
 
 /**
  * Entries every VSIX must hold, the results webview's script and stylesheet and the bundled providers directory's lock
