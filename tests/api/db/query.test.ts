@@ -2473,23 +2473,26 @@ describe("control 3.43, 3.47: POST /api/db/query: query events under governance"
 
       const res = await run({ connectionId: "seed:orders", sql: "DELETE FROM orders" });
       const data = await parseResponseJSON<{ code: string }>(res);
+      const plan = await run({ connectionId: "seed:orders", sql: "SELECT 1", explain: { mode: "estimate" } });
 
-      expect(res.status).toBe(503);
+      expect([res.status, plan.status]).toEqual([503, 503]);
       expect(data.code).toBe("AUDIT_UNAVAILABLE");
       expect(mockGetOrCreateEditorSession).not.toHaveBeenCalled();
       expect(mockProvider.query).not.toHaveBeenCalled();
 
       insertFailure = null;
       const refused = (await recordedEvents()).filter((event) => event.status === "refused");
-      expect(refused).toHaveLength(1);
+      expect(refused).toHaveLength(2);
       expect(refused[0]).toMatchObject({
         source: "editor",
         connection_id: "orders",
         engine: "postgres",
         access_level: "write",
         statement_type: "DELETE",
+        explain: null,
         error_code: "AUDIT_UNAVAILABLE",
       });
+      expect(refused[1]).toMatchObject({ statement_type: "SELECT", explain: "plan", error_code: "AUDIT_UNAVAILABLE" });
     } finally {
       warn.mockRestore();
     }

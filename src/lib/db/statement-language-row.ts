@@ -1,4 +1,8 @@
-import { CONFIRMATION_TEXT_MAX_BYTES, type ConfirmationReading } from "@libredb/provider-sdk/calls";
+import {
+  CONFIRMATION_TEXT_MAX_BYTES,
+  type ConfirmationConnection,
+  type ConfirmationReading,
+} from "@libredb/provider-sdk/calls";
 import type { ComposedStatementLanguageData, ConsoleData } from "@libredb/provider-sdk/manifest";
 import { admitted } from "@/lib/db/admitted";
 import type { EngineGrants } from "@/lib/db/claim-grants";
@@ -27,11 +31,12 @@ import type { TypedConfirmationAsk } from "@/lib/db/types";
  */
 
 /**
- * A package's confirmation reader as the server's composer binds it: handed a statement's text alone, it answers the
- * reading Studio holds to its form, every failure of the package's function read as `unreadable`
- * (`readPackageConfirmation` in src/lib/provider-host/package-functions.ts).
+ * A package's confirmation reader as the server's composer binds it: handed a statement's text and, when supplied,
+ * the sanitized connection context (`ConfirmationConnection`), it answers the reading Studio holds to its form, every
+ * failure of the package's function read as `unreadable` (`readPackageConfirmation` in
+ * src/lib/provider-host/package-functions.ts).
  */
-export type PackageConfirmationReader = (text: string) => ConfirmationReading;
+export type PackageConfirmationReader = (text: string, connection?: ConfirmationConnection) => ConfirmationReading;
 
 /**
  * The confirmation part of statement language data as composed (`composeStatementLanguageData` in the SDK), each claim
@@ -62,8 +67,8 @@ export function statedConsole(monacoId: string, data: ConsoleData | undefined): 
  */
 interface CompiledReader {
   readonly read: OperationReader;
-  readonly typedConfirmation?: (text: string) => TypedConfirmationAsk | undefined;
-  readonly refuse?: (text: string) => string | undefined;
+  readonly typedConfirmation?: (text: string, connection?: ConfirmationConnection) => TypedConfirmationAsk | undefined;
+  readonly refuse?: (text: string, connection?: ConfirmationConnection) => string | undefined;
   readonly refusesOnServer?: true;
 }
 
@@ -71,45 +76,73 @@ interface CompiledReader {
 const UNREADABLE: ConfirmationReading = Object.freeze({ kind: "unreadable" });
 
 /**
+ * A deterministic, collision-safe key for a confirmation reader's optional connection context: empty text when absent,
+ * otherwise a JSON tuple of `readOnly`, optional own `seedId`, sorted own defined `fields` (preserving value types,
+ * `-0` vs `0`, and list order), and `withheld` (preserving order and duplicates). Never keys on a connection's id or
+ * object identity.
+ */
+function confirmationConnectionKey(connection: ConfirmationConnection | undefined): string {
+  if (connection === undefined) return "";
+  const fields = Object.keys(connection.fields)
+    .sort()
+    .flatMap((name) => {
+      const value = connection.fields[name];
+      if (value === undefined) return [];
+      const encoded = Array.isArray(value) ? ["a", ...value] : Object.is(value, -0) ? ["-0"] : ["v", value];
+      return [[name, encoded]];
+    });
+  const seedId = Object.hasOwn(connection, "seedId") && connection.seedId !== undefined ? [connection.seedId] : null;
+  return JSON.stringify([connection.readOnly, seedId, fields, [...connection.withheld]]);
+}
+
+/**
  * The reader of a `package-function` language over `packageReader`, the package's confirmation reader as the server's
- * composer binds it: each of the row's readers reads one reading of a text, `read` its operations (none where it is
- * unreadable or a refusal, so the gate asks about it), `typedConfirmation` its typed ask, and `refuse` its refusal's
- * sentence, which the server's run gate reads (`refusesOnServer`).
+ * composer binds it: each of the row's readers reads one reading of a text and optional connection context, `read` its
+ * operations (none where it is unreadable or a refusal, so the gate asks about it), `typedConfirmation` its typed ask,
+ * and `refuse` its refusal's sentence, which the server's run gate reads (`refusesOnServer`).
  *
  * The reader is handed a text only where its UTF-8 length is at most `maxTextBytes`, the language's declared bound,
  * and at most `CONFIRMATION_TEXT_MAX_BYTES`, the SDK's ceiling, which bounds the one call no worker or timeout bounds; a
  * longer text is read as unreadable, so the gate asks and nothing is typed or refused by the reader. Because the bound
  * is here, no caller's order (a route that reads its own text bound after the gate) can hand the reader a longer text.
  *
- * The three readers of one verdict share one call: the last text the row read, for any caller, and its reading are
- * kept, and a text equal to it is answered from them, so `read`, `typedConfirmation` and `refuse` of one statement
- * call the reader once and log one failure, and the same text read again at once is not read twice. The key is the text alone, which is right only because the reader is handed the text alone: a change
- * that hands the reader anything else must add it to the key. A text that misses calls the reader again, so no answer
- * depends on what was kept.
+ * The three readers of one verdict share one call: the last text and sanitized connection key the row read, for any
+ * caller, and its reading are kept, and an equal text and connection key are answered from them, so `read`,
+ * `typedConfirmation` and `refuse` of one statement call the reader once and log one failure, and the same statement
+ * and connection read again at once are not read twice. Because the key includes whether a connection was handed and
+ * every member handed (`readOnly`, `seedId`, `fields`, `withheld`), never a connection id, editing a connection or
+ * reading for another connection or without context calls the reader again. A miss calls the reader again, so no
+ * answer depends on what was kept.
  */
 function packageFunctionReader(maxTextBytes: number | null, packageReader: PackageConfirmationReader): CompiledReader {
   const bound =
     maxTextBytes === null ? CONFIRMATION_TEXT_MAX_BYTES : Math.min(maxTextBytes, CONFIRMATION_TEXT_MAX_BYTES);
-  let last: { readonly text: string; readonly reading: ConfirmationReading } | null = null;
-  const readingOf = (text: string): ConfirmationReading => {
-    if (last !== null && last.text === text) return last.reading;
+  let last: { readonly text: string; readonly connectionKey: string; readonly reading: ConfirmationReading } | null =
+    null;
+  const readingOf = (text: string, connection?: ConfirmationConnection): ConfirmationReading => {
+    const connectionKey = confirmationConnectionKey(connection);
+    if (last !== null && last.text === text && last.connectionKey === connectionKey) return last.reading;
     // Every UTF-16 code unit encodes to at least one byte, so a longer text is past the bound uncounted.
     const handed = text.length <= bound && utf8Bytes(text) <= bound;
-    const reading = handed ? packageReader(text) : UNREADABLE;
-    last = { text, reading };
+    const reading = handed
+      ? connection === undefined
+        ? packageReader(text)
+        : packageReader(text, connection)
+      : UNREADABLE;
+    last = { text, connectionKey, reading };
     return reading;
   };
   return {
-    read: (text) => {
-      const reading = readingOf(text);
+    read: (text, connection) => {
+      const reading = readingOf(text, connection);
       return reading.kind === "operations" ? reading.operations : undefined;
     },
-    typedConfirmation: (text) => {
-      const reading = readingOf(text);
+    typedConfirmation: (text, connection) => {
+      const reading = readingOf(text, connection);
       return reading.kind === "operations" ? reading.typed : undefined;
     },
-    refuse: (text) => {
-      const reading = readingOf(text);
+    refuse: (text, connection) => {
+      const reading = readingOf(text, connection);
       return reading.kind === "refusal" ? reading.sentence : undefined;
     },
     refusesOnServer: true,
@@ -237,9 +270,13 @@ export type GateGrants = Pick<EngineGrants, "reviewedGrammar" | "readsSqlText" |
  * the reader cannot tell what would run (`undefined`), false where it names none of the row's operations, and false
  * for no row.
  */
-export function rowNamesAsked(row: DestructiveVocabulary | null, statement: string): boolean {
+export function rowNamesAsked(
+  row: DestructiveVocabulary | null,
+  statement: string,
+  connection?: ConfirmationConnection,
+): boolean {
   if (row === null) return false;
-  const named = row.read(statement);
+  const named = connection === undefined ? row.read(statement) : row.read(statement, connection);
   if (named === undefined) return true;
   return named.some((name) => row.operations.has(name));
 }
@@ -257,8 +294,13 @@ export function rowDecidesAlone(row: DestructiveVocabulary | null, grants: GateG
  * What `row` asks the person to type before `statement` runs, or undefined where the row asks nothing typed, or for
  * no row (#1089, section 5.5). The text reaches the row as it was written.
  */
-export function rowTypedAsk(row: DestructiveVocabulary | null, statement: string): TypedConfirmationAsk | undefined {
-  return row?.typedConfirmation?.(statement);
+export function rowTypedAsk(
+  row: DestructiveVocabulary | null,
+  statement: string,
+  connection?: ConfirmationConnection,
+): TypedConfirmationAsk | undefined {
+  if (row?.typedConfirmation === undefined) return undefined;
+  return connection === undefined ? row.typedConfirmation(statement) : row.typedConfirmation(statement, connection);
 }
 
 /** The console text bound `row` states, in UTF-8 bytes, or undefined where it states none, and for no row. */
@@ -299,11 +341,16 @@ export function consoleTextOverLimit(text: string, limit: number): string | unde
  * Why `row` refuses `text`, or undefined to send it: the row's text bound first, so the row's own verdict never reads
  * an oversize text, then the row's `refuse`. Undefined for no row, and for a row that states neither.
  */
-export function rowRefusal(row: DestructiveVocabulary | null, text: string): string | undefined {
+export function rowRefusal(
+  row: DestructiveVocabulary | null,
+  text: string,
+  connection?: ConfirmationConnection,
+): string | undefined {
   if (row === null) return undefined;
   if (row.maxTextBytes !== undefined) {
     const over = consoleTextOverLimit(text, row.maxTextBytes);
     if (over !== undefined) return over;
   }
-  return row.refuse?.(text);
+  if (row.refuse === undefined) return undefined;
+  return connection === undefined ? row.refuse(text) : row.refuse(text, connection);
 }

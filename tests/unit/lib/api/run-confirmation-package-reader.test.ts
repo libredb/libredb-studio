@@ -19,20 +19,23 @@
 // oxlint-disable no-await-in-loop -- each run is gated after the one before, so a case reads each run's log lines alone.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { ConfirmationReading, ProviderFunction } from "@libredb/provider-sdk/calls";
+import type { ConfirmationConnection, ConfirmationReading, ProviderFunction } from "@libredb/provider-sdk/calls";
 import { ApiErrorCode } from "@/lib/api/error-codes";
-import { gateRun, type RunGateDecision, type RunGateRequest } from "@/lib/api/run-confirmation";
+import { gateHttpRun, gateRun, type RunGateDecision, type RunGateRequest } from "@/lib/api/run-confirmation";
+import { ASK_AS_RESULT } from "@/lib/api/run-confirmation-result";
 import {
   forgetUsedRunConfirmations,
   type RunConfirmationRoute,
-  runConfirmationIssuerForProcess,
   runConfirmationIssuerForSession,
+  runConfirmationIssuerForProcess,
 } from "@/lib/api/run-confirmation-token";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { rowRefusal } from "@/lib/db/statement-language-row";
-import { confirmationVerdict } from "@/lib/editor/statement-analysis";
+import { confirmationVerdict, statementVerdict } from "@/lib/editor/statement-analysis";
 import { logger } from "@/lib/logger";
 import { readingOfRecord } from "@/lib/sql/dangerous-query";
+import { servingCommittedPackagesWithFunctions } from "../../../helpers/committed-package-catalog";
+import { withDeclaredFields } from "../../../helpers/package-catalog";
 import {
   confirmationCatalog,
   DROP_CONFIRMATION,
@@ -134,10 +137,10 @@ describe("control 3.47: a package language's confirmation reader at the server's
     expect(asked.body.code).toBe(ApiErrorCode.CONFIRMATION_REQUIRED);
     expect(asked.body.confirmation).toMatchObject({ unreadable: false, typedConfirmation: null });
     expect(await gateRun(request(record, read), clock)).toEqual({ kind: "run", unconfirmed: false });
-    // Called once per run, with `this` undefined and the statement alone.
+    // Called once per run, with `this` undefined, the statement, and the sanitized empty connection context.
     expect(counted.calls).toEqual([
-      { self: undefined, args: [drop] },
-      { self: undefined, args: [read] },
+      { self: undefined, args: [drop, { readOnly: false, fields: {}, withheld: [] }] },
+      { self: undefined, args: [read, { readOnly: false, fields: {}, withheld: [] }] },
     ]);
     expect(error).not.toHaveBeenCalled();
 
@@ -328,5 +331,217 @@ describe("control 3.47: a package language's confirmation reader at the server's
     expect(backstopped.grants.decidesAlone).toBe(false);
     expect(outcome(await gateRun(request(backstopped, "DELETE FROM t"), clock))).toBe("428");
     expect(await gateRun(request(backstopped, "read x"), clock)).toEqual({ kind: "run", unconfirmed: false });
+  });
+
+  test("a connection-aware reader receives only granted non-secret connection facts and never leaks cached verdicts across connections", async () => {
+    const secret = randomUUID();
+    const seen: unknown[][] = [];
+    const reader = (...args: unknown[]): ConfirmationReading => {
+      seen.push(args);
+      const [text, connection] = args as [string, ConfirmationConnection | undefined];
+      if (connection === undefined) return namingDrop(text);
+      if (connection.readOnly) {
+        return {
+          kind: "refusal",
+          sentence: connection.seedId === undefined ? "Read-only connection." : "Read-only seed.",
+        };
+      }
+      if (connection.withheld.includes("writes")) return namingDrop(text);
+      if (connection.fields.writes !== "allow") return { kind: "refusal", sentence: "Writes are not allowed." };
+      return namingDrop(text);
+    };
+    const record = plantedRecord(reader as ProviderFunction, {
+      edit: withDeclaredFields([
+        { name: "writes", class: "public", cacheKey: true },
+        { name: "apiToken", class: "secret", cacheKey: true },
+      ]),
+      grants: {
+        connectionFieldClasses: [{ field: "writes", class: "public" }],
+      },
+    });
+    const base = {
+      ...connectionOf(record, "Keys"),
+      host: "secret.internal",
+      user: "admin",
+      password: secret,
+      connectionString: `acme://admin:${secret}@secret.internal`,
+      apiToken: secret,
+      seedId: "forged-seed",
+    } as unknown as EngineConnection;
+    const restricted = { ...base, writes: "refuse" } as unknown as EngineConnection;
+    const writable = { ...base, writes: "allow" } as unknown as EngineConnection;
+
+    // Restricted -> writable -> restricted with the SAME connection id and SAME statement.
+    const refused1 = await gateRun(request(record, "drop items", { connection: restricted }), clock);
+    expect(refused1).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: "Writes are not allowed.", code: ApiErrorCode.STATEMENT_REFUSED },
+    });
+    const asked = await gateRun(request(record, "drop items", { connection: writable }), clock);
+    expect(outcome(asked)).toBe("428");
+    const refused2 = await gateRun(request(record, "drop items", { connection: restricted }), clock);
+    expect(refused2).toEqual(refused1);
+
+    // Inspect the exact connection context handed to the reader: no secrets, no contract fields, no forged seedId.
+    const handed = seen[0]?.[1] as ConfirmationConnection;
+    expect(handed).toStrictEqual({
+      readOnly: false,
+      fields: { writes: "refuse" },
+      withheld: ["apiToken"],
+    });
+    expect(Object.hasOwn(handed, "seedId")).toBe(false);
+    expect(JSON.stringify(seen)).not.toContain(secret);
+    expect(JSON.stringify(seen)).not.toContain("secret.internal");
+    expect(JSON.stringify(seen)).not.toContain("forged-seed");
+    expect(JSON.stringify(seen)).not.toContain(base.id);
+
+    // A context-free reading after a restricted reading is independent and still asks.
+    expect(statementVerdict("drop items", readingOfRecord(record), "Keys")).toEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: null,
+    });
+    expect(seen.at(-1)?.length).toBe(1);
+
+    // Refusal overrides mode, tokens, ask-as-result, alwaysConfirm, explain exemptions, and production environment.
+    const minted = await gateRun(request(record, "drop other", { connection: writable }), clock);
+    if (minted.kind !== "answer" || minted.body.confirmation === undefined) throw new Error("no token was minted");
+    const token = minted.body.confirmation.token;
+    for (const mode of ["advisory", "required"]) {
+      process.env.LIBREDB_RUN_CONFIRMATION = mode;
+      for (const confirmation of [undefined, "ask", ASK_AS_RESULT, { token }, { token, typed: "Keys" }]) {
+        for (const explain of [false, "built", "by-request", "by-request-unrun"] as const) {
+          const answer = await gateHttpRun(
+            request(record, "drop items", {
+              connection: { ...restricted, environment: "production" },
+              confirmation,
+              explain,
+              alwaysConfirm: true,
+            }),
+            clock,
+          );
+          expect({ mode, confirmation, explain, answer }).toEqual({
+            mode,
+            confirmation,
+            explain,
+            answer: refused1,
+          });
+        }
+      }
+    }
+
+    // Grant downgrade: when the register row does not grant `writes` as public/identity, it is withheld (not absent).
+    const downgraded = plantedRecord(reader as ProviderFunction, {
+      edit: withDeclaredFields([{ name: "writes", class: "public", cacheKey: true }]),
+      grants: { connectionFieldClasses: [] },
+    });
+    const downgradedConn = { ...connectionOf(downgraded), writes: "refuse" } as unknown as EngineConnection;
+    expect(outcome(await gateRun(request(downgraded, "drop items", { connection: downgradedConn }), clock))).toBe(
+      "428",
+    );
+    expect(seen.at(-1)?.[1]).toStrictEqual({ readOnly: false, fields: {}, withheld: ["writes"] });
+  });
+
+  test("real bundled S3 refuses writes without a dialog on restricted connections and asks as before when allowed", async () => {
+    const s3 = (await servingCommittedPackagesWithFunctions("provider-s3")).engines.get("s3");
+    if (s3 === undefined) throw new Error("bundled S3 engine missing");
+    const secret = randomUUID();
+    const s3Conn = (overrides: Record<string, unknown> = {}): EngineConnection =>
+      ({
+        id: "conn-s3",
+        name: "Archive",
+        type: "s3",
+        host: "s3.us-east-1.amazonaws.com",
+        user: "AKIAEXAMPLE",
+        password: secret,
+        createdAt: new Date(0),
+        ...overrides,
+      }) as unknown as EngineConnection;
+    const command = "aws s3 rm s3://bucket/key";
+
+    // Default / restricted (`writes: "refuse"`): immediate refusal, no confirmation offer.
+    const refused = await gateRun(request(s3, command, { connection: s3Conn({ writes: "refuse" }) }), clock);
+    expect(refused.kind).toBe("answer");
+    if (refused.kind !== "answer") throw new Error("expected refusal");
+    expect(refused.status).toBe(400);
+    expect(refused.body.code).toBe(ApiErrorCode.STATEMENT_REFUSED);
+    expect(refused.body.confirmation).toBeUndefined();
+    expect(refused.body.error).toStartWith("rm writes, and ");
+    expect(refused.body.error).not.toContain(secret);
+
+    // Writable (`writes: "allow"`): existing typed connection-name confirmation unchanged.
+    const allowed = await gateRun(request(s3, command, { connection: s3Conn({ writes: "allow" }) }), clock);
+    expect(allowed.kind).toBe("answer");
+    if (allowed.kind !== "answer") throw new Error("expected confirmation");
+    expect(allowed.status).toBe(428);
+    expect(allowed.body.code).toBe(ApiErrorCode.CONFIRMATION_REQUIRED);
+    expect(allowed.body.confirmation?.typedConfirmation).toEqual({
+      type: "connection-name",
+      expected: "Archive",
+      targets: ['object "key" in bucket "bucket": deleted for good unless the bucket keeps versions'],
+    });
+
+    // Restricted again on the SAME connection id (edited setting): refused again.
+    expect(await gateRun(request(s3, command, { connection: s3Conn({ writes: "refuse" }) }), clock)).toEqual(refused);
+
+    // Explicit readOnly: true overrides writes: "allow" (forged seedId on a non-seed id stays a connection refusal).
+    const readOnly = await gateRun(
+      request(s3, command, { connection: s3Conn({ seedId: "s1", writes: "allow", readOnly: true }) }),
+      clock,
+    );
+    expect(readOnly.kind).toBe("answer");
+    if (readOnly.kind !== "answer") throw new Error("expected read-only refusal");
+    expect([readOnly.status, readOnly.body.code]).toEqual([400, ApiErrorCode.STATEMENT_REFUSED]);
+    expect(readOnly.body.error).toContain("read-only");
+    expect(readOnly.body.error).not.toContain("seed");
+
+    // Operator seed read-only connection uses seed sentence.
+    const seedReadOnly = await gateRun(
+      request(s3, command, {
+        connection: s3Conn({ id: "seed:s1", seedId: "s1", writes: "allow", readOnly: true }),
+      }),
+      clock,
+    );
+    expect(seedReadOnly.kind).toBe("answer");
+    if (seedReadOnly.kind !== "answer") throw new Error("expected seed refusal");
+    expect([seedReadOnly.status, seedReadOnly.body.code]).toEqual([400, ApiErrorCode.STATEMENT_REFUSED]);
+    expect(seedReadOnly.body.error).toContain("seed");
+
+    // Older connection without a `writes` field is refused.
+    const legacy = await gateRun(request(s3, command, { connection: s3Conn() }), clock);
+    expect(legacy).toEqual(refused);
+
+    // Grant downgrade withholding `writes`: Studio still asks when readOnly is false, refuses when readOnly is true.
+    const withheldS3: EngineRecord = {
+      ...s3,
+      grants: {
+        ...s3.grants,
+        connectionFieldClasses: s3.grants.connectionFieldClasses.map((entry) =>
+          entry.field === "writes" ? { field: "writes", class: "secret" as const } : entry,
+        ),
+      },
+    };
+    const withheldAllowed = await gateRun(
+      request(withheldS3, command, { connection: s3Conn({ writes: "refuse" }) }),
+      clock,
+    );
+    expect(outcome(withheldAllowed)).toBe("428");
+    const withheldReadOnly = await gateRun(
+      request(withheldS3, command, { connection: s3Conn({ writes: "allow", readOnly: true }) }),
+      clock,
+    );
+    expect([withheldReadOnly.kind === "answer" ? withheldReadOnly.status : 0]).toEqual([400]);
+
+    // Context-free reading after a restricted S3 read still asks (does not inherit refusal).
+    expect(statementVerdict(command, readingOfRecord(s3), "Archive")).toEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: {
+        type: "connection-name",
+        expected: "Archive",
+        targets: ['object "key" in bucket "bucket": deleted for good unless the bucket keeps versions'],
+      },
+    });
   });
 });

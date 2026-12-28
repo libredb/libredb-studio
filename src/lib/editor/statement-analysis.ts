@@ -265,7 +265,7 @@ export function confirmationVerdict(
 ): ConfirmationVerdict {
   if (!statementAsks(statement, reading)) return { decision: "run" };
 
-  const ask = escalatedAsk(rowTypedAsk(reading.row, statement), connectionEnvironment);
+  const ask = escalatedAsk(rowTypedAsk(reading.row, statement, reading.connection), connectionEnvironment);
   const typedConfirmation = resolvedTypedConfirmation(ask, connectionName);
   if (typedConfirmation === undefined) return { decision: "refuse", refusal: TYPED_NAME_MISSING_REFUSAL };
   return { decision: "confirm", unreadable: unreadableRun(statement, reading), typedConfirmation };
@@ -297,7 +297,7 @@ export function statementVerdict(
   connectionName: string | undefined,
   connectionEnvironment?: ConnectionEnvironment,
 ): StatementVerdict {
-  const refusal = rowRefusal(reading.row, statement);
+  const refusal = rowRefusal(reading.row, statement, reading.connection);
   if (refusal !== undefined) return { decision: "refuse", refusal };
   return confirmationVerdict(statement, reading, connectionName, connectionEnvironment);
 }

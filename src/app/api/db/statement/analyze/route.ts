@@ -11,6 +11,7 @@ import { guardRoute } from "@/lib/api/require-session";
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import { analyzeStatement, type StatementAnalysis } from "@/lib/editor/statement-analysis";
 import { servedEditorLanguageOf } from "@/lib/catalog/served-editor-language";
+import { packageConfirmationConnection } from "@/lib/provider-host/open-context";
 import { readingOfRecord } from "@/lib/sql/dangerous-query";
 import { type RunTargetRange, RunTargetRangeError } from "@/lib/sql/run-target";
 
@@ -159,7 +160,7 @@ export async function POST(req: NextRequest) {
         selection: fields.selection,
         cursor: fields.cursor,
         // The reading of the engine's record, never of the connection's type.
-        reading: readingOfRecord(engine),
+        reading: readingOfRecord(engine, packageConfirmationConnection(named, engine)),
         capabilities,
         editorLanguage: servedEditorLanguageOf(engine),
         connectionName: named.name,
