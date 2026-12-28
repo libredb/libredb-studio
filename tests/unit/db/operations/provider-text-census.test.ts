@@ -574,7 +574,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [dbRoute("objects", "content"), "stat", "providerSentence"],
   [dbRoute("objects", "counts"), "POST", "scrubKindCounts"],
   [dbRoute("objects", "describe"), "POST", "scrubObjectDetail"],
-  [dbRoute("objects", "inventory"), "POST", "scrubObjectDetail"],
+  [dbRoute("objects", "inventory"), "describe", "scrubObjectDetail"],
   [dbRoute("objects", "inventory"), "POST", "providerSentence"],
   [dbRoute("objects", "source"), "POST", "scrubSourceDocument"],
   // A provider package's object edit: its sentences under the record's grant of its words, its failures withheld.
@@ -618,13 +618,11 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
 ];
 
 /**
- * The reason the inventory's shared scan (src/lib/db/inventory-scan.ts) and the library's schema read are no crossing of
- * their own: the scan hands each detail and the provider's column bound on as it was answered, and each caller scrubs
- * them, the inventory route through its POST crossings and `readSchemaObjects` through the session-backed provider's
- * own describeObjects crossings.
+ * The reason the library's schema read (`readSchemaObjects`) is no crossing of its own: the provider it reads is the
+ * session-backed one, whose describeObjects crossings scrub each detail and the column bound before it answers them.
  */
-const INVENTORY_SCAN_HANDED_ON =
-  "a describeObjects answer handed on as answered: the inventory route's POST crossings scrub it, and the session-backed provider's describeObjects crossings scrub it before readSchemaObjects reads it";
+const SCHEMA_READ_SCRUBBED =
+  "a describeObjects answer of the session-backed provider, whose describeObjects crossings scrub it before readSchemaObjects reads it";
 
 /** The reason a read of an inventory snapshot's provider sentence is no crossing of its own. */
 const SNAPSHOT_SENTENCE =
@@ -786,9 +784,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "core's own egress refusal sentence, read when core's socket egress service raises it, before any package holds the object",
   [`${providerHost("package-read-allowance.ts")}: recordReadAllowanceRefusal: refusal.message`]:
     "core's own read allowance sentence, read when core's ledger raises it for a package's charge, before any package holds the object",
-  [`${join("src", "lib", "db", "inventory-scan.ts")}: scanInventory: reader.describeObjects`]: INVENTORY_SCAN_HANDED_ON,
-  [`${join("src", "lib", "db", "inventory-scan.ts")}: scanInventory: batch.truncated.reason`]: INVENTORY_SCAN_HANDED_ON,
-  [`${providerHost("schema-objects.ts")}: schemaObjects: scan.truncated.reason`]: INVENTORY_SCAN_HANDED_ON,
+  [`${providerHost("schema-objects.ts")}: schemaObjects: provider.describeObjects`]: SCHEMA_READ_SCRUBBED,
+  [`${providerHost("schema-objects.ts")}: schemaObjects: scan.truncated.reason`]: SCHEMA_READ_SCRUBBED,
 };
 
 /**

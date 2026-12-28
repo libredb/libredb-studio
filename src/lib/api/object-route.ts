@@ -369,7 +369,7 @@ interface ResolvedRequest {
  * `state.failing` naming the record's call a failure is answered by, through one record of the request's answers of the
  * engine's failures (`packageAnswers`): the open, then `read`, which answers by the record only the values the
  * session's own functions raised, each as the read of the member that raised it (`recordingRaised`), and a host defect
- * as `read`.
+ * as `read`. A `run` whose answer is sent in pieces answers its response itself (`jsonAnswer` in ./json-answer).
  */
 async function readRun<Target extends SourceTarget>(
   read: ObjectRead,
@@ -386,7 +386,8 @@ async function readRun<Target extends SourceTarget>(
   const target = recordingRaised(await open(), raised);
   state.failing = { answers, call: read, raised };
   const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route };
-  return NextResponse.json(await run(target, body, { connection, engine, session, route, scrub, words }));
+  const answer = await run(target, body, { connection, engine, session, route, scrub, words });
+  return answer instanceof Response ? new NextResponse(answer.body, answer) : NextResponse.json(answer);
 }
 
 /**
