@@ -256,6 +256,7 @@ export interface PageRecord {
    */
   readonly jsonTexts?: Iterable<JsonCellText>;
   readonly pageApplied: boolean;
+  /** Set when a bound of the provider's own cut the first result, as the execute answered or the result said as it closed. */
   readonly boundApplied?: true;
   /**
    * How long the statement took: the package's own number and, of a result whose rows were still coming when the
@@ -616,6 +617,7 @@ async function runExecute(
   // What the first result could not say when the execute answered, its rows still coming.
   const {
     rowCount: countedAtClose,
+    boundApplied = answer.boundApplied,
     warnings: laterWarnings = [],
     laterResults = 0,
     sessionState,
@@ -652,7 +654,7 @@ async function runExecute(
     ...(sparseRows ? { sparseRows: true as const } : {}),
     ...(jsonTexts === undefined ? {} : { jsonTexts }),
     pageApplied: answer.pageApplied,
-    ...(answer.boundApplied === true ? { boundApplied: true as const } : {}),
+    ...(boundApplied === true ? { boundApplied: true as const } : {}),
     executionTimeMs,
     warnings: checkedWarnings(answer.warnings, laterWarnings),
     ...(inTransaction ? { sessionState: sessionState ?? (answer.sessionState as SessionState) } : {}),
