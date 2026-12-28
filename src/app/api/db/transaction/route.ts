@@ -15,7 +15,6 @@ import { assertEditorFieldsOffered, cachedEditorConsoleTarget, editorTarget } fr
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import { readBoundParams } from "@/lib/api/bound-params";
-import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { countCodeStatements, splitExecutionUnits, type ExecutionUnit } from "@/lib/sql/statement-splitter";
 import { isDatabaseError, NO_ACTIVE_TRANSACTION, NO_TRANSACTION_OPENED, QueryError } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
@@ -24,6 +23,8 @@ import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { consoleTextOverLimit, rowTextByteLimit } from "@/lib/db/statement-language-row";
 import { openTransactionScript, type TransactionScript } from "@/lib/api/editor-script";
+import type { HeldRows } from "@/lib/api/held-rows";
+import { type RowAnswer, rowAnswer } from "@/lib/api/row-answer";
 import {
   beginInTransaction,
   type CredentialRollback,
@@ -108,40 +109,37 @@ const ROUTE = "api/db/transaction";
  * is the one `stopped` carries.
  */
 async function runScriptInTransaction(
-  script: TransactionScript,
+  script: TransactionScript<HeldRows>,
   units: ExecutionUnit[],
   scrub: ProviderTextScrub,
   answers: PackageAnswers,
 ) {
   const statements = scriptStatements();
-  // The last successful statement is the script's own outcome (#2271): a write or an empty
-  // SELECT is shown as itself, not by the last result that happened to carry rows.
-  let shown: StatementResult | undefined;
   let totalExecutionTime = 0;
   let stopped: UnansweredCall | undefined;
   for (const [index, unit] of units.entries()) {
     const startTime = performance.now();
     const identity = { index, sql: unit.sql, startLine: unit.startLine };
+    statements.next();
     // Each unit runs after the one before it settled.
     // oxlint-disable-next-line no-await-in-loop -- a script's order is its meaning.
-    const outcome = await script.runUnit(index, (result, size) => ({
+    const outcome = await script.runUnit(index, (result, textBytes) => ({
       page: {
-        rows: rowsWithNonFiniteWords(result.rows),
+        rows: result.rows,
         fields: result.fields,
         rowCount: result.rowCount,
         pagination: result.pagination,
         ...(result.jsonTexts && { jsonTexts: result.jsonTexts }),
         ...(result.warnings && { warnings: result.warnings }),
       },
-      size,
+      textBytes,
     }));
     const executionTime = Math.round(performance.now() - startTime);
     totalExecutionTime += executionTime;
     if (outcome.kind === "answered") {
       const answered = { ...identity, status: "success" as const, ...outcome.value.page, executionTime };
       // Its JSON texts are sent once, in the main result, as `/api/db/multi-query` sends a script's.
-      statements.answered(answered, outcome.value.size);
-      shown = answered;
+      statements.answered(answered, outcome.value.textBytes);
       continue;
     }
     const failure = answers.answer("execute", outcome.error);
@@ -155,7 +153,9 @@ async function runScriptInTransaction(
     if (outcome.kind === "unanswered") stopped = { ...outcome, error: failure as Error };
     break;
   }
-  const { entries } = statements;
+  // The last successful statement is the script's own outcome (#2271): a write or an empty
+  // SELECT is shown as itself, not by the last result that happened to carry rows.
+  const { entries, shown } = statements.end();
   const answer = {
     rows: shown?.rows ?? [],
     fields: shown?.fields ?? [],
@@ -353,6 +353,8 @@ interface ScriptCall {
   /** The script's one `open` event as the query action records it, the text the user submitted. */
   readonly event: Pick<TransactionEventDetail, "statement" | "started">;
   readonly confirmation: { readonly confirmation?: "unconfirmed" };
+  /** What the request answers its rows in. */
+  readonly response: RowAnswer;
 }
 
 /**
@@ -364,10 +366,11 @@ interface ScriptCall {
  * host, and the statements ran, so a read that fails answers `unknown`, logged, as after a failure: the record stays,
  * unresolved, and the answer still reports their results.
  */
-async function answerScriptInTransaction(call: ScriptCall): Promise<NextResponse> {
+async function answerScriptInTransaction(call: ScriptCall): Promise<Response> {
   const script = openTransactionScript(call.target, {
     units: call.units,
     options: call.options,
+    rows: call.response.rows,
     signal: call.caller.signal,
     route: ROUTE,
   });
@@ -381,14 +384,14 @@ async function answerScriptInTransaction(call: ScriptCall): Promise<NextResponse
       { ...call.event, status: "error", ...eventError(call.scrub, stopped.error) },
       "unknown",
     );
-    return NextResponse.json({ ...answer, inTransaction: null, ...call.confirmation });
+    return call.response.json({ ...answer, inTransaction: null, ...call.confirmation });
   }
   if (call.owner !== null) {
     recordTransactionStatement(call.owner, { ...call.event, status: answer.hasError ? "error" : "success" });
   }
   const stillOpen = await readTransactionStateOrUnknown(call.target, call.caller);
   recordEndFound(settleTransaction(call.owned, stillOpen, call.ownCall.mark));
-  return NextResponse.json({ ...answer, inTransaction: inTransactionAnswer(stillOpen), ...call.confirmation });
+  return call.response.json({ ...answer, inTransaction: inTransactionAnswer(stillOpen), ...call.confirmation });
 }
 
 export async function POST(req: NextRequest) {
@@ -405,6 +408,8 @@ export async function POST(req: NextRequest) {
   // The session state a statement, COMMIT or ROLLBACK that failed left, held out here for the `catch` below: until one
   // fails there is none to answer.
   let stateAfterFailure: SessionState | undefined;
+  // The rows this request reads, held as text and sent a piece at a time.
+  const response = rowAnswer(req.signal, ROUTE);
   try {
     // A body that is not a JSON object is a malformed request, refused before any connection resolves.
     const body = await readJsonObject(req);
@@ -815,6 +820,7 @@ export async function POST(req: NextRequest) {
               owner,
               event: { statement: sql, started },
               confirmation,
+              response,
             });
           }
           if (units.length === 1) {
@@ -832,6 +838,7 @@ export async function POST(req: NextRequest) {
             inRequest: (position) => statementStart + position,
             params: bound.params,
             options,
+            rows: response.rows,
             scrub: connectionScrub,
           },
           caller,
@@ -873,7 +880,7 @@ export async function POST(req: NextRequest) {
         // `pagination.hasMore` has one meaning wherever it is produced, and it is read
         // outside the grid as well — `lib/export/scope.ts` swings the export dialog's
         // copy on it.
-        return NextResponse.json({
+        return response.json({
           ...ran.body,
           inTransaction: inTransactionAnswer(ran.sessionState),
           ...confirmation,
@@ -919,5 +926,6 @@ export async function POST(req: NextRequest) {
     );
   } finally {
     if (counted !== undefined) finishOwnerCall(counted);
+    response.end();
   }
 }

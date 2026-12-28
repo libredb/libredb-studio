@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import {
-  BATCH_MAX_BYTES,
   type CallContext,
   CLEANUP_DEADLINE_MS,
   envReader,
@@ -16,12 +15,14 @@ import {
   checkEditorQuery,
   contextOn,
   type EditorQueryRefusal,
+  type EditorQueryRun,
   EXECUTE_SLACK_MS,
   executeDeadlineFor,
   openWithinBudget,
   runEditorQuery,
   withCallContext,
 } from "@/lib/api/editor-query";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
 import { databaseErrorBody } from "@/lib/api/error-body";
 import { type ConsoleTarget, entryConsoleTarget } from "@/lib/api/session-target";
 import { probePastPage } from "@/lib/api/page-probe";
@@ -149,9 +150,10 @@ const connectionWith = (fields: Partial<DatabaseConnection> = {}) =>
   }) as DatabaseConnection;
 /** The scrub of a connection that holds no secret: it withholds nothing. */
 const cleanScrub = providerTextScrub(connectionWith(), "any");
-const runOf = (over: Partial<Parameters<typeof runEditorQuery>[1]> = {}) => ({
+const runOf = (over: Partial<EditorQueryRun> = {}) => ({
   statement: "SELECT n FROM t",
   options: { limit: 2 },
+  rows: VALUE_ROWS,
   signal: new AbortController().signal,
   route: "test",
   scrub: cleanScrub,
@@ -1016,7 +1018,8 @@ describe("control 3.43: runEditorQuery on the host core", () => {
       },
       { statement: "SELECT 1", page: { limit: 10, offset: 0 } },
       { deadline: Date.now() + 60_000, signal: new AbortController().signal, env: envReader([], () => undefined) },
-      () => ({ maxRows: 10, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES }),
+      // A row of one digit takes three bytes, a full batch here, so the second pull needs the slot.
+      () => ({ maxRows: 10, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: 3 }),
       { late: () => {}, cancelFailed: () => {} },
     );
     await secondPull.promise;
@@ -1081,6 +1084,7 @@ describe("control 3.43: runEditorQuery on the host core", () => {
         healthCall: real.healthCall,
         testConnectionCheckCall: real.testConnectionCheckCall,
         agentReadingCall: real.agentReadingCall,
+        answerBudget: real.answerBudget,
         descriptions: real.descriptions,
       },
       "test",
@@ -1145,6 +1149,7 @@ describe("control 3.43: runEditorQuery on the host core", () => {
         healthCall: real.healthCall,
         testConnectionCheckCall: real.testConnectionCheckCall,
         agentReadingCall: real.agentReadingCall,
+        answerBudget: real.answerBudget,
         descriptions: real.descriptions,
       },
       "test",
@@ -1574,7 +1579,6 @@ describe("the core's import closure stays free of Next", () => {
         "src/lib/db/statement-language-row.ts",
         "src/lib/db/types.ts",
         "src/lib/db/utils/query-limiter.ts",
-        "src/lib/non-finite.ts",
         "src/lib/provider-host/access.ts",
         "src/lib/provider-host/instance.ts",
       ]),

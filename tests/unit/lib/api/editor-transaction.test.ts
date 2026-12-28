@@ -32,6 +32,7 @@ import {
   transactionOffered,
   type UnansweredCall,
 } from "@/lib/api/editor-transaction";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
 import { entryConsoleTarget } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
 import {
@@ -203,7 +204,7 @@ describe("the transaction facade's calls", () => {
         await beginInTransaction(await sessions.console(fx.provider), false, callerOf(), now);
         await runInTransaction(
           await sessions.console(fx.provider),
-          { statement: "SELECT n FROM t", options: {}, scrub },
+          { statement: "SELECT n FROM t", options: {}, rows: VALUE_ROWS, scrub },
           callerOf(),
           now,
         );
@@ -412,12 +413,13 @@ describe("the transaction facade's calls", () => {
 
     const outcome = await runInTransaction(
       await sessions.console(fx.provider),
-      { statement: "SELECT n FROM t", params: [value], options: { limit: 100 }, scrub },
+      { statement: "SELECT n FROM t", params: [value], options: { limit: 100 }, rows: VALUE_ROWS, scrub },
       callerOf(),
     );
     const editor = await runEditorQuery(await sessions.console(plain), {
       statement: "SELECT n FROM t",
       options: { limit: 100 },
+      rows: VALUE_ROWS,
       signal: new AbortController().signal,
       route: ROUTE,
       scrub,
@@ -448,7 +450,7 @@ describe("the transaction facade's calls", () => {
       const controller = new AbortController();
       const running = runInTransaction(
         await sessions.console(fx.provider),
-        { statement: "UPDATE t SET n = 1", options: {}, scrub },
+        { statement: "UPDATE t SET n = 1", options: {}, rows: VALUE_ROWS, scrub },
         callerOf(controller.signal),
       );
       await statement.reached;
@@ -486,17 +488,17 @@ describe("the transaction facade's calls", () => {
 
     const failed = await runInTransaction(
       await sessions.console(fx.provider),
-      { statement: "UPDATE t SET n = 1", options: {}, scrub },
+      { statement: "UPDATE t SET n = 1", options: {}, rows: VALUE_ROWS, scrub },
       callerOf(),
     );
     const notSent = await runInTransaction(
       await pastDeadline(late.provider),
-      { statement: "SELECT 1", options: {}, scrub },
+      { statement: "SELECT 1", options: {}, rows: VALUE_ROWS, scrub },
       callerOf(),
     );
     const refused = await runInTransaction(
       await sessions.console(huge.provider),
-      { statement: "SELECT n FROM t LIMIT 5", options: {}, scrub },
+      { statement: "SELECT n FROM t LIMIT 5", options: {}, rows: VALUE_ROWS, scrub },
       callerOf(),
     );
 
@@ -810,12 +812,13 @@ describe("the transaction facade on a provider package's session", () => {
 
     const outcome = await runInTransaction(
       target,
-      { statement: "SELECT n FROM t", options: { limit: 2 }, scrub },
+      { statement: "SELECT n FROM t", options: { limit: 2 }, rows: VALUE_ROWS, scrub },
       callerOf(),
     );
     const editor = await runEditorQuery(target, {
       statement: "SELECT n FROM t",
       options: { limit: 2 },
+      rows: VALUE_ROWS,
       signal: new AbortController().signal,
       route: ROUTE,
       scrub,
@@ -850,7 +853,7 @@ describe("the transaction facade on a provider package's session", () => {
 
     const refused = await runInTransaction(
       target,
-      { statement: `SELECT n FROM t${" FOR SHARE".repeat(70)}`, options: { limit: 2 }, scrub },
+      { statement: `SELECT n FROM t${" FOR SHARE".repeat(70)}`, options: { limit: 2 }, rows: VALUE_ROWS, scrub },
       callerOf(),
     );
     expect(refused.kind).toBe("failed");
@@ -871,7 +874,7 @@ describe("the transaction facade on a provider package's session", () => {
 
     const outcome = await runInTransaction(
       target,
-      { statement: "SELECT n FROM t", options: { limit: 2 }, scrub },
+      { statement: "SELECT n FROM t", options: { limit: 2 }, rows: VALUE_ROWS, scrub },
       callerOf(),
     );
     expect(outcome.kind).toBe("answered");
@@ -884,11 +887,15 @@ describe("the transaction facade on a provider package's session", () => {
     });
     // A write that returns rows runs once, as written; at a non-zero offset it is refused before anything is sent.
     const write = "UPDATE t SET n = n + 1 RETURNING n";
-    const asWritten = await runInTransaction(target, { statement: write, options: { limit: 2 }, scrub }, callerOf());
+    const asWritten = await runInTransaction(
+      target,
+      { statement: write, options: { limit: 2 }, rows: VALUE_ROWS, scrub },
+      callerOf(),
+    );
     expect((asWritten as { body: { rows: unknown[] } }).body.rows).toHaveLength(3);
     const refused = await runInTransaction(
       target,
-      { statement: write, options: { limit: 2, offset: 2 }, scrub },
+      { statement: write, options: { limit: 2, offset: 2 }, rows: VALUE_ROWS, scrub },
       callerOf(),
     );
     expect(refused.kind).toBe("not-sent");
@@ -908,7 +915,7 @@ describe("the transaction facade on a provider package's session", () => {
     fx.fail = Object.freeze(new Error(message));
     const written = await runInTransaction(
       target,
-      { statement: "SELECT n FROM t", options: { limit: 2 }, scrub },
+      { statement: "SELECT n FROM t", options: { limit: 2 }, rows: VALUE_ROWS, scrub },
       callerOf(),
     );
     expect(written.kind).toBe("failed");
@@ -918,7 +925,7 @@ describe("the transaction facade on a provider package's session", () => {
     fx.fail = new Error(message);
     const asWritten = await runInTransaction(
       target,
-      { statement: "SELECT n FROM t LIMIT 1", options: { limit: 2 }, scrub },
+      { statement: "SELECT n FROM t LIMIT 1", options: { limit: 2 }, rows: VALUE_ROWS, scrub },
       callerOf(),
     );
     expect(asWritten.kind).toBe("failed");
@@ -936,7 +943,7 @@ describe("the transaction facade on a provider package's session", () => {
     };
     const failed = await runInTransaction(
       target,
-      { statement: "SELECT n FROM t", options: { limit: 2 }, scrub },
+      { statement: "SELECT n FROM t", options: { limit: 2 }, rows: VALUE_ROWS, scrub },
       callerOf(),
     );
     expect(failed).toEqual({ kind: "failed", error: thrown, sessionState: "in-transaction" });

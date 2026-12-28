@@ -18,11 +18,17 @@ import { assertEditorFieldsOffered, editorTarget } from "@/lib/api/editor-provid
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { rowTextByteLimit } from "@/lib/db/statement-language-row";
-import { type EditorQueryBody, openWithinBudget, type PageSize, queryTimeoutError } from "@/lib/api/editor-query";
+import { openWithinBudget, queryTimeoutError } from "@/lib/api/editor-query";
 import { type EditorScript, openEditorScript } from "@/lib/api/editor-script";
-import { type AnsweredStatement, scriptStatements, type StatementResult } from "@/lib/api/script-answer";
+import type { HeldRows } from "@/lib/api/held-rows";
+import { rowAnswer } from "@/lib/api/row-answer";
+import {
+  type AnsweredStatement,
+  type ScriptResult,
+  scriptStatements,
+  type StatementResult,
+} from "@/lib/api/script-answer";
 import type { OpenQueryTransactionOutcome } from "@/lib/db/types";
-import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { admitQueryExecution } from "@/lib/query-events/admission";
 import { gateHttpRun } from "@/lib/api/run-confirmation";
 import { runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
@@ -79,10 +85,10 @@ function statementError(scrub: ProviderTextScrub, error: unknown): string {
   return answered instanceof Error ? answered.message : "Unknown error";
 }
 
-/** What one unit of a script came to: its answer and what that takes, or its failure. */
+/** What one unit of a script came to: its answer and what the JSON texts of its rows take, or its failure. */
 type UnitAnswer =
-  | { readonly statement: AnsweredStatement; readonly size: PageSize }
-  | { readonly statement: StatementResult; readonly size?: undefined };
+  | { readonly statement: AnsweredStatement; readonly textBytes: number }
+  | { readonly statement: StatementResult; readonly textBytes?: undefined };
 
 /**
  * Run one unit of the script through the editor's script facade and describe the outcome, including the error when it
@@ -93,7 +99,7 @@ type UnitAnswer =
  * event records and the script answers.
  */
 async function runStatement(
-  script: EditorScript,
+  script: EditorScript<HeldRows>,
   stmt: ExecutionUnit,
   index: number,
   events: UnitEvents,
@@ -112,15 +118,13 @@ async function runStatement(
   };
   const identity = { index, sql: stmt.sql, startLine: stmt.startLine };
 
-  const outcome = await script.runUnit(index, (result, size): UnitAnswer => {
+  const outcome = await script.runUnit(index, (result, textBytes): UnitAnswer => {
     const { rows, fields, rowCount, columnTypes, pagination, jsonTexts } = result;
     recordExecutedUnit(events.request, { ...unit, ended: { rowCount } });
     const statement = {
       ...identity,
       status: "success" as const,
-      // NaN and the infinities as words, which `JSON.stringify` would write as null
-      // (`src/lib/non-finite.ts`). The main result reuses this array, so it carries them too.
-      rows: rowsWithNonFiniteWords(rows),
+      rows,
       fields,
       rowCount,
       pagination,
@@ -132,7 +136,7 @@ async function runStatement(
         jsonTexts,
       }),
     };
-    return { statement, size };
+    return { statement, textBytes };
   });
   if (outcome.kind === "answered") return outcome.value;
   // The last statement's bound, when an error names it, was already said to be Studio's by the facade.
@@ -205,7 +209,7 @@ interface ScriptRun {
  * active raises, so the provider is asked rather than told.
  */
 async function runScript(
-  script: EditorScript,
+  script: EditorScript<HeldRows>,
   units: readonly ExecutionUnit[],
   events: UnitEvents,
   scrub: ProviderTextScrub,
@@ -213,33 +217,34 @@ async function runScript(
   signal: AbortSignal,
 ): Promise<ScriptRun> {
   const statements = scriptStatements();
-  let shown: StatementResult | undefined;
   let totalExecutionTime = 0;
   let openTransaction: OpenQueryTransactionOutcome = "none";
+  let result: ScriptResult;
   try {
     for (const [index, unit] of units.entries()) {
       if (index > 0 && signal.aborted) break;
+      statements.next();
       // Each unit runs after the one before it settled.
       // oxlint-disable-next-line no-await-in-loop -- a script's order is its meaning.
       const outcome = await runStatement(script, unit, index, events, scrub, answers);
       totalExecutionTime += outcome.statement.executionTime;
       // Stop execution on error
-      if (outcome.size === undefined) {
+      if (outcome.textBytes === undefined) {
         statements.failed(outcome.statement);
         break;
       }
       // The rows of the statement shown are in the answer twice, and the screen reads them in the main result. Its texts
       // are sent there alone, and those of a statement before it are let go here: they are as large as the rows.
-      statements.answered(outcome.statement, outcome.size);
-      shown = outcome.statement;
+      statements.answered(outcome.statement, outcome.textBytes);
     }
+    result = statements.end();
   } finally {
     const ended = await script.end().catch((error: unknown) => {
       throw answers.answer("execute", error);
     });
     if (ended.offered) openTransaction = ended.openTransaction;
   }
-  return { results: statements.entries, shown, totalExecutionTime, openTransaction };
+  return { results: result.entries, shown: result.shown, totalExecutionTime, openTransaction };
 }
 
 /** Studio's sentence for a script on an engine whose record states no SQL text, which no grammar can split. */
@@ -290,6 +295,8 @@ export async function POST(req: NextRequest) {
   let answers: PackageAnswers | undefined;
   let submitted: string | null = null;
   let admitting = false;
+  // The rows this request reads, held as text and sent a piece at a time.
+  const response = rowAnswer(req.signal, ROUTE);
 
   try {
     // A body that is not a JSON object is a malformed request, refused before any connection resolves.
@@ -423,6 +430,7 @@ export async function POST(req: NextRequest) {
     const script = openEditorScript(target, {
       units: statements,
       options,
+      rows: response.rows,
       ...(queryId === undefined ? {} : { queryId }),
       signal: req.signal,
       route: ROUTE,
@@ -441,7 +449,7 @@ export async function POST(req: NextRequest) {
 
     const hasError = results.some((r) => r.status === "error");
 
-    return NextResponse.json({
+    return response.json({
       // Main result (for backward compatibility with ResultsGrid)
       rows: activeResult?.rows ?? [],
       fields: activeResult?.fields ?? [],
@@ -470,5 +478,7 @@ export async function POST(req: NextRequest) {
     // Once the connection resolved, a session may have run: its error answers with the connection's scrub, and a
     // provider package's failure the request's record logged is not logged again.
     return createErrorResponse(error, { route: ROUTE, scrub, logged: answers?.logged(error) === true });
+  } finally {
+    response.end();
   }
 }

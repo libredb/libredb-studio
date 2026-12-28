@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { getHeapStatistics } from "node:v8";
-import { BATCH_MAX_BYTES, envReader, PAGE_MAX_BYTES, type ResultSource } from "@libredb/provider-sdk/calls";
+import { envReader, PAGE_MAX_BYTES, type ResultSource } from "@libredb/provider-sdk/calls";
 import {
   cancelCall,
   type ConsoleSession,
@@ -51,7 +51,7 @@ function largePage() {
   return { source, seen };
 }
 
-/** One execute of `source` on `core`, under a signal that never aborts. */
+/** One execute of `source` on `core`, under a signal that never aborts; a row of one digit is a full batch of it. */
 function runOn(core: HostCore, source: ResultSource): Promise<ExecuteRecord> {
   const session: ConsoleSession = {
     calls: {
@@ -67,7 +67,7 @@ function runOn(core: HostCore, source: ResultSource): Promise<ExecuteRecord> {
     session,
     { statement: `select ${randomUUID()}`, page: { limit: 10, offset: 0 } },
     { deadline: Date.now() + 3_600_000, signal: new AbortController().signal, env: envReader([], () => undefined) },
-    () => ({ maxRows: 10, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES }),
+    () => ({ maxRows: 10, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: 3 }),
     { late: () => {}, cancelFailed: () => {} },
   );
 }
@@ -78,11 +78,12 @@ function pageOf(record: ExecuteRecord): PageRecord {
 }
 
 describe("the host core instance", () => {
-  test("the host core holds the console calls on a page budget of its own, the tree, source, key scan, edit, content and upload calls, the maintenance calls, the monitoring calls, the health call, the Test Connection check call, the agent reading call and a description budget of its own, frozen, and nothing else", () => {
+  test("the host core holds the console calls on a page budget of its own, the tree, source, key scan, edit, content and upload calls, the maintenance calls, the monitoring calls, the health call, the Test Connection check call, the agent reading call, a description budget of its own and the budget of the answers held as text, frozen, and nothing else", () => {
     const core = createHostCore();
 
     expect(Object.keys(core).sort()).toEqual([
       "agentReadingCall",
+      "answerBudget",
       "cancelCall",
       "contentCall",
       "descriptions",
@@ -129,6 +130,9 @@ describe("the host core instance", () => {
       described: 0,
       waiting: 0,
     });
+    expect(other.answerBudget).not.toBe(core.answerBudget);
+    // Three pages of 32 MiB.
+    expect(core.answerBudget.state()).toEqual({ bytes: 100_663_296, held: 0, waiting: 0 });
   });
 
   test("each host core holds one large-page slot of its own", async () => {

@@ -1082,6 +1082,55 @@ describe("useQueryExecution", () => {
   });
 
   /**
+   * The server states 200 only once the statement ran, so an answer that breaks off is no statement that failed: a
+   * person who reads the browser's "network error" runs a write a second time.
+   */
+  test("an answer that breaks off says that the statement may have run", async () => {
+    const tab = createTab({
+      result: mockQueryResult,
+      resultQuery: "SELECT * FROM users",
+      allRows: mockQueryResult.rows,
+    });
+    const { tabs, setTabs } = mutableTabs([tab]);
+    globalThis.fetch = mock(async () => {
+      let sent = false;
+      const body = new ReadableStream<Uint8Array>({
+        pull: (controller) => {
+          if (sent) return controller.error(new TypeError("network error"));
+          sent = true;
+          controller.enqueue(new TextEncoder().encode('{"rows":[{"id":1},'));
+        },
+      });
+      return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
+    }) as unknown as typeof fetch;
+    const { result } = renderHook(() => useQueryExecution(createDefaultParams({ tabs, currentTab: tab, setTabs })));
+
+    await act(async () => {
+      await result.current.executeQuery("SELECT * FROM users");
+    });
+
+    expect(tabs[0].runError).toBe(
+      "The connection broke off before the whole answer arrived. The statement may have run, so check before you run it again.",
+    );
+    expect(tabs[0].isExecuting).toBe(false);
+  });
+
+  /** The control: a body that arrived whole and is no JSON, such as a proxy's page, broke nothing off. */
+  test("an answer that is no JSON is not told as one that broke off", async () => {
+    const tab = createTab();
+    const { tabs, setTabs } = mutableTabs([tab]);
+    mockGlobalFetch({ "/api/db/query": { text: "<html>signed out</html>" } });
+    const { result } = renderHook(() => useQueryExecution(createDefaultParams({ tabs, currentTab: tab, setTabs })));
+
+    await act(async () => {
+      await result.current.executeQuery("SELECT * FROM users");
+    });
+
+    expect(tabs[0].runError).toBeString();
+    expect(tabs[0].runError).not.toContain("broke off");
+  });
+
+  /**
    * The owner's scope: a cancellation keeps today's behaviour and is not an error. This is
    * the shape a server-side cancel arrives in, `createErrorResponse`'s 499 and its code.
    */

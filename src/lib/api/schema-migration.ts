@@ -27,6 +27,7 @@ import {
   type TransactionCaller,
 } from "@/lib/api/editor-transaction";
 import type { PackageAnswers } from "@/lib/api/package-errors";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { errorKind, errorOutcome } from "@/lib/db/error-record";
 import { NO_TRANSACTION_OPENED, PermissionDeniedError } from "@/lib/db/errors";
@@ -501,7 +502,12 @@ async function executeTransactional(run: StartedRun): Promise<MigrationEnd> {
   const { target, caller } = run;
   const { units } = run.parsed;
   // Opened before the BEGIN: it reads the host core, which throws where none is installed.
-  const script = openTransactionScript(target, { units, signal: caller.signal, route: caller.route });
+  const script = openTransactionScript(target, {
+    units,
+    rows: VALUE_ROWS,
+    signal: caller.signal,
+    route: caller.route,
+  });
   const begin = await beginInTransaction(target, true, caller);
   // `stateReported` false is a server that did not say. A provider that does not say leaves it out, which is no claim
   // either way: the state it answers is the one to go by.
@@ -633,6 +639,7 @@ async function executeSequential(run: StartedRun): Promise<MigrationEnd> {
   const { target, caller, scrub } = run;
   const script = openEditorScript(target, {
     units: run.parsed.units,
+    rows: VALUE_ROWS,
     signal: caller.signal,
     route: caller.route,
     scrub,

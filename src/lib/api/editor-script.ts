@@ -13,10 +13,10 @@ import {
   executeViewsFor,
   hostPorts,
   lateScopeEnd,
-  type PageSize,
 } from "@/lib/api/editor-query";
 import type { UnansweredCall } from "@/lib/api/editor-transaction";
 import { notePackageBound } from "@/lib/api/package-errors";
+import type { RowForm, ValueRows } from "@/lib/api/page-rows";
 import type { ConsoleTarget, ScriptUnitForm, ScriptUnitRead, SessionTarget } from "@/lib/api/session-target";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { DatabaseError, markNotSent } from "@/lib/db/errors";
@@ -49,8 +49,8 @@ import type { ExecutionUnit } from "@/lib/sql/statement-splitter";
  * request's page could hold, the first ones. A script whose caller reads no row of it, a migration's, states no page:
  * each of its units is sent as written, the last one too, and answers none.
  *
- * The host pumps each unit's first result within its 32 MiB page, waiting for the core's large-page slot when the page
- * needs more than one batch. The unit's answer is built by the caller's builder from the page and what it takes, and
+ * The host pumps each unit's first result within its 32 MiB page, waiting for room beside the other large pages when the
+ * page is one. The unit's answer is built by the caller's builder from the page and what it takes, and
  * the page record is released once, in a `finally`, after the builder ran or threw. A page that ends before the unit's
  * rows do, by its row count or by its bytes, says so in its `pagination` (`wasLimited`), and the script goes on. A row
  * larger than one page is the unit's `StudioByteBudgetRefusal`, outcome unknown.
@@ -96,7 +96,7 @@ import type { ExecutionUnit } from "@/lib/sql/statement-splitter";
  */
 
 /** A script of execution units, split under its engine's grammar, and the request it runs for. */
-export interface EditorScriptRun {
+export interface EditorScriptRun<Rows = ValueRows> {
   /** The units in the script's order. */
   readonly units: readonly ExecutionUnit[];
   /**
@@ -104,6 +104,8 @@ export interface EditorScriptRun {
    * so that no page is written into its last statement.
    */
   readonly options?: QueryPrepareOptions;
+  /** The form each unit's answer holds its rows in (./page-rows). */
+  readonly rows: RowForm<Rows>;
   /** The id a provider tracks each unit's run under and a cancel names it by. */
   readonly queryId?: string;
   /** The request's signal: a unit whose request left is stopped, and no further unit starts. */
@@ -114,8 +116,8 @@ export interface EditorScriptRun {
   readonly scrub: ProviderTextScrub;
 }
 
-/** Builds a unit's answer from the page it answers, a non-finite number of its rows still a number, and its size. */
-export type BuildUnitAnswer<T> = (body: EditorQueryBody, size: PageSize) => T;
+/** Builds a unit's answer from the page it answers and what the JSON texts of its rows take. */
+export type BuildUnitAnswer<T, Rows = ValueRows> = (body: EditorQueryBody<Rows>, textBytes: number) => T;
 
 /**
  * How one unit ended: the builder's answer, or the unit's error, by reference, with `settled` for when the call itself
@@ -130,14 +132,14 @@ export type EditorScopeEnd =
   { readonly offered: false } | { readonly offered: true; readonly openTransaction: EndScopeAnswer["openTransaction"] };
 
 /** A script opened on its provider: each unit run in turn, and the script's scope ended once after them. */
-export interface EditorScript {
+export interface EditorScript<Rows = ValueRows> {
   /**
    * Runs unit `index` from its start `now`, and answers `build`'s value over the page the unit answers, or the unit's
    * error. The promise never rejects.
    *
    * @throws {Error} Synchronously, for an index outside the script, a defect of the caller.
    */
-  runUnit<T>(index: number, build: BuildUnitAnswer<T>, now?: number): Promise<ScriptUnitOutcome<T>>;
+  runUnit<T>(index: number, build: BuildUnitAnswer<T, Rows>, now?: number): Promise<ScriptUnitOutcome<T>>;
   /**
    * Ends the script's scope once, after the last unit it ran, and answers the end's outcome.
    *
@@ -154,10 +156,10 @@ interface ScriptProgress {
 }
 
 /** What every unit of one script runs with: the host core, the console target, the script, its scope and progress. */
-interface ScriptRunState {
+interface ScriptRunState<Rows> {
   readonly core: HostCore;
   readonly target: ConsoleTarget;
-  readonly script: EditorScriptRun;
+  readonly script: EditorScriptRun<Rows>;
   readonly scope: string | undefined;
   readonly progress: ScriptProgress;
 }
@@ -179,14 +181,14 @@ type UnitMarks = Pick<SessionTarget<unknown>, "started" | "ended">;
  * answered has settled, so the entry is not swept while its page is read. A refusal or a stop is answered as its
  * record, and the execute's, the page's or the builder's throw as the unit's error, by reference.
  */
-async function callUnit<T>(
+async function callUnit<T, Rows>(
   core: HostCore,
-  unit: ScriptUnitForm,
+  unit: ScriptUnitForm<Rows>,
   marks: UnitMarks,
   request: ExecuteRequest,
   ctx: CallContext,
   ports: HostCallPorts,
-  build: BuildUnitAnswer<T>,
+  build: BuildUnitAnswer<T, Rows>,
 ): Promise<UnitCall<T>> {
   marks.started();
   let record: ExecuteRecord | undefined;
@@ -194,8 +196,8 @@ async function callUnit<T>(
     record = await core.executeCall(unit.session, request, ctx, unit.pumpLimits, ports);
     if (record.kind !== "page") return record;
     try {
-      const { body, size } = unit.answered(record);
-      const value = build(body, size);
+      const { body, textBytes } = unit.answered(record);
+      const value = build(body, textBytes);
       const { sessionState } = record;
       return { kind: "answered", value, ...(sessionState === undefined ? {} : { sessionState }) };
     } finally {
@@ -230,7 +232,11 @@ function unitForm<F>(build: () => F): { readonly form: F } | { readonly error: D
  * (`notePackageBound`, which never writes to the package's own error): only where the statement the unit form sent
  * differs from the unit's text, so a unit sent as written is answered unchanged.
  */
-function noteUnitBound<O extends { readonly kind: string }>(call: O, unit: ExecutionUnit, form: ScriptUnitForm): O {
+function noteUnitBound<O extends { readonly kind: string }>(
+  call: O,
+  unit: ExecutionUnit,
+  form: Pick<ScriptUnitForm, "statement">,
+): O {
   if (call.kind !== "failed" || form.statement === unit.sql) return call;
   const { error } = call as O & { readonly error: unknown };
   return { ...call, error: notePackageBound(error, unit.sql, form.statement) };
@@ -246,15 +252,15 @@ function unitRead({ units, options }: Pick<EditorScriptRun, "units" | "options">
 }
 
 /** Runs unit `index` of the script through the host core on the unit form its console target states for it. */
-async function runScriptUnit<T>(
-  { core, target, script, scope, progress }: ScriptRunState,
+async function runScriptUnit<T, Rows>(
+  { core, target, script, scope, progress }: ScriptRunState<Rows>,
   index: number,
-  build: BuildUnitAnswer<T>,
+  build: BuildUnitAnswer<T, Rows>,
   now: number,
 ): Promise<ScriptUnitOutcome<T>> {
   const unit = script.units[index] as ExecutionUnit;
-  const { scrub, route } = script;
-  const built = unitForm(() => target.scriptUnit({ unit, read: unitRead(script, index), scrub, route }));
+  const { rows, scrub, route } = script;
+  const built = unitForm(() => target.scriptUnit({ unit, read: unitRead(script, index), rows, scrub, route }));
   if ("error" in built) return { kind: "failed", error: built.error };
   const { form } = built;
   const request: ExecuteRequest = {
@@ -283,12 +289,12 @@ async function runScriptUnit<T>(
  *
  * @throws {HostCoreBootOrderError} Synchronously, before the host core is installed, before any call.
  */
-export function openEditorScript(target: ConsoleTarget, script: EditorScriptRun): EditorScript {
+export function openEditorScript<Rows>(target: ConsoleTarget, script: EditorScriptRun<Rows>): EditorScript<Rows> {
   const core = hostCore();
   const ends = checkConsoleFacet(target.session.calls, "endScope").length === 0;
   const scope = ends ? newQueryCallScope() : undefined;
   const progress: ScriptProgress = { called: false };
-  const state: ScriptRunState = { core, target, script, scope, progress };
+  const state: ScriptRunState<Rows> = { core, target, script, scope, progress };
   return {
     runUnit(index, build, now = Date.now()) {
       if (script.units[index] === undefined) {
@@ -314,7 +320,7 @@ export function openEditorScript(target: ConsoleTarget, script: EditorScriptRun)
 }
 
 /** A script of execution units inside the caller's transaction, and the request it runs for. */
-export interface TransactionScriptRun {
+export interface TransactionScriptRun<Rows = ValueRows> {
   /** The units in the script's order. */
   readonly units: readonly ExecutionUnit[];
   /**
@@ -322,6 +328,8 @@ export interface TransactionScriptRun {
    * so that no page is written into its last statement.
    */
   readonly options?: QueryPrepareOptions;
+  /** The form each unit's answer holds its rows in (./page-rows). */
+  readonly rows: RowForm<Rows>;
   /** The request's signal: a unit whose request left is stopped, and no further unit starts. */
   readonly signal: AbortSignal;
   /** The label a late failure is logged under. */
@@ -339,27 +347,27 @@ export type TransactionUnitOutcome<T> =
   | UnansweredCall;
 
 /** A script opened inside its provider's transaction: each unit run in turn. */
-export interface TransactionScript {
+export interface TransactionScript<Rows = ValueRows> {
   /**
    * Runs unit `index` from its start `now`, and answers `build`'s value over the page the unit answers, the unit's
    * error, or the unit Studio stopped waiting for. The promise never rejects.
    *
    * @throws {Error} Synchronously, for an index outside the script, a defect of the caller.
    */
-  runUnit<T>(index: number, build: BuildUnitAnswer<T>, now?: number): Promise<TransactionUnitOutcome<T>>;
+  runUnit<T>(index: number, build: BuildUnitAnswer<T, Rows>, now?: number): Promise<TransactionUnitOutcome<T>>;
 }
 
 /** Runs unit `index` of `run` through `core` on the unit form `target` states for it. */
-async function runTransactionUnit<T>(
+async function runTransactionUnit<T, Rows>(
   core: HostCore,
   target: ConsoleTarget,
-  run: TransactionScriptRun,
+  run: TransactionScriptRun<Rows>,
   index: number,
-  build: BuildUnitAnswer<T>,
+  build: BuildUnitAnswer<T, Rows>,
   now: number,
 ): Promise<TransactionUnitOutcome<T>> {
   const unit = run.units[index] as ExecutionUnit;
-  const built = unitForm(() => target.transactionScriptUnit({ unit, read: unitRead(run, index) }));
+  const built = unitForm(() => target.transactionScriptUnit({ unit, read: unitRead(run, index), rows: run.rows }));
   if ("error" in built) return { kind: "failed", error: built.error };
   const { form } = built;
   const request: ExecuteRequest = {
@@ -388,7 +396,10 @@ async function runTransactionUnit<T>(
  *
  * @throws {HostCoreBootOrderError} Synchronously, before the host core is installed, before any call.
  */
-export function openTransactionScript(target: ConsoleTarget, run: TransactionScriptRun): TransactionScript {
+export function openTransactionScript<Rows>(
+  target: ConsoleTarget,
+  run: TransactionScriptRun<Rows>,
+): TransactionScript<Rows> {
   const core = hostCore();
   return {
     runUnit(index, build, now = Date.now()) {

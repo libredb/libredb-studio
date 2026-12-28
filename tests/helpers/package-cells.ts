@@ -4,8 +4,9 @@
  * text a route answers, as `fetch` hands them, beside the cell values of ./package-cell-values, which it answers too, so a repository test
  * reads both from one module. The module imports nothing of Bun.
  */
-import type { Column } from "@libredb/provider-sdk/calls";
+import type { Column, ResultSource } from "@libredb/provider-sdk/calls";
 import { packagePageBody } from "@/lib/api/editor-query";
+import { type ReadPage, VALUE_ROWS, type ValueRows } from "@/lib/api/page-rows";
 import type { PageRecord } from "@/lib/provider-host/core/console";
 
 export * from "./package-cell-values";
@@ -24,6 +25,11 @@ function pageRecord(rows: readonly (readonly unknown[])[]): PageRecord {
   };
 }
 
+/** The page `record` holds as values, read of a result of `columns`, as its answer reads it. */
+export function valuePage(record: PageRecord, columns: readonly Column[]): ReadPage<ValueRows> {
+  return { columns, rows: VALUE_ROWS.reading({ columns } as ResultSource, Infinity).rows(record) };
+}
+
 /**
  * The body a browser holds of a provider package's page of `rows` under `columns`: the real editor page body, through
  * the JSON text the route answers.
@@ -32,9 +38,10 @@ export function packageBody(
   columns: readonly Column[],
   rows: readonly (readonly unknown[])[],
 ): Record<string, unknown> {
+  const record = pageRecord(rows);
   const { body } = packagePageBody(
-    pageRecord(rows),
-    columns,
+    record,
+    valuePage(record, columns),
     { limit: rows.length, offset: 0, holds: rows.length, nextPage: false },
     "code-only",
     { type: undefined, forms: [] },

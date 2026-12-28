@@ -173,6 +173,7 @@ Where an engine runs a script in batches, a batch counts as one statement: it an
 The last statement that succeeded is also the script's result: its `rows`, `fields`, `rowCount` and `pagination` stand beside `statements`.
 The rows of all statements together take at most 32 MiB.
 Where a later statement needs that room, the earliest ones keep their `rowCount` and answer no `rows`, with a warning that says so.
+The same happens to a statement while a later one runs, where the server needs the memory for the rows of another answer.
 `pagination.hasMore` is always false: a script has no next page, because reading one would run every statement again.
 
 ## A migration whose transaction ended early
@@ -187,7 +188,7 @@ The outcome event in the audit log is a failure with the reason `schema_migratio
 
 ## Answers sent in pieces
 
-`/api/db/objects/inventory` sends its answer piece by piece, each piece once the client took the one before it.
+`/api/db/query`, `/api/db/multi-query`, `/api/db/transaction` and `/api/db/objects/inventory` send their answers piece by piece, each piece once the client took the one before it.
 The status is sent before the first piece, so a connection that breaks after it leaves a 200 whose body is not whole JSON: only a body that parses is an answer.
 Studio gives up an answer of which its client takes next to nothing for a minute, and that client finds the connection broken when it reads on.
 

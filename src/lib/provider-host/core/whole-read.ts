@@ -8,11 +8,14 @@
  * every row the page left and drops it, and only then closes the source.
  *
  * The rest is pulled through the source it wraps, so what `withTurns` holds for the page holds for it: a turn of the
- * event loop before each pull, and no pull once the call ended. A pull of it asks for at most `REST_ROWS` rows and a
+ * event loop before and after each pull, and no pull once the call ended. A pull of it asks for at most `REST_ROWS` rows and a
  * batch's bytes, and sizes a row as the pump does, so a source that reads its rows as it is asked for them holds no
  * more of the rest than of a page. Its batches are read for their end and for how many rows they hold, and one that is
- * none, or that is empty and not the last, is refused as the SDK's `pumpPage` refuses it. A rest that fails is the
+ * none, or that is empty and not the last, is refused as the SDK's `pumpRows` refuses it. A rest that fails is the
  * statement's failure. After a pull of the page that failed or answered no batch nothing is read.
+ *
+ * A source that states `runsWhole` needs none of this, its own close waits for the statement's end, so the run that
+ * reads a result whole wraps only the others (`runExecute` in ./console.ts).
  *
  * Core imports only the SDK's public subpaths other than `testing`, Node built-ins and its own files, and keeps no
  * module state (tests/unit/lib/provider-host/core-boundary.test.ts).
@@ -61,7 +64,7 @@ function batchOf(answer: Partial<RowBatch> | null | undefined): RowBatch {
  * `sparseRows` are the source's own.
  *
  * Its `close` throws what a pull of the rest threw, by reference, after the source was closed; when that close fails
- * too, an `AggregateError` holds both, the rest's first, with the close's as its cause, as the SDK's `pumpPage` tells a
+ * too, an `AggregateError` holds both, the rest's first, with the close's as its cause, as the SDK's `pumpRows` tells a
  * page's failure and its close's.
  */
 export function withWholeRead(source: ResultSource, read: (rows: number) => void): ResultSource {

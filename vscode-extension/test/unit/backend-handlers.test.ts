@@ -15,6 +15,7 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { databaseErrorBody, internalErrorBody, TIMEOUT_SENTENCE } from "@/lib/api/error-body";
 import { EXECUTE_SLACK_MS, runEditorQuery } from "@/lib/api/editor-query";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
 import { entryConsoleTarget } from "@/lib/api/session-target";
 import { openDeadlineSentence } from "@/lib/db/connect-budget";
 import { providerError } from "@libredb/provider-sdk/errors";
@@ -2656,6 +2657,7 @@ describe("a provider package's engine", () => {
       const route = await runEditorQuery(entryConsoleTarget(entry, revived as never), {
         statement: RUN.statement,
         options: { limit: 2, offset: 0 },
+        rows: VALUE_ROWS,
         queryId: "q-route",
         signal: new AbortController().signal,
         route: "test",

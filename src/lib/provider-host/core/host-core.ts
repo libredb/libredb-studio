@@ -15,7 +15,8 @@
  * (src/lib/provider-host/core/monitoring.ts), and `testConnectionCheckCall` is the Test Connection check's
  * (src/lib/provider-host/core/test-connection.ts), and `agentReadingCall` is the agent reading's
  * (src/lib/provider-host/core/curated-reading.ts). The page budget is not exposed: it is reached only through the core's
- * execute.
+ * execute. `answerBudget` is the budget of the answers held as text (src/lib/provider-host/core/answer-budget.ts), which
+ * their own takers take room from, so the process holds one of it too, whichever route's bundle answers.
  *
  * Next.js bundles instrumentation apart from every route handler, and each bundle holds its own copy of Studio's error
  * classes. The core answers records and constructs no class, so the
@@ -25,6 +26,7 @@
  * factory's, per bundle, since the factory is part of the npm package and needs no core.
  */
 import { getHeapStatistics } from "node:v8";
+import { type AnswerBudget, ANSWERS_MAX_BYTES, createAnswerBudget } from "./answer-budget";
 import { type AgentCalls, agentReadingCall } from "./curated-reading";
 import { type ConsoleCalls, consoleCalls } from "./console";
 import { createDescriptionBudget, type DescriptionBudget, objectsAtOnce } from "./description-budget";
@@ -37,16 +39,19 @@ import { type TestConnectionCalls, testConnectionCheckCall } from "./test-connec
 /**
  * The host core one process holds: the core's console calls, on its page budget, its tree, source, key scan, edit,
  * content and upload calls, its maintenance calls, its monitoring calls, its health call, its Test Connection check call and its agent
- * reading call, and its description budget.
+ * reading call, its description budget, and the budget of the answers held as text.
  */
 export type HostCore = ConsoleCalls &
   ObjectsCalls &
   MaintenanceCalls &
   MonitoringCalls &
   TestConnectionCalls &
-  AgentCalls & { readonly descriptions: DescriptionBudget };
+  AgentCalls & { readonly answerBudget: AnswerBudget; readonly descriptions: DescriptionBudget };
 
-/** A new host core instance, with a page and a description budget of its own, frozen, for a composition root to install. */
+/**
+ * A new host core instance, with a page, an answer and a description budget of its own, frozen, for a composition root to
+ * install.
+ */
 export function createHostCore(): HostCore {
   return Object.freeze({
     ...consoleCalls(createPageBudget(LARGE_PAGE_SLOTS)),
@@ -63,6 +68,7 @@ export function createHostCore(): HostCore {
     healthCall,
     testConnectionCheckCall,
     agentReadingCall,
+    answerBudget: createAnswerBudget(ANSWERS_MAX_BYTES),
     descriptions: createDescriptionBudget(objectsAtOnce(getHeapStatistics().heap_size_limit)),
   });
 }

@@ -375,9 +375,12 @@ describe("POST /api/db/transaction", () => {
           }) as never,
         );
         expect(res.status).toBe(200);
+        // oxlint-disable-next-line no-await-in-loop -- each answer is taken before the next action is sent.
+        await res.text();
       }
       expect(recordedEvents).toEqual([]);
-      // Each call's deadline is a timer released once the call settled (#3531); no other timer is armed.
+      // Each call's deadline is a timer released once the call settled (#3531), and an answer's once its client took it;
+      // no other timer is armed.
       const cleared = new Set<unknown>(clears.mock.calls.map(([timer]) => timer));
       expect(timers.mock.results.filter(({ value }) => !cleared.has(value))).toEqual([]);
     } finally {
@@ -2295,7 +2298,7 @@ describe("POST /api/db/transaction", () => {
       expect(mockTxProvider.rollbackTransaction).toHaveBeenCalledTimes(1);
     });
 
-    test("a script whose request leaves while a unit runs answers that unit's cancellation at once and sends no further unit", async () => {
+    test("a script whose request leaves while a unit runs ends at once, its answer broken off, and sends no further unit", async () => {
       openableProvider();
       asSession("alice");
       expect((await call("g2-unit-left", { action: "begin" })).status).toBe(200);
@@ -2315,15 +2318,14 @@ describe("POST /api/db/transaction", () => {
         await unit.reached;
         left.controller.abort();
         const res = await left.response;
-        const data = await parseResponseJSON<{
-          executedCount: number;
-          inTransaction: boolean | null;
-          statements: { status: string; error?: string }[];
-        }>(res);
 
-        expect([res.status, data.executedCount, data.inTransaction]).toEqual([200, 2, null]);
-        expect(data.statements[1]).toMatchObject({ status: "error", error: "The query was cancelled." });
+        // Nobody is there to take the answer, whose rows are let go of.
+        await expect(res.text()).rejects.toThrow("The answer broke off before its end.");
         expect(mockTxProvider.queryInTransaction).toHaveBeenCalledTimes(2);
+        expect(await parseResponseJSON(await call("g2-unit-left", { action: "status" }))).toMatchObject({
+          inTransaction: null,
+          ownedByYou: true,
+        });
 
         // The unit fails after the route answered: logged by kind and code, its text in no log line.
         unit.answer.reject(new Error(secret));
