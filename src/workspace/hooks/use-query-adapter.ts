@@ -788,17 +788,20 @@ export function useQueryAdapter({
         setTabs((prev) =>
           prev.map((t) => {
             if (t.id !== currentTab.id) return t;
+            // The tab was left for another connection and loaded again since, without its rows. On its own this page
+            // would pass for the whole result.
+            if (t.result === null) return { ...t, isLoadingMore: false };
 
-            const existingRows = t.allRows || t.result?.rows || [];
+            const existingRows = t.allRows || t.result.rows;
             // The append rule (rows, the fields and declarations they are rendered under, rowCount) is
             // `appendResultPage` in `src/lib/results/append-page.ts`, the standalone hook's too.
             const merged = appendResultPage(
-              { ...t.result, fields: t.result?.fields ?? [], rows: existingRows },
+              { ...t.result, rows: existingRows },
               {
                 rows: result.rows,
                 fields: result.fields,
                 rowCount: result.rowCount,
-                executionTime: t.result?.executionTime || 0,
+                executionTime: t.result.executionTime,
                 pagination: result.pagination,
                 // The first-page commit above carries these, and this one did not: a
                 // paged result silently lost the engine warnings and the declared column

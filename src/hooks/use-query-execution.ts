@@ -1205,7 +1205,10 @@ export function useQueryExecution({
         // Update tab state: Load More (append) vs new query (replace)
         commitToTab((t) => {
           // Load More mode: append rows
-          if (isLoadMore && t.result) {
+          if (isLoadMore) {
+            // The tab was left for another connection and loaded again since, without its rows. On its own this page
+            // would pass for the whole result.
+            if (t.result === null) return { ...t, isLoadingMore: false };
             const existingRows = t.allRows || t.result.rows;
             // The append rule (rows, the shape they are rendered under, rowCount) is
             // `appendResultPage` in `src/lib/results/append-page.ts`.
