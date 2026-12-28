@@ -185,8 +185,8 @@ export interface ClientAgentContainers {
 /**
  * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants, its SQL
  * text where a register row reviewed its grammar, its agent rail's words, its declared relatives, its declared
- * presentation, whether its package declares a catalog capture and a reading of its columns' values, and what a question to
- * the agent can be limited to.
+ * presentation, whether its package declares a catalog capture, a reading of its columns' values and the object tree,
+ * and what a question to the agent can be limited to.
  */
 export interface ClientEngine {
   readonly id: string;
@@ -218,6 +218,12 @@ export interface ClientEngine {
    * access panel draws the setting only where it does.
    */
   readonly declaredColumnValues: boolean;
+  /**
+   * Whether the engine's package offers the object tree (`objects.tree`, declared data), so its sessions list objects:
+   * the connection dialog offers the choice not to read the object list on connect only where it does. An object model
+   * alone does not say it, since a package may state one for its key scan and offer no tree.
+   */
+  readonly declaredObjectTree: boolean;
   /**
    * What a question can be limited to, as the route that takes a choice reads it (`questionLimitOf` in
    * src/lib/db/question-limit.ts): null where the engine has no level of containers, where its record says that an

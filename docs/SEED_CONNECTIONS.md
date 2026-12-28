@@ -130,7 +130,7 @@ connections:
 | `group` | No | Sidebar group label, at most 64 characters |
 | `color` | No | Badge color as `#RRGGBB` |
 | `ssl` | No | `mode` (`disable`, `require`, `verify-system`, `verify-ca` or `verify-full`), `rejectUnauthorized`, and `caCert`, `clientCert` and `clientKey` as PEM or as a reference. The provider gets them only in a mode its engine lists, the "TLS modes" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md). Never inline a private key in a ConfigMap |
-| `skipObjectScan` | No | `true` reads no catalog when the connection opens; the object tree offers a load action instead |
+| `skipObjectScan` | No | `true` reads no catalog when the connection opens; the object tree offers a load action instead. It changes nothing on an engine that lists no objects |
 | `mcp` | No | `true` makes the connection visible to MCP clients ([MCP opt-in](#mcp-opt-in)) |
 | `agentColumnValues` | No | `true` sends the values of columns with few different values to the agent's model ([Column values for the agent](#column-values-for-the-agent)) |
 | `agentUser`, `agentPassword` | No | The login the agent and MCP use on this connection ([An agent credential](#an-agent-credential)) |

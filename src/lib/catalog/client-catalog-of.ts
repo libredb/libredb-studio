@@ -87,8 +87,8 @@ function agentContainersOf(record: EngineRecord): ClientAgentContainers | null {
  * The client catalog of `engines` and `unavailable`, in their order: each record's id, its client facts by reference
  * and its grants the browser reads, its SQL text where a register row reviewed its grammar, its agent rail words, its
  * declared relatives and presentation by reference, and whether the dialect its register row grants declares a catalog
- * capture and a reading of its columns' values (`grantedDialect`), and what a question to the agent can be limited to,
- * then each unavailable id with its codes.
+ * capture and a reading of its columns' values (`grantedDialect`), whether its package offers the object tree, and what a
+ * question to the agent can be limited to, then each unavailable id with its codes.
  * `agentRailOf` answers a record's agent rail words, each caller's `agentRailOf` of src/lib/agent/posture.ts over its
  * registry of client facets. Pure.
  */
@@ -110,6 +110,7 @@ export function clientCatalogOf(
           presentation: record.presentation,
           declaredCatalogCapture: (grantedDialect(record)?.catalogCapture ?? null) !== null,
           declaredColumnValues: grantedDialect(record)?.columnValues !== undefined,
+          declaredObjectTree: record.source.package.session.calls.objects.tree === "offered",
           agentContainers: agentContainersOf(record),
         }),
       ),

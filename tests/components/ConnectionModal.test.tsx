@@ -169,6 +169,7 @@ function getDefaultForm() {
     setQueryTimeout: mockSetQueryTimeout,
     skipObjectScan: false,
     setSkipObjectScan: mockSetSkipObjectScan,
+    offersObjectScanChoice: true,
     readOnly: false,
     setReadOnly: mockSetReadOnly,
     allowInsecureAuth: false,

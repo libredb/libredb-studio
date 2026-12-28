@@ -704,6 +704,7 @@ function ChosenEngineForm({
     setQueryTimeout,
     skipObjectScan,
     setSkipObjectScan,
+    offersObjectScanChoice,
     readOnly,
     setReadOnly,
     readOnlyControl,
@@ -1367,26 +1368,28 @@ function ChosenEngineForm({
 
       {/*
         The no-scan escape hatch (#765). Beside the timeout rather than behind the
-        Advanced accordion, and not gated on the engine: every engine has a catalog,
-        and the connection that holds tens of thousands of objects is the one that
-        knows it does.
+        Advanced accordion, since the connection that holds tens of thousands of objects
+        is the one that knows it does. Drawn only where the engine lists objects: elsewhere
+        there is no list to leave unread, and no panel offers the load action.
       */}
-      <div className="space-y-2">
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            id="skipObjectScan"
-            type="checkbox"
-            checked={skipObjectScan}
-            onChange={(e) => setSkipObjectScan(e.target.checked)}
-            aria-describedby="skipObjectScan-hint"
-            className="rounded border-edge bg-panel"
-          />
-          <span className="text-xs font-medium text-fg-muted">Do not read the object list on connect</span>
-        </label>
-        <p id="skipObjectScan-hint" className="text-xs text-fg-muted">
-          The editor still works. The object panel offers a load action instead.
-        </p>
-      </div>
+      {offersObjectScanChoice && (
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              id="skipObjectScan"
+              type="checkbox"
+              checked={skipObjectScan}
+              onChange={(e) => setSkipObjectScan(e.target.checked)}
+              aria-describedby="skipObjectScan-hint"
+              className="rounded border-edge bg-panel"
+            />
+            <span className="text-xs font-medium text-fg-muted">Do not read the object list on connect</span>
+          </label>
+          <p id="skipObjectScan-hint" className="text-xs text-fg-muted">
+            The editor still works. The object panel offers a load action instead.
+          </p>
+        </div>
+      )}
 
       {/*
         The read-only mode (#1089), drawn as the form's `readOnlyControl` names it: a box where every write path
