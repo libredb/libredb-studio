@@ -169,6 +169,7 @@ import {
 } from "@/lib/api/package-errors";
 import { type ProviderMaintenance, providerMaintenance } from "@/lib/api/provider-maintenance";
 import { type ProviderMonitoring, providerMonitoring } from "@/lib/api/provider-monitoring";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
 import {
   entryConsoleTarget,
@@ -764,6 +765,7 @@ function providerOver(
         const { body } = await runEditorQuery(entryConsoleTarget(entry(), connection), {
           statement: sql,
           options: {},
+          rows: VALUE_ROWS,
           withoutJsonTexts: true,
           ...(params === undefined ? {} : { params }),
           ...(queryId === undefined ? {} : { queryId }),

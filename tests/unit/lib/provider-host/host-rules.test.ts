@@ -11,6 +11,7 @@
  * has settled.
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
 import { randomUUID } from "node:crypto";
 import { BATCH_MAX_BYTES, envReader, PAGE_MAX_BYTES, rowsSource } from "@libredb/provider-sdk/calls";
 import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
@@ -92,6 +93,7 @@ function heldProvider(extra: Record<string, unknown> = {}) {
 const runOf = (signal: AbortSignal, queryId?: string) => ({
   statement: "SELECT n FROM t",
   options: { limit: 2 },
+  rows: VALUE_ROWS,
   signal,
   route: "host-rules",
   scrub,
@@ -364,7 +366,7 @@ describe("E23-K1: what a lost or failed connection answers", () => {
 
     const outcome = await runInTransaction(
       await sessions.console(provider),
-      { statement: "UPDATE t SET n = 1", options: {}, scrub },
+      { statement: "UPDATE t SET n = 1", options: {}, rows: VALUE_ROWS, scrub },
       { signal: new AbortController().signal, route: "host-rules" },
     );
 

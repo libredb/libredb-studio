@@ -17,6 +17,7 @@ import { cancelEditorRunOnEach, checkEditorQuery, openWithinBudget, runEditorQue
 import { databaseErrorBody, internalErrorBody, withWithheldText } from "@/lib/api/error-body";
 import { type ObjectTree, objectTree } from "@/lib/api/object-tree";
 import { type PackageCall, packageFailureAnswer } from "@/lib/api/package-errors";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
 import {
   entryConsoleTarget,
   entryTreeTarget,
@@ -706,6 +707,7 @@ export function createHandlers(
           const { body, resultSetCount } = await runEditorQuery(target, {
             statement,
             options,
+            rows: VALUE_ROWS,
             queryId,
             signal: controller.signal,
             route: RUN_ROUTE,

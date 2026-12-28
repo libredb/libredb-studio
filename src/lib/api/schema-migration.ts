@@ -27,13 +27,13 @@ import {
   type TransactionCaller,
 } from "@/lib/api/editor-transaction";
 import type { PackageAnswers } from "@/lib/api/package-errors";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { errorKind, errorOutcome } from "@/lib/db/error-record";
 import { NO_TRANSACTION_OPENED, PermissionDeniedError } from "@/lib/db/errors";
 import { type ProviderTextScrub, withholdProviderError } from "@/lib/db/operations/provider-text";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { consoleTextOverLimit, rowTextByteLimit } from "@/lib/db/statement-language-row";
-import type { QueryPrepareOptions } from "@/lib/db/types";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
 import type { GovernedConnection } from "@/lib/governance/visible";
 import type { AuditReason } from "@/lib/audit";
@@ -54,8 +54,6 @@ export const MIGRATION_BODY_BYTE_LIMIT = 8 * 1024 * 1024;
 
 /** Maximum migration SQL character length accepted before parsing/confirmation (1,000,000 chars). */
 export const MIGRATION_SQL_CHAR_LIMIT = 1_000_000;
-
-const SCRIPT_PAGE_OPTIONS: QueryPrepareOptions = { limit: 1000, offset: 0 };
 
 /** Raised when migration SQL or wrapper structure fails server validation before any DB work occurs. */
 export class MigrationValidationError extends Error {
@@ -506,7 +504,7 @@ async function executeTransactional(run: StartedRun): Promise<MigrationEnd> {
   // Opened before the BEGIN: it reads the host core, which throws where none is installed.
   const script = openTransactionScript(target, {
     units,
-    options: SCRIPT_PAGE_OPTIONS,
+    rows: VALUE_ROWS,
     signal: caller.signal,
     route: caller.route,
   });
@@ -641,7 +639,7 @@ async function executeSequential(run: StartedRun): Promise<MigrationEnd> {
   const { target, caller, scrub } = run;
   const script = openEditorScript(target, {
     units: run.parsed.units,
-    options: SCRIPT_PAGE_OPTIONS,
+    rows: VALUE_ROWS,
     signal: caller.signal,
     route: caller.route,
     scrub,

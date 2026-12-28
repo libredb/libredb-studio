@@ -1,8 +1,8 @@
 /**
- * A turn of the event loop before every pull (src/lib/provider-host/core/turns.ts):
+ * A turn of the event loop before and after every pull (src/lib/provider-host/core/turns.ts):
  * a page pumped over a source already in memory never leaves the microtask queue on its own, so the host awaits
  * one `setImmediate` turn before each pull, and refuses the pull when the call's signal aborted or its deadline passed
- * during that turn.
+ * during that turn, and another before what it pulled is taken.
  *
  * A ticker counts `setImmediate` turns; no timer is awaited and no assertion follows one.
  */
@@ -15,6 +15,7 @@ import {
   encodedRowBytes,
   envReader,
   pumpPage,
+  pumpRows,
   type ResultSource,
   rowsSource,
   sparseRowsSource,
@@ -75,6 +76,28 @@ describe("withTurns", () => {
     expect(turned.columns).toBe(inner.columns);
     expect(turned.rowCount).toBe(rows.length);
     expect(Object.hasOwn(withTurns(rowsSource([{ name: "v" }], rows), contextOf()), "rowCount")).toBe(false);
+  });
+
+  test("the host yields one more turn before what a pull answered is taken", async () => {
+    const inner = rowsSource([{ name: "v" }], rows, rows.length);
+    const answered: number[] = [];
+    const taken: number[] = [];
+    const clock = ticker();
+    const counting: ResultSource = {
+      columns: inner.columns,
+      next: async (limit: BatchLimit) => {
+        const batch = await inner.next(limit);
+        answered.push(clock.read());
+        return batch;
+      },
+      close: () => inner.close(),
+    };
+
+    await pumpRows(withTurns(counting, contextOf()), LIMITS, contextOf(), () => taken.push(clock.read()));
+    clock.stop();
+
+    expect(taken).toHaveLength(3);
+    for (const [index, at] of taken.entries()) expect(at).toBeGreaterThan(answered[index] as number);
   });
 
   test("the wrapped source states sparseRows exactly where its source does", async () => {

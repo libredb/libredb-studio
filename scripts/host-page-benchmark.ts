@@ -35,7 +35,7 @@ const ROWS: readonly RowCount[] = ["50", "500", "10000", "100000", "max"];
 export const THRESHOLDS = Object.freeze({
   /** The longest event-loop slice while the host's execute call runs, every case. */
   T4: 50,
-  /** The live heap the host adds beside the rows at a 32 MiB page, either shape. */
+  /** The live memory the host adds beside the rows at a 32 MiB page, its buffers outside the heap included, either shape. */
   T5: 160,
 });
 

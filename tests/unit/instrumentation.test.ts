@@ -543,8 +543,10 @@ describe("control 0.6: instrumentation register()", () => {
     const core = hostCore();
     expect(Object.keys(core).sort()).toEqual([
       "agentReadingCall",
+      "answerBudget",
       "cancelCall",
       "contentCall",
+      "descriptions",
       "editCall",
       "endScopeCall",
       "executeCall",

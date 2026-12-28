@@ -14,7 +14,6 @@
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
-  BATCH_MAX_BYTES,
   type CallContext,
   CLEANUP_DEADLINE_MS,
   envReader,
@@ -26,7 +25,7 @@ import {
   rowsSource,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
-import { EXECUTE_SLACK_MS, executeViewsFor } from "@/lib/api/editor-query";
+import { type EditorQueryBody, EXECUTE_SLACK_MS, executeViewsFor } from "@/lib/api/editor-query";
 import {
   type EditorScript,
   type EditorScriptRun,
@@ -36,6 +35,7 @@ import {
   type TransactionScriptRun,
   type TransactionUnitOutcome,
 } from "@/lib/api/editor-script";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
 import { type ConsoleTarget, entryConsoleTarget } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
@@ -47,7 +47,12 @@ import {
   StudioByteBudgetRefusal,
   StudioTimeoutRefusal,
 } from "@/lib/db/errors";
-import { DEFAULT_QUERY_TIMEOUT, type DatabaseProvider, type TransactionProvider } from "@/lib/db/types";
+import {
+  DEFAULT_QUERY_TIMEOUT,
+  type DatabaseProvider,
+  type QueryPrepareOptions,
+  type TransactionProvider,
+} from "@/lib/db/types";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import { appendedBoundNote } from "@/lib/db/utils/query-limiter";
 import { logger } from "@/lib/logger";
@@ -55,11 +60,12 @@ import type { ConsoleSession, ExecuteRecord } from "@/lib/provider-host/core/con
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { splitExecutionUnits } from "@/lib/sql/statement-splitter";
-import type { DatabaseConnection, QueryResult } from "@/lib/types";
+import type { DatabaseConnection, QueryPagination, QueryResult } from "@/lib/types";
 import { createMockProvider, mockProviderSessions, statementTimeoutOf } from "../../../helpers/mock-provider";
 import { committedPackageGrammar } from "../../../helpers/committed-package-catalog";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { withHostPaging } from "../../../helpers/package-catalog";
+import { batchScriptGrammar, withBatchScript } from "../../../helpers/planted-sql-grammar";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -76,10 +82,6 @@ const sessions = await mockProviderSessions();
 beforeAll(() => installServerCatalog(sessions.catalog));
 afterAll(forgetServerCatalog);
 const POSTGRES_GRAMMAR = committedPackageGrammar("provider-postgres", "postgres");
-
-/** The failure of a script unit whose rows fill more than one page (`UNIT_OVER_PAGE_SENTENCE` in src/lib/api/session-target.ts). */
-const SCRIPT_PAGE_SENTENCE =
-  "The unit's result is more than the 33554432 bytes one page of a result may hold, and a script's answer has no field to say where a page ends, so Studio answers none of its rows.";
 
 const unhandled: unknown[] = [];
 const onUnhandled = (reason: unknown): void => {
@@ -102,6 +104,19 @@ const resultOf = (rows: Record<string, unknown>[]): QueryResult => ({
   fields: Object.keys(rows[0] ?? { n: 1 }),
   rowCount: rows.length,
   executionTime: 2,
+});
+
+/** `result` as a script's unit answers it: with the page its rows are, of at most `limit` rows, 50 unless a case says so. */
+const pageOf = (result: QueryResult, pagination: Partial<QueryPagination> = {}): EditorQueryBody => ({
+  ...result,
+  pagination: {
+    limit: 50,
+    offset: 0,
+    hasMore: false,
+    totalReturned: result.rows.length,
+    wasLimited: false,
+    ...pagination,
+  },
 });
 
 /** The limiter's rule as a SQL provider applies it: a bound of ours on a read. */
@@ -137,6 +152,7 @@ function scriptOf(sql: string, over: Partial<EditorScriptRun> = {}): EditorScrip
   return {
     units: splitExecutionUnits(sql, POSTGRES_GRAMMAR),
     options: { limit: 50 },
+    rows: VALUE_ROWS,
     scrub: providerTextScrub(
       { id: "c1", name: "Prod", type: "postgres", host: "db.internal" } as DatabaseConnection,
       "any",
@@ -269,7 +285,8 @@ async function holdLargePageSlot(): Promise<{ readonly release: () => Promise<vo
     },
     { statement: "SELECT 1", page: { limit: 10, offset: 0 } },
     { deadline: Date.now() + 60_000, signal: new AbortController().signal, env: envReader([], () => undefined) },
-    () => ({ maxRows: 10, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES }),
+    // A row of one digit takes three bytes, a full batch here, so the second pull needs the slot.
+    () => ({ maxRows: 10, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: 3 }),
     { late: () => {}, cancelFailed: () => {} },
   );
   await secondPull.promise;
@@ -304,8 +321,8 @@ describe("openEditorScript", () => {
       expect(Reflect.ownKeys(call.ctx).sort()).toEqual(["deadline", "env", "signal", "socketEgress"]);
       expect(call.ctx.signal.aborted).toBe(false);
     }
-    expect(seen.map((call) => call.request.statement)).toEqual(["SELECT 1", "SELECT 2", "SELECT 3 LIMIT 50"]);
-    expect(provider.query.mock.calls.map((call) => call[0])).toEqual(["SELECT 1", "SELECT 2", "SELECT 3 LIMIT 50"]);
+    expect(seen.map((call) => call.request.statement)).toEqual(["SELECT 1", "SELECT 2", "SELECT 3 LIMIT 51"]);
+    expect(provider.query.mock.calls.map((call) => call[0])).toEqual(["SELECT 1", "SELECT 2", "SELECT 3 LIMIT 51"]);
 
     const opened = openEditorScript(await sessions.console(provider), scriptOf("SELECT 1"));
     expect(() => opened.runUnit(1, asIs)).toThrow(
@@ -332,9 +349,72 @@ describe("openEditorScript", () => {
     expect(seen.map((call) => call.request.statement)).toEqual([
       "SELECT 1",
       "SELECT 2",
-      "SELECT 3 LIMIT 50 OFFSET 100",
+      "SELECT 3 LIMIT 51 OFFSET 100",
     ]);
     expect(provider.prepareQuery).not.toHaveBeenCalled();
+  });
+
+  test("a unit before the last is sent as written and read to its end, and answers the first rows the request's page could hold and the statement's own count", async () => {
+    const { rows, source, pulled } = countedSource(1200);
+    const { entry, seen } = packageScriptEntry(async () => sourceAnswer(source()));
+    const target = entryConsoleTarget(entry, PACKAGE_CONNECTION);
+    const answerOf = async (options: QueryPrepareOptions) => {
+      const script = scriptOf("SELECT n FROM t; SELECT 1", { options });
+      const outcome = await openEditorScript(target, script).runUnit(0, (body, textBytes) => ({ body, textBytes }));
+      if (outcome.kind !== "answered") throw outcome.error;
+      return outcome.value;
+    };
+
+    // The request's own limit, the default one, and the most of an unlimited page.
+    for (const [options, limit] of [
+      [{ limit: 2, offset: 40 }, 2],
+      [{}, 500],
+      [{ unlimited: true }, 100_000],
+    ] as const) {
+      const held = rows.slice(0, limit);
+      // oxlint-disable-next-line no-await-in-loop -- each script runs on its own source, one after another.
+      const { body, textBytes } = await answerOf(options);
+      expect([limit, body]).toEqual([
+        limit,
+        {
+          rows: held,
+          fields: ["n"],
+          rowCount: 1200,
+          executionTime: 6,
+          pagination: {
+            limit,
+            offset: 0,
+            hasMore: false,
+            totalReturned: held.length,
+            wasLimited: held.length < 1200,
+          },
+        },
+      ]);
+      expect([limit, textBytes]).toEqual([limit, 0]);
+      expect([limit, pulled.splice(0).reduce((sum, count) => sum + count, 0)]).toEqual([limit, 1200]);
+    }
+    expect(new Set(seen.map((call) => call.request.statement))).toEqual(new Set(["SELECT n FROM t"]));
+  });
+
+  test("a script opened without a page is sent as written, its last statement too, and answers no row of a statement it reads to its end", async () => {
+    const engine = plantedSqlEngine({ edit: withHostPaging() }).record;
+    const { source, pulled } = countedSource(1200);
+    const { entry, seen } = packageScriptEntry(async () => sourceAnswer(source()), engine);
+    const script = scriptOf("SELECT 1; SELECT * FROM t", { options: undefined });
+
+    const outcomes = await runOpened(openEditorScript(entryConsoleTarget(entry, PACKAGE_CONNECTION), script), script);
+
+    expect(seen.map((call) => [call.request.statement, call.request.page])).toEqual([
+      ["SELECT 1", { unlimited: true }],
+      ["SELECT * FROM t", { unlimited: true }],
+    ]);
+    expect(
+      outcomes.map((outcome) => outcome.kind === "answered" && [outcome.value.rows, outcome.value.rowCount]),
+    ).toEqual([
+      [[], 1200],
+      [[], 1200],
+    ]);
+    expect(pulled.reduce((sum, count) => sum + count, 0)).toBe(2400);
   });
 
   test("the request names the run by its queryId, and carries the script's scope only on a session that offers console.endScope", async () => {
@@ -388,8 +468,7 @@ describe("openEditorScript", () => {
         }),
     );
 
-    expect(outcome).toEqual({ kind: "answered", value: result });
-    expect(outcome.kind === "answered" && outcome.value).toEqual(result);
+    expect(outcome).toEqual({ kind: "answered", value: pageOf(result) });
     expect(releasedAtBuild).toBe(0);
     expect(releases).toBe(1);
   });
@@ -424,23 +503,18 @@ describe("openEditorScript", () => {
     expect(releases).toBe(1);
   });
 
-  test("a unit whose rows fill more than one page is the unit's failure, since a script's answer cannot say where a page ends", async () => {
-    // The legacy bridge kept every row of such a unit before LibreDB, the last legacy engine, moved into its provider
-    // package (#3182); a package session's unit is answered from one page.
+  test("a unit whose rows fill more than one page answers the ones that fit and says it is limited, and the script goes on", async () => {
     const mebibyte = "x".repeat(MIB);
     const rows = Array.from({ length: 40 }, () => ({ n: mebibyte }));
-    const result = resultOf(rows);
-    const provider = providerOf(async () => result);
+    const provider = providerOf(async () => resultOf(rows));
 
-    const outcome = await openEditorScript(
-      await sessions.console(provider),
-      scriptOf("SELECT n FROM t; SELECT 1"),
-    ).runUnit(0, asIs);
+    const outcomes = await runAll(provider, scriptOf("SELECT n FROM t; SELECT n FROM t"));
 
-    const failed = failedWith(outcome);
-    expect(failed).toBeInstanceOf(QueryError);
-    expect((failed as Error).message).toBe(SCRIPT_PAGE_SENTENCE);
-    expect(result.rows).toHaveLength(40);
+    // The first ran whole, so its count is the statement's; the last's page holds a LIMIT, so its count is the page's.
+    expect(outcomes.map((outcome) => outcome.kind === "answered" && [outcome.value.rowCount, outcome.value])).toEqual([
+      [40, { ...pageOf(resultOf(rows.slice(0, 31)), { wasLimited: true }), rowCount: 40 }],
+      [31, pageOf(resultOf(rows.slice(0, 31)), { wasLimited: true })],
+    ]);
   });
 
   test("a unit row larger than one page is refused as StudioByteBudgetRefusal, outcome unknown", async () => {
@@ -509,15 +583,20 @@ describe("openEditorScript", () => {
     expect(typeof scope).toBe("string");
     expect(seen.map((call) => call.request)).toEqual([
       { statement: "SELECT 1", page: { unlimited: true }, runId: queryId, scope },
-      { statement: "SELECT 2", page: { limit: 1, offset: 0 }, runId: queryId, scope },
+      { statement: "SELECT 2", page: { limit: 2, offset: 0 }, runId: queryId, scope },
     ]);
     // Each unit is counted on the entry while its call runs, under the session's declared environment.
     expect(seen.map((call) => call.running)).toEqual([1, 1]);
     expect(seen.map((call) => call.ctx.env === env)).toEqual([true, true]);
     expect(seen.map((call) => call.ctx.socketEgress === socketEgress)).toEqual([true, true]);
+    // Both answer the page of one row the request named, the first beside the count of a statement that ran whole.
+    const first = pageOf(
+      { rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 6 },
+      { limit: 1, wasLimited: true },
+    );
     expect(outcomes).toEqual([
-      { kind: "answered", value: { rows: [{ n: 1 }, { n: 2 }], fields: ["n"], rowCount: 2, executionTime: 6 } },
-      { kind: "answered", value: { rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 6 } },
+      { kind: "answered", value: { ...first, rowCount: 2 } },
+      { kind: "answered", value: first },
     ]);
     // The scope is ended once, on the session itself, under its declared environment, counted on the entry.
     expect(ended).toEqual({ offered: true, openTransaction: "rolled-back" });
@@ -584,11 +663,160 @@ function packageScriptEntry(
   return { entry, session, env, socketEgress, seen, ends };
 }
 
+/** What a source of `ExecuteAnswer` results answers beside it: no page applied, as a package of a host-paged engine. */
+const sourceAnswer = (source: ResultSource): ExecuteAnswer => ({
+  results: [source],
+  warnings: [],
+  executionTimeMs: 6,
+  pageApplied: false,
+});
+
+/**
+ * `count` rows of one column, a source over them made for each call that states `stated` as their count, or none for
+ * null, and how many rows each pull of any of them took. The source does not say that its statement runs whole without
+ * its rows being pulled, as one over a cursor does not.
+ */
+function countedSource(count: number, stated: number | null = count) {
+  const pulled: number[] = [];
+  const cells = Array.from({ length: count }, (_, n) => [n]);
+  const source = (): ResultSource => {
+    const { columns, rowCount, close, ...rows } = rowsSource([{ name: "n" }], cells, stated ?? undefined);
+    return {
+      columns,
+      rowCount,
+      close,
+      next: async (limit) => {
+        const batch = await rows.next(limit);
+        pulled.push(batch.rows.length);
+        return batch;
+      },
+    };
+  };
+  return { rows: cells.map(([n]) => ({ n })), source, pulled };
+}
+
 /** The record of an engine that states no paging, its own words through core's scrub. */
 const NO_PAGING = { grants: { ownWords: "scrubbed" }, paging: null } as unknown as Pick<
   EngineRecord,
   "grants" | "paging"
 >;
+
+describe("the count of a unit's rows", () => {
+  /** What each unit of `sql` answered, split into batches, on a package entry that answers `answer`, asked for `options`. */
+  async function batchesOf(
+    sql: string,
+    answer: () => ExecuteAnswer,
+    options: QueryPrepareOptions,
+    engine?: EngineRecord,
+  ): Promise<{ sent: string[]; answers: EditorQueryBody[] }> {
+    const { entry, seen } = packageScriptEntry(async () => answer(), engine);
+    const script = scriptOf(sql, { options, units: splitExecutionUnits(sql, batchScriptGrammar()) });
+    const outcomes = await runOpened(openEditorScript(entryConsoleTarget(entry, PACKAGE_CONNECTION), script), script);
+    return {
+      sent: seen.map((call) => call.request.statement),
+      answers: outcomes.map((outcome) => {
+        if (outcome.kind !== "answered") throw outcome.error;
+        return outcome.value as EditorQueryBody;
+      }),
+    };
+  }
+
+  /** What `answer` says of its rows: how many it holds, how many there are, and its page. */
+  const countsOf = ({ rows, rowCount, pagination }: EditorQueryBody) => ({
+    held: rows.length,
+    rowCount,
+    limit: pagination?.limit,
+    offset: pagination?.offset,
+    wasLimited: pagination?.wasLimited,
+  });
+
+  test("a statement read to its end behind its page counts every row of it where its package counts none", async () => {
+    const { source } = countedSource(1200, null);
+    const { entry } = packageScriptEntry(async () => sourceAnswer(source()));
+    const script = scriptOf("SELECT n FROM t; SELECT n FROM t", { options: { limit: 2 } });
+
+    const outcomes = await runOpened(openEditorScript(entryConsoleTarget(entry, PACKAGE_CONNECTION), script), script);
+
+    expect(
+      outcomes.map((outcome) => outcome.kind === "answered" && countsOf(outcome.value as EditorQueryBody)),
+    ).toEqual([
+      { held: 2, rowCount: 1200, limit: 2, offset: 0, wasLimited: true },
+      { held: 1200, rowCount: 1200, limit: 2, offset: 0, wasLimited: false },
+    ]);
+  });
+
+  test("a unit of several statements counts the rows of the result it shows, since the count its package states may be another statement's", async () => {
+    const unit = "UPDATE t SET n = 1; SELECT n FROM t";
+
+    // The package counts the two rows the UPDATE changed.
+    const { answers } = await batchesOf(`${unit}\nGO\n${unit}`, () => sourceAnswer(countedSource(1200, 2).source()), {
+      limit: 500,
+      offset: 40,
+    });
+
+    expect(answers.map(countsOf)).toEqual([
+      { held: 500, rowCount: 1200, limit: 500, offset: 0, wasLimited: true },
+      { held: 1200, rowCount: 1200, limit: 500, offset: 0, wasLimited: false },
+    ]);
+    // A unit that answers no rows has no other count than the package's.
+    const none = await batchesOf(unit, () => sourceAnswer(rowsSource([], [], 7)), { limit: 500 });
+    expect(none.answers.map(countsOf)).toEqual([{ held: 0, rowCount: 7, limit: 500, offset: 0, wasLimited: false }]);
+  });
+
+  test("the last unit runs to its end too where it holds several statements, and any other last unit ends at its page", async () => {
+    const wide = Array.from({ length: 40 }, () => ["x".repeat(MIB)]);
+    let pulled = 0;
+    const source = (): ResultSource => {
+      const rows = rowsSource([{ name: "n" }], wide);
+      return {
+        ...rows,
+        next: async (limit) => {
+          const batch = await rows.next(limit);
+          pulled += batch.rows.length;
+          return batch;
+        },
+      };
+    };
+
+    const several = await batchesOf("SELECT n FROM t; DELETE FROM t", () => sourceAnswer(source()), {});
+    expect(several.answers.map(countsOf)).toEqual([
+      { held: 31, rowCount: 40, limit: 500, offset: 0, wasLimited: true },
+    ]);
+    expect(pulled).toBe(40);
+
+    pulled = 0;
+    const one = await batchesOf("SELECT n FROM t", () => sourceAnswer(source()), {});
+    expect(one.answers.map(countsOf)).toEqual([{ held: 31, rowCount: 31, limit: 500, offset: 0, wasLimited: true }]);
+    expect(pulled).toBeLessThan(40);
+  });
+
+  test("the page Studio wrote into the last statement of a unit is the answer's only where the rows answered are that statement's", async () => {
+    const engine = plantedSqlEngine({
+      edit: (facts) => {
+        withHostPaging()(facts);
+        withBatchScript(facts.sqlText.grammar as Record<string, unknown>);
+      },
+    }).record;
+    const sql = "SELECT n FROM big; SELECT n FROM t";
+    const options = { limit: 2, offset: 1 };
+    const rows = (count: number) => countedSource(count).source();
+
+    // Two results: the first is the first statement's, which no page was written into.
+    const both = await batchesOf(
+      sql,
+      () => ({ ...sourceAnswer(rows(5)), results: [rows(5), rows(3)] }),
+      options,
+      engine,
+    );
+    expect(both.sent).toEqual(["SELECT n FROM big; SELECT n FROM t LIMIT 3 OFFSET 1"]);
+    expect(both.answers.map(countsOf)).toEqual([{ held: 5, rowCount: 5, limit: 2, offset: 0, wasLimited: false }]);
+
+    // One result: the last statement's, its third row the proof that there is more.
+    const last = await batchesOf("UPDATE t SET n = 1; SELECT n FROM t", () => sourceAnswer(rows(3)), options, engine);
+    expect(last.sent).toEqual(["UPDATE t SET n = 1; SELECT n FROM t LIMIT 3 OFFSET 1"]);
+    expect(last.answers.map(countsOf)).toEqual([{ held: 2, rowCount: 2, limit: 2, offset: 1, wasLimited: true }]);
+  });
+});
 
 describe("a script on a host-paged package engine", () => {
   test("a host-paged package's last unit is sent with its last read bounded by Studio, every other unit as written", async () => {
@@ -602,16 +830,34 @@ describe("a script on a host-paged package engine", () => {
     expect(seen.map((call) => [call.request.statement, call.request.page])).toEqual([
       ["SELECT 1", { unlimited: true }],
       ["UPDATE t SET n = 1 RETURNING n", { unlimited: true }],
-      ["SELECT * FROM t LIMIT 1", { unlimited: true }],
+      ["SELECT * FROM t LIMIT 2", { unlimited: true }],
     ]);
-    // A script's answer is every row its statement returned.
-    expect(outcomes.map((outcome) => (outcome.kind === "answered" ? outcome.value.rows.length : outcome.kind))).toEqual(
-      [2, 2, 2],
-    );
-    // A last unit that is no read is sent as written.
-    const write = scriptOf("SELECT 1; UPDATE t SET n = 1 RETURNING n", { options: { limit: 1 } });
-    await runOpened(openEditorScript(target, write), write);
+    // Each answers the page of one row the request named, and that there is more.
+    expect(
+      outcomes.map(
+        (outcome) =>
+          outcome.kind === "answered" && [
+            outcome.value.rows.length,
+            outcome.value.rowCount,
+            outcome.value.pagination?.wasLimited,
+          ],
+      ),
+    ).toEqual([
+      [1, 2, true],
+      [1, 2, true],
+      [1, 1, true],
+    ]);
+    // A last unit that is no read is sent as written, and answers every row from the first at any offset.
+    const write = scriptOf("SELECT 1; UPDATE t SET n = 1 RETURNING n", { options: { limit: 1, offset: 5 } });
+    const [, last] = await runOpened(openEditorScript(target, write), write);
     expect(seen.slice(3).map((call) => call.request.statement)).toEqual(["SELECT 1", "UPDATE t SET n = 1 RETURNING n"]);
+    expect(last).toEqual({
+      kind: "answered",
+      value: pageOf(
+        { rows: [{ n: 1 }, { n: 2 }], fields: ["n"], rowCount: 2, executionTime: 6 },
+        { limit: 1, offset: 0 },
+      ),
+    });
   });
 
   test("a host-paged package's last unit inside a transaction is bounded by Studio where it holds one read", async () => {
@@ -653,7 +899,7 @@ describe("a script on a host-paged package engine", () => {
     }
     expect(seen).toEqual([
       { statement: "SELECT 1", page: { unlimited: true }, transaction: true },
-      { statement: "SELECT * FROM t LIMIT 1", page: { unlimited: true }, transaction: true },
+      { statement: "SELECT * FROM t LIMIT 2", page: { unlimited: true }, transaction: true },
     ]);
     expect(outcomes.map((outcome) => outcome.kind)).toEqual(["answered", "answered"]);
   });
@@ -722,13 +968,13 @@ describe("a failure of a host-paged package's last unit", () => {
     const opened = openEditorScript(target, script);
 
     expect(failedMessage(await opened.runUnit(0, asIs))).toBe(INTO_BOUND);
-    expect(failedMessage(await opened.runUnit(1, asIs))).toBe(`${INTO_BOUND} ${appendedBoundNote("LIMIT 50")}`);
+    expect(failedMessage(await opened.runUnit(1, asIs))).toBe(`${INTO_BOUND} ${appendedBoundNote("LIMIT 51")}`);
     // A last unit that holds its own bound is sent as written, and its error gets none.
     const own = scriptOf("SELECT 1; SELECT * FROM t LIMIT 5");
     expect(failedMessage(await openEditorScript(target, own).runUnit(1, asIs))).toBe(INTO_BOUND);
     expect(seen.map((call) => call.request.statement)).toEqual([
       "SELECT * FROM t LIMIT 5",
-      "SELECT * FROM t LIMIT 50",
+      "SELECT * FROM t LIMIT 51",
       "SELECT * FROM t LIMIT 5",
     ]);
   });
@@ -739,19 +985,19 @@ describe("a failure of a host-paged package's last unit", () => {
     const opened = openTransactionScript(target, transactionScriptOf("SELECT * FROM t LIMIT 5; SELECT * FROM t"));
 
     expect(failedMessage(await opened.runUnit(0, asIs))).toBe(INTO_BOUND);
-    expect(failedMessage(await opened.runUnit(1, asIs))).toBe(`${INTO_BOUND} ${appendedBoundNote("LIMIT 50")}`);
+    expect(failedMessage(await opened.runUnit(1, asIs))).toBe(`${INTO_BOUND} ${appendedBoundNote("LIMIT 51")}`);
     const own = openTransactionScript(target, transactionScriptOf("SELECT 1; SELECT * FROM t LIMIT 5"));
     expect(failedMessage(await own.runUnit(1, asIs))).toBe(INTO_BOUND);
     expect(seen.map((request) => request.statement)).toEqual([
       "SELECT * FROM t LIMIT 5",
-      "SELECT * FROM t LIMIT 50",
+      "SELECT * FROM t LIMIT 51",
       "SELECT * FROM t LIMIT 5",
     ]);
   });
 
   test("a frozen package error on the last unit that points into the bound Studio wrote is a new error carrying the note, the package's own as its cause, on both script paths", async () => {
     const engine = plantedSqlEngine({ edit: withHostPaging() }).record;
-    const noted = `${INTO_BOUND} ${appendedBoundNote("LIMIT 50")}`;
+    const noted = `${INTO_BOUND} ${appendedBoundNote("LIMIT 51")}`;
     const failedError = (outcome: { kind: string; error?: unknown }): Error => {
       if (outcome.kind !== "failed") throw new Error(`the unit did not fail: ${outcome.kind}`);
       return outcome.error as Error;
@@ -1164,6 +1410,7 @@ function transactionScriptOf(sql: string, over: Partial<TransactionScriptRun> = 
   return {
     units: splitExecutionUnits(sql, POSTGRES_GRAMMAR),
     options: { limit: 50 },
+    rows: VALUE_ROWS,
     signal: new AbortController().signal,
     route: TRANSACTION_ROUTE,
     ...over,
@@ -1241,7 +1488,7 @@ describe("openTransactionScript", () => {
       expect(Reflect.ownKeys(call.ctx).sort()).toEqual(["deadline", "env", "signal", "socketEgress"]);
       expect(call.ctx.signal.aborted).toBe(false);
     }
-    expect(provider.queryInTransaction.mock.calls).toEqual([["SELECT 1"], ["SELECT 2"], ["SELECT 3 LIMIT 50"]]);
+    expect(provider.queryInTransaction.mock.calls).toEqual([["SELECT 1"], ["SELECT 2"], ["SELECT 3 LIMIT 51"]]);
     expect(provider.query).not.toHaveBeenCalled();
 
     const opened = openTransactionScript(await sessions.console(provider), transactionScriptOf("SELECT 1"));
@@ -1267,7 +1514,7 @@ describe("openTransactionScript", () => {
     expect(seen.map((call) => call.request)).toEqual([
       { statement: "SELECT 1", page: { unlimited: true }, transaction: true },
       { statement: "SELECT 2", page: { unlimited: true }, transaction: true },
-      { statement: "SELECT 3 LIMIT 50 OFFSET 100", page: { unlimited: true }, transaction: true },
+      { statement: "SELECT 3 LIMIT 51 OFFSET 100", page: { unlimited: true }, transaction: true },
     ]);
     for (const call of seen) expect(Object.keys(call.request).sort()).toEqual(["page", "statement", "transaction"]);
     expect(provider.prepareQuery).not.toHaveBeenCalled();
@@ -1295,29 +1542,40 @@ describe("openTransactionScript", () => {
       return [first, second] as const;
     });
 
-    expect(answered).toEqual({ kind: "answered", value: result, sessionState: "in-transaction" });
-    expect(answered.kind === "answered" && answered.value).toEqual(result);
+    expect(answered).toEqual({ kind: "answered", value: pageOf(result), sessionState: "in-transaction" });
     expect(releasedAtBuild).toBe(0);
     expect(failedInTransaction(failed)).toBe(thrown);
     expect(releases.count).toBe(2);
   });
 
-  test("a transaction script unit whose rows fill more than one page is the unit's failure, since a script's answer cannot say where a page ends", async () => {
-    // The legacy bridge kept every row of such a unit before LibreDB, the last legacy engine, moved into its provider
-    // package (#3182); a package session's unit is answered from one page.
+  test("a transaction script unit whose rows fill more than one page answers the ones that fit and says it is limited, and the script goes on", async () => {
     const mebibyte = "x".repeat(MIB);
-    const result = resultOf(Array.from({ length: 40 }, () => ({ n: mebibyte })));
-    const provider = transactionProviderOf(async () => result);
+    const rows = Array.from({ length: 40 }, () => ({ n: mebibyte }));
+    const provider = transactionProviderOf(async () => resultOf(rows));
 
-    const outcome = await openTransactionScript(
-      await sessions.console(provider),
-      transactionScriptOf("SELECT n FROM t; SELECT 1"),
-    ).runUnit(0, asIs);
+    const outcomes = await runAllInTransaction(provider, transactionScriptOf("SELECT n FROM t; SELECT n FROM t"));
 
-    if (outcome.kind !== "failed") throw new Error(`The unit was expected to fail, and it was ${outcome.kind}.`);
-    expect(outcome.error).toBeInstanceOf(QueryError);
-    expect((outcome.error as Error).message).toBe(SCRIPT_PAGE_SENTENCE);
-    expect(result.rows).toHaveLength(40);
+    expect(outcomes.map((outcome) => outcome.kind === "answered" && outcome.value)).toEqual([
+      { ...pageOf(resultOf(rows.slice(0, 31)), { wasLimited: true }), rowCount: 40 },
+      pageOf(resultOf(rows.slice(0, 31)), { wasLimited: true }),
+    ]);
+  });
+
+  test("a script inside a transaction opened without a page is sent as written and answers no row", async () => {
+    const provider = transactionProviderOf(async () => resultOf([{ n: 1 }, { n: 2 }]));
+
+    const outcomes = await runAllInTransaction(
+      provider,
+      transactionScriptOf("SELECT 1; SELECT * FROM t", { options: undefined }),
+    );
+
+    expect(provider.queryInTransaction.mock.calls).toEqual([["SELECT 1"], ["SELECT * FROM t"]]);
+    expect(
+      outcomes.map((outcome) => outcome.kind === "answered" && [outcome.value.rows, outcome.value.rowCount]),
+    ).toEqual([
+      [[], 2],
+      [[], 2],
+    ]);
   });
 
   test("a transaction script unit row larger than one page is unanswered with StudioByteBudgetRefusal, its call settled", async () => {
@@ -1357,7 +1615,7 @@ describe("openTransactionScript", () => {
     );
   });
 
-  test("each unit of a script inside a package's transaction is one host core execute on the session itself, sent with transaction, every row for a unit but the last, its answer built from its page and counted on the entry", async () => {
+  test("each unit of a script inside a package's transaction is one host core execute on the session itself, sent with transaction, every row asked of a unit but the last, its answer built from its page and counted on the entry", async () => {
     const seen: { request: ExecuteRequest; running: number }[] = [];
     const env = envReader([], () => undefined);
     const session: ConsoleSession = {
@@ -1409,22 +1667,18 @@ describe("openTransactionScript", () => {
 
     expect(seen.map((call) => call.request)).toEqual([
       { statement: "SELECT 1", page: { unlimited: true }, transaction: true },
-      { statement: "SELECT 2", page: { limit: 1, offset: 0 }, transaction: true },
+      { statement: "SELECT 2", page: { limit: 2, offset: 0 }, transaction: true },
     ]);
     expect(seen.map((call) => call.running)).toEqual([1, 1]);
     // The entry counts each unit until its page was read and released.
     expect(runningAtBuild).toEqual([1, 1]);
+    const first = pageOf(
+      { rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 6 },
+      { limit: 1, wasLimited: true },
+    );
     expect(outcomes).toEqual([
-      {
-        kind: "answered",
-        value: { rows: [{ n: 1 }, { n: 2 }], fields: ["n"], rowCount: 2, executionTime: 6 },
-        sessionState: "in-transaction",
-      },
-      {
-        kind: "answered",
-        value: { rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 6 },
-        sessionState: "not-in-transaction",
-      },
+      { kind: "answered", value: { ...first, rowCount: 2 }, sessionState: "in-transaction" },
+      { kind: "answered", value: first, sessionState: "not-in-transaction" },
     ]);
     expect(entry.lastUsed > 0).toBe(true);
   });

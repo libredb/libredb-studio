@@ -9,6 +9,7 @@ import { packagePageBody } from "@/lib/api/editor-query";
 import { packageColumnChannels } from "@/lib/api/package-result-columns";
 import { readOnlyPageResult } from "@/lib/api/session-target";
 import type { PageRecord } from "@/lib/provider-host/core/console";
+import { valuePage } from "../../../helpers/package-cells";
 import {
   VECTOR_RESULT_COLUMN_TYPES,
   VECTOR_RESULT_COLUMNS,
@@ -32,9 +33,10 @@ function pageRecord(rows: readonly (readonly unknown[])[]): PageRecord {
 
 /** The editor page body of `columns` with one row. */
 function editorBody(columns: readonly Column[]): Record<string, unknown> {
+  const record = pageRecord([vectorResultRow().slice(0, columns.length)]);
   return packagePageBody(
-    pageRecord([vectorResultRow().slice(0, columns.length)]),
-    columns,
+    record,
+    valuePage(record, columns),
     { limit: 1, offset: 0, holds: 1, nextPage: false },
     "code-only",
     { type: undefined, forms: [] },

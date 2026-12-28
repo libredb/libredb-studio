@@ -142,8 +142,10 @@ export interface ConnectionModalProps {
    * It opens `connection` once, reads the names at the top of the engine's object tree and closes the session; where
    * that fails it answers the failure's own words. Where the engine's manifest states a server level
    * (`connection.serverLevel`), it leaves that level's field out of what it opens and opens the server's own session,
-   * since the tree lists the server's names only without it. For that reason the dialog adds nothing about the name in
-   * the box after a failure of such an engine.
+   * since the tree lists the server's names only without it. A connection that names its database in another field of
+   * that level (`connection.serverLevel.alsoNamedBy`) opens that database alone and has no list, so it answers a refusal
+   * and opens nothing. Since the level's field is left out, the dialog adds nothing about the name in the box after a
+   * failure of such an engine.
    */
   onListDatabases?: (connection: DatabaseConnection) => Promise<ListDatabasesAnswer>;
   /**

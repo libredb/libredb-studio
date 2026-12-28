@@ -513,7 +513,7 @@ A control plane reads `bridge.studio_instance` to show its Studio instances:
 ## Versioning and upgrade order
 
 - `bridge.contract` keeps its shape forever.
-- Within a version the only changes allowed are nullable columns appended to a view with `CREATE OR REPLACE VIEW`, new engines, new definition and credential keys of an engine's catalog entry, new allowlisted settings, new skip codes and new sources of rows with the same meaning.
+- Within a version the only changes allowed are nullable columns appended to a view with `CREATE OR REPLACE VIEW`, new engines, new definition and credential keys of an engine's catalog entry, new allowlisted settings, new skip codes, new sources of rows with the same meaning, and the skip of a row that names no database, as step 3 of the row checks reads it.
 - A new skip code can take over cases an older code covered, as `PROVIDER_UNKNOWN` took the engines that name no provider from `ENGINE_UNSUPPORTED`: the manifest of the release that first writes it lists it, the control plane vendors that release before Studio is upgraded, and an instance of an earlier release reports those rows under the older code until it is upgraded.
 - Anything else is a new version, published as `_v2` objects next to the `_v1` ones, with `bridge.contract` listing both.
 - Studio declares the versions it supports, `[1]` in this release, uses the highest version both sides have, and reports it in its heartbeat and in `GET /api/ready`.
@@ -528,7 +528,9 @@ Studio checks each `bridge.connections_v1` row in order and skips a row with a c
 
 1. `connection_id` has the published format, and no id appears twice.
 2. The engine is served by an admitted provider package, opens no file on Studio's host and keeps no single handle per file (its record's `grants.opensLocalFile` and `grants.singleWriterFile`), and is in `GOVERNANCE_ALLOWED_ENGINES`.
-3. A definition of an engine that reaches the whole server when the field that selects its database is empty (its record's `grants.serverLevelAtAdmission`) is skipped without that field, because a server-level connection opens sessions to every database the credential can reach.
+3. A definition of an engine that reaches the whole server when it names no database (its record's `grants.serverLevelAtAdmission`) is skipped unless it names one, because a server-level connection opens sessions to every database the credential can reach.
+   It names one in the field that selects the engine's database, or in another field the engine's package says names one too, such as a service name beside a database name.
+   A value of only white space names nothing.
    Where the record names no such field, every row of the engine is skipped.
    A row of any other engine is not skipped for leaving its database out: the connection opens where the server puts an account that names none and reaches what that account can read, or its open is refused where the engine needs one.
 4. The definition holds only definition keys of its engine's entry in the [engine catalog](#engine-catalog), each with a value in its domain.
@@ -543,6 +545,7 @@ Studio checks each `bridge.connections_v1` row in order and skips a row with a c
 A row reports only its first fault, checked in this order: the id, the engine, the definition, the read envelope with the record merged from it, then the write envelope with its record.
 Within the engine, one no admitted package serves is reported before one that opens a file on the host or keeps a single handle per file, and that before one outside `GOVERNANCE_ALLOWED_ENGINES`.
 Within the definition, a credential key of [sealed credentials](#sealed-credentials-lsb1), `agentUser`, `agentPassword`, `sshTunnel`, `ssl.clientKey` or a credential key of the row's engine is reported as `DEFINITION_HAS_SECRET` before any other key is checked; any other key the engine's entry does not list, such as `ssl.clientCert`, `queryTimeout` or `readOnly`, is `DEFINITION_INVALID`.
+The exception is a definition that names no database where step 3 asks for one: it is reported as `SERVER_LEVEL_NOT_ALLOWED` before any of its keys is checked.
 A skip at the write level, one that carries `"level": "write"`, is the only one whose row stays admitted, with read access only; every other skip leaves the row out.
 
 | Code | Meaning |
@@ -554,7 +557,7 @@ A skip at the write level, one that carries `"level": "write"`, is the only one 
 | `PROVIDER_UNKNOWN` | No admitted provider package serves the engine, such as a misspelt engine, one only a refused package names, or one no installed package serves. |
 | `ENGINE_UNSUPPORTED` | The engine opens a file on Studio's host or keeps a single handle per file, which governance never serves. |
 | `ENGINE_NOT_ALLOWED` | The engine is outside `GOVERNANCE_ALLOWED_ENGINES`. |
-| `SERVER_LEVEL_NOT_ALLOWED` | A definition leaves empty the field that selects its engine's database, or its engine names no such field. |
+| `SERVER_LEVEL_NOT_ALLOWED` | A definition names no database in any field that selects its engine's, or its engine names no such field. |
 | `SETTING_INVALID` | A runtime setting's value is outside its key's domain, so Studio ignores it. |
 
 The definition key allowlist of the first version 1 release, the manifest's `definitionAllowlist`, with each key's value domain:
@@ -575,6 +578,7 @@ The definition key allowlist of the first version 1 release, the manifest's `def
 
 A dotted key is a key of a nested object, as in `{"ssl": {"mode": "verify-full"}}`.
 Each of these keys that an engine takes is a definition key of that engine's catalog entry with the same domain, except that `ssl.mode` takes only the engine's TLS modes, so a row admitted under this list stays admitted, except one that sets `ssl` for an engine with no TLS mode, which no connection of that engine could open; the list itself never grows.
+The other exception is a row that names no database for an engine that reaches the whole server without one, as step 3 of [row admission](#row-admission-and-skip-codes) reads it: it is skipped even where an earlier release admitted it.
 A definition never carries the credential keys of [sealed credentials](#sealed-credentials-lsb1), `agentUser`, `agentPassword`, `ssl.clientKey`, `ssl.clientCert`, `sshTunnel`, `queryTimeout` or `readOnly`, for any engine.
 
 ## Engine catalog
@@ -587,12 +591,13 @@ An entry has these members:
 | `id`, `displayName` | The engine's id, the value of the `engine` column, and its name. |
 | `governable` | Whether Studio ever admits a row of the engine. |
 | `notGovernable` | Why not, in this order: `opensLocalFile` and `singleWriterFile` (step 2), and `serverLevelUnscoped` for an engine that names no field to scope its server (step 3); empty for a governable engine. |
-| `serverLevelField` | The definition key that must be set and not empty (step 3), or null. |
+| `serverLevelField` | The definition key that names the database and must be set to more than white space (step 3), or null. |
+| `serverLevelAlsoNamedBy` | The other definition keys that name the database, any one of which may be set instead of `serverLevelField`; left out where there is none. |
 | `tlsModes` | The values `ssl.mode` takes; empty where the engine's provider sets up its own TLS, and then the entry offers no `ssl` key and no client certificate. |
 | `definition` | The definition keys, each with its `path`, its value `domain` as JSON Schema, its `control`, and its `rules` where it has any. |
 | `credentials` | The credential keys an envelope of the engine may carry, each with its `key`, its `control`, and its `rules` where it has any. |
 
-An entry that is not governable has empty lists and a null `serverLevelField`.
+An entry that is not governable has empty lists, a null `serverLevelField` and no `serverLevelAlsoNamedBy`.
 
 A `control` says how a connection form draws the key, as Studio's own connection dialog draws it.
 Its `kind` is one of `text`, `integer`, `checkbox`, `select`, `textarea`, `pem` or `secret`, and its `label` is the dialog's label.
@@ -629,7 +634,8 @@ The `form` of a `host` rule is one of these:
 - `reading`: a name of the engine's own, which Studio trims and lower-cases and reads with the first of `forms` whose `pattern` matches it: the host it names is the form's `host` template with the pattern's groups put in, as `String.prototype.replace` writes them, and must be a host name or address as `bare` reads it, except that no `/` is left off its end.
   A text no form reads is skipped.
 
-`serverLevelField`, when set, is a key every row must carry, whether or not its `rules` say `required`.
+`serverLevelField`, when set, is a key every row must carry, whether or not its `rules` say `required`, unless the row sets a key of `serverLevelAlsoNamedBy` instead.
+A form that knows only `serverLevelField` and always asks for it still writes rows Studio admits.
 
 The entry is read from the engine's own provider package.
 A field the engine takes is a credential when it is a plaintext key of [sealed credentials](#sealed-credentials-lsb1) or a field Studio stores as a secret, and a definition key otherwise.
@@ -640,6 +646,7 @@ The catalog lists the engines of the bundled packages of the release.
 An engine Studio serves from a package installed from another source is admitted by that package's own record in the same way, and is not in the vendored manifest.
 A release that updates a bundled provider package can add a key, and the manifest of that release shows the change.
 One that removes a key, or turns a definition key into a credential, would skip rows a control plane already wrote, so it is a new contract version.
+The exception is a row that names no database as step 3 reads it: a release may skip such a row within the same contract version, even where an earlier one admitted it.
 
 ## Runtime settings
 
@@ -798,6 +805,7 @@ Capture follows `queryLog.statementCapture`, which is `none` while the control p
 - A refused request whose connection did not resolve, such as one for a connection the caller holds no grant on, stores no statement and no error text in any mode, because the engine that would read them is unknown.
 - In every mode `statement_type` is `SELECT`, `INSERT`, `UPDATE` or `DELETE` from the keyword that operates the statement, also behind a `WITH`, `DDL` for `CREATE`, `ALTER`, `DROP` and `TRUNCATE`, and `OTHER` for any other statement, for a unit without text and for every engine whose record does not grant that it reads SQL text.
   A `SELECT` behind a `WITH` whose CTE body writes takes the type of that write, so `WITH d AS (DELETE … RETURNING *) SELECT * FROM d` is `DELETE`, and a `MERGE` or `UPSERT` body is `OTHER`.
+  A `SELECT ... INTO` is `OTHER` on an engine whose SELECT takes one, since it writes its rows to a table, a file or variables.
   A `profile` row is `SELECT`, and a `key-scan`, an `object-content` and an `object-upload` row `OTHER`, on every engine, because their statement names what was read or written rather than being a statement the user wrote.
 - The statement of a `profile`, `key-scan`, `object-content` or `object-upload` row is captured like any statement of its engine, under that engine's granted redaction, so under `redacted` a quoted SQL name is kept, and an engine granted no redaction keeps `?` alone, so its rows name the object only under `full`.
 - `explain` is `plan` for a plan request that only estimates and `analyze` for one that runs the statement.

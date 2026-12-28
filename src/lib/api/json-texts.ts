@@ -3,12 +3,12 @@
  * is a JSON document whose parse changed a number (`PageRecord.jsonTexts`), answered as `jsonTexts` beside the rows
  * (`QueryResult`).
  *
- * The host bounds a page by its rows alone, so the texts are counted here: the rows, as the pump measured them, and
+ * The host bounds a page by its rows alone, so the texts are counted here: the rows, as the answer holds them, and
  * their texts together take at most the bytes the rows may take. A page whose next page can be asked for ends before
  * the row that would pass them. Any other result would lose that row for good, so it keeps every row and goes without
  * its texts, as it was before Studio read any.
  */
-import { encodedRowBytes } from "@libredb/provider-sdk/calls";
+import type { PageRows } from "@/lib/api/page-rows";
 import type { PageRecord } from "@/lib/provider-host/core/console";
 import type { JsonCellText, QueryResult, QueryWarning } from "@/lib/types";
 
@@ -19,27 +19,35 @@ const TEXTS_LEFT_OUT: QueryWarning = {
 };
 
 /** What an answer holds of a page. */
-interface HeldRows {
+interface RowsWithTexts {
   /** How many rows, counted from the page's first. */
   readonly rows: number;
   /** The texts of those rows, none where the answer goes without them. */
   readonly jsonTexts: readonly JsonCellText[];
+  /** What those texts take in the answer. */
+  readonly textBytes: number;
   /** Studio's word that it goes without them, none otherwise. */
   readonly warnings: readonly QueryWarning[];
 }
 
 /**
- * What an answer of at most `maxBytes` holds of the first `asked` rows of the page `record` holds. Where `nextPage`, the
- * rows left out can be asked for, so it ends before the row that would pass `maxBytes`, and a first row no page can hold
- * with its texts goes without them, so that a next page starts after it. Otherwise it holds every row.
+ * What an answer of at most `maxBytes` holds of the first `asked` rows of the page `record` is of. Where a next page can
+ * be asked for, `rows` are the page's own as the answer holds them: the rows left out can be asked for, so it ends before
+ * the row that would pass `maxBytes`, and a first row no page can hold with its texts goes without them, so that a next
+ * page starts after it. Where none can, `rows` is null and it holds every row.
  *
  * The walk ends at the text with which the texts alone pass `maxBytes`, or pass what the rows leave of it where every row
- * stays, so no more of them are made than one answer can carry. The rows are measured again only where they and their
- * texts may pass `maxBytes`, an absent cell as null, as the pump counts it.
+ * stays, so no more of them are made than one answer can carry. What each row takes is read only where they and their
+ * texts may pass `maxBytes`.
  */
-export function rowsHeldWithTexts(record: PageRecord, asked: number, maxBytes: number, nextPage: boolean): HeldRows {
+export function rowsHeldWithTexts(
+  record: PageRecord,
+  asked: number,
+  maxBytes: number,
+  rows: Pick<PageRows<unknown>, "sizes"> | null,
+): RowsWithTexts {
   const { page } = record;
-  const room = nextPage ? maxBytes : maxBytes - page.bytes;
+  const room = rows === null ? maxBytes - page.bytes : maxBytes;
   const jsonTexts: JsonCellText[] = [];
   const sizes = new Map<number, number>();
   let bytes = 0;
@@ -52,16 +60,21 @@ export function rowsHeldWithTexts(record: PageRecord, asked: number, maxBytes: n
     bytes += size;
     if (bytes > room) break;
   }
-  if (jsonTexts.length === 0 || page.bytes + bytes <= maxBytes) return { rows: asked, jsonTexts, warnings: [] };
-  if (!nextPage) return { rows: asked, jsonTexts: [], warnings: [TEXTS_LEFT_OUT] };
+  if (jsonTexts.length === 0 || page.bytes + bytes <= maxBytes) {
+    return { rows: asked, jsonTexts, textBytes: bytes, warnings: [] };
+  }
+  if (rows === null) return { rows: asked, jsonTexts: [], textBytes: 0, warnings: [TEXTS_LEFT_OUT] };
   bytes = 0;
-  const past = page.rows.slice(0, asked).findIndex((cells, row) => {
-    bytes += encodedRowBytes(cells.map((cell) => cell ?? null)) + (sizes.get(row) ?? 0);
-    return bytes > maxBytes;
-  });
-  if (past === 0) return { rows: 1, jsonTexts: [], warnings: [TEXTS_LEFT_OUT] };
-  const rows = past === -1 ? asked : past;
-  return { rows, jsonTexts: jsonTexts.filter(({ row }) => row < rows), warnings: [] };
+  let fit = 0;
+  for (const size of rows.sizes()) {
+    bytes += size + (sizes.get(fit) ?? 0);
+    if (bytes > maxBytes || fit === asked) break;
+    fit += 1;
+  }
+  if (fit === 0) return { rows: 1, jsonTexts: [], textBytes: 0, warnings: [TEXTS_LEFT_OUT] };
+  let textBytes = 0;
+  for (const [row, size] of sizes) if (row < fit) textBytes += size;
+  return { rows: fit, jsonTexts: jsonTexts.filter(({ row }) => row < fit), textBytes, warnings: [] };
 }
 
 /** `result` without the texts it carries. */

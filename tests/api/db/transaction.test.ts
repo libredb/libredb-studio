@@ -375,9 +375,12 @@ describe("POST /api/db/transaction", () => {
           }) as never,
         );
         expect(res.status).toBe(200);
+        // oxlint-disable-next-line no-await-in-loop -- each answer is taken before the next action is sent.
+        await res.text();
       }
       expect(recordedEvents).toEqual([]);
-      // Each call's deadline is a timer released once the call settled (#3531); no other timer is armed.
+      // Each call's deadline is a timer released once the call settled (#3531), and an answer's once its client took it;
+      // no other timer is armed.
       const cleared = new Set<unknown>(clears.mock.calls.map(([timer]) => timer));
       expect(timers.mock.results.filter(({ value }) => !cleared.has(value))).toEqual([]);
     } finally {
@@ -614,7 +617,53 @@ describe("POST /api/db/transaction", () => {
       expect(data.hasError).toBe(false);
       expect(data.inTransaction).toBe(true);
       // A script has no next page: Load More would run every statement again.
-      expect(data.pagination).toBeUndefined();
+      expect(data.pagination).toMatchObject({ hasMore: false });
+    });
+
+    test("a statement before the last answers its first rows beside its own count, the last the request's page, and each says whether it holds them all", async () => {
+      const rowsOf = (count: number) => async () =>
+        ({
+          rows: Array.from({ length: count }, (_, n) => ({ n })),
+          fields: ["n"],
+          rowCount: count,
+          executionTime: 1,
+        }) as never;
+      mockTxProvider.queryInTransaction.mockImplementationOnce(rowsOf(700));
+      mockTxProvider.queryInTransaction.mockImplementationOnce(rowsOf(501));
+
+      const { data } = await run("SELECT n FROM a; SELECT n FROM b");
+
+      const cut = { limit: 500, offset: 0, hasMore: false, totalReturned: 500, wasLimited: true };
+      const statements = data.statements as unknown as { rows: unknown[]; rowCount: number; pagination: unknown }[];
+      expect(statements.map(({ rows, rowCount, pagination }) => [rows.length, rowCount, pagination])).toEqual([
+        [500, 700, cut],
+        [500, 500, cut],
+      ]);
+      expect([data.rows.length, data.rowCount, data.pagination]).toEqual([500, 500, cut]);
+    });
+
+    test("a script's statements answer one page's bytes between them, the rows of the earliest giving way to the last one's", async () => {
+      const mebibyte = "x".repeat(1024 * 1024);
+      const rows = Array.from({ length: 20 }, () => ({ n: mebibyte }));
+      mockTxProvider.queryInTransaction.mockImplementation(
+        async () => ({ rows, fields: ["n"], rowCount: 20, executionTime: 1 }) as never,
+      );
+
+      const { data } = await run("SELECT n FROM a; SELECT n FROM b");
+
+      const [first, last] = data.statements as unknown as { rows: unknown[]; rowCount: number; warnings?: unknown }[];
+      expect([first.rows.length, first.rowCount, first.warnings]).toEqual([
+        0,
+        20,
+        [
+          {
+            message: expect.stringContaining(
+              "the rows of the statements after it fill what the answer of a script may hold",
+            ),
+          },
+        ],
+      ]);
+      expect([last.rows.length, last.warnings, data.rows.length]).toEqual([20, undefined, 20]);
     });
 
     test("bounds only the last statement, and shows the last successful result", async () => {
@@ -734,8 +783,8 @@ describe("POST /api/db/transaction", () => {
       const { data } = await run("UPDATE t SET a = 1; SELECT * FROM t WHERE");
 
       expect(data.statements[1].error).toBe(
-        // Studio's default page of 500, in PostgreSQL's paging clause: a script's last statement asks no probe row.
-        'syntax error at or near "LIMIT" Studio added the clause LIMIT 500 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.',
+        // Studio's default page of 500 and the row past it, in PostgreSQL's paging clause.
+        'syntax error at or near "LIMIT" Studio added the clause LIMIT 501 to this statement to bound its rows, so a position or token this error names may be in that clause rather than in your text.',
       );
     });
 
@@ -805,13 +854,13 @@ describe("POST /api/db/transaction", () => {
         // Studio writes the last statement's bound from the record's paging before the call: the legacy provider's own
         // `prepareQuery` wrote it before LibreDB's move into its provider package (#3182), and goes with the legacy
         // bridge (backlog PP398).
-        ["SELECT * FROM t LIMIT 500", true],
+        ["SELECT * FROM t LIMIT 501", true],
       ]);
       // The provider's statement members are reached only through those calls, each statement sent with one argument.
       expect(mockTxProvider.queryInTransaction.mock.calls).toEqual([
         ["UPDATE t SET a = 1"],
         ["UPDATE t SET a = 2"],
-        ["SELECT * FROM t LIMIT 500"],
+        ["SELECT * FROM t LIMIT 501"],
       ] as never);
       expect(mockTxProvider.prepareQuery).not.toHaveBeenCalled();
       expect([data.statementCount, data.executedCount, data.hasError, data.inTransaction]).toEqual([3, 3, false, true]);
@@ -2249,7 +2298,7 @@ describe("POST /api/db/transaction", () => {
       expect(mockTxProvider.rollbackTransaction).toHaveBeenCalledTimes(1);
     });
 
-    test("a script whose request leaves while a unit runs answers that unit's cancellation at once and sends no further unit", async () => {
+    test("a script whose request leaves while a unit runs ends at once, its answer broken off, and sends no further unit", async () => {
       openableProvider();
       asSession("alice");
       expect((await call("g2-unit-left", { action: "begin" })).status).toBe(200);
@@ -2269,15 +2318,14 @@ describe("POST /api/db/transaction", () => {
         await unit.reached;
         left.controller.abort();
         const res = await left.response;
-        const data = await parseResponseJSON<{
-          executedCount: number;
-          inTransaction: boolean | null;
-          statements: { status: string; error?: string }[];
-        }>(res);
 
-        expect([res.status, data.executedCount, data.inTransaction]).toEqual([200, 2, null]);
-        expect(data.statements[1]).toMatchObject({ status: "error", error: "The query was cancelled." });
+        // Nobody is there to take the answer, whose rows are let go of.
+        await expect(res.text()).rejects.toThrow("The answer broke off before its end.");
         expect(mockTxProvider.queryInTransaction).toHaveBeenCalledTimes(2);
+        expect(await parseResponseJSON(await call("g2-unit-left", { action: "status" }))).toMatchObject({
+          inTransaction: null,
+          ownedByYou: true,
+        });
 
         // The unit fails after the route answered: logged by kind and code, its text in no log line.
         unit.answer.reject(new Error(secret));

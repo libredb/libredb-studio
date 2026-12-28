@@ -252,10 +252,14 @@ describe("outcome", () => {
     expect(errorKind(new LocalRefusal(marker()))).toBe("refused-before-send");
   });
 
-  test("Studio's refusal of an offset it did not see applied answers not-sent wherever it is raised", async () => {
-    const refusal = new StudioOffsetRefusal(marker(), "sqlite");
-    expect(errorOutcome(refusal)).toBe("not-sent");
-    expect(errorOutcome(await throughConnect(refusal))).toBe("not-sent");
+  test("a refusal of an offset, a provider's or Studio's, answers not-sent wherever it is raised", async () => {
+    for (const make of [
+      () => new OffsetUnsupportedError(marker(), "cassandra"),
+      () => new StudioOffsetRefusal(marker(), "sqlite"),
+    ]) {
+      expect(errorOutcome(make())).toBe("not-sent");
+      expect(errorOutcome(await throughConnect(make()))).toBe("not-sent");
+    }
   });
 
   test("Studio's refusal of a level or a kind the object model does not state answers not-sent wherever it is raised", async () => {
@@ -274,7 +278,7 @@ describe("outcome", () => {
       const made = make(marker());
       if (
         made instanceof RefusedBeforeSendError ||
-        made instanceof StudioOffsetRefusal ||
+        made instanceof OffsetUnsupportedError ||
         made instanceof StudioObjectModelRefusal
       )
         continue;
@@ -347,7 +351,7 @@ describe("carries what today's branches read", () => {
       const refused = error instanceof RefusedBeforeSendError;
       expect(record.kind === "refused-before-send" || record.kind === "read-allowance-exceeded", label).toBe(refused);
       expect(record.outcome === "not-sent", label).toBe(
-        refused || error instanceof StudioOffsetRefusal || error instanceof StudioObjectModelRefusal,
+        refused || error instanceof OffsetUnsupportedError || error instanceof StudioObjectModelRefusal,
       );
     }
   });

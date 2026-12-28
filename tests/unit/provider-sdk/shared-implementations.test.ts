@@ -128,7 +128,7 @@ describe("core's shared helpers are the SDK's", () => {
       [
         "operative-keyword",
         operativeKeyword,
-        ["cteListRuns", "readCteBodyWrite", "readOperativeKeyword", "readOperativeKeywordAt"],
+        ["cteListRuns", "readCteBodyWrite", "readOperativeKeyword", "readOperativeKeywordAt", "readSelectInto"],
       ],
     ];
     for (const [module, exported, expected] of modules) {

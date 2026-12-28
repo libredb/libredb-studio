@@ -45,10 +45,11 @@
  * it admits a cell nested one level deeper; and it reads neither an array's holes nor a `bigint`'s width, so an array
  * hole stays a hole and a `bigint` past 64 bits becomes its digits.
  */
+import { encodedRowBytes } from "@libredb/provider-sdk/calls";
 import { MAX_VALUE_DEPTH } from "@libredb/provider-sdk/values";
 
 /** Whether `value`'s prototype is `Object.prototype` or `null`, the objects the value codec reads as data. */
-function isDataObject(value: object): boolean {
+export function isDataObject(value: object): value is Record<string, unknown> {
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
@@ -67,8 +68,12 @@ function refuse(kind: string): never {
   );
 }
 
-/** The cell `value` in Studio's row form, inside `depth` arrays and objects. */
-function legacyCell(value: unknown, depth: number): unknown {
+/**
+ * The cell `value` in Studio's row form, inside `depth` arrays and objects.
+ *
+ * @throws {Error} For a value outside the codec's domain, or nested past `MAX_VALUE_DEPTH`.
+ */
+export function packageCell(value: unknown, depth = 0): unknown {
   switch (typeof value) {
     case "string":
     case "boolean":
@@ -87,12 +92,12 @@ function legacyCell(value: unknown, depth: number): unknown {
   }
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? refuse(kindOf(value)) : value;
   if (depth >= MAX_VALUE_DEPTH) refuse(`a value nested deeper than ${MAX_VALUE_DEPTH} arrays and objects`);
-  if (Array.isArray(value)) return value.map((item: unknown) => legacyCell(item, depth + 1));
+  if (Array.isArray(value)) return value.map((item: unknown) => packageCell(item, depth + 1));
   if (!isDataObject(value)) return refuse(kindOf(value));
   return Object.fromEntries(
     Object.entries(value)
       .filter(([, member]) => member !== undefined)
-      .map(([key, member]) => [key, legacyCell(member, depth + 1)]),
+      .map(([key, member]) => [key, packageCell(member, depth + 1)]),
   );
 }
 
@@ -112,9 +117,12 @@ export function packageRows(
   const sparse = options.sparseRows === true;
   return rows.map((row) =>
     Object.fromEntries(
-      fields.flatMap((field, index) =>
-        sparse && row[index] === undefined ? [] : [[field, legacyCell(row[index], 0)]],
-      ),
+      fields.flatMap((field, index) => (sparse && row[index] === undefined ? [] : [[field, packageCell(row[index])]])),
     ),
   );
+}
+
+/** What `cells`, a row of a page, takes of the page's bytes as the pump counts them: a member a sparse row lacks as null. */
+export function packageRowBytes(cells: readonly unknown[]): number {
+  return encodedRowBytes(cells.map((cell) => cell ?? null));
 }

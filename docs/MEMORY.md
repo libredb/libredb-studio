@@ -26,6 +26,16 @@ That was measured on Node.js 24 and 26.
 | 4 GiB | 2 GiB |
 | 15 GiB | 4 GiB |
 
+## How much it needs
+
+| Memory | Enough for |
+|---|---|
+| 512 MiB | A team that reads ordinary rows: ten people reading 50,000 rows each at the same time took the server to 320 MiB, and 25 people reading pages of 10 MB each to 300 MiB |
+| 1 GiB or more | Several people at a time who read values of many megabytes, such as large documents and images |
+
+The answers on their way to a browser share 96 MiB for their rows.
+A page that finds no room there waits until another answer was sent, within the time its statement may take.
+
 ## Giving it more
 
 With Docker, raise the container's limit, and the heap follows: `--memory 2g`, or `mem_limit: 2g` in a Compose file.

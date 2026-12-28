@@ -323,6 +323,14 @@ describe("connectionFormOf", () => {
     expect(engines.some((engine) => connectionFormOf(engine).containerField !== undefined)).toBe(true);
   });
 
+  test("a form carries where its package says a login is looked up, and a form without one carries nothing", () => {
+    const { engines } = publishedClientCatalog();
+    for (const engine of engines) {
+      expect(connectionFormOf(engine).loginContainer).toEqual(engine.client.connection.form.dialog?.loginContainer);
+    }
+    expect(engines.some((engine) => connectionFormOf(engine).loginContainer !== undefined)).toBe(true);
+  });
+
   test("a form says that its names are read without the field where its package states a server level on it", () => {
     const formUnder = (connection: Record<string, unknown>) => {
       const engine = plantedClientCatalog(

@@ -79,6 +79,11 @@ function parseValue(value: unknown): Parsed {
   return parseDecimalText(value);
 }
 
+/** Whether `text` is a number and nothing else. */
+export function isNumberText(text: string): boolean {
+  return parseValue(text) !== NOT_NUMERIC;
+}
+
 /**
  * Whether a column sorts as numbers.
  *
