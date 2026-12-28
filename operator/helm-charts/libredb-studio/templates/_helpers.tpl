@@ -1246,6 +1246,19 @@ suffixes Ki, Mi, Gi, Ti or the decimal ones K, M, G, T. A fraction or an exponen
 {{- end }}
 
 {{- /*
+The heap has to be smaller than the container, and the two are separate values with a default each, so setting one of
+them alone can leave a heap the container has no room for. No check without a limit or for one memoryBytes does not
+parse.
+*/}}
+{{- define "libredb-studio.heapLimitGuard" -}}
+{{- $limit := dig "limits" "memory" "" (.Values.resources | default dict) | toString }}
+{{- $bytes := include "libredb-studio.memoryBytes" $limit }}
+{{- if and $bytes (ge (mul (.Values.maxOldSpaceSizeMiB | int64) 1048576) ($bytes | int64)) }}
+{{- fail (printf "maxOldSpaceSizeMiB (%d) must be below resources.limits.memory (%s), since the server needs memory beside its heap: set both from the table in docs/HELM_CHART.md, \"15. Heap limit\"" (.Values.maxOldSpaceSizeMiB | int64) $limit) }}
+{{- end }}
+{{- end }}
+
+{{- /*
 The variables providers.screen writes, which no extraEnv entry may set in any render, so store mode has one source:
 LIBREDB_PROVIDER_INSTALL, its directory and its grants file; and the image's own LIBREDB_PROVIDER_INSTALLER, which
 names the installer the image ships. With the screen on, also LIBREDB_PROVIDERS_DIR, the values form of the operator
