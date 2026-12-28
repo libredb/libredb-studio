@@ -4,6 +4,128 @@ entries:
   - annotations:
       artifacthub.io/category: database
       artifacthub.io/changes: |
+        - "The server gets 1 GiB of memory by default (resources.limits.memory: 1Gi) and a heap of 640 MiB (maxOldSpaceSizeMiB: 640), where it had 512Mi with 384; the memory request stays 384Mi"
+        - "Check a quota on limits.memory before the upgrade: the namespace needs 512 MiB more for each replica"
+        - "The chart refuses a maxOldSpaceSizeMiB that is not below resources.limits.memory: an install that sets only resources.limits.memory=512Mi sets maxOldSpaceSizeMiB=384 with it, from the table in docs/HELM_CHART.md"
+        - "resources.limits.memory=512Mi with maxOldSpaceSizeMiB=384 gives the server what it had before"
+        - "The default image stays 2.8.0"
+      artifacthub.io/containsSecurityUpdates: "false"
+      artifacthub.io/images: |
+        - name: libredb-studio
+          image: ghcr.io/libredb/libredb-studio:2.8.0
+          platforms:
+            - linux/amd64
+            - linux/arm64
+        - name: libredb-studio-openshift-plugin
+          image: ghcr.io/libredb/libredb-studio-openshift-plugin:0.1.0@sha256:39698233d019f4e69fe106e634af789291011d59d27d5858a7e4d0b41283d86e
+          platforms:
+            - linux/amd64
+            - linux/arm64
+      artifacthub.io/license: MIT
+      artifacthub.io/links: |
+        - name: Documentation
+          url: https://github.com/libredb/libredb-studio#readme
+        - name: Container Image
+          url: https://github.com/libredb/libredb-studio/pkgs/container/libredb-studio
+        - name: Source
+          url: https://github.com/libredb/libredb-studio
+      artifacthub.io/prerelease: "false"
+      charts.openshift.io/name: LibreDB Studio
+      charts.openshift.io/provider: LibreDB
+      charts.openshift.io/providerType: community
+      charts.openshift.io/supportURL: https://github.com/libredb/libredb-studio/issues
+    apiVersion: v2
+    appVersion: 2.8.0
+    created: "2026-12-28T18:53:06.732495482Z"
+    dependencies:
+    - condition: postgresql.enabled
+      name: postgresql
+      repository: https://charts.bitnami.com/bitnami
+      version: 16.x.x
+    description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL,
+      SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served
+      by a provider package the image bundles
+    digest: dbe3f113e731cca69de8a555c29cb3fc84013348f3f40b4861d7caaca21cb9a3
+    home: https://github.com/libredb/libredb-studio
+    icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
+    keywords:
+    - sql
+    - ide
+    - database
+    - postgresql
+    - mysql
+    - mongodb
+    - redis
+    - sqlite
+    - oracle
+    - mssql
+    - couchbase
+    - clickhouse
+    - druid
+    - elasticsearch
+    - opensearch
+    - trino
+    - cassandra
+    - libsql
+    - turso
+    - duckdb
+    - prometheus
+    - promql
+    - kafka
+    - etcd
+    - db2
+    - ibm-db2
+    - firebird
+    - neo4j
+    - cypher
+    - victoriametrics
+    - redpanda
+    - milvus
+    - qdrant
+    - weaviate
+    - influxdb
+    - influxql
+    - influxdb3
+    - oxia
+    - databend
+    - s3
+    - object-storage
+    - minio
+    - kubernetes
+    - bigquery
+    - snowflake
+    - spark
+    - mqtt
+    - firestore
+    - rabbitmq
+    - amqp
+    - opcua
+    - mtconnect
+    - modbus
+    - netconf
+    - snmp
+    - sparkplug
+    - gnmi
+    - chirpstack
+    - thethingsstack
+    - lorawan
+    - d1
+    - cloudflare-d1
+    - web-ide
+    kubeVersion: '>=1.26.0-0'
+    maintainers:
+    - name: cevheri
+      url: https://github.com/cevheri
+    name: libredb-studio
+    sources:
+    - https://github.com/libredb/libredb-studio
+    type: application
+    urls:
+    - https://github.com/libredb/libredb-studio/releases/download/libredb-studio-0.1.146/libredb-studio-0.1.146.tgz
+    version: 0.1.146
+  - annotations:
+      artifacthub.io/category: database
+      artifacthub.io/changes: |
         - "Cloudflare D1, gNMI, ChirpStack and The Things Stack, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
       artifacthub.io/containsSecurityUpdates: "true"
       artifacthub.io/images: |
@@ -12005,4 +12127,4 @@ entries:
     urls:
     - https://github.com/libredb/libredb-studio/releases/download/libredb-studio-0.1.0/libredb-studio-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-28T11:17:38.211173284Z"
+generated: "2026-12-28T18:53:06.721727045Z"
