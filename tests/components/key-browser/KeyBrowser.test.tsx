@@ -1540,6 +1540,60 @@ describe("KeyBrowser", () => {
       expect(screen.queryByTestId("key-browser-empty")).toBeNull();
     });
 
+    test("disables Scan more and sends no scan request while a requested database list keeps failing", async () => {
+      let containerCalls = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": page(["app:zero-1"], "0", 1),
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          return { status: 503, json: { error: "Database list down" } };
+        },
+      });
+
+      renderLevel({ pattern: "app:*", database: "1" });
+
+      await waitFor(() => {
+        expect(containerCalls).toBe(2);
+        expect(screen.getByTestId("key-browser-databases-error").textContent).toContain("Database list down");
+      });
+
+      const scanMore = screen.getByRole("button", { name: "Scan more" });
+      expect(scanMore.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(scanMore);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(walksOf(fetchMock)).toEqual([]);
+    });
+
+    test("disables Scan all and sends no scan request while a requested database list keeps failing", async () => {
+      let containerCalls = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": page(["app:zero-1"], "0", 1),
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          return { status: 503, json: { error: "Database list down" } };
+        },
+      });
+
+      renderLevel({ pattern: "app:*", database: "1" });
+
+      await waitFor(() => {
+        expect(containerCalls).toBe(2);
+        expect(screen.getByTestId("key-browser-databases-error").textContent).toContain("Database list down");
+      });
+
+      const scanAll = screen.getByRole("button", { name: "Scan all" });
+      expect(scanAll.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(scanAll);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(walksOf(fetchMock)).toEqual([]);
+    });
+
     test("changing the requested pattern while a database-list retry is pending sends only one retry and scans the latest pattern", async () => {
       let containerCalls = 0;
       let releaseRetry: () => void = () => {};

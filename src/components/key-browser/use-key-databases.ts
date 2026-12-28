@@ -145,7 +145,8 @@ export function useKeyDatabases(
           sessionDefault: null,
           error: thrown instanceof Error ? thrown.message : String(thrown),
           // A refusal IS an answer about the list, and the caller waiting for one must stop waiting:
-          // the walk then goes to the session's database, which is what the panel says it is doing.
+          // without a requested database the walk goes to the session's database, while a requested
+          // database must not fall back to the session's database until the list answers.
           answered: true,
         });
       }

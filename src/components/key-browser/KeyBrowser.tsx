@@ -289,14 +289,6 @@ export function KeyBrowser({
    * `levels` draws and asks exactly what it did.
    */
   const levels = capability.levels !== undefined;
-  const retriedDatabaseRequestRef = useRef<KeyPatternRequest | undefined>(undefined);
-  const {
-    names,
-    answered: databasesAnswered,
-    sessionDefault,
-    error: databasesError,
-    retry: retryDatabases,
-  } = useKeyDatabases(connection, databaseLevel);
 
   /*
    * A REQUEST IS APPLIED ON THE RENDER IT ARRIVES, which is React's own escape hatch for state derived
@@ -335,6 +327,14 @@ export function KeyBrowser({
   /** The path whose level the panel's own walk lists, and its identity as a map key. */
   const scope = useMemo(() => levelScope(sent, shape), [sent, shape]);
   const scopeKey = pathKey(scope);
+  const retriedDatabaseRequestRef = useRef<KeyPatternRequest | undefined>(undefined);
+  const {
+    names,
+    answered: databasesAnswered,
+    sessionDefault,
+    error: databasesError,
+    retry: retryDatabases,
+  } = useKeyDatabases(connection, databaseLevel);
 
   /*
    * THE DATABASE THE WALK READS, which is a name until the last moment because that is what the
@@ -359,7 +359,8 @@ export function KeyBrowser({
    * container it has not been told exists, so starting one anyway would take a page of the session's
    * database and replace it a moment later - the visible flash of one database's keys under another
    * database's name, for no answer. The wait ends when the list answers, whatever it answers: a
-   * refused list is a real answer about the list, and the walk then goes where the panel says it does.
+   * refused list is a real answer about the list, and an explicit database request does not fall
+   * back to the session's database while that list has failed.
    */
   const waitingForChosenDatabase = chosen !== null && !databasesAnswered && databasesError === null;
   /**
@@ -939,8 +940,8 @@ export function KeyBrowser({
    * for either.
    */
   const walkOver = exhausted || heldFull || error !== null;
-  const scanMoreOff = busy || scanningAll || walkOver;
-  const scanAllOff = (busy && !scanningAll) || walkOver;
+  const scanMoreOff = busy || scanningAll || walkOver || databaseUnavailable;
+  const scanAllOff = (busy && !scanningAll) || walkOver || databaseUnavailable;
 
   /** The folder an upload goes to, by its path: the focused row's, being it or holding it, or the walk's own. */
   const focusedNode = panelRows[focusedRow];
@@ -1179,8 +1180,10 @@ export function KeyBrowser({
 
       {/*
         THE DATABASE LIST IS ITS OWN REPORT, because it is its own read. A refusal there is not a
-        refusal of the walk — the panel still walks the session's database — so the two sentences are
-        drawn separately rather than ranked into one slot, and the reader can tell which read failed.
+        refusal of the walk — without a requested database the panel still walks the session's
+        database, while an explicit database request stops until the list answers — so the two
+        sentences are drawn separately rather than ranked into one slot, and the reader can tell
+        which read failed.
       */}
       {databasesError !== null && (
         <div
