@@ -149,6 +149,21 @@ describe("maskByType", () => {
     expect(rows).toEqual(originalRows);
   });
 
+  test("a row without a masked column called constructor stays without it", () => {
+    const fields = ["id", "constructor"];
+    const sensitiveColumns = new Map([["constructor", makePattern("partial")]]);
+
+    const result = applyMaskingToRows([{ id: 1, constructor: "abcdefghi" }, { id: 2 }], fields, sensitiveColumns);
+
+    expect(result.map((row) => Object.entries(row))).toEqual([
+      [
+        ["id", 1],
+        ["constructor", "a*******i"],
+      ],
+      [["id", 2]],
+    ]);
+  });
+
   test("masks IP address", () => {
     const result = maskByType("192.168.1.100", makePattern("ip"));
     expect(result).toBe("192.***.***.100");

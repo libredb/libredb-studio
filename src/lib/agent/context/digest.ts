@@ -12,6 +12,7 @@
  */
 import { neutraliseUntrustedMarkers } from "@/lib/ai/untrusted-content";
 import { asBytes, binaryText } from "@/lib/export/binary";
+import { cellOf } from "@/lib/export/csv";
 import { isNonFiniteWord, nonFiniteWord } from "@/lib/non-finite";
 import { budgetTokens, tokenWeight, weightWithin } from "./estimate";
 
@@ -221,7 +222,7 @@ function columnValues(rows: readonly Row[], column: string): ColumnValues {
   let absent = 0;
   let blank = 0;
   for (const row of rows) {
-    const value = row[column];
+    const value = cellOf(row, column);
     if (value === null) nulls += 1;
     else if (value === undefined) absent += 1;
     else if (value === "") blank += 1;
@@ -397,7 +398,7 @@ export function rowsDigest(stored: StoredRows, options: DigestOptions & { readon
   const factsWeight = facts === "" ? 0 : tokenWeight(facts) + LINE_END;
 
   const lineWeight = (line: readonly string[]): number => tokenWeight(line.join("\t")) + LINE_END;
-  const cells = rows.slice(first - 1, last).map((row) => columns.map((column) => cellText(row[column])));
+  const cells = rows.slice(first - 1, last).map((row) => columns.map((column) => cellText(cellOf(row, column))));
   const composed = (end: number, lines: readonly (readonly string[])[], sides: readonly string[]): Digest => ({
     text: compose(
       head(end, lines[0].length < columns.length),
@@ -488,7 +489,9 @@ export function wholeTable(stored: StoredRows, tokens: number): string {
   };
   const lines = [
     columns.map((column) => uncut(column, COLUMN_NAME_MAX_CHARACTERS)),
-    ...stored.rows.map((row) => columns.map((column) => uncut(valueText(row[column], binary), CELL_MAX_CHARACTERS))),
+    ...stored.rows.map((row) =>
+      columns.map((column) => uncut(valueText(cellOf(row, column), binary), CELL_MAX_CHARACTERS)),
+    ),
   ];
   const text = lines.map((line) => line.join("\t")).join("\n");
   return whole && budgetTokens(text) <= tokens ? text : "";
@@ -507,7 +510,7 @@ export function firstRowsTable(stored: StoredRows, most: number, tokens: number)
   let lines: readonly string[] = [];
   // Column by column, so of a result with a thousand columns only those that fit are written.
   for (const column of resultColumns(stored)) {
-    const cells = [columnName(column), ...rows.map((row) => cellText(row[column]))];
+    const cells = [columnName(column), ...rows.map((row) => cellText(cellOf(row, column)))];
     lines = cells.map((cell, at) => (table === "" ? cell : `${lines[at]}\t${cell}`));
     const wider = [title, ...lines].join("\n");
     if (budgetTokens(wider) > tokens) break;

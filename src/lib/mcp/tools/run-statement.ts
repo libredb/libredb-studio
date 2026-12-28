@@ -282,10 +282,9 @@ function resultOf(call: StatementCall, type: string, answer: ReadOnlyPageAnswer)
   // cell's nesting: every cell is one the pump admitted to the value codec's domain and Studio's row form kept there
   // (`packageRows` in src/lib/api/package-rows.ts), so the codec refuses none of them here.
   const page = raw.rows.slice(0, args.max_rows).map((row) => encodeValue(row)) as { [column: string]: WireValue }[];
-  const columns = raw.fields.map((name) => {
-    const type = raw.columnTypes?.[name];
-    return type === undefined ? { name } : { name, type };
-  });
+  // Own keys only: a column may be called `constructor`, which every object inherits.
+  const types = raw.columnTypes ?? {};
+  const columns = raw.fields.map((name) => (Object.hasOwn(types, name) ? { name, type: types[name] } : { name }));
   const build = (count: number) => {
     const truncatedBy = count < page.length ? "result_bytes" : raw.rows.length > args.max_rows ? "max_rows" : null;
     const hasMore = raw.rows.length > count;

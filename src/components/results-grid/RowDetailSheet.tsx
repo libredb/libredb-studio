@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { type MaskingPattern, maskValueByPattern } from "@/lib/data-masking";
 import { writeToClipboard } from "@/components/copy-button";
+import { cellOf } from "@/lib/export/csv";
 import { binaryCellsAsHex, jsonText } from "@/lib/export/json";
 import type { VectorColumn } from "@/lib/db/vector/types";
 import { classifyValue } from "./renderers/classify";
@@ -179,7 +180,8 @@ export function RowDetailSheet({
           */}
           <div className="columns-sm gap-x-6 px-4 pb-4">
             {fields.map((field) => {
-              const { text, className, preserveWhitespace, isMasked } = getDisplayValue(field, row[field]);
+              const value = cellOf(row, field);
+              const { text, className, preserveWhitespace, isMasked } = getDisplayValue(field, value);
               const isLongValue = text.length > 50;
 
               return (
@@ -226,7 +228,7 @@ export function RowDetailSheet({
                       variant="ghost"
                       size="sm"
                       className="h-7 w-7 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
-                      onClick={() => copyValue(field, row[field])}
+                      onClick={() => copyValue(field, value)}
                     >
                       {copyOutcome?.key === field && copyOutcome.copied && (
                         <Check strokeWidth={1.5} className="w-3.5 h-3.5 text-success" />

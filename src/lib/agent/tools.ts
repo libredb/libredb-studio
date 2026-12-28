@@ -145,6 +145,7 @@ import {
 } from "./agent-manifest";
 import { rowBudgetIn } from "./context-snapshot";
 import { offersRefusalExamples } from "./models";
+import { cellOf } from "@/lib/export/csv";
 import type { ColumnSchema, QueryResult } from "@/lib/types";
 import { tableNames, type TableNames } from "./context/tables";
 import { inventoryNoun } from "./inventory-noun";
@@ -5014,7 +5015,7 @@ function statementBehind(events: readonly AgentRunEvent[], correlationId: string
  * component is a client module that pulls a charting library into whatever imports it.
  */
 function isNumericColumn(rows: readonly Record<string, unknown>[], column: string): boolean {
-  const values = rows.map((row) => row[column]).filter((value) => value !== null && value !== undefined);
+  const values = rows.map((row) => cellOf(row, column)).filter((value) => value !== null && value !== undefined);
   const numeric = values.filter(
     (value) => typeof value === "number" || (typeof value === "string" && !Number.isNaN(Number(value))),
   ).length;

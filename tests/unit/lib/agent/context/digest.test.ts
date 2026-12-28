@@ -171,6 +171,18 @@ describe("the rows of a data read", () => {
     expect(body.slice(2)).toEqual(["1\tNULL\tNULL\t\t", "2\t\tNULL\t\t", "3\t\tNULL\t\t", "4\tseen\tNULL\t\t"]);
   });
 
+  test("a column a row does not have is absent when it is called constructor", () => {
+    const sparse = stored([{ id: 1, constructor: "Lotus" }, { id: 2 }], ["id", "constructor"]);
+    expect(digest(sparse).body).toEqual([
+      "Over all 2 rows: id: 1 to 2; constructor: 1 different value, 1 absent.",
+      "id\tconstructor",
+      "1\tLotus",
+      "2\t",
+    ]);
+    expect(wholeTable(sparse, 200)).toBe("id\tconstructor\n1\tLotus\n2\t");
+    expect(firstRowsTable(sparse, 2, 200)).toBe("Its first 2 rows:\nid\tconstructor\n1\tLotus\n2\t");
+  });
+
   test("a value a row holds beside the engine's own list of columns is shown", () => {
     const result = stored([{ a: 1 }, { a: 2, b: 3 }], ["a", "a"]);
     expect(resultColumns(result)).toEqual(["a", "b"]);

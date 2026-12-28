@@ -892,6 +892,56 @@ describe("ResultsGrid", () => {
     );
   });
 
+  // A document store answers rows that do not share their fields, and every object inherits a `constructor`:
+  // read through the prototype chain, the row without the field showed that function.
+  describe("a row without a column that is named like a member of every object", () => {
+    const sparse: QueryResult = {
+      rows: [{ id: 1, constructor: "Lotus" }, { id: 2 }],
+      fields: ["id", "constructor"],
+      rowCount: 2,
+      executionTime: 1,
+    };
+
+    test("shows and copies the missing cell as empty in both tables", async () => {
+      const { container, getByTestId } = render(React.createElement(ResultsGrid, { result: sparse }));
+      fireEvent.click(getByTestId("view-table"));
+      expect(container.textContent).toContain("Lotus");
+      expect(container.textContent).not.toContain("native code");
+
+      const contextMenu = findContextMenuForMode(container, "NULL", "desktop");
+      fireEvent.contextMenu(within(contextMenu).getByText("NULL"));
+      fireEvent.click(within(contextMenu).getByRole("menuitem", { name: "Copy Cell" }));
+      await waitFor(() => expect(mockClipboardWriteText).toHaveBeenCalledTimes(1));
+      expect(mockClipboardWriteText.mock.calls[0][0]).not.toContain("native code");
+    });
+
+    test("is not found by a filter for the text of the inherited member", () => {
+      const { container, getByTestId } = render(React.createElement(ResultsGrid, { result: sparse }));
+      fireEvent.click(getByTestId("view-table"));
+      fireEvent.click(container.querySelectorAll('button[title="Filter column"]')[1]);
+      const input = () => container.querySelector('input[placeholder="Filter constructor..."]')!;
+      const count = () => container.querySelector('[data-testid="filtered-count"]')?.textContent;
+
+      fireEvent.change(input(), { target: { value: "function" } });
+      expect(count()).toBe("0 filtered");
+      fireEvent.change(input(), { target: { value: "lotus" } });
+      expect(count()).toBe("1 filtered");
+    });
+
+    test("is copied without the column when the column is masked", async () => {
+      mockShouldMask.mockReturnValue(true);
+      mockDetectSensitiveColumnsFromConfig.mockReturnValue(new Map([["constructor", "custom"]]));
+      const { container, getByTestId } = render(
+        React.createElement(ResultsGrid, { result: sparse, maskingEnabled: true }),
+      );
+      fireEvent.click(getByTestId("view-table"));
+      const row = findDesktopRow(container, "2")!;
+      fireEvent.contextMenu(row.querySelector('[data-testid="context-menu-trigger"]') ?? row);
+      fireEvent.click(within(container).getByRole("menuitem", { name: "Copy Row as JSON" }));
+      await waitFor(() => expect(mockClipboardWriteText).toHaveBeenCalledWith(JSON.stringify({ id: 2 }, null, 2)));
+    });
+  });
+
   // `JSON.stringify` throws on a bigint, which took the copy down with no clipboard
   // write and no toast; the row now goes through `jsonText`, which writes the digits.
   test("copies a bigint cell as its digits instead of throwing", async () => {

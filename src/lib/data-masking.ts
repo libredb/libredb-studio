@@ -5,6 +5,7 @@
  */
 
 import { numberedRepeatBase } from "@/lib/db/utils/result-fields";
+import { cellOf } from "@/lib/export/csv";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -261,8 +262,9 @@ export function applyMaskingToRows(
     const maskedRow: Record<string, unknown> = { ...row };
     for (const field of fields) {
       const pattern = sensitiveColumns.get(field);
-      if (pattern && maskedRow[field] !== null && maskedRow[field] !== undefined) {
-        maskedRow[field] = maskByType(String(maskedRow[field]), pattern);
+      const value = cellOf(maskedRow, field);
+      if (pattern && value !== null && value !== undefined) {
+        maskedRow[field] = maskByType(String(value), pattern);
       }
     }
     return maskedRow;

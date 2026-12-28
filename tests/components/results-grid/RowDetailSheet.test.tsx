@@ -715,4 +715,18 @@ describe("results-grid/RowDetailSheet", () => {
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(String(writeText.mock.calls[0]?.[0]) === deepText).toBe(true);
   });
+
+  test("a field the row lacks is empty when it is called constructor, and is copied as empty", () => {
+    const { container } = render(
+      <RowDetailSheet row={{ id: 2 }} fields={["id", "constructor"]} isOpen onClose={mock(() => {})} rowIndex={1} />,
+    );
+    expect(container.textContent).toContain("constructorNULL");
+    expect(container.textContent).not.toContain("native code");
+
+    const copyButtons = Array.from(container.querySelectorAll("button")).filter(
+      (b) => !b.textContent?.includes("Copy JSON"),
+    );
+    fireEvent.click(copyButtons[1]!);
+    expect(writeText).toHaveBeenCalledWith("NULL");
+  });
 });
