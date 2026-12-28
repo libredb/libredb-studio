@@ -1,6 +1,6 @@
 /**
- * The column channels of a provider package's result: what a result built from the first result's columns a package's
- * execute answered serves beside its rows and fields. Both builders of a package's result read it, the editor's page
+ * The column channels of a provider package's result: what a result built from the columns of a page
+ * (`pageColumns` in ./page-rows) serves beside its rows and fields. Both builders of a package's result read it, the editor's page
  * body (`packagePageBody` in ./editor-query) and a page's result on a package's session (`packagePageResult` in
  * ./session-target), so every result path serves the same channels for the same columns.
  */

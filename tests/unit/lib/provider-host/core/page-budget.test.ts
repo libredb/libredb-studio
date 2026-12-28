@@ -17,6 +17,7 @@ import {
   pumpPage,
   pumpRows,
   type ResultSource,
+  type RowBatch,
   rowsSource,
   sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
@@ -215,6 +216,31 @@ describe("a page's rows kept under the budget", () => {
     expect(seen.heldAtPull).toEqual([0, 0, 0]);
     expect(hold).toEqual({ waiting: false });
   });
+
+  test("a page takes its slot before the pull that brings a row said to fill the batch it holds", async () => {
+    const budget = createPageBudget(1);
+    const batches: RowBatch[] = [
+      { rows: [[1]], done: false, nextRowBytes: 5 },
+      { rows: [[2]], done: false, nextRowBytes: 6 },
+      { rows: [["large"]], done: true },
+    ];
+    const heldAtPull: number[] = [];
+    const source: ResultSource = {
+      columns: [{ name: "v" }],
+      next: async () => batches[heldAtPull.push(budget.state().held) - 1] as RowBatch,
+      close: async () => {},
+    };
+    const hold: PageHold = { waiting: false };
+    // A row of three bytes and one of five are less than a batch of eleven; two of three and one of six are more.
+    const kept = keptRows(budget, hold, 11);
+    const limits = { maxRows: 100, maxBytes: 1_024, batchMaxBytes: 11 };
+
+    await pumpRows(withPageRoom(source, kept, contextOf(), hold), limits, contextOf(), kept.take);
+
+    expect(heldAtPull).toEqual([0, 0, 1]);
+    expect(kept.rows).toEqual([[1], [2], ["large"]]);
+    (hold.slot as LargePageSlot).release();
+  });
 });
 
 describe("withPageRoom", () => {
@@ -252,6 +278,27 @@ describe("withPageRoom", () => {
     const unknownCount = withPageRoom(rowsSource([{ name: "v" }], []), taker, ctx, hold);
     expect("rowCount" in unknownCount).toBe(false);
     expect(Object.isFrozen(wrapped)).toBe(true);
+  });
+
+  test("a pull tells the taker how large the row it brings is, as the batch before it said, and nothing where that said none", async () => {
+    const batches: RowBatch[] = [
+      { rows: [[1]], done: false },
+      { rows: [], done: false, nextRowBytes: 2_000_000 },
+      { rows: [[2]], done: false },
+      { rows: [], done: true },
+    ];
+    const source: ResultSource = {
+      columns: [{ name: "v" }],
+      next: async () => batches.shift() as RowBatch,
+      close: async () => {},
+    };
+    const coming: number[] = [];
+    const taker = { room: (_: AbortSignal, bytes: number) => void coming.push(bytes) };
+    const wrapped = withPageRoom(source, taker, contextOf(), { waiting: false });
+
+    // oxlint-disable-next-line no-await-in-loop -- a page's pulls follow one another.
+    for (let pull = 0; pull < 4; pull += 1) await wrapped.next(LIMIT);
+    expect(coming).toEqual([0, 0, 2_000_000, 0]);
   });
 
   test("the page's taker is told that it was read before its source is closed, and one that has nothing to do then is not", async () => {
@@ -298,7 +345,7 @@ describe("withPageRoom", () => {
     const kept = keptRows(budget, hold, 3);
     const wrapped = withPageRoom(source, kept, contextOf(controller), hold);
 
-    kept.take((await wrapped.next(LIMIT)).rows, 3);
+    kept.take((await wrapped.next(LIMIT)).rows, 3, []);
     const second = wrapped.next(LIMIT);
     expect(await settled(second)).toBe(false);
     expect(hold.waiting).toBe(true);

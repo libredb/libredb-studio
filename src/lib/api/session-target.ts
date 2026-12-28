@@ -61,7 +61,14 @@ import {
 } from "@/lib/api/editor-query";
 import { packageRows } from "@/lib/api/package-rows";
 import { packageColumnChannels } from "@/lib/api/package-result-columns";
-import { type PageReading, type ReadPage, type RowForm, VALUE_ROWS, type ValueRows } from "@/lib/api/page-rows";
+import {
+  pageColumns,
+  type PageReading,
+  type ReadPage,
+  type RowForm,
+  VALUE_ROWS,
+  type ValueRows,
+} from "@/lib/api/page-rows";
 import type { CachedSession } from "@/lib/db/factory";
 import { StudioByteBudgetRefusal, StudioObjectModelRefusal } from "@/lib/db/errors";
 import { catalogSessionConnection, connectionObjectModel } from "@/lib/db/catalog-scope";
@@ -386,7 +393,7 @@ function firstResult<Rows>(form: RowForm<Rows>): {
       const limits = { maxRows, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES };
       return into === undefined ? limits : { ...limits, into };
     },
-    read: (record) => ({ columns, rows: reading.rows(record) }),
+    read: (record) => ({ columns: pageColumns(columns, record), rows: reading.rows(record) }),
   };
 }
 
@@ -543,7 +550,8 @@ const READ_ONLY_OVER_PAGE_SENTENCE = `The statement's result is more than the ${
 
 /**
  * The result of the page of values `record` holds on a provider package's session, under `columns`, the first result's columns
- * the package answered: the page's rows as records keyed by their column names, each cell in Studio's row
+ * the package answered, and those the page's rows brought (`pageColumns` in ./page-rows): the page's rows as records
+ * keyed by their column names, each cell in Studio's row
  * form (`packageRows` in ./package-rows), a non-finite number left a number for each reader to write, its fields, the
  * declared types and vector shapes of the columns that state them (`packageColumnChannels`
  * in ./package-result-columns), the package's own row count where the page
@@ -555,12 +563,13 @@ const READ_ONLY_OVER_PAGE_SENTENCE = `The statement's result is more than the ${
  */
 function packagePageResult(record: PageRecord, columns: readonly Column[], overPage: string): QueryResult {
   if (record.page.end === "byte-limit") throw new StudioByteBudgetRefusal(overPage);
-  const fields = columns.map((column) => column.name);
+  const read = pageColumns(columns, record);
+  const fields = read.map((column) => column.name);
   const rows = packageRows(fields, record.page.rows, { sparseRows: record.sparseRows === true });
   return {
     rows,
     fields,
-    ...packageColumnChannels(columns),
+    ...packageColumnChannels(read),
     rowCount: record.page.end === "done" && record.rowCount !== undefined ? record.rowCount : rows.length,
     executionTime: record.executionTimeMs,
   };

@@ -65,7 +65,7 @@ export async function runComposedSessionStatement(
     scrub,
     route: call.route,
   });
-  // The first result's columns, kept from the answer the pump reads, since a page record carries none.
+  // The first result's columns, kept from the answer the pump reads: a page record carries only those its rows brought.
   let columns: readonly Column[] = [];
   const pumpLimits = (answer: ExecuteAnswer): PumpLimits => {
     columns = answer.results[0]?.columns ?? [];
