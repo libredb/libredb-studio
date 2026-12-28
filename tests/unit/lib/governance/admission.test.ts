@@ -337,7 +337,9 @@ describe("admitConnectionRows", () => {
       {
         id: GOVERNED_ENGINE,
         edit: (engine) => {
-          withDeclaredFields([{ name: "serviceName", class: "identity", cacheKey: false, fingerprint: true }])(engine);
+          withDeclaredFields([
+            { name: "serviceName", class: "identity", cacheKey: false, fingerprint: true, agentIdentity: true },
+          ])(engine);
           engine.connection.serverLevel = { ...DATABASE_SERVER_LEVEL, alsoNamedBy: ["serviceName"] };
         },
         grants: { connectionFieldClasses: [{ field: "serviceName", class: "identity" }] },

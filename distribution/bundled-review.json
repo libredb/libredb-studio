@@ -33,6 +33,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": true
@@ -132,6 +133,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [
           {
@@ -241,6 +243,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -336,6 +339,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -437,6 +441,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [
           {
@@ -537,6 +542,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -630,6 +636,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [
           {
@@ -753,6 +760,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -843,6 +851,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": false,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -936,6 +945,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -1039,6 +1049,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -1247,6 +1258,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -1344,6 +1356,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -1437,6 +1450,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -1524,6 +1538,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -1620,6 +1635,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -1721,6 +1737,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -1828,6 +1845,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -1926,6 +1944,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -2179,6 +2198,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -2276,6 +2296,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -2384,6 +2405,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -2490,6 +2512,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -2560,7 +2583,7 @@
         "confirmForms": [],
         "confirmFormsWhen": [],
         "dollarTags": true,
-        "doubleQuoteBackslashEscapes": null,
+        "doubleQuoteBackslashEscapes": false,
         "doubleSlashComment": false,
         "executingKeywords": [],
         "explainExecutesWithAnalyze": false,
@@ -2579,7 +2602,8 @@
           ],
           "unit": "batch"
         },
-        "singleQuoteBackslashEscapes": null,
+        "selectInto": "before-from",
+        "singleQuoteBackslashEscapes": false,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
       },
@@ -2610,7 +2634,7 @@
         "decidesAlone": false,
         "deniedFileAccessRefusal": null,
         "exposable": true,
-        "grammarSha256": "a6b08df204d5a594610aedeb4f2fd475be2c40090669cd3a67616cef47a2deff",
+        "grammarSha256": "4e3a087679d0ec915d9f5158a58fc993760ece74d13e710b98b84ea91bc4c49c",
         "hostPathFields": [],
         "languageSha256": null,
         "maskingExemptColumns": null,
@@ -2938,6 +2962,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -3069,6 +3094,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": "before-from-or-last",
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [
           {
@@ -3104,7 +3130,7 @@
         "decidesAlone": false,
         "deniedFileAccessRefusal": null,
         "exposable": true,
-        "grammarSha256": "5df8da22a5ec8838642f65c93ac602e2f2ccccf61f0ed8241aceb1608aec574c",
+        "grammarSha256": "9258b3fe00ddb0346c4b44ae6422fd18573798576021e6ceb2839ddb3eeecab7",
         "hostPathFields": [],
         "languageSha256": null,
         "maskingExemptColumns": null,
@@ -3179,6 +3205,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -3277,6 +3304,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -3377,6 +3405,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -3488,6 +3517,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -3595,6 +3625,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -3737,6 +3768,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": "before-from",
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [
           {
@@ -3772,7 +3804,7 @@
         "decidesAlone": false,
         "deniedFileAccessRefusal": null,
         "exposable": true,
-        "grammarSha256": "05d2138379bc3f57c60fab6d7e5abfbf47a41c044288666a922dbe6c2c72455e",
+        "grammarSha256": "2c45b9f67e393e66595819d60d9a8f65319eb1950a058b464c6735a31935723d",
         "hostPathFields": [],
         "languageSha256": null,
         "maskingExemptColumns": null,
@@ -3847,6 +3879,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -4327,6 +4360,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -4427,6 +4461,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -4608,6 +4643,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -4734,6 +4770,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -4844,6 +4881,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -5224,6 +5262,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [
           {
@@ -5433,6 +5472,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [
           {
@@ -5531,6 +5571,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -5625,6 +5666,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -5715,6 +5757,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false
@@ -6144,6 +6187,7 @@
           "terminatedStatements": [],
           "unit": "statement"
         },
+        "selectInto": null,
         "singleQuoteBackslashEscapes": null,
         "trailingLimitClauses": [],
         "tripleQuotedStrings": false

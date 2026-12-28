@@ -144,6 +144,7 @@ const REFUSAL_AUTHOR: Readonly<Record<CallRefusalRule, "studio" | "package">> = 
   "row-not-positional": "package",
   "row-over-page": "package",
   "batch-empty-not-done": "package",
+  "close-answer-unreadable": "package",
   "transaction-answer-unreadable": "package",
   "execute-answer-unreadable": "package",
   "tree-answer-unreadable": "package",
