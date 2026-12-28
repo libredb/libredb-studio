@@ -389,7 +389,7 @@ describe("assessNodeRuntime", () => {
       expect(result.action).toBe("fail");
       expect(result.message).toContain("requires Node.js 24.0 or newer");
       expect(result.message).toContain(version);
-      expect(result.message).toContain("docker run");
+      expect(result.message).toContain("docker run -p 3000:3000 --memory 1g ");
     },
   );
 

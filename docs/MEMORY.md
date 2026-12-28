@@ -10,7 +10,7 @@ Studio is one Node.js process that serves everyone, so when that process runs ou
 
 | Channel | Memory | Heap |
 |---|---|---|
-| Docker image | The machine's, unless you give the container a limit (`--memory 1g`) | Node.js derives it from the memory |
+| Docker image | 1 GiB with the commands and Compose files of this repository (`--memory 1g`, `mem_limit: 1g`), the machine's where the container has no limit | Node.js derives it from the memory |
 | Helm chart, OpenShift operator | `resources.limits.memory`, 512 MiB by default | `maxOldSpaceSizeMiB`, 384 MiB by default: set the two together ([HELM_CHART.md](HELM_CHART.md#15-heap-limit)) |
 | npx, .deb, .rpm, AUR, Snap, Homebrew, Windows, desktop app | The machine's | Node.js derives it from the memory |
 
@@ -33,7 +33,8 @@ That was measured on Node.js 24 and 26.
 | 512 MiB | A team that reads ordinary rows: ten people reading 50,000 rows each at the same time took the server to 320 MiB, and 25 people reading pages of 10 MB each to 300 MiB |
 | 1 GiB or more | Several people at a time who read values of many megabytes, such as large documents and images |
 
-Give a server that many people use 1 GiB: in 512 MiB, 25 people who asked for the largest pages at the same time left it about 40 MiB.
+Give a server that many people use 1 GiB.
+Ten people who each ask for one value of 30 MB at the same time leave half of it free; in 512 MiB they leave about 50 MiB, and 25 people who ask for the largest pages about 40 MiB.
 
 The answers on their way to a browser share 96 MiB for their rows.
 A page that finds no room there waits until another answer was sent, within the time its statement may take, and keeps its database connection meanwhile.
@@ -42,9 +43,26 @@ All of this was measured on engines whose package reads a result as Studio asks 
 Any other package reads the whole result first and needs room for it: ask such an engine for fewer rows, or give the server more memory.
 An engine that runs inside the server takes its memory from the same limit.
 
+## Beside its database
+
+On a machine that also runs the database, add the two limits up and leave 1 to 2 GiB for the system.
+Give Studio's container its limit there above all: without one it takes its size from the whole machine, memory the database needs.
+
+## What the server says at its start
+
+The server's log starts with a block that names its URL, and under it the memory it has: `docker logs <container>`, `kubectl logs <pod>`, or the terminal it was started in.
+
+```text
+Memory  ->  1 GiB, heap up to 536 MiB
+```
+
+Without a limit the line says `no limit set` and what the machine has.
+The heap there counts V8's young generation too, which is 24 MiB in the image, so it is that much above the table and `maxOldSpaceSizeMiB`.
+`LIBREDB_NO_BANNER=1` turns the whole block off.
+
 ## Giving it more
 
-With Docker, raise the container's limit, and the heap follows: `--memory 2g`, or `mem_limit: 2g` in a Compose file.
+With Docker, raise the container's limit, and the heap follows: `--memory 2g` in the command, or `mem_limit: 2g` in a Compose file.
 With the Helm chart, raise `resources.limits.memory` and `maxOldSpaceSizeMiB`, from the table in [HELM_CHART.md](HELM_CHART.md#15-heap-limit).
 
 To set the heap yourself, on any channel, start the server with `NODE_OPTIONS=--max-old-space-size=<MiB>` in its environment.

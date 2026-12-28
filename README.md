@@ -56,7 +56,7 @@ Everything Studio does, area by area, is in [docs/FEATURES.md](docs/FEATURES.md)
 ## Quick start
 
 ```bash
-docker run -p 3000:3000 --restart unless-stopped -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 --memory 1g --restart unless-stopped -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 Open http://localhost:3000 and sign in as `admin@libredb.org` with the password the first start prints in the terminal.
@@ -73,7 +73,7 @@ To try it without installing anything, open [app.libredb.org](https://app.libred
 
 | Channel | Command |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 --restart unless-stopped -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 --memory 1g --restart unless-stopped -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx (Node.js 24+) | `npx @libredb/studio` |
 | Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |

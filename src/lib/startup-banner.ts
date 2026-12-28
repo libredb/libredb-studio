@@ -13,12 +13,16 @@
  * or why they are unavailable: the URL above is often 127.0.0.1, where browsers
  * never offer passkeys, and the reason never quotes the value.
  *
+ * The memory line says what the server may take, since a container without a
+ * limit sizes its heap by the whole machine.
+ *
  * Set LIBREDB_NO_BANNER=1 (or true) to silence it.
  */
 
 import { getAppVersion } from "@/lib/app-version";
 import { REPO_URL } from "@/lib/community/repo";
 import { passkeyAvailability, passkeyOriginIsSet } from "@/lib/passkey/config";
+import { memoryLines, readServerMemory } from "@/lib/server-memory";
 
 const DEFAULT_PORT = "3000";
 const DEFAULT_HOST = "127.0.0.1";
@@ -69,6 +73,7 @@ export function printStartupBanner(): void {
         "",
         `${title}  ->  ${resolveUrl()}`,
         ...passkeyLines(),
+        ...memoryLines(readServerMemory()),
         "",
         "  Star the project if it helps you:",
         `  ${REPO_URL}`,

@@ -31,6 +31,7 @@ The full list is generated from the provider packages: [Database providers](http
 docker run \
   --name libredb-studio \
   -p 3000:3000 \
+  --memory 1g \
   --restart unless-stopped \
   -v libredb-data:/app/data \
   -e STORAGE_PROVIDER=sqlite \
@@ -52,6 +53,7 @@ services:
     image: libredb/libredb-studio:latest
     ports:
       - "3000:3000"
+    mem_limit: 1g
     environment:
       ADMIN_EMAIL: admin@libredb.org
       STORAGE_PROVIDER: sqlite                 # persist on the volume below
