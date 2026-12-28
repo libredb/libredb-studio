@@ -10,7 +10,7 @@
  * deadline case awaits the admission's own promise, then settles the load and awaits the promise its late port
  * resolves. No file mode, link or line ending is relied on, so every step is reached alike on Linux, macOS and Windows.
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import path from "node:path";
@@ -26,7 +26,12 @@ import {
 import { STUDIO_PACKAGE_NAME } from "@/lib/provider-host/admission-record";
 import type { PackageName } from "@/lib/provider-host/provider-refusals";
 import { type EditableEngine, rawManifest, VALIDATOR, withStateDirectory } from "../../../helpers/package-catalog";
+import { platformTimeoutMs } from "../../../helpers/platform-timeout";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
+
+// Every admission compiles the manifest schema, a tenth of a second here, and one test makes up to five of them.
+// A slow CI runner took nine seconds for one test.
+setDefaultTimeout(platformTimeoutMs(40_000));
 
 const scratch = scratchDirectory("libredb-composed-admission-");
 let counter = 0;
