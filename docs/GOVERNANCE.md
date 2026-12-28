@@ -545,6 +545,7 @@ Studio checks each `bridge.connections_v1` row in order and skips a row with a c
 A row reports only its first fault, checked in this order: the id, the engine, the definition, the read envelope with the record merged from it, then the write envelope with its record.
 Within the engine, one no admitted package serves is reported before one that opens a file on the host or keeps a single handle per file, and that before one outside `GOVERNANCE_ALLOWED_ENGINES`.
 Within the definition, a credential key of [sealed credentials](#sealed-credentials-lsb1), `agentUser`, `agentPassword`, `sshTunnel`, `ssl.clientKey` or a credential key of the row's engine is reported as `DEFINITION_HAS_SECRET` before any other key is checked; any other key the engine's entry does not list, such as `ssl.clientCert`, `queryTimeout` or `readOnly`, is `DEFINITION_INVALID`.
+The exception is a definition that names no database where step 3 asks for one: it is reported as `SERVER_LEVEL_NOT_ALLOWED` before any of its keys is checked.
 A skip at the write level, one that carries `"level": "write"`, is the only one whose row stays admitted, with read access only; every other skip leaves the row out.
 
 | Code | Meaning |
@@ -577,6 +578,7 @@ The definition key allowlist of the first version 1 release, the manifest's `def
 
 A dotted key is a key of a nested object, as in `{"ssl": {"mode": "verify-full"}}`.
 Each of these keys that an engine takes is a definition key of that engine's catalog entry with the same domain, except that `ssl.mode` takes only the engine's TLS modes, so a row admitted under this list stays admitted, except one that sets `ssl` for an engine with no TLS mode, which no connection of that engine could open; the list itself never grows.
+The other exception is a row that names no database for an engine that reaches the whole server without one, as step 3 of [row admission](#row-admission-and-skip-codes) reads it: it is skipped even where an earlier release admitted it.
 A definition never carries the credential keys of [sealed credentials](#sealed-credentials-lsb1), `agentUser`, `agentPassword`, `ssl.clientKey`, `ssl.clientCert`, `sshTunnel`, `queryTimeout` or `readOnly`, for any engine.
 
 ## Engine catalog
@@ -644,6 +646,7 @@ The catalog lists the engines of the bundled packages of the release.
 An engine Studio serves from a package installed from another source is admitted by that package's own record in the same way, and is not in the vendored manifest.
 A release that updates a bundled provider package can add a key, and the manifest of that release shows the change.
 One that removes a key, or turns a definition key into a credential, would skip rows a control plane already wrote, so it is a new contract version.
+The exception is a row that names no database as step 3 reads it: a release may skip such a row within the same contract version, even where an earlier one admitted it.
 
 ## Runtime settings
 
