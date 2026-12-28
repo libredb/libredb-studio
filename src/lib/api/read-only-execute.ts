@@ -237,8 +237,8 @@ async function readOnlySessionPage(
       ...(mode === undefined ? {} : { mode }),
     },
   };
-  // The first result's columns, kept from the answer the pump reads, since a page record carries none; a page held to a
-  // metadata-only operation is answered under that operation's names instead (`readOnlyPageResult`).
+  // The first result's columns, kept from the answer the pump reads: a page record carries only those its rows brought.
+  // A page held to a metadata-only operation is answered under that operation's names instead (`readOnlyPageResult`).
   let columns: readonly Column[] = [];
   const pumpLimits = (answer: ExecuteAnswer): PumpLimits => {
     columns = answer.results[0]?.columns ?? [];

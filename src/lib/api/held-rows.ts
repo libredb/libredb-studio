@@ -12,7 +12,7 @@
  * since its JSON names each byte as a number, which takes three times the room. Neither JSON nor a longer character of
  * UTF-8 ever holds one of the four bytes. So a row held takes no more than the host counts it as (`encodedRowBytes`).
  */
-import type { ResultSource } from "@libredb/provider-sdk/calls";
+import type { Column, ResultSource } from "@libredb/provider-sdk/calls";
 import { MAX_VALUE_DEPTH } from "@libredb/provider-sdk/values";
 import { HeldJson } from "@/lib/api/json-answer";
 import { isDataObject, packageCell } from "@/lib/api/package-rows";
@@ -223,8 +223,11 @@ export class HeldRows extends HeldJson implements RowsHolder {
 export interface RowWriter {
   /** How many rows it was given, the ones it did not hold among them. */
   readonly length: number;
-  /** Writes `rows`, which follow the ones before them, and holds none of them past as many as it was asked to. */
-  write(rows: readonly (readonly unknown[])[]): void;
+  /**
+   * Writes `rows`, which follow the ones before them, and holds none of them past as many as it was asked to. They and
+   * every later one have a cell for each of `newColumns` after those of the columns before, each a name of its own.
+   */
+  write(rows: readonly (readonly unknown[])[], newColumns: readonly Column[]): void;
   /** What each row it holds takes, from the first. */
   sizes(): Iterable<number>;
   /** The first `count` rows it holds, which it holds alone from then on, for `holder`. */
@@ -234,8 +237,8 @@ export interface RowWriter {
 }
 
 /**
- * A writer of the rows of `source`, of which it holds the first `holds`: under the names of its columns, and with a
- * member left out where its rows are sparse and one lacks it.
+ * A writer of the rows of `source`, of which it holds the first `holds`: under the names of its columns and of those its
+ * rows bring, and with a member left out where its rows are sparse and one lacks it.
  */
 export function rowWriter(
   { columns, sparseRows }: Pick<ResultSource, "columns" | "sparseRows">,
@@ -243,10 +246,12 @@ export function rowWriter(
 ): RowWriter {
   /**
    * The members of a record, each a name and its column: a name that is an array index stands before the others, as
-   * JavaScript orders them, and the last of the columns of one name stands for all of them.
+   * JavaScript orders them, and the last of the columns of one name stands for all of them. The columns that rows
+   * brought stand after them all, whatever their names, so a row written before one of them ends without it.
    */
   const members = Object.entries(Object.fromEntries(columns.map(({ name }, column) => [name, column])));
   const cellAt = members.map(([, column]) => column);
+  let width = columns.length;
   /** Each a buffer of its own, which only this writer frees. */
   const parts: Uint8Array<ArrayBuffer>[] = [];
   let bytes = 0;
@@ -294,7 +299,12 @@ export function rowWriter(
     get length() {
       return length;
     },
-    write(rows) {
+    write(rows, newColumns) {
+      for (const { name } of newColumns) {
+        members.push([name, width]);
+        cellAt.push(width);
+        width += 1;
+      }
       for (const row of rows) {
         length += 1;
         if (length > holds) continue;

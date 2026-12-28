@@ -508,6 +508,12 @@ function checkedWarnings(...lists: readonly (readonly Warning[])[]): readonly Wa
   return Object.freeze(rebuilt);
 }
 
+/** The refusal of an answer held to a metadata-only operation whose rows brought a column beside that operation's. */
+const OTHER_COLUMNS = Object.freeze({
+  kind: "refused",
+  refusals: Object.freeze([Object.freeze({ rule: "metadata-only-answer-unreadable", pointer: "/newColumns" })]),
+} as const);
+
 /** Whether `at` is a place counted from 0. */
 function isPlace(at: unknown): at is number {
   return Number.isSafeInteger(at) && (at as number) >= 0;
@@ -593,7 +599,7 @@ async function runExecute(
       // The rest is pulled inside the wrap that waits for room: rows nobody keeps never wait for any.
       const pumped = withPageRoom(whole, taker, ctx, hold);
       sparseRows = pumped.sparseRows === true;
-      const read = await pumpRows(pumped, limits, ctx, (rows, bytes) => taker.take(rows, bytes));
+      const read = await pumpRows(pumped, limits, ctx, (rows, bytes, added) => taker.take(rows, bytes, added));
       page = Object.freeze({ ...read, rows: kept.rows });
       if (operation === undefined && first.jsonTexts !== undefined) jsonTexts = cellTexts(first.jsonTexts);
     }
@@ -616,7 +622,7 @@ async function runExecute(
   const rowCount = first?.rowCount ?? countedAtClose;
   const executionTimeMs = answer.executionTimeMs + (page.sourceEnd === undefined ? 0 : Math.round(waitedMs));
   if (operation !== undefined) {
-    const cells = checkMetadataOnlyRows(operation, page.rows);
+    const cells = page.newColumns === undefined ? checkMetadataOnlyRows(operation, page.rows) : OTHER_COLUMNS;
     if (cells.kind === "refused") {
       releaseHold(hold);
       enterPhase(progress, "other-results", ctx);
@@ -629,7 +635,7 @@ async function runExecute(
       };
     }
     page = Object.freeze({ rows: cells.answer, bytes: page.bytes, end: page.end });
-    into?.take(page.rows, page.bytes);
+    into?.take(page.rows, page.bytes, []);
   }
   enterPhase(progress, "other-results", ctx);
   const closeErrors = await closeResults(sources, 1);

@@ -36,9 +36,9 @@ async function read(reading: PageReading<HeldRows>, rows: readonly Row[], { batc
   const taker = reading.into as NonNullable<typeof reading.into>;
   for (let at = 0; at < rows.length; at += batch) {
     // oxlint-disable-next-line no-await-in-loop -- a page's batches follow one another.
-    await taker.room(signal);
+    await taker.room(signal, 0);
     const taken = rows.slice(at, at + batch);
-    taker.take(taken, bytesOf(taken));
+    taker.take(taken, bytesOf(taken), []);
   }
 }
 
@@ -145,6 +145,20 @@ describe("rowAnswer", () => {
     expect(budget().held).toBe(0);
   });
 
+  test("a page takes a page's room before the pull that brings a row said to fill a batch, whatever it holds", async () => {
+    const answer = rowAnswer(staying(), "api/test");
+    const reading = answer.rows.reading(SOURCE, Infinity);
+    const taker = reading.into as NonNullable<typeof reading.into>;
+    taker.take(SMALL, bytesOf(SMALL), []);
+    expect(taker.room(staying(), BATCH_MAX_BYTES - bytesOf(SMALL) - 1)).toBeUndefined();
+    expect(budget().held).toBe(0);
+
+    await taker.room(staying(), BATCH_MAX_BYTES - bytesOf(SMALL));
+    expect(budget().held).toBe(PAGE_MAX_BYTES);
+    answer.end();
+    expect(budget().held).toBe(0);
+  });
+
   test("a page its last row makes a large one is counted once it was read, though it waited for no room", async () => {
     const answer = rowAnswer(staying(), "api/test");
     const reading = answer.rows.reading(SOURCE, Infinity);
@@ -192,7 +206,7 @@ describe("rowAnswer", () => {
       const small = answer.rows.reading(SOURCE, Infinity);
       // oxlint-disable-next-line no-await-in-loop -- as above.
       await read(small, SMALL);
-      expect(small.into?.room(staying())).toBeUndefined();
+      expect(small.into?.room(staying(), 0)).toBeUndefined();
       small.into?.ended?.();
       expect(budget().held).toBe(rows.bytes);
       answer.end();
@@ -208,7 +222,7 @@ describe("rowAnswer", () => {
     await read(next, SMALL.slice(0, 80));
     expect(budget().held).toBe(0);
 
-    await next.into?.room(staying());
+    await next.into?.room(staying(), 0);
     expect(budget().held).toBe(PAGE_MAX_BYTES);
   });
 

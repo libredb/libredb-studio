@@ -12,13 +12,16 @@ import {
   type ExecuteAnswer,
   type ExecuteRequest,
   PAGE_MAX_BYTES,
+  type ResultSource,
+  type RowBatch,
   rowsSource,
   type SocketEgress,
   sparseRowsSource,
 } from "@libredb/provider-sdk/calls";
 import type { ComposedCalls } from "@libredb/provider-sdk/manifest";
 import { hostPorts } from "@/lib/api/editor-query";
-import { VALUE_ROWS } from "@/lib/api/page-rows";
+import { type RowForm, VALUE_ROWS } from "@/lib/api/page-rows";
+import { rowAnswer } from "@/lib/api/row-answer";
 import {
   entryAgentReadingTarget,
   entryConsoleTarget,
@@ -699,6 +702,50 @@ describe("the console target's run forms", () => {
         { id: "c", state: "Fault", label: "x" },
       ]);
     }
+  });
+
+  test("a page whose rows bring columns is answered under them too, its rows as values or as text", async () => {
+    const batches = (): RowBatch[] => [
+      { rows: [["a"], ["b"]], done: false },
+      { rows: [["c", 7, undefined]], done: false, newColumns: [{ name: "n", type: "int" }, { name: "note" }] },
+      { rows: [["d", undefined, "x"]], done: true },
+    ];
+    const growing = (): ResultSource => {
+      const left = batches();
+      return {
+        columns: [{ name: "id", type: "text" }],
+        sparseRows: true,
+        next: async () => left.shift() as RowBatch,
+        close: async () => {},
+      };
+    };
+    const { target } = packageEntryOf(() => ({
+      results: [growing()],
+      warnings: [],
+      executionTimeMs: 2,
+      pageApplied: false,
+    }));
+    const answers = {
+      fields: ["id", "n", "note"],
+      columnTypes: { id: "text", n: "int" },
+      rows: [{ id: "a" }, { id: "b" }, { id: "c", n: 7 }, { id: "d", note: "x" }],
+    };
+    const pageOf = async <Rows>(rows: RowForm<Rows>) => {
+      const form = target.statement({ statement: "find", options: { limit: 2 }, rows, scrub, route: ROUTE });
+      const request = { statement: "find", page: form.page };
+      const record = await core.executeCall(form.session, request, contextOf(), form.pumpLimits, hostPorts(ROUTE));
+      if (record.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(record)}`);
+      return { record, body: form.body(record).body };
+    };
+
+    const values = await pageOf(VALUE_ROWS);
+    expect(values.body).toMatchObject(answers);
+    expect(Object.keys(values.body.rows[2] ?? {})).toEqual(["id", "n"]);
+    const answer = rowAnswer(new AbortController().signal, ROUTE);
+    expect(await answer.json((await pageOf(answer.rows)).body).json()).toMatchObject(answers);
+
+    // A read-only page of the same record, too.
+    expect(readOnlyPageResult(values.record, [{ name: "id", type: "text" }])).toMatchObject(answers);
   });
 
   test("a package entry's script unit and read-only page answer each cell as a legacy provider's row holds it", () => {

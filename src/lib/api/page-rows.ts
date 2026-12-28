@@ -31,7 +31,15 @@ export interface PageRows<Rows> {
   first(count: number, beside: number): Rows;
 }
 
-/** What a page was read of: the first result's columns as the package answered them, and its rows. */
+/**
+ * The columns of the page `record` is of: `columns`, the first result's as the package answered them, and after them the
+ * ones the page's rows brought.
+ */
+export function pageColumns(columns: readonly Column[], { page }: Pick<PageRecord, "page">): readonly Column[] {
+  return page.newColumns === undefined ? columns : [...columns, ...page.newColumns];
+}
+
+/** What a page was read of: its columns (`pageColumns`) and its rows. */
 export interface ReadPage<Rows> {
   readonly columns: readonly Column[];
   readonly rows: PageRows<Rows>;
@@ -57,15 +65,15 @@ export interface RowForm<Rows> {
  */
 export const VALUE_ROWS: RowForm<ValueRows> = {
   reading: (source) => ({
-    rows: ({ page, sparseRows }) => ({
-      length: page.rows.length,
+    rows: (record) => ({
+      length: record.page.rows.length,
       *sizes() {
-        for (const cells of page.rows) yield packageRowBytes(cells);
+        for (const cells of record.page.rows) yield packageRowBytes(cells);
       },
       first(count) {
-        const fields = (source?.columns ?? []).map(({ name }) => name);
+        const fields = pageColumns(source?.columns ?? [], record).map(({ name }) => name);
         return rowsWithNonFiniteWords(
-          packageRows(fields, page.rows.slice(0, count), { sparseRows: sparseRows === true }),
+          packageRows(fields, record.page.rows.slice(0, count), { sparseRows: record.sparseRows === true }),
         );
       },
     }),
