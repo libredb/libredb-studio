@@ -5778,7 +5778,10 @@
       "displayName": "Oracle",
       "governable": true,
       "notGovernable": [],
-      "serverLevelField": null,
+      "serverLevelField": "database",
+      "serverLevelAlsoNamedBy": [
+        "serviceName"
+      ],
       "tlsModes": [
         "disable",
         "require",

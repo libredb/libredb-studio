@@ -3534,7 +3534,7 @@
           "kind": "sql",
           "nameQuote": "\""
         },
-        "serverLevelWithoutDatabase": false,
+        "serverLevelWithoutDatabase": true,
         "servesOneSession": null,
         "singleWriterFile": false,
         "sshTunnel": null,
