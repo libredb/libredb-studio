@@ -1934,7 +1934,7 @@ export default function Studio() {
                               <QueryEditor
                                 ref={queryEditorRef}
                                 value={tabMgr.currentTab.query}
-                                documentId={tabMgr.currentDocumentId}
+                                documentId={tabMgr.currentTab.id}
                                 onContentChange={(val) => tabMgr.updateTabById(tabMgr.currentTab.id, { query: val })}
                                 onExecute={queryExec.runEditorStatement}
                                 onAskAgent={agentEntries.askAboutEditor}
