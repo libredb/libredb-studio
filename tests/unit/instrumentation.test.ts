@@ -545,6 +545,7 @@ describe("control 0.6: instrumentation register()", () => {
       "agentReadingCall",
       "cancelCall",
       "contentCall",
+      "descriptions",
       "editCall",
       "endScopeCall",
       "executeCall",

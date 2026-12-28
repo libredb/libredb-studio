@@ -1081,6 +1081,7 @@ describe("control 3.43: runEditorQuery on the host core", () => {
         healthCall: real.healthCall,
         testConnectionCheckCall: real.testConnectionCheckCall,
         agentReadingCall: real.agentReadingCall,
+        descriptions: real.descriptions,
       },
       "test",
     );
@@ -1144,6 +1145,7 @@ describe("control 3.43: runEditorQuery on the host core", () => {
         healthCall: real.healthCall,
         testConnectionCheckCall: real.testConnectionCheckCall,
         agentReadingCall: real.agentReadingCall,
+        descriptions: real.descriptions,
       },
       "test",
     );

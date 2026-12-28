@@ -185,6 +185,12 @@ The statements after it are not sent and are in `notExecutedStatements`.
 `rollback` is `{"attempted":false,"outcome":"unknown"}` and `schemaRefreshRecommended` is true: the refreshed schema shows whether the migration was applied.
 The outcome event in the audit log is a failure with the reason `schema_migration_outcome_unknown`.
 
+## Answers sent in pieces
+
+`/api/db/objects/inventory` sends its answer piece by piece, each piece once the client took the one before it.
+The status is sent before the first piece, so a connection that breaks after it leaves a 200 whose body is not whole JSON: only a body that parses is an answer.
+Studio gives up an answer of which its client takes next to nothing for a minute, and that client finds the connection broken when it reads on.
+
 ## While a setting of the model or the agent is not known
 
 When Studio does not know the value of a stored `LLM_*` setting, it asks no model server.

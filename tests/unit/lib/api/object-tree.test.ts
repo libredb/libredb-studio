@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import type { CallContext, SocketEgress, TreeAnswer, TreeRequest } from "@libredb/provider-sdk/calls";
 import { EXECUTE_SLACK_MS, executeDeadlineFor } from "@/lib/api/editor-query";
 import {
+  folderDescriptions,
   type GrantedObjectTree,
   grantedObjectTree,
   type ObjectTree,
@@ -1098,5 +1099,106 @@ describe("the tree facades on a session target", () => {
       objectTree({ ...unstated.target, session: { calls: offered, tree } }, new AbortController().signal, ROUTE),
     ).toThrow("The session offers objects.tree and states no object model, a defect of the host's session.");
     expect(unstated.calls).toEqual([]);
+  });
+});
+
+describe("folderDescriptions", () => {
+  const folder = { container: ["app"], kind: "table", limit: 600, defaultSql: false };
+  const large = () => hostCore().descriptions.state().large;
+  const neverAborted = new AbortController().signal;
+
+  /** Gives the event loop turns until `holds` does, at most two seconds. */
+  const untilTrue = async (holds: () => boolean): Promise<void> => {
+    const from = performance.now();
+    while (!holds()) {
+      if (performance.now() - from > 2_000) throw new Error("What the test waited for did not come.");
+      // oxlint-disable-next-line no-await-in-loop -- one turn at a time.
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+
+  test("a folder waits for room before its read's deadline starts, and a long wait is logged", async () => {
+    const { target, calls } = packageTarget();
+    const others = await hostCore().descriptions.take(large().objects, neverAborted);
+    const warned = spyOn(logger, "warn").mockImplementation(() => {});
+    let now = Date.now();
+    try {
+      const describeFolder = folderDescriptions(target, neverAborted, ROUTE, () => now);
+      const reading = describeFolder(folder, async ({ details }) => details.length);
+      await untilTrue(() => large().waiting === 1);
+      now += 10_000;
+      others.release();
+
+      expect(await reading).toBe(0);
+      expect(calls.map(({ request }) => request)).toEqual([
+        { action: "describeMany", container: ["app"], kind: "table", limit: 600 },
+      ]);
+      expect(calls[0]?.ctx.deadline).toBe(now + 2_000 + EXECUTE_SLACK_MS);
+      const logged = [
+        [
+          "A folder waited long for room before it was described; a server with more memory describes more at once",
+          { route: ROUTE, objects: 600, waitedMs: 10_000 },
+        ],
+      ];
+      expect(warned.mock.calls).toEqual(logged as never);
+
+      // One that found room logs nothing.
+      await describeFolder({ ...folder, defaultSql: true }, async () => undefined);
+      expect(calls[1]?.request).toEqual({
+        action: "describeMany",
+        container: ["app"],
+        kind: "table",
+        limit: 600,
+        defaultSql: true,
+      });
+      expect(warned.mock.calls).toEqual(logged as never);
+      expect(large()).toMatchObject({ described: 0, waiting: 0 });
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
+  test("a read its caller left keeps its room until the package ended it, on a server-level connection's catalog too", async () => {
+    const served = packageTarget();
+    const model = composeObjectModel(declaredObjectModel(providerOf().getCapabilities()));
+    const server: TreeTarget = { ...packageTarget().target, catalogs: { model, open: async () => served.target } };
+    for (const [target, container] of [
+      [served.target, ["app"]],
+      [server, ["sales", "app"]],
+    ] as const) {
+      const answer = Promise.withResolvers<TreeAnswer>();
+      served.target.session.tree = () => answer.promise;
+      const caller = new AbortController();
+      const taken = mock(async () => undefined);
+      const reading = failure(() => folderDescriptions(target, caller.signal, ROUTE)({ ...folder, container }, taken));
+      // oxlint-disable-next-line no-await-in-loop -- one target after the other.
+      await untilTrue(() => served.marks.at(-1) === "started");
+      caller.abort(new DOMException("The request went away.", "AbortError"));
+      // oxlint-disable-next-line no-await-in-loop -- one target after the other.
+      expect(await reading).toBeInstanceOf(QueryCancelledError);
+      expect(served.marks.at(-1)).toBe("ended stopped");
+      expect(large().described).toBe(600);
+      expect(taken).not.toHaveBeenCalled();
+
+      answer.resolve({ details: [] });
+      // oxlint-disable-next-line no-await-in-loop -- the next target's read starts with nothing described.
+      await untilTrue(() => large().described === 0);
+    }
+  });
+
+  test("a read the package never ends gives its room back at its deadline", async () => {
+    const { target, marks } = packageTarget("offered", 0);
+    target.session.tree = () => new Promise(() => {});
+    const caller = new AbortController();
+    // The deadline is 100 ms from now.
+    const clock = () => Date.now() - EXECUTE_SLACK_MS + 100;
+    const reading = failure(() =>
+      folderDescriptions(target, caller.signal, ROUTE, clock)(folder, async () => undefined),
+    );
+    await untilTrue(() => marks.at(-1) === "started");
+    caller.abort(new DOMException("The request went away.", "AbortError"));
+    expect(await reading).toBeInstanceOf(QueryCancelledError);
+    expect(large().described).toBeGreaterThanOrEqual(600);
+    await untilTrue(() => large().described === 0);
   });
 });
