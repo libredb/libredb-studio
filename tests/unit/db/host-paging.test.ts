@@ -108,6 +108,20 @@ describe("the host's page writer", () => {
     expect(() => written("SELECT * FROM t", { limit: 10, offset: 1.5 })).toThrow(QueryError);
   });
 
+  test("a SELECT with an INTO is left as written where the engine's grammar takes one, and paged where it takes none", () => {
+    const sql = "SELECT id, name INTO copy FROM t";
+    const taking = composeHostPaging(
+      { clause: "limit-offset", unpagedEndings: [] },
+      { ...PLANTED_GRAMMAR, selectInto: "before-from" },
+      REVIEWED,
+    );
+    if (taking === null) throw new Error("a reviewed planted engine is host-paged");
+
+    // A bound in it would bound the rows it copies.
+    expect(prepareHostPage(taking, sql, {})).toEqual({ query: sql, wasLimited: false, limit: 500, offset: 0 });
+    expect(prepareHostPage(plantedPaging([]), sql, {}).query).toBe(`${sql} LIMIT 500`);
+  });
+
   test("a statement whose end matches an unpaged ending is left as written, its words inside a literal or before a comment read as the engine's grammar reads them", () => {
     const paging = plantedPaging();
     const written = (statement: string) => prepareHostPage(paging, statement, { limit: 10 });

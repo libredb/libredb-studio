@@ -939,6 +939,17 @@ describe("control 3.43: POST /api/db/multi-query", () => {
     expect("pagination" in data.statements[0]).toBe(false);
   });
 
+  test("a last SELECT ... INTO is sent as written, so the copy holds every row", async () => {
+    const req = createMockRequest("/api/db/multi-query", {
+      method: "POST",
+      body: { connection: validConnection, sql: "SELECT 1; SELECT * INTO copy FROM orders" },
+    });
+
+    await POST(req as never);
+
+    expect(sent()).toEqual(["SELECT 1", "SELECT * INTO copy FROM orders"]);
+  });
+
   test("a single non-SELECT statement is sent as written", async () => {
     const req = createMockRequest("/api/db/multi-query", {
       method: "POST",
