@@ -30,7 +30,10 @@
  * an execution time, a warning list or a warning outside the SDK's types is refused as a record, `called` true, after
  * every source is closed once and none pulled, and a close that fails rides on the record as `closeFailures`, never
  * thrown past the refusal (`refusedAnswer`). The page record carries the members the check read, its warnings a
- * fresh frozen list, so no caller re-checks them and none reads the session's answer again.
+ * fresh frozen list, so no caller re-checks them and none reads the session's answer again. A result whose rows were
+ * still coming when the execute answered says the rest as it closes, which the pump reads (`Page.sourceEnd`): its row
+ * count where it stated none, the warnings and the results that came after the answer's, and the session state after
+ * the statement.
  *
  * A read-only execute on a session that states its engine's metadata-only operations (`metadataOnly`) is
  * held to them too: right after that check, before the abort check and the pump, `checkMetadataOnlyColumns` answers
@@ -123,8 +126,8 @@ import { withTurns } from "./turns";
 import { withWholeRead } from "./whole-read";
 
 /**
- * The rules a page reading refuses by: the call's signal and deadline (`checkCallStart`, before every pull), and the
- * batch and row rules of the SDK's `pumpPage`.
+ * The rules a page reading refuses by: the call's signal and deadline (`checkCallStart`, before every pull), and those
+ * of the SDK's `pumpPage` for a batch, a row and what a source says as it closes.
  */
 const PAGE_REFUSAL_RULES: readonly CallRefusal["rule"][] = Object.freeze([
   "call-signal-aborted",
@@ -135,6 +138,7 @@ const PAGE_REFUSAL_RULES: readonly CallRefusal["rule"][] = Object.freeze([
   "batch-empty-not-done",
   "row-not-positional",
   "row-over-page",
+  "close-answer-unreadable",
 ]);
 
 /**
@@ -216,9 +220,9 @@ export interface StoppedRecord {
 export interface PageRecord {
   readonly kind: "page";
   readonly page: Page;
-  /** How many results the execute answered. */
+  /** How many results the statement had: those the execute answered, and those its first said came after them. */
   readonly resultCount: number;
-  /** The first result's own row count, where the provider gave one. */
+  /** The first result's own row count, where the provider gave one with the result or as it closed. */
   readonly rowCount?: number;
   /** How many rows the first result holds as the host read them, where it read them all (`PageLimits.wholeRead`). */
   readonly rowsRead?: number;
@@ -237,8 +241,12 @@ export interface PageRecord {
   readonly pageApplied: boolean;
   readonly boundApplied?: true;
   readonly executionTimeMs: number;
+  /** The execute's warnings, then those the first result told as it closed. */
   readonly warnings: readonly Warning[];
-  /** The session state the execute answered, present exactly when the request was sent with `transaction`. */
+  /**
+   * The session state after the statement, present exactly when the request was sent with `transaction`: what the first
+   * result said as it closed, or else what the execute answered.
+   */
   readonly sessionState?: SessionState;
   /**
    * The column names of the metadata-only operation the answer was held to, frozen, present exactly when
@@ -458,20 +466,23 @@ async function refusedAnswer(results: readonly unknown[], refusals: readonly Cal
 }
 
 /**
- * A fresh frozen list of fresh frozen warnings, rebuilt from `warnings`, a list `checkExecuteAnswer` read as warnings
- * of the SDK, so a page record holds nothing the session answered by reference. Walked by index, as the check walked it.
+ * A fresh frozen list of fresh frozen warnings, rebuilt from `lists` in order, each read as warnings of the SDK by
+ * `checkExecuteAnswer` or the pump, so a page record holds nothing the session answered by reference. Walked by index,
+ * as the checks walked them.
  */
-function checkedWarnings(warnings: readonly Warning[]): readonly Warning[] {
+function checkedWarnings(...lists: readonly (readonly Warning[])[]): readonly Warning[] {
   const rebuilt: Warning[] = [];
-  for (let index = 0; index < warnings.length; index++) {
-    const { message, code, severity } = warnings[index] as Warning;
-    rebuilt.push(
-      Object.freeze({
-        message,
-        ...(code === undefined ? {} : { code }),
-        ...(severity === undefined ? {} : { severity }),
-      }),
-    );
+  for (const warnings of lists) {
+    for (let index = 0; index < warnings.length; index++) {
+      const { message, code, severity } = warnings[index] as Warning;
+      rebuilt.push(
+        Object.freeze({
+          message,
+          ...(code === undefined ? {} : { code }),
+          ...(severity === undefined ? {} : { severity }),
+        }),
+      );
+    }
   }
   return Object.freeze(rebuilt);
 }
@@ -564,6 +575,14 @@ async function runExecute(
     if (refused === undefined || !refused.refusals.every(({ rule }) => PAGE_REFUSAL_RULES.includes(rule))) throw error;
     return { kind: "refused", called: true, ...refused };
   }
+  // What the first result could not say when the execute answered, its rows still coming.
+  const {
+    rowCount: countedAtClose,
+    warnings: laterWarnings = [],
+    laterResults = 0,
+    sessionState,
+  } = page.sourceEnd ?? {};
+  const rowCount = first?.rowCount ?? countedAtClose;
   if (operation !== undefined) {
     const cells = checkMetadataOnlyRows(operation, page.rows);
     if (cells.kind === "refused") {
@@ -587,16 +606,16 @@ async function runExecute(
   return {
     kind: "page",
     page,
-    resultCount: sources.length,
-    ...(first?.rowCount === undefined ? {} : { rowCount: first.rowCount }),
+    resultCount: sources.length + laterResults,
+    ...(rowCount === undefined ? {} : { rowCount }),
     ...(limits.wholeRead ? { rowsRead } : {}),
     ...(sparseRows ? { sparseRows: true as const } : {}),
     ...(jsonTexts === undefined ? {} : { jsonTexts }),
     pageApplied: answer.pageApplied,
     ...(answer.boundApplied === true ? { boundApplied: true as const } : {}),
     executionTimeMs: answer.executionTimeMs,
-    warnings: checkedWarnings(answer.warnings),
-    ...(inTransaction ? { sessionState: answer.sessionState as SessionState } : {}),
+    warnings: checkedWarnings(answer.warnings, laterWarnings),
+    ...(inTransaction ? { sessionState: sessionState ?? (answer.sessionState as SessionState) } : {}),
     ...(operation === undefined
       ? {}
       : { metadataColumns: Object.freeze(operation.columns.map(({ column }) => column)) }),

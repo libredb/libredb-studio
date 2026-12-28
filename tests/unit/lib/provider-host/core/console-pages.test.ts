@@ -311,6 +311,47 @@ describe("the console execute under the page budget", () => {
     page.release();
   });
 
+  test("what the first result says as it closes completes its record: its count, its later warnings and results", async () => {
+    const [before, after] = [{ message: randomUUID(), code: "01000" }, { message: randomUUID() }];
+    const said = { rowCount: 40, warnings: [after], laterResults: 2 };
+    const closing = (end: unknown, stated: Partial<ResultSource> = {}): ResultSource => ({
+      ...paged(1).source,
+      ...stated,
+      close: async () => end as Awaited<ReturnType<ResultSource["close"]>>,
+    });
+    const recordOf = async (source: ResultSource) => {
+      const session: ConsoleSession = {
+        ...sessionOf([source, paged(1).source]),
+        execute: async () => ({
+          results: [source, paged(1).source],
+          warnings: [before],
+          executionTimeMs: 1,
+          pageApplied: true,
+        }),
+      };
+      const { ports } = portsOf();
+      const record = await calls.executeCall(session, requestOf(), contextOf(), () => LIMITS, ports);
+      if (record.kind === "page") record.release();
+      return record;
+    };
+
+    const complete = pageOf(await recordOf(closing(said)));
+    expect(complete).toMatchObject({ rowCount: 40, warnings: [before, after], resultCount: 4 });
+    expect(Object.isFrozen(complete.warnings)).toBe(true);
+    // A count the source stated already is the result's.
+    expect(await recordOf(closing(said, { rowCount: 1 }))).toMatchObject({ rowCount: 1 });
+    const silent = await recordOf(closing(undefined));
+    expect(silent).toMatchObject({ warnings: [before], resultCount: 2 });
+    expect(Object.hasOwn(silent, "rowCount")).toBe(false);
+    // What no source says is refused by name, with the other results closed.
+    expect(await recordOf(closing({ rowCount: -1 }))).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [{ rule: "close-answer-unreadable", pointer: "/rowCount" }],
+    });
+    expect(budget.state()).toEqual({ slots: 1, held: 0, waiting: 0 });
+  });
+
   test("a statement read whole that fails past its page is the call's failure, and a batch no page reader takes a refused record, called", async () => {
     const failing = (answer: () => unknown): ResultSource => {
       let pulls = 0;

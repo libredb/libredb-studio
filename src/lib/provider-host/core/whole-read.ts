@@ -25,6 +25,7 @@ import {
   encodedRowBytes,
   type ResultSource,
   type RowBatch,
+  type SourceEnd,
 } from "@libredb/provider-sdk/calls";
 
 /** The most rows one pull of the rest asks for. */
@@ -54,9 +55,10 @@ function batchOf(answer: Partial<RowBatch> | null | undefined): RowBatch {
 }
 
 /**
- * `source`, read to its end before it is closed: `close` pulls the rows the pulls before it left and drops them.
- * `read` is handed how many rows each pull brought, the page's too, so their sum is what the result holds: a page cut by
- * its bytes was handed a row it does not hold. `columns`, `rowCount` and `sparseRows` are the source's own.
+ * `source`, read to its end before it is closed: `close` pulls the rows the pulls before it left, drops them, and
+ * answers what the source says as it closes. `read` is handed how many rows each pull brought, the page's too, so their
+ * sum is what the result holds: a page cut by its bytes was handed a row it does not hold. `columns`, `rowCount` and
+ * `sparseRows` are the source's own.
  *
  * Its `close` throws what a pull of the rest threw, by reference, after the source was closed; when that close fails
  * too, an `AggregateError` holds both, the rest's first, with the close's as its cause, as the SDK's `pumpPage` tells a
@@ -76,7 +78,7 @@ export function withWholeRead(source: ResultSource, read: (rows: number) => void
       if (Array.isArray(batch?.rows)) read(batch.rows.length);
       return batch as RowBatch;
     },
-    async close(): Promise<void> {
+    async close(): Promise<SourceEnd | void> {
       let failure: { readonly error: unknown } | undefined;
       try {
         while (left) {
@@ -88,8 +90,9 @@ export function withWholeRead(source: ResultSource, read: (rows: number) => void
       } catch (error) {
         failure = { error };
       }
+      let end: SourceEnd | void;
       try {
-        await source.close();
+        end = await source.close();
       } catch (closeError) {
         if (failure === undefined) throw closeError;
         throw new AggregateError(
@@ -99,6 +102,7 @@ export function withWholeRead(source: ResultSource, read: (rows: number) => void
         );
       }
       if (failure !== undefined) throw failure.error;
+      return end;
     },
   });
 }

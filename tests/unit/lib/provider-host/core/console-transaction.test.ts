@@ -411,6 +411,25 @@ describe("a statement sent inside a transaction", () => {
     }
   });
 
+  test("a statement still being read when it was answered has the session state its result's close says", async () => {
+    const { source } = counted();
+    const closing = { ...source, close: async () => ({ sessionState: "not-in-transaction" as const }) };
+    const fx = sessionOf(async () => ({ sessionState: "in-transaction" }), {
+      execute: async () => ({
+        results: [closing],
+        warnings: [],
+        executionTimeMs: 2,
+        pageApplied: true,
+        sessionState: "in-transaction",
+      }),
+    });
+
+    const record = await executeCall(fx.session, statementOf(), contextOf(), () => LIMITS, portsOf().ports);
+
+    expect(record).toMatchObject({ kind: "page", sessionState: "not-in-transaction" });
+    if (record.kind === "page") record.release();
+  });
+
   test("a statement inside a transaction whose answer carries no readable session state is refused as a record, and every source is closed once", async () => {
     const first = counted();
     const second = counted();
