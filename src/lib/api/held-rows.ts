@@ -30,29 +30,64 @@ const [CELL_MARK, ROW_MARK, BYTES_MARK, BYTES_END_MARK] = [CELL, ROW, BYTES, BYT
 /** What a buffer of held rows is filled to, and what one piece of their JSON holds at most. */
 const PIECE_BYTES = 65_536;
 
+/** How much of a long text or binary value is written at a time: groups of three bytes, which base64 writes whole. */
+const SLICE = 49_152;
+
 /**
- * The text of the cell `value`, or of a value inside `depth` of its arrays and objects.
+ * `value` in slices of `SLICE` characters, longer where one would end within a character of two halves: JSON escapes a
+ * half that stands alone.
+ */
+function* slicesOf(value: string): Generator<string, void, undefined> {
+  for (let at = 0, end = SLICE; at < value.length; at = end, end += SLICE) {
+    while ((value.charCodeAt(end - 1) & 0xfc00) === 0xd800) end += 1;
+    yield value.slice(at, end);
+  }
+}
+
+/**
+ * `text` followed by the text of the cell `value`, or of a value inside `depth` of its arrays and objects.
+ *
+ * All of it passes through `spill` on the way, which takes what has the length of a piece and answers what is still to be
+ * written. So the text of a long value is never one string: made at once, the text of 30 MB stood in memory three times.
  *
  * @throws {Error} As `packageCell` does, for a value no package may answer.
  */
-function valueText(value: unknown, depth = 0): string {
-  if (typeof value === "string") return JSON.stringify(value);
-  if (value === null) return "null";
+function withValue(text: string, value: unknown, spill: (text: string) => string, depth = 0): string {
+  if (typeof value === "string") {
+    if (value.length <= SLICE) return text + JSON.stringify(value);
+    let written = `${text}"`;
+    for (const slice of slicesOf(value)) written = spill(written + JSON.stringify(slice).slice(1, -1));
+    return `${written}"`;
+  }
+  if (value === null) return `${text}null`;
   if (typeof value === "object" && depth < MAX_VALUE_DEPTH) {
     if (value instanceof Uint8Array) {
-      const base64 = Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString("base64");
-      return BYTES_MARK + base64 + BYTES_END_MARK;
-    }
-    if (Array.isArray(value)) return `[${Array.from(value, (item) => valueText(item, depth + 1)).join(",")}]`;
-    if (isDataObject(value)) {
-      const members: string[] = [];
-      for (const [key, member] of Object.entries(value)) {
-        if (member !== undefined) members.push(`${JSON.stringify(key)}:${valueText(member, depth + 1)}`);
+      const binary = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+      let written = text + BYTES_MARK;
+      for (let at = 0; at < binary.length; at += SLICE) {
+        written = spill(written + binary.toString("base64", at, at + SLICE));
       }
-      return `{${members.join(",")}}`;
+      return written + BYTES_END_MARK;
+    }
+    if (Array.isArray(value)) {
+      let written = `${text}[`;
+      for (let index = 0; index < value.length; index += 1) {
+        written = spill(withValue(index === 0 ? written : `${written},`, value[index], spill, depth + 1));
+      }
+      return `${written}]`;
+    }
+    if (isDataObject(value)) {
+      let written = `${text}{`;
+      let separator = "";
+      for (const [key, member] of Object.entries(value)) {
+        if (member === undefined) continue;
+        written = spill(withValue(`${written}${separator}${JSON.stringify(key)}:`, member, spill, depth + 1));
+        separator = ",";
+      }
+      return `${written}}`;
     }
   }
-  return JSON.stringify(withNonFiniteWords(packageCell(value, depth)));
+  return text + JSON.stringify(withNonFiniteWords(packageCell(value, depth)));
 }
 
 /** The two texts that stand before a cell: its column's name, and that name after an earlier member of the record. */
@@ -258,12 +293,23 @@ export function rowWriter(
   let pending = "";
   let length = 0;
 
-  function flush(): void {
-    if (pending === "") return;
-    const part = Buffer.allocUnsafeSlow(Buffer.byteLength(pending));
-    part.write(pending);
+  /** What is still to be written of `text`: all of it, or nothing once it is long enough for a buffer, which it has then. */
+  function spill(text: string): string {
+    if (text.length < PIECE_BYTES) return text;
+    hold(text);
+    return "";
+  }
+
+  function hold(text: string): void {
+    const part = Buffer.allocUnsafeSlow(Buffer.byteLength(text));
+    part.write(text);
     parts.push(part);
     bytes += part.length;
+  }
+
+  function flush(): void {
+    if (pending === "") return;
+    hold(pending);
     pending = "";
   }
 
@@ -305,18 +351,20 @@ export function rowWriter(
         cellAt.push(width);
         width += 1;
       }
+      // Kept in `pending` as well, what the batch before left over would live as long as this batch is written.
+      let text = pending;
+      pending = "";
       for (const row of rows) {
         length += 1;
         if (length > holds) continue;
-        let text = "";
         for (let member = 0; member < cellAt.length; member += 1) {
           const cell = row[cellAt[member] as number];
           if (member > 0) text += CELL_MARK;
-          if (cell !== undefined || sparseRows !== true) text += valueText(cell);
+          if (cell !== undefined || sparseRows !== true) text = withValue(text, cell, spill);
         }
-        pending += text + ROW_MARK;
-        if (pending.length >= PIECE_BYTES) flush();
+        text = spill(text + ROW_MARK);
       }
+      pending = text;
     },
     sizes,
     first(count, holder) {
