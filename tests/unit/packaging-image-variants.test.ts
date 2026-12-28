@@ -756,15 +756,17 @@ describe("published image variants", () => {
   });
 
   test.each(VARIANTS)(
-    "%s caps V8's young generation at 8 MB semi-spaces beside its old-space limit in its runner stage",
+    "%s caps V8's young generation at 8 MB semi-spaces in its runner stage and leaves the old space to Node.js",
     (variant) => {
       // At boot and after request bursts V8 grows the young generation to 64 MB (Node 26) or 128 MB (Node 24) of
       // semi-space and keeps it resident; with --max-semi-space-size=8 the standalone server is ready at 191 MB
-      // instead of 243 MB (#3532). Only the runner stage runs the server, so no other stage sets it.
+      // instead of 243 MB (#3532). Only the runner stage runs the server, so no other stage sets it. No old-space limit
+      // stands beside it: a fixed one is wrong for every container but one size, and Node.js derives its own from the
+      // container's memory (docs/MEMORY.md).
       const [before, runner] = readRepoFile(variant).split(/^FROM .* AS runner$/m);
       const settings = (text: string) => instructions(text ?? "").filter((line) => /^ENV\s+NODE_OPTIONS\b/.test(line));
 
-      expect(settings(runner)).toEqual(['ENV NODE_OPTIONS="--max-old-space-size=384 --max-semi-space-size=8"']);
+      expect(settings(runner)).toEqual(['ENV NODE_OPTIONS="--max-semi-space-size=8"']);
       expect(settings(before)).toEqual([]);
     },
   );

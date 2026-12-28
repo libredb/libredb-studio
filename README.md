@@ -56,11 +56,12 @@ Everything Studio does, area by area, is in [docs/FEATURES.md](docs/FEATURES.md)
 ## Quick start
 
 ```bash
-docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
+docker run -p 3000:3000 --restart unless-stopped -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest
 ```
 
 Open http://localhost:3000 and sign in as `admin@libredb.org` with the password the first start prints in the terminal.
 The volume keeps connections, accounts and settings when the container is replaced.
+Docker starts Studio again after a crash or a reboot, until you stop it with Ctrl-C or `docker stop`.
 With Node.js 24 or later and no Docker, `npx @libredb/studio` does the same.
 
 > If the browser reaches Studio at anything other than localhost or HTTPS (`http://192.168.x.x:3000` on a LAN, for example), serve Studio over HTTPS, or set `AUTH_COOKIE_SECURE=false` on a trusted network.
@@ -72,7 +73,7 @@ To try it without installing anything, open [app.libredb.org](https://app.libred
 
 | Channel | Command |
 | :--- | :--- |
-| Docker | `docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
+| Docker | `docker run -p 3000:3000 --restart unless-stopped -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest` |
 | Helm | `helm install libredb oci://ghcr.io/libredb/charts/libredb-studio` |
 | npx (Node.js 24+) | `npx @libredb/studio` |
 | Homebrew (6.0.13+) | `brew trust libredb/tap && brew install libredb/tap/libredb-studio` |
@@ -131,7 +132,7 @@ Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MC
 
 | Topic | Documents |
 | :--- | :--- |
-| Install, configure, upgrade | [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md), [.env.example](.env.example), [VS Code extension](vscode-extension/README.md) |
+| Install, configure, upgrade | [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md), [memory](docs/MEMORY.md), [.env.example](.env.example), [VS Code extension](vscode-extension/README.md) |
 | Kubernetes | [Helm chart](charts/libredb-studio/README.md), [chart design](docs/HELM_CHART.md), [OpenShift](docs/OPENSHIFT.md), [Rancher](docs/RANCHER.md) |
 | Sign-in | [OpenID Connect](docs/OIDC.md), [two-factor](docs/MFA.md), [passkeys](docs/PASSKEYS.md), [launch links](docs/LAUNCH.md) |
 | Connections and storage | [seed connections](docs/SEED_CONNECTIONS.md), [storage](docs/STORAGE.md), [provider list](docs/DATABASE_PROVIDERS.md) |
