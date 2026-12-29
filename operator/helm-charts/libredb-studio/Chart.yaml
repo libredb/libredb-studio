@@ -2,7 +2,7 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.147
+version: 0.1.148
 appVersion: "2.8.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
@@ -149,6 +149,20 @@ keywords:
   # One package and two type-ids, `hive` and `impala`, each the word an evaluator types.
   - hive
   - impala
+  # The type-id `saphana`, and `hana`, the name the product is searched by.
+  - saphana
+  - hana
+  # One keyword each, like dynamodb above: the type-ids, each the word an evaluator types. `chroma` is ChromaDB's product
+  # name, which its type-id does not equal.
+  - chromadb
+  - chroma
+  - questdb
+  - tdengine
+  - presto
+  - redshift
+  - athena
+  - meilisearch
+  - nats
   - web-ide
 maintainers:
   - name: cevheri
@@ -475,7 +489,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "Amazon DynamoDB, Apache Solr, Apache CouchDB, Apache Hive and Apache Impala, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
+    - "SAP HANA, Chroma, QuestDB, TDengine, Presto, Amazon Redshift, Amazon Athena, Meilisearch and NATS, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
 dependencies:
   - name: postgresql
     version: "16.x.x"

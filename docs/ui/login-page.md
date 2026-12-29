@@ -254,6 +254,8 @@ both read from a single source:
 | Wire-compatible line | `src/components/login/wire-compatible-line.tsx` | Each served engine's relatives its package's manifest declares (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`), read on the server and passed as the page's props: it names the engines that connect through a driver of their own name's making; the per-engine tier and a relative's notes stay in the connection dialog and the docs table, not on this line |
 
 So **serving an engine publishes it on this page**, and **flipping a channel to `live` in `channels.yaml` publishes it too**: neither needs a component edit.
+On the desktop hero the engine list shows as many whole rows as the height of the viewport has room for, and the wire-compatible line as many lines, so a new engine does not make the page scroll at the desktop sizes `e2e/login.spec.ts` holds: a short screen leaves out the end of the list, which stays in the markup, and the proof row counts every external engine.
+The row numbers and how they were measured are in `src/components/login/database-showcase.tsx`.
 Display order for the engines is `distribution/showcase-order.json`, every shipped engine id once, which `tests/unit/login-showcase.test.ts` holds equal to the shipped engines; a served engine the file does not list, an operator's package, follows the listed ones in the connection picker's order.
 The deploy rows are ordered by `DEPLOY_GROUP_ORDER` and a channel reaches a group through its inventory `category`.
 
