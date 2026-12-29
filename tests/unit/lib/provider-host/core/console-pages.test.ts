@@ -20,6 +20,7 @@ import {
   type ExecuteRequest,
   PAGE_MAX_BYTES,
   type ResultSource,
+  rowsSource,
 } from "@libredb/provider-sdk/calls";
 import type { MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
 import {
@@ -790,5 +791,99 @@ describe("the console execute under the page budget", () => {
     expect(() => large.release()).toThrow(new Error(message));
     expect(() => small.release()).toThrow(new Error(message));
     expect(budget.state()).toEqual({ slots: 1, held: 0, waiting: 0 });
+  });
+});
+
+describe("calls on an engine that answers in this process", () => {
+  /** What the event loop does beside the calls of `work`: how many turns came, each telling `inTurn` first. */
+  async function turnsBeside(work: () => Promise<void>, inTurn: () => void = () => {}): Promise<number> {
+    let turns = 0;
+    let isDone = false;
+    const next = () => {
+      if (isDone) return;
+      turns += 1;
+      inTurn();
+      setImmediate(next);
+    };
+    setImmediate(next);
+    await work();
+    isDone = true;
+    return turns;
+  }
+
+  test("the others have their turn before each, however many statements a script runs", async () => {
+    const script = async () => {
+      // oxlint-disable-next-line no-await-in-loop -- a script runs its statements one after the other.
+      for (let statement = 0; statement < 20; statement += 1) await run([paged(1).source]);
+    };
+    expect(await turnsBeside(script)).toBeGreaterThanOrEqual(20);
+  });
+
+  test("also beside ones that fail", async () => {
+    const failing: ResultSource = {
+      columns: [{ name: "v" }],
+      next: async () => {
+        throw new Error("no rows");
+      },
+      close: async () => {},
+    };
+    const script = async () => {
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      for (let statement = 0; statement < 20; statement += 1) await run([failing]).catch(() => {});
+    };
+    expect(await turnsBeside(script)).toBeGreaterThanOrEqual(20);
+  });
+
+  test.each([
+    { kept: "its rows", into: undefined },
+    { kept: "their text", into: { room: () => undefined, take: () => {} } },
+  ])("no turn comes while the rows of a page that keeps $kept stand as values", async ({ into }) => {
+    let turns = 0;
+    let atThePull = -1;
+    const source = rowsSource([{ name: "v" }], [[1]]);
+    const watched: ResultSource = {
+      ...source,
+      next: (limit) => {
+        atThePull = turns;
+        return source.next(limit);
+      },
+    };
+    let atTheEnd = -1;
+    await turnsBeside(
+      async () => {
+        const limits: PageLimits = { ...LIMITS, ...(into === undefined ? {} : { into }) };
+        await calls.executeCall(sessionOf([watched]), requestOf(), contextOf(), () => limits, portsOf().ports);
+        atTheEnd = turns;
+      },
+      () => (turns += 1),
+    );
+    expect(atThePull).toBeGreaterThan(0);
+    expect(atTheEnd).toBe(atThePull);
+  });
+
+  test("the rows of the statement before are let go by then", async () => {
+    let last: WeakRef<object> | undefined;
+    let alive = 0;
+    const session: ConsoleSession = {
+      ...sessionOf([]),
+      execute: async (): Promise<ExecuteAnswer> => {
+        const row = [1];
+        last = new WeakRef(row);
+        return { results: [rowsSource([{ name: "v" }], [row])], warnings: [], executionTimeMs: 1, pageApplied: true };
+      },
+    };
+    const script = async () => {
+      for (let statement = 0; statement < 20; statement += 1) {
+        const limits: PageLimits = { ...LIMITS, into: { room: () => undefined, take: () => {} } };
+        // oxlint-disable-next-line no-await-in-loop -- as above.
+        await calls.executeCall(session, requestOf(), contextOf(), () => limits, portsOf().ports);
+      }
+    };
+    await turnsBeside(script, () => {
+      Bun.gc(true);
+      if (last?.deref() !== undefined) alive += 1;
+    });
+    // The collector of this runtime may take what is left on the stack for a reference, now and then.
+    expect(alive).toBeLessThan(5);
   });
 });

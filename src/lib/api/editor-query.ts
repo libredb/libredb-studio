@@ -326,7 +326,7 @@ export async function withCallContext<T>(
  * accessor that read this bundle's classes stay this bundle's, built per call. It builds a fresh request and
  * context for each call, so the core freezes nothing a caller holds; the core checks the call before it is made,
  * waits for it until its deadline or the caller's going, and pumps its first result within the 32 MiB page budget
- * with a turn of the event loop before and after every pull. A page that needs more than one batch waits for room
+ * with a turn of the event loop between two pulls. A page that needs more than one batch waits for room
  * beside the other large pages: for the core's one large-page slot where the run's form keeps its rows as values, which
  * the facade gives back as it releases the page record once it has built the answer body, in a `finally`, so the next
  * large page waits for no more than that, and otherwise for what the form waits for. A page whose wait its deadline ended
