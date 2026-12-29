@@ -85,6 +85,8 @@ describe("the login showcase", () => {
       "opensearch",
       // Behind OpenSearch: the third search engine built on Lucene, read beside the two before it.
       "solr",
+      // Behind Solr: the search engine of the group that is not built on Lucene.
+      "meilisearch",
       "cassandra",
       // Behind Cassandra: the other store of partitioned keys, and the name every team on AWS knows.
       "dynamodb",
@@ -153,6 +155,8 @@ describe("the login showcase", () => {
       // Behind Firestore and ahead of libSQL (#1656): the message broker a team runs beside its databases, so only
       // libSQL and the embedded store move, as they did for Firestore.
       "rabbitmq",
+      // Behind RabbitMQ: the other message broker of the page, whose streams keep what was published.
+      "nats",
       // Behind RabbitMQ and ahead of libSQL: the third cloud data warehouse, so only libSQL and the embedded store
       // move, as they did for RabbitMQ.
       "snowflake",
