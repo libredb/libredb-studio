@@ -1518,6 +1518,7 @@ describe("StudioWorkspace", () => {
       expect(capturedQueryToolbarProps.metadata).toBe(plantedMetadata);
       expect(capturedBottomPanelProps.metadata).toBe(plantedMetadata);
       expect(capturedQueryEditorProps.capabilities).toBe(plantedMetadata.capabilities);
+      expect(capturedQueryEditorProps.labels).toBe(plantedMetadata.labels);
     });
 
     test("a planted engine's connection here generates its own request, not SQL", () => {

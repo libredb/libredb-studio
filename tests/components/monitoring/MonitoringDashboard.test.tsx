@@ -599,6 +599,28 @@ describe("MonitoringDashboard", () => {
     expect(tablesTabProps[tablesTabProps.length - 1].labels).toEqual(mockLabels);
   });
 
+  test("hands the selected connection's own labels to the storage tab", async () => {
+    const user = userEvent.setup();
+    storageTabProps.length = 0;
+
+    let renderResult: ReturnType<typeof render>;
+    await act(async () => {
+      renderResult = render(<MonitoringDashboard />);
+    });
+    const { queryByTestId, container } = renderResult!;
+
+    const allTriggers = container.querySelectorAll('[role="tab"]');
+    const storageTrigger = Array.from(allTriggers).find((t) => t.textContent?.includes("Storage")) as HTMLElement;
+    await user.click(storageTrigger);
+
+    await waitFor(() => {
+      expect(queryByTestId("monitoring-storagetab")).not.toBeNull();
+    });
+
+    expect(storageTabProps.length).toBeGreaterThan(0);
+    expect(storageTabProps[storageTabProps.length - 1].labels).toEqual(mockLabels);
+  });
+
   test("hands the selected connection's declared capabilities to the tables tab", async () => {
     const user = userEvent.setup();
     tablesTabProps.length = 0;

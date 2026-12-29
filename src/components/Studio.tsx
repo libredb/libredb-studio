@@ -1949,6 +1949,7 @@ export default function Studio() {
                                 schemaContext={conn.schemaContext}
                                 defaultContainer={conn.defaultContainer}
                                 capabilities={metadata?.capabilities}
+                                labels={metadata?.labels}
                               />
                               <DryRunBadge estimate={dryRun} />
                             </div>
@@ -2152,6 +2153,7 @@ export default function Studio() {
         activeConnection={conn.activeConnection}
         schema={conn.schema}
         capabilities={metadata?.capabilities}
+        labels={metadata?.labels}
         connectionModalOpen={isConnectionModalOpen}
         editingConnection={editingConnection}
         onCloseConnectionModal={closeConnectionModal}

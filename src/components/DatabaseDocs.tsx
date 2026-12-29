@@ -6,7 +6,8 @@ import { FileText, LoaderCircle, Search, Sparkles, Download } from "lucide-react
 import { cn } from "@/lib/utils";
 import { knownRowCountText, relationCountLabel, relationObjects, type DetailedObject } from "@/lib/db/detailed-object";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
-import type { ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
+import { entityWords } from "@/lib/db/entity-words";
 import { renderProse } from "@/components/rich-text";
 import { SchemaReadFailure } from "@/components/SchemaReadFailure";
 import { downloadText } from "@/lib/export/download";
@@ -24,6 +25,12 @@ interface DatabaseDocsProps {
    * until it answers nothing has said any entry is not a relation (#789).
    */
   capabilities?: ProviderCapabilities;
+  /**
+   * The connected provider's own labels, read for what the engine calls the objects and rows documented below
+   * (`entityWords`). Absent while /api/db/provider-meta is in flight or after it failed, and then the page and its
+   * Markdown export speak of tables and rows.
+   */
+  labels?: ProviderLabels;
   /**
    * Whether AI Describe is drawn. Without `onDescribeSchema` it posts to Studio's own `/api/ai/describe-schema`, so a
    * shell whose server does not serve that route and that has no description to give passes false, and the page sends no
@@ -47,6 +54,7 @@ export function DatabaseDocs({
   schemaContext,
   databaseType,
   capabilities,
+  labels,
   offersAiDescribe,
   onDescribeSchema,
   schemaError = null,
@@ -59,6 +67,7 @@ export function DatabaseDocs({
   // By the declared ROLE and never by a kind id, so a new engine's relation kind is
   // documented without a change here (#789).
   const relations = relationObjects(schema, capabilities);
+  const words = entityWords(labels);
 
   // The search matches the label a person typed AND the address the card shows, so typing a
   // container narrows to it and typing a bare name still finds every namesake (#789).
@@ -156,14 +165,14 @@ export function DatabaseDocs({
       md += `## AI Analysis\n\n${aiDocs}\n\n---\n\n`;
     }
 
-    md += `## Table Reference\n\n`;
+    md += `## ${words.entityTitle} Reference\n\n`;
 
     for (const table of relations) {
       // The ADDRESS, because this document is read away from the app: two objects in two
       // containers share a label, and two identical headings say nothing about which is
       // which (#789).
       md += `### ${objectPathLabel(table.path)}\n\n`;
-      if (table.rowCount !== undefined) md += `Rows: ${table.rowCount.toLocaleString()}\n\n`;
+      if (table.rowCount !== undefined) md += `${words.rowsTitle}: ${table.rowCount.toLocaleString()}\n\n`;
 
       if (table.columns && table.columns.length > 0) {
         md += `| Column | Type | Primary | Nullable |\n|--------|------|---------|----------|\n`;
@@ -249,7 +258,7 @@ export function DatabaseDocs({
         )}
 
         {schemaError === null ? (
-          <h3 className="text-xs font-medium text-fg-tertiary">Table Reference</h3>
+          <h3 className="text-xs font-medium text-fg-tertiary">{words.entityTitle} Reference</h3>
         ) : (
           <div data-testid="docs-schema-error" className="flex items-start gap-2 text-warning">
             <SchemaReadFailure message={schemaError} />
@@ -261,7 +270,9 @@ export function DatabaseDocs({
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-fg">{objectPathLabel(table.path)}</span>
                 {table.rowCount !== undefined && (
-                  <span className="text-xs text-fg-muted font-mono">{table.rowCount.toLocaleString()} rows</span>
+                  <span className="text-xs text-fg-muted font-mono">
+                    {table.rowCount.toLocaleString()} {table.rowCount === 1 ? words.row : words.rows}
+                  </span>
                 )}
               </div>
               <span className="text-xs text-fg-subtle">{table.columns?.length || 0} columns</span>

@@ -3724,6 +3724,36 @@ describe("QueryEditor and a databaseType no served engine has (FND-1)", () => {
     );
   });
 
+  test("forwards provider labels to SQL completion registration when provided (#3866)", () => {
+    const catalog = defaultClientCatalog();
+    const labels = {
+      entityName: "Collection",
+      entityNamePlural: "Collections",
+      rowName: "document",
+      rowNamePlural: "documents",
+      selectAction: "Find Documents",
+      generateAction: "Generate Find",
+      analyzeAction: "Validate",
+      vacuumAction: "Compact",
+      searchPlaceholder: "Search...",
+      analyzeGlobalLabel: "Validate",
+      analyzeGlobalTitle: "Validate",
+      analyzeGlobalDesc: "Validate",
+      vacuumGlobalLabel: "Compact",
+      vacuumGlobalTitle: "Compact",
+      vacuumGlobalDesc: "Compact",
+    };
+    const { queryByTestId } = render(editorUnder({ databaseType: "postgres", labels }), { catalog });
+    expect(caught).toHaveLength(0);
+    expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
+    expect(mockRegisterSQLCompletionProvider).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      sqlTextOf(servedEngine(catalog, "postgres")),
+      labels,
+    );
+  });
+
   test("an engine only refused packages name is refused as unavailable as it renders", () => {
     const planted = plantedClientCatalog([], ["acmegone"]);
     const { queryByTestId } = render(editorUnder({ databaseType: "acmegone" }), {
