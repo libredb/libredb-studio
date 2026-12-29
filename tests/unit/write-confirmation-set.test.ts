@@ -84,6 +84,11 @@ type Outcome = "refused" | "asks" | "runs";
 const PACKAGE_FUNCTION_CORPUS: Readonly<
   Record<string, { readonly write: string; readonly outcome: "refused" | "asks"; readonly read: string }>
 > = {
+  chromadb: {
+    write: '{"delete": {"collection": "docs", "ids": ["a"]}}',
+    outcome: "asks",
+    read: '{"get": {"collection": "docs", "limit": 50}}',
+  },
   couchdb: {
     write: '{"delete": {"db": "shop", "id": "order-1", "rev": "1-0123"}}',
     outcome: "asks",
@@ -99,6 +104,11 @@ const PACKAGE_FUNCTION_CORPUS: Readonly<
   influxdb: { write: "DROP MEASUREMENT cpu", outcome: "refused", read: "SHOW DATABASES" },
   kubernetes: { write: "delete pod web -n shop", outcome: "refused", read: "get pods -n shop" },
   libredb: { write: "delete users:1", outcome: "asks", read: "get users:1" },
+  meilisearch: {
+    write: '{"delete": {"index": "movies", "ids": [1]}}',
+    outcome: "asks",
+    read: '{"documents": {"index": "movies", "limit": 50}}',
+  },
   mongodb: {
     write: '{"collection": "orders", "operation": "deleteMany", "filter": {}}',
     outcome: "asks",

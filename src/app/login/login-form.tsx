@@ -282,21 +282,10 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
         <div className="absolute right-0 top-0 bottom-0 w-px bg-fill-strong" />
 
         {/*
-          Content. 32px above and below rather than the 48px at the sides: the column's height is
-          the hero's budget at 1366x768 and 1280x800 (#541, pinned by e2e/login.spec.ts). The
-          twenty-second showcase entry (#786) wrapped the engine list into a fourth row at 1366x768
-          and scrolled the page by 7px; no column gap that still separates the entries keeps it at
-          three rows with room for one more, so the 16px came from the padding instead (48 to 40).
-          The thirtieth entry wrapped it into a fifth row at 1366x768 and scrolled the
-          page to 781px, with the column gap already at its 6px floor (database-showcase.tsx), so
-          another 16px comes from the padding (40 to 32).
-          The forty-second entry (#1720) wrapped it into a SEVENTH row at 1280x800 and
-          scrolled that size to 802px of its 800. The row gap is at 2px and the column gap at its
-          6px floor, so the padding pays again, 32 to 24. Swept in a container at the four sizes,
-          with only the one lever moved each time: the row gap at 1px leaves 4px of 800 and at 0px
-          10px, the padding at 28px leaves 6px, and at 24px it leaves 14 - which is the slack the
-          page had at forty-one entries (784 of 800), so the entry after this one is what spends it.
-          The full table is in database-showcase.tsx, beside the gaps it compares against.
+          Content. 24px above and below rather than the 48px at the sides: the column's height is the
+          hero's budget at 1366x768 and 1280x800 (#541, pinned by e2e/login.spec.ts). A new engine
+          takes nothing from it, since the engine list and the relatives line are bounded by the
+          viewport's height (database-showcase.tsx).
         */}
         <div className="relative z-10 flex flex-col px-12 py-6 w-full overflow-y-auto">
           {/* Top: Logo */}
@@ -349,14 +338,9 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
             <ConnectionSignature showcase={catalog.showcase} />
 
             {/*
-              The pills and the relatives line are ONE block with an 8px gap, not two
-              siblings in the 32px rhythm above. Two reasons, and the second is a measurement:
-              the line is the second half of the engine list rather than a fourth claim, so it
-              belongs to the pills; and this column had no room to give. At 1280x800 the hero
-              measured exactly 800px before this change - zero slack - so every pixel added
-              here scrolls the page. Folding the two into one block buys back most of the 32
-              the standalone gap would have cost; issue #541 tightened the fold itself from
-              12px to 8px to close the overflow the relatives line later reopened.
+              The pills and the relatives line are ONE block with an 8px gap, not two siblings in the
+              24px rhythm above: the line is the second half of the engine list rather than a fourth
+              claim, so it belongs to the pills, and the column has no room for a gap of its own (#541).
             */}
             <div className="space-y-2">
               <DatabaseShowcase variant="desktop" showcase={catalog.showcase} />
