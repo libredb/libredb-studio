@@ -161,6 +161,8 @@ keywords:
   - presto
   - redshift
   - athena
+  - meilisearch
+  - nats
   - web-ide
 maintainers:
   - name: cevheri
@@ -487,7 +489,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "SAP HANA, Chroma, QuestDB, TDengine, Presto, Amazon Redshift and Amazon Athena, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
+    - "SAP HANA, Chroma, QuestDB, TDengine, Presto, Amazon Redshift, Amazon Athena, Meilisearch and NATS, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
 dependencies:
   - name: postgresql
     version: "16.x.x"
