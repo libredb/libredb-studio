@@ -1,0 +1,60 @@
+/**
+ * Reading a catalog statement's rows back into tables (#1821): the types a capture reads and fills.
+ *
+ * A leaf on purpose, importing only the SDK, so the snapshot and the language packs take these without importing
+ * `context-snapshot.ts`. The types are the SDK's own (`@libredb/provider-sdk/agent`), re-exported; the cell readers
+ * and the table index an engine's row builder fills are the SDK's too, which a provider package's capture builder
+ * imports from there. No engine overlay of Studio's own reads catalog rows now: the last one moved into its
+ * provider package.
+ */
+
+export type { CapturedTable, ComposedKindResolver } from "@libredb/provider-sdk/agent";
+
+/**
+ * How one dialect's inventory is read: which catalog kinds to ask for, and how to
+ * turn their rows into tables.
+ *
+ * A dialect whose `catalogCapture` is `"unsupported"` gets no composed snapshot: its
+ * inventory is the provider's own (`captureFromProvider` in `context-snapshot.ts`).
+ * `catalogRead` holds the same served-dialect decision for the tool the model
+ * drives; the duplication is deliberate rather than shared, because the two answer
+ * different questions — one is "can a statement be composed", the other is "can its
+ * rows be read back into an inventory" — and a dialect can honestly gain the first
+ * before the second. A dialect that composes but declares no capture yields no
+ * composed snapshot, which is the safe direction.
+ *
+ * `kindWords`:
+ * The engine's own word for what a relation IS, mapped onto the kind id the PROVIDER
+ * declares (#789 fix round 3).
+ *
+ * The composed path does not ask a provider to describe itself: it writes the catalog
+ * statement for the dialect and drives it through `queryReadOnly` inside the run's
+ * read-only envelope, which is why `catalogCapture` exists at all. The kind is carried the
+ * same way as every other fact that path carries - selected by the statement and folded
+ * out of the rows - rather than by reaching for the curated object surface, whose four
+ * methods send their statements through `provider.query` and would leave the envelope
+ * (fix round 2, and the tests that pin it stay exactly as they are).
+ *
+ * TWO VOCABULARIES MEET HERE and only one of them may reach a run. The catalog answers
+ * the ENGINE's word - a `relkind` character, a schema table's `type` string - and
+ * what the tree, the object routes and `addressableObjects` all speak is the PROVIDER's
+ * declared kind id. So the map's right-hand side is copied from the provider's own
+ * mapping and pinned to it by a source test, the same way a package's system schema list is:
+ *
+ *  - One engine's session states the CASE its own counts and
+ *    listings are taken from, so a relation this path calls a `view` is the one its
+ *    object browser draws under Views.
+ *  - Another engine's schema table `type` carries exactly the four words its provider package declares as
+ *    ids, so the map is the identity. The composed catalog read selects `table` and
+ *    `view` only; the other two are here because the map is the engine's vocabulary and
+ *    not this reading's sample of it (ruling 5a).
+ *
+ * An engine word with no entry - a foreign table, `relkind = 'f'`, which
+ * `information_schema.columns` really does answer for - and an id this CONNECTION does
+ * not declare both resolve to NO KIND. The object still reaches the model, named and with
+ * its columns, under no word at all: a missing fact filled in with the commonest value is
+ * exactly how a view came to be handed over as a table, and a kind the provider never
+ * declared is one the tree draws no folder for, so a run and the tree would disagree
+ * about what a thing is.
+ */
+export type { AgentCatalogCapture } from "@libredb/provider-sdk/agent";

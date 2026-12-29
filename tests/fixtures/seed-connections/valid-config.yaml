@@ -1,0 +1,51 @@
+version: "1"
+
+defaults:
+  managed: true
+  environment: production
+
+connections:
+  - id: "test-postgres"
+    name: "Test PostgreSQL"
+    type: postgres
+    host: pg.internal
+    port: 5432
+    database: testdb
+    user: "testuser"
+    password: "${TEST_PG_PASSWORD}"
+    environment: production
+    group: "Backend"
+    roles: ["admin"]
+    managed: true
+    color: "#10B981"
+
+  - id: "test-analytics"
+    name: "Test Analytics"
+    type: postgres
+    host: analytics.internal
+    port: 5432
+    database: appdb
+    user: "devuser"
+    password: "${TEST_ANALYTICS_PASSWORD}"
+    environment: staging
+    group: "Backend"
+    roles: ["*"]
+    managed: false
+
+  - id: "test-uri"
+    name: "Test PostgreSQL (connection string)"
+    type: postgres
+    connectionString: "${TEST_PG_URI}"
+    group: "Platform"
+    roles: ["admin"]
+    managed: true
+
+  - id: "test-replica"
+    name: "Test Replica"
+    type: postgres
+    host: replica.internal
+    port: 5432
+    database: "0"
+    password: "${TEST_REPLICA_PASSWORD}"
+    roles: ["*"]
+    managed: true

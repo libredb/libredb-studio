@@ -1,0 +1,272 @@
+LibreDB Studio has been deployed successfully!
+
+{{- if .Values.ingress.enabled }}
+
+Access LibreDB Studio via Ingress:
+{{- range $host := .Values.ingress.hosts }}
+  {{- range .paths }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $host.host }}{{ .path }}
+  {{- end }}
+{{- end }}
+
+{{- else if contains "NodePort" .Values.service.type }}
+
+Access LibreDB Studio via NodePort:
+  export NODE_PORT=$(kubectl get --namespace {{ .Release.Namespace }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ include "libredb-studio.fullname" . }})
+  export NODE_IP=$(kubectl get nodes --namespace {{ .Release.Namespace }} -o jsonpath="{.items[0].status.addresses[0].address}")
+  echo "http://${NODE_IP}:${NODE_PORT}"
+
+{{- else if contains "LoadBalancer" .Values.service.type }}
+
+Access LibreDB Studio via LoadBalancer:
+  NOTE: It may take a few minutes for the LoadBalancer IP to be available.
+  Watch status with: kubectl get --namespace {{ .Release.Namespace }} svc -w {{ include "libredb-studio.fullname" . }}
+
+  export SERVICE_IP=$(kubectl get svc --namespace {{ .Release.Namespace }} {{ include "libredb-studio.fullname" . }} --template "{{"{{ range (index .status.loadBalancer.ingress 0) }}{{.}}{{ end }}"}}")
+  echo "http://${SERVICE_IP}:{{ .Values.service.port }}"
+
+{{- else }}
+
+Access LibreDB Studio via port-forward:
+  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "libredb-studio.fullname" . }} {{ .Values.service.targetPort }}:{{ .Values.service.port }}
+  Open http://localhost:{{ .Values.service.targetPort }}
+
+{{- end }}
+
+{{- $openshiftRoute := .Values.openshiftRoute | default dict }}
+{{- if $openshiftRoute.enabled }}
+
+Access LibreDB Studio via the OpenShift Route:
+{{- with $openshiftRoute.host }}
+  https://{{ . }}{{ $.Values.config.basePath | default "" }}
+{{- else }}
+  The router generates the host. Read it with:
+    oc get route --namespace {{ .Release.Namespace }} {{ include "libredb-studio.fullname" . }} -o jsonpath='{.spec.host}'
+{{- end }}
+{{- end }}
+
+Configuration:
+  Auth Provider:    {{ .Values.authProvider }}
+  Storage Provider: {{ include "libredb-studio.storageProvider" . }}
+{{- if .Values.postgresql.enabled }}
+  PostgreSQL:       Built-in (subchart)
+{{- end }}
+
+{{- if include "libredb-studio.openshiftSignIn" . }}
+
+OpenShift sign-in:
+  People sign in with their OpenShift account at https://{{ get (.Values.openshiftRoute | default dict) "host" }}{{ .Values.config.basePath | default "" }};
+  the first sign-in asks each person once to allow Studio's two permissions.
+{{- if include "libredb-studio.operatorManaged" . }}
+  A Studio admin is whoever may update the LibreDBStudio {{ .Release.Namespace }}/{{ .Release.Name }}.
+{{- else }}
+  A Studio admin is whoever may update the Deployment {{ .Release.Namespace }}/{{ include "libredb-studio.fullname" . }}.
+{{- end }}
+{{- if include "libredb-studio.discoveryEnabled" . }}
+  Each person lists only the discovered databases whose credential Secret they may get.
+{{- if include "libredb-studio.networkPolicyEnabled" . }}
+{{- $egressNamespaces := .Values.discovery.kubernetes.namespaces }}
+{{- if .Values.postgresql.enabled }}
+{{- $egressNamespaces = append $egressNamespaces .Release.Namespace }}
+{{- end }}
+  The NetworkPolicy {{ include "libredb-studio.fullname" . }} allows database egress only to {{ join ", " ($egressNamespaces | uniq) }};
+  add other destinations in networkPolicy.additionalEgress, or set networkPolicy.enabled=false.
+{{- else }}
+  WARNING: no NetworkPolicy confines database egress, so the pod reaches any database port on any address.
+  It renders by default in this mode unless networkPolicy.enabled is false, and a --reuse-values upgrade
+  from chart 0.1.113 or earlier carries that release's false: upgrade with --reset-then-reuse-values,
+  or set networkPolicy.enabled=true.
+{{- end }}
+{{- $customConnections := get .Values.config "allowCustomConnections" }}
+{{- if or (kindIs "invalid" $customConnections) (eq (toString $customConnections) "") }}
+  ALLOW_CUSTOM_CONNECTIONS=false: people open discovered and seeded connections only.
+{{- end }}
+{{- end }}
+  openshift.consolePlugin.enabled adds the OpenShift console plugin and openshift.consoleLink.enabled a link to Studio in the console.
+{{- end }}
+
+{{- if include "libredb-studio.consolePluginEnabled" . }}
+{{- $pluginNamespace := .Values.openshift.consolePlugin.namespace }}
+
+OpenShift console plugin: server libredb-studio-console-plugin in {{ $pluginNamespace }}, ConsolePlugin libredb-studio.
+  The console sends every console user's token to that server and runs the plugin in every console
+  session, so only cluster admins may change its Deployment: no RoleBinding in {{ $pluginNamespace }} may
+  name a user or a group of users (the system:deployers, system:image-builders and system:image-pullers
+  bindings OpenShift adds to every namespace are expected). Check who may with
+    oc adm policy who-can update deployments.apps -n {{ $pluginNamespace }}
+{{- if include "libredb-studio.operatorManaged" . }}
+  Under the operator that is the operator's own namespace, the cluster Studio's.
+  A cluster admin turns the plugin on with the console plugin toggle of the operator's install form,
+  or on the console's Console plugins page (Administration > Cluster Settings > Configuration > Console).
+{{- else }}
+  The namespace must be one a cluster admin made with oc create namespace, never a requested project.
+  With the plugin on, {{ .Release.Namespace }} falls under the cluster Studio namespace rule: only cluster admins may hold RoleBindings there
+  (docs/OPENSHIFT.md, "The cluster Studio namespace").
+  The plugin stays off until a cluster admin turns it on, on the console's Console plugins page
+  (Administration > Cluster Settings > Configuration > Console), or with this patch, which adds
+  libredb-studio to spec.plugins once and keeps the other plugins in their order:
+
+    (
+      set -eu
+      plugins=$(oc get consoles.operator.openshift.io cluster -o jsonpath='{.spec.plugins}')
+      case "$plugins" in *'"libredb-studio"'*) exit 0 ;; esac
+      if [ -z "$plugins" ]; then
+        oc patch consoles.operator.openshift.io cluster --type=json -p '[{"op":"add","path":"/spec/plugins","value":["libredb-studio"]}]'
+      else
+        oc patch consoles.operator.openshift.io cluster --type=json -p '[{"op":"add","path":"/spec/plugins/-","value":"libredb-studio"}]'
+      fi
+    )
+
+  Enabling it restarts the console pods, which may sign people out once.
+{{- end }}
+  On uninstall, remove libredb-studio from spec.plugins as well (docs/OPENSHIFT.md, "Uninstall"):
+  a stale entry trusts the next ConsolePlugin of that name without asking again.
+{{- if not (include "libredb-studio.operatorManaged" .) }}
+  Remove the ConsolePlugin first, with helm uninstall or openshift.consolePlugin.enabled=false,
+  before deleting {{ $pluginNamespace }} or {{ .Release.Namespace }}: a ConsolePlugin outlives them and
+  still names the server's Service, which anyone who may then make a namespace of that name could serve.
+{{- end }}
+{{- end }}
+
+{{- if include "libredb-studio.governanceEnabled" . }}
+
+Governance (docs/GOVERNANCE.md):
+  Source schema:    {{ get .Values.governance "postgresSchema" | default "bridge" }}
+  Instance id:      {{ if include "libredb-studio.governanceMultiReplica" . }}each pod's own name{{ else }}{{ get .Values.governance "instanceId" | default (include "libredb-studio.fullname" .) }}{{ end }}
+  Keyring:          {{ include "libredb-studio.governanceKeyringDir" . }}/keyring.json (read-only, from Secret {{ include "libredb-studio.secretName" . }})
+  Readiness:        GET /api/ready answers 503 until the first governance snapshot loads.
+{{- if .Values.secrets.existingSecret }}
+  Secret {{ .Values.secrets.existingSecret }} must hold the keys {{ include "libredb-studio.governanceSecretKey" (dict "root" . "name" "governancePostgresUrl") }} and {{ include "libredb-studio.governanceSecretKey" (dict "root" . "name" "governancePrivateKeys") }}.
+{{- end }}
+{{- end }}
+{{- if include "libredb-studio.autoscalingEnabled" . }}
+  Autoscaling:      {{ .Values.autoscaling.minReplicas }}-{{ .Values.autoscaling.maxReplicas }} replicas
+{{- end }}
+
+{{- $storage := include "libredb-studio.storageProvider" . }}
+{{- if and .Values.config.passkeyOrigin (eq $storage "local") }}
+
+WARNING: config.passkeyOrigin is set, but passkeys stay off until
+config.storageProvider is sqlite, libredb or postgres: with the browser-local store
+there is no account registry to keep them in. See docs/PASSKEYS.md.
+{{- end }}
+{{- if and .Values.config.passkeyOrigin (ne .Values.authProvider "local") }}
+
+WARNING: config.passkeyOrigin has no effect with authProvider={{ .Values.authProvider }}:
+OIDC sign-ins manage their passkeys at the identity provider.
+{{- end }}
+{{- /* Only a TLS ingress can suggest an origin: browsers refuse passkeys over plain
+       http anywhere but localhost, so a plain-http ingress has none that works. Nor can
+       an ingress whose first host is empty or missing: there is no name to build it from. */}}
+{{- $passkeyHost := "" }}
+{{- with .Values.ingress.hosts }}{{ $passkeyHost = (first .).host | default "" }}{{ end }}
+{{- if and (not .Values.config.passkeyOrigin) .Values.ingress.enabled .Values.ingress.tls $passkeyHost (ne $storage "local") (eq .Values.authProvider "local") }}
+
+Passkey sign-in (docs/PASSKEYS.md): --set config.passkeyOrigin=https://{{ $passkeyHost }}
+{{- end }}
+
+Health check:
+  kubectl --namespace {{ .Release.Namespace }} exec deploy/{{ include "libredb-studio.fullname" . }} -- node -e 'fetch(process.argv[1]).then(async r=>{console.log(await r.text());if(!r.ok)process.exitCode=1})' http://localhost:{{ .Values.service.targetPort }}{{ .Values.config.basePath | default "" }}/api/db/health
+
+IMPORTANT: if every action (including login) starts returning 403 after a `helm upgrade` behind an
+ingress that rewrites the Host header, set ALLOWED_ORIGINS to this deployment's public origin via
+extraEnv (there is no dedicated values field for it - see README.md's "Rate Limiting Across
+Replicas" section):
+  helm upgrade libredb libredb/libredb-studio \
+    --set extraEnv[0].name=ALLOWED_ORIGINS \
+    --set extraEnv[0].value=https://libredb.example.com
+
+{{- if and (not (include "libredb-studio.authStrict" .)) (eq .Values.authProvider "local") (not .Values.secrets.adminPassword) (not .Values.secrets.existingSecret) }}
+
+First-run credentials (zero-config bootstrap):
+  secrets.adminPassword was not set, so LibreDB Studio generates admin
+  credentials on first start and prints them once to the pod log. Retrieve them:
+
+    kubectl --namespace {{ .Release.Namespace }} logs deployment/{{ include "libredb-studio.fullname" . }} | grep -A 4 "generated admin credentials"
+
+  Nothing printed? The banner appears once, in the log of the container that ran
+  the first start:
+  - after a container restart, add --previous to the command above
+  - or read the file the app stored them in:
+      kubectl --namespace {{ .Release.Namespace }} exec deploy/{{ include "libredb-studio.fullname" . }} -- cat /app/data/auth-bootstrap.json
+{{- if gt (int .Values.replicaCount) 1 }}
+  - with {{ .Values.replicaCount }} replicas, `logs deployment/...` reads one pod
+    chosen arbitrarily; list pods by start time and read the oldest one instead
+{{- end }}
+
+  - The default install is admin-only. Set secrets.userPassword to enable the
+    second, non-admin user account.
+{{- if include "libredb-studio.persistenceEnabled" . }}
+  - Generated credentials are stored in the persistent data volume
+    (/app/data/auth-bootstrap.json) and survive pod restarts and recreation.
+{{- else }}
+  - Generated credentials are stored in /app/data/auth-bootstrap.json on an
+    emptyDir volume: they survive container restarts but are regenerated when
+    the pod is recreated. For stable credentials set persistence.enabled=true
+    or provide secrets.jwtSecret / secrets.adminPassword yourself.
+{{- end }}
+{{- end }}
+
+{{- if and (not (include "libredb-studio.authStrict" .)) (not .Values.secrets.jwtSecret) (not .Values.secrets.existingSecret) (or .Values.secrets.adminPassword (eq .Values.authProvider "oidc")) }}
+
+NOTE: secrets.jwtSecret was not set, so the JWT signing secret is generated on
+first start (stored in /app/data/auth-bootstrap.json).
+{{- if not (include "libredb-studio.persistenceEnabled" .) }}
+  Without persistence that file lives on an emptyDir: recreating the pod
+  regenerates the secret and invalidates all sessions. For stable sessions set
+  secrets.jwtSecret (helm upgrade --set secrets.jwtSecret=$(openssl rand -base64 32))
+  or persistence.enabled=true.
+{{- end }}
+{{- end }}
+
+{{- if and (include "libredb-studio.agentPossible" .) (not (include "libredb-studio.persistenceEnabled" .)) }}
+
+NOTE: this release can run the investigation agent (an AI configuration is set),
+and run history is not persistent. The agent's ledger lives under /app/data,
+which is an emptyDir here: every run is written and the whole history goes with
+the pod. Set persistence.enabled=true to keep it, or agent.enabled=false to run
+no agent at all.
+{{- end }}
+
+{{- if and (eq (include "libredb-studio.storageProvider" .) "sqlite") (gt (int .Values.replicaCount) 1) }}
+
+WARNING: SQLite storage with multiple replicas is not recommended.
+SQLite is a single-writer database. Consider using storageProvider=postgres for multi-replica setups.
+{{- end }}
+
+{{- if and (eq (include "libredb-studio.storageProvider" .) "sqlite") .Values.autoscaling.enabled }}
+
+WARNING: autoscaling.enabled is ignored with SQLite storage.
+SQLite is a single-writer database, so the HorizontalPodAutoscaler was not
+rendered and the deployment stays at replicaCount ({{ .Values.replicaCount }}).
+Use storageProvider=postgres for multi-replica setups.
+{{- end }}
+
+{{- if and (eq (include "libredb-studio.storageProvider" .) "libredb") .Values.autoscaling.enabled }}
+
+WARNING: autoscaling.enabled is ignored with LibreDB storage.
+One process at a time can open a LibreDB store, so the HorizontalPodAutoscaler was not
+rendered and the deployment stays at replicaCount ({{ .Values.replicaCount }}).
+Use storageProvider=postgres for multi-replica setups.
+{{- end }}
+
+{{- if and (include "libredb-studio.serviceWantsIPv6" .) (include "libredb-studio.bindPinnedToIPv4" .) }}
+
+WARNING: this Service asks for an IPv6 address, but this release pins the
+container to {{ include "libredb-studio.effectiveBindAddress" . }} (IPv4 only).
+Kubernetes populates the IPv6 EndpointSlice from the pod's own IPv6 address
+without checking what the process bound, so connections to that address are
+refused - and the kubelet probes only the pod's primary IP, so the pod still
+reports Ready and nothing self-heals. Drop the pin and the container resolves
+its own address, preferring a dual-stack "::" it verifies at startup:
+  helm upgrade libredb libredb/libredb-studio --set config.bindAddress=""
+Or force it, if you would rather say it than leave it to the image:
+  helm upgrade libredb libredb/libredb-studio --set-string config.bindAddress=::
+{{- end }}
+
+{{- if and (get (get (.Values.rancher | default dict) "navLink" | default dict) "enabled") (not (.Capabilities.APIVersions.Has "ui.cattle.io/v1/NavLink")) }}
+
+WARNING: rancher.navLink.enabled is set, but this cluster serves no ui.cattle.io/v1 NavLink
+API, so no link to Studio was created. NavLinks exist on clusters that Rancher Manager
+manages; install there, or turn the value off.
+{{- end }}

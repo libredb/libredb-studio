@@ -1,0 +1,189 @@
+/**
+ * The readers of the provider packages' workspace layout outside `packages/`: no tracked file outside `packages/` names
+ * a provider package's workspace path on a line that is not a comment, except the files of a closed list, each under
+ * its class with the class's reason. A Markdown file is prose and names a path in no code, so it is not read.
+ *
+ * A reader of a bundled package reads it through the bundled set (scripts/bundled-set.mjs), and a reader of a file of
+ * the provider SDK reads it through tests/helpers/sdk-files.ts, which resolves the installed SDK, so no class holds
+ * either and no class is debt; the classes left plant a refused pattern or use the word for something else. An entry
+ * whose file no longer names such a path on a code line fails, so the list only shrinks; a new reader fails until it
+ * reads the bundled set or the installed SDK, or is classified here.
+ *
+ * The census helpers under tests/helpers read the bundled set, never the workspace's provider package listing.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { trackedFiles } from "../helpers/repo-text-scope";
+
+const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
+
+/** A provider package's workspace path prefix, spelled so that this file's own code matches none of its spellings. */
+const WORKSPACE_PATH = ["packages", "/provider-"].join("");
+
+/**
+ * The closed list: every file outside `packages/` that names a provider package's workspace path on a code line, by
+ * class, each class with what its readers are and what becomes of them.
+ */
+const READERS: Readonly<Record<string, { readonly reason: string; readonly files: readonly string[] }>> = {
+  F: {
+    reason: "plants a CODEOWNERS pattern the matcher refuses",
+    files: ["tests/unit/codeowners.test.ts"],
+  },
+  H: {
+    reason:
+      "the word names something else: the list's own key, the showcase's group of package channels, or the packages key of a provider set or a provider catalog",
+    files: [
+      "scripts/generate-channel-showcase.mjs",
+      "scripts/isolation-ratchet.ts",
+      "src/lib/distribution/channels.generated.ts",
+      "src/lib/distribution/deploy-groups.ts",
+      "src/lib/provider-install/catalog.ts",
+      "src/lib/provider-install/set.ts",
+      "tests/unit/generate-channel-showcase.test.ts",
+    ],
+  },
+};
+
+/** This file, whose own code spells what it looks for. */
+const SELF = "tests/unit/bundled-set-readers.test.ts";
+
+/** The comment openers of a file, by its name; none for a file whose format has no comment, such as JSON. */
+function commentOpeners(file: string): readonly string[] {
+  const name = path.posix.basename(file);
+  const extension = path.posix.extname(name);
+  if ([".ts", ".tsx", ".js", ".mjs", ".cjs", ".mts", ".cts", ".jsonc"].includes(extension)) return ["//", "/*", "*"];
+  if ([".sh", ".yml", ".yaml", ".properties", ".toml", ".py"].includes(extension)) return ["#"];
+  if (name.startsWith("Dockerfile") || [".gitignore", ".dockerignore", "CODEOWNERS"].includes(name)) return ["#"];
+  if (extension === ".sql") return ["--"];
+  if ([".html", ".xml", ".svg"].includes(extension)) return ["<!--"];
+  return [];
+}
+
+/** Whether `file` is prose, whose every line is read as a comment. */
+function isProse(file: string): boolean {
+  return [".md", ".mdx"].includes(path.posix.extname(file));
+}
+
+/** The lines of `text` that are not a comment of `file`'s format, joined again, so a spelling may span lines. */
+function codeText(file: string, text: string): string {
+  const openers = commentOpeners(file);
+  return text
+    .split("\n")
+    .filter((line) => !openers.some((opener) => line.trimStart().startsWith(opener)))
+    .join("\n");
+}
+
+/**
+ * Every spelling of a provider package's workspace path, or of a listing of the workspace's packages, that a reader may
+ * build: the whole path; a `packages` segment followed by a `provider-` segment, as path pieces or a template; a
+ * `packages` segment followed by a variable, as path pieces or a template; and a path call whose last piece is the
+ * `packages` directory, which lists or reaches into the workspace; and the bare `packages` or `packages/` segment as a
+ * string, which a reader compares or prefixes a workspace path with.
+ */
+const SPELLINGS: readonly RegExp[] = [
+  new RegExp(WORKSPACE_PATH),
+  /(["'`])packages\1\s*,\s*["'`]provider-/,
+  /(["'`])packages\1\s*,\s*[A-Za-z_$]/,
+  /`packages\/\$\{/,
+  /\$\{PACKAGES_DIRECTORY\}\//,
+  /\b(?:join|resolve)\([^()]*?(?:(["'`])packages\1|PACKAGES_DIRECTORY)\s*\)/,
+  /(["'`])packages\/?\1(?!\s*:)/,
+];
+
+/**
+ * Every tracked file outside `packages/` that spells a provider package's workspace path, or a listing of the
+ * workspace's packages, in code: on lines that are not a comment, in any of {@link SPELLINGS}.
+ */
+function workspacePathReaders(): string[] {
+  return trackedFiles(REPOSITORY_ROOT)
+    .filter((file) => !file.startsWith("packages/") && !isProse(file) && file !== SELF)
+    .filter((file) => {
+      const text = readFileSync(path.join(REPOSITORY_ROOT, file), "utf8");
+      if (!text.includes("packages") && !text.includes("PACKAGES_DIRECTORY")) return false;
+      const code = codeText(file, text);
+      return SPELLINGS.some((spelling) => spelling.test(code));
+    })
+    .sort();
+}
+
+/**
+ * A read of the bundled list itself: a call of the list's readers, which answer its entries as workspace directories,
+ * or a read of the list's file by its path.
+ */
+const LIST_READ =
+  /\b(?:bundledProviderPackages|bundledList)\(|\(\s*["'`]distribution\/bundled-providers\.json["'`]\s*\)|["'`]distribution["'`]\s*,\s*["'`]bundled-providers\.json["'`]/;
+
+/** A take of the list's entries, the `packages` its answer or its file holds. */
+const LIST_ENTRIES = /\.packages\b|\{\s*packages\s*\}/;
+
+/**
+ * The files that read the bundled list's entries, each a workspace directory, instead of the bundled set's packages,
+ * each with the reason it does. A reader of the entries joins its own path to a package's files onto each, which the
+ * bundled set's `directory`, `manifestFile` and `name` answer, so any other file reads `bundledPackages`.
+ */
+const LIST_ENTRY_READERS: Readonly<Record<string, string>> = {
+  "scripts/bundled-set.mjs": "the module that reads the list and answers the bundled set",
+  "scripts/bundled-providers.ts": "the bundled step, which installs the listed packages and places each by its name",
+  "scripts/engine-smoke.sh":
+    "the engine smoke, whose job runs no bundled install, holds the payload's providers lock to the count of the list's entries",
+  "scripts/bundled-provenance.ts":
+    "the provenance check, which installs the list as the bundled step does and holds each listed provider package's attestation",
+  "tests/integration/bundled-install.test.ts":
+    "installs the committed list from the registry and holds every listed package placed at its listed version",
+  "tests/unit/scripts/bundled-providers.test.ts": "tests the bundled step's reading of planted lists",
+  "tests/unit/scripts/engine-smoke.test.ts": "tests the engine smoke's count of the list's entries",
+  "tests/unit/bundled-set.test.ts":
+    "holds the root lockfile free of every listed package by its name, which needs no install of the list",
+};
+
+/** Every tracked file outside `packages/` whose code reads the bundled list and takes its entries. */
+function listEntryReaders(): string[] {
+  return trackedFiles(REPOSITORY_ROOT)
+    .filter((file) => !file.startsWith("packages/") && !isProse(file) && file !== SELF)
+    .filter((file) => commentOpeners(file).length > 0)
+    .filter((file) => {
+      const code = codeText(file, readFileSync(path.join(REPOSITORY_ROOT, file), "utf8"));
+      return LIST_READ.test(code) && LIST_ENTRIES.test(code);
+    })
+    .sort();
+}
+
+describe("the provider packages' workspace path", () => {
+  test("no tracked file names the provider packages' workspace path", () => {
+    const naming = trackedFiles(REPOSITORY_ROOT)
+      .filter((file) => file !== SELF)
+      .filter((file) => readFileSync(path.join(REPOSITORY_ROOT, file), "utf8").includes(WORKSPACE_PATH));
+    expect(naming).toEqual([]);
+  });
+});
+
+describe("the readers of the provider packages' workspace layout", () => {
+  test("only the list's module, its bundled step and their tests read the bundled list's entries", () => {
+    const readers = listEntryReaders();
+    const listed = Object.keys(LIST_ENTRY_READERS);
+    expect({
+      unlisted: readers.filter((file) => !listed.includes(file)),
+      stale: listed.filter((file) => !readers.includes(file)).sort(),
+    }).toEqual({ unlisted: [], stale: [] });
+  });
+
+  test("every file outside packages/ that spells a provider package's workspace path in code is a classified reader", () => {
+    const listed = Object.values(READERS).flatMap(({ files }) => files);
+    expect(new Set(listed).size).toBe(listed.length);
+    const readers = workspacePathReaders();
+    expect({
+      unclassified: readers.filter((file) => !listed.includes(file)),
+      stale: listed.filter((file) => !readers.includes(file)).sort(),
+    }).toEqual({ unclassified: [], stale: [] });
+  });
+
+  test("the census helpers read the bundled set, and none lists the workspace's provider packages", () => {
+    const listers = trackedFiles(REPOSITORY_ROOT)
+      .filter((file) => file.startsWith("tests/helpers/"))
+      .filter((file) =>
+        /\bproviderPackageDirectories\b|\bPACKAGES_ROOT\b/.test(readFileSync(path.join(REPOSITORY_ROOT, file), "utf8")),
+      );
+    expect(listers).toEqual([]);
+  });
+});

@@ -1,0 +1,133 @@
+{
+  "description": "Redaction vectors for redactStatement() in src/lib/query-events/redact.ts. Each case pins the statement text an engine's query runs, the statement a query event stores under queryLog.statementCapture redacted, and its statement_fingerprint, the lowercase hex SHA-256 of the UTF-8 bytes of that statement. form names the construct a case exercises.",
+  "vectors": [
+    {
+      "name": "postgres: single-quoted literals become ? and double-quoted names stay",
+      "engine": "postgres",
+      "form": "single-quoted",
+      "input": "SELECT id, \"Email\" FROM \"User\" WHERE name = 'O''Brien' AND note = ''",
+      "statement": "SELECT id, \"Email\" FROM \"User\" WHERE name = ? AND note = ?",
+      "statement_fingerprint": "b414b4c1a482e4052a71bfe582596f0fcd18cbadbd31cd4b3e8324e4044a53e0"
+    },
+    {
+      "name": "postgres: E'' escape strings become ?",
+      "engine": "postgres",
+      "form": "e-string",
+      "input": "SELECT * FROM logs WHERE line LIKE E'%\\t%' OR line = e'caf\\u00e9'",
+      "statement": "SELECT * FROM logs WHERE line LIKE ? OR line = ?",
+      "statement_fingerprint": "648b5192e4a706556bd63764922bbe8803a9dcc2c43b441d51f8f38acd4f7e82"
+    },
+    {
+      "name": "postgres: a quote behind a backslash cannot be settled, so the rest of the statement is masked",
+      "engine": "postgres",
+      "form": "escaped-quote",
+      "input": "UPDATE notes SET body = E'it\\'s', owner = 'ann' WHERE id = 7",
+      "statement": "UPDATE notes SET body = ?",
+      "statement_fingerprint": "a206fda6421cc235fad21a8d663ed5a35b2cde87dbf2f31ee4371271c1bf8c1a"
+    },
+    {
+      "name": "postgres: N'' national strings become ?",
+      "engine": "postgres",
+      "form": "n-string",
+      "input": "INSERT INTO people (name, city) VALUES (N'Zoë', n'Köln')",
+      "statement": "INSERT INTO people (name, city) VALUES (?, ?)",
+      "statement_fingerprint": "fb86428c8be701ef4ffed1333ce38cfce66e43004f03a544cc684693f32037b6"
+    },
+    {
+      "name": "postgres: dollar-quoted bodies, tagged or not, become ?",
+      "engine": "postgres",
+      "form": "dollar-quoted",
+      "input": "CREATE FUNCTION greet() RETURNS text LANGUAGE sql AS $body$ SELECT 'hi; DROP TABLE t' $body$; SELECT $$it's$$",
+      "statement": "CREATE FUNCTION greet() RETURNS text LANGUAGE sql AS ?; SELECT ?",
+      "statement_fingerprint": "d97a4cb7c50c5094039c77c0a695889c14d0de84e6709e98d26e3f5057d9ac22"
+    },
+    {
+      "name": "postgres: q'' is no PostgreSQL form, so it reads as names and literals and nothing quoted is kept",
+      "engine": "postgres",
+      "form": "q-quoted",
+      "input": "SELECT q'[it's]' AS v",
+      "statement": "SELECT q?s]?",
+      "statement_fingerprint": "aecb2f856db6323d66f39de364550a80b1b6483be7c04838a228707585a8dcb1"
+    },
+    {
+      "name": "postgres: integers, decimals, exponents, hex and grouped digits become ?, and digits inside names stay",
+      "engine": "postgres",
+      "form": "number",
+      "input": "SELECT * FROM t1 WHERE a = 42 AND b > -3.14 AND c < 1.5e-5 AND d <> 0x1F AND e = 1_000 LIMIT 10",
+      "statement": "SELECT * FROM t1 WHERE a = ? AND b > -? AND c < ? AND d <> ? AND e = ? LIMIT ?",
+      "statement_fingerprint": "69d468dd0345e4e04c6f71db50ba16438e73e3a42b9fbaf22a80b2678f9ef9ba"
+    },
+    {
+      "name": "postgres: a -- comment becomes ?",
+      "engine": "postgres",
+      "form": "line-comment",
+      "input": "SELECT id -- owner is ann@example.com\nFROM accounts",
+      "statement": "SELECT id ? FROM accounts",
+      "statement_fingerprint": "d62374f080f3095af86a1e921b0db7d8846ca5d27485b6840d7de8189dd3fb8e"
+    },
+    {
+      "name": "postgres: block comments nest and each becomes one ?",
+      "engine": "postgres",
+      "form": "block-comment",
+      "input": "/* ticket 4711 /* nested */ still comment */ SELECT/*x*/1",
+      "statement": "? SELECT ? ?",
+      "statement_fingerprint": "513b966cbf6fce095064fb284330c3d989765f311c95c53728dfc0d9fcab7308"
+    },
+    {
+      "name": "postgres: # is an operator, not a comment",
+      "engine": "postgres",
+      "form": "hash-comment",
+      "input": "SELECT flags # 5, data #>> '{a,b}' FROM t",
+      "statement": "SELECT flags # ?, data #>> ? FROM t",
+      "statement_fingerprint": "707b6a48de3fbd9b44db4da5873f39bcf9ec0b19e885812a97a3cb788aabf72c"
+    },
+    {
+      "name": "postgres: array literals and subscripts are code, so the literals inside them become ?",
+      "engine": "postgres",
+      "form": "subscript",
+      "input": "SELECT ARRAY['a', 'b'], tags[1], m['k'] FROM t WHERE ids = ANY('{1,2}')",
+      "statement": "SELECT ARRAY[?, ?], tags[?], m[?] FROM t WHERE ids = ANY(?)",
+      "statement_fingerprint": "39b5add029cec5b39757ce2e34bf0e9af588dafcae21a8215d2051f1dbc6b8c5"
+    },
+    {
+      "name": "postgres: B'', X'' and U&'' literals become ?, typed literals keep their type, and U&\"\" names stay",
+      "engine": "postgres",
+      "form": "prefixed",
+      "input": "SELECT B'1010', X'1F', U&'d\\0061t', interval '1 day', DATE '2024-01-31', U&\"d\\0061t\"",
+      "statement": "SELECT ?, ?, ?, interval ?, DATE ?, U&\"d\\0061t\"",
+      "statement_fingerprint": "91b8d2eaaa2335ce85be11568a8ec3f183678d0d476699f0e43dc5c7365c764d"
+    },
+    {
+      "name": "postgres: a role password is a literal and becomes ?",
+      "engine": "postgres",
+      "form": "credential",
+      "input": "ALTER ROLE app WITH LOGIN PASSWORD 'hunter2' VALID UNTIL '2027-01-01'",
+      "statement": "ALTER ROLE app WITH LOGIN PASSWORD ? VALID UNTIL ?",
+      "statement_fingerprint": "d1184c3aa5bba128f0205e1f8714b66445599aae2eb33984a455b1dda5118e01"
+    },
+    {
+      "name": "postgres: the userinfo of a URI written as code is masked",
+      "engine": "postgres",
+      "form": "uri",
+      "input": "\\connect postgres://admin:hunter2@db.internal:5432/app",
+      "statement": "\\connect postgres://[REDACTED]@db.internal:?/app",
+      "statement_fingerprint": "a5dfb8c932ff691a6ef64f3e060db96b0946a3e286b0bfa6526ccb77b25edfbb"
+    },
+    {
+      "name": "postgres: whitespace collapses to single spaces and the ends are trimmed",
+      "engine": "postgres",
+      "form": "whitespace",
+      "input": "  SELECT\n\tid,\r\n   name\n\nFROM   users  ;  ",
+      "statement": "SELECT id, name FROM users ;",
+      "statement_fingerprint": "88af1f18dac89b19f8985599b90ae156db90932e4d846b2e49dce99bef00337d"
+    },
+    {
+      "name": "postgres: a quoted name that never closes keeps nothing from its quote on",
+      "engine": "postgres",
+      "form": "unclosed-name",
+      "input": "SELECT \"unclosed FROM t WHERE note = 'secret'",
+      "statement": "SELECT ?",
+      "statement_fingerprint": "66cbb3a40d4bbd150b75825ad291a6545399f3098fc1079e4d8b5bb061a6a481"
+    }
+  ]
+}

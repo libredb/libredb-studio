@@ -1,0 +1,38 @@
+import { NextResponse } from "next/server";
+import { createErrorResponse } from "@/lib/api/errors";
+import { auditRoleDenial, guardRoute, adminRequiredResponse } from "@/lib/api/require-session";
+import { type ProviderPackageState, providerPackageStates } from "@/lib/provider-host/package-states";
+import { type InstallStatus, installStatus } from "@/lib/provider-install/screen";
+import { SCREEN_DEPENDENCIES } from "@/lib/provider-install/screen-dependencies";
+
+const GET_ROUTE = "GET /api/admin/providers";
+
+/** The body of a 200 answer, which the admin tab "Provider packages" (ProviderPackagesTab) imports. */
+export type ProviderPackagesResponse = { packages: readonly ProviderPackageState[]; install: InstallStatus };
+
+/**
+ * The provider packages the server's boot admitted or refused, each with its directory, its lock entry's name, version
+ * and engine ids, its digest, its state, the code and rule of its refusal, its grant source, the grant members its
+ * grants loosen and whether it holds a native addon (src/lib/provider-host/package-states.ts). It reads what boot
+ * recorded: it runs no package code and changes nothing, and answers no value read from a package's files beyond its
+ * lock entry. `install` is the provider install screen's state (src/lib/provider-install/screen.ts): off mode with the
+ * reason the screen is read-only, or store mode with the desired set version, the set this replica serves and its boot
+ * install's failure.
+ */
+export async function GET(request: Request) {
+  const guard = await guardRoute({ route: GET_ROUTE, bucket: "query", request });
+  if ("response" in guard) return guard.response;
+  if (guard.session.role !== "admin") {
+    auditRoleDenial({ route: GET_ROUTE, session: guard.session, request });
+    return adminRequiredResponse();
+  }
+  try {
+    const body: ProviderPackagesResponse = {
+      packages: providerPackageStates(),
+      install: await installStatus(SCREEN_DEPENDENCIES),
+    };
+    return NextResponse.json(body);
+  } catch (error) {
+    return createErrorResponse(error, { route: GET_ROUTE });
+  }
+}

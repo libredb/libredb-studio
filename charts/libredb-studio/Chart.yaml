@@ -1,0 +1,483 @@
+apiVersion: v2
+name: libredb-studio
+description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
+type: application
+version: 0.1.147
+appVersion: "2.8.0"
+kubeVersion: ">=1.26.0-0"
+home: https://github.com/libredb/libredb-studio
+icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
+sources:
+  - https://github.com/libredb/libredb-studio
+keywords:
+  - sql
+  - ide
+  - database
+  - postgresql
+  - mysql
+  - mongodb
+  - redis
+  - sqlite
+  - oracle
+  - mssql
+  - couchbase
+  - clickhouse
+  - druid
+  - elasticsearch
+  - opensearch
+  - trino
+  # ArtifactHub search matches on keywords, so an engine absent here is an engine
+  # nobody finds. Added in 0.1.45, one chart version after Apache Cassandra
+  # shipped in 0.12.0 (#448) - #167 makes a keyword-only fix cost a chart version
+  # of its own, so a new engine's keyword belongs in the release that ships it.
+  - cassandra
+  # Two keywords for one engine, and the second is the one that gets searched: the
+  # provider is registered as `libsql`, but the product an evaluator types is Turso.
+  - libsql
+  - turso
+  # One keyword only, unlike the pair above: DuckDB is registered as `duckdb` and that
+  # is also the product name an evaluator types, so there is no second spelling to catch.
+  - duckdb
+  # Two keywords, like the libsql pair above: `prometheus` is the type-id and the product,
+  # and `promql` is what an evaluator looking for a PromQL client types.
+  - prometheus
+  - promql
+  # One keyword only, like duckdb above: `kafka` is the type-id and also the word an evaluator
+  # looking for a Kafka client types, so there is no second spelling to catch.
+  - kafka
+  # One keyword only, like kafka above: `etcd` is the type-id and the word an evaluator looking
+  # for an etcd client types, so there is no second spelling to catch.
+  - etcd
+  # Two keywords, like the libsql pair above: `db2` is the type-id, and `ibm-db2` is what an
+  # evaluator who searches by vendor types, since the product is IBM Db2.
+  - db2
+  - ibm-db2
+  # One keyword, like etcd above: `firebird` is the type-id and the word an evaluator looking for a
+  # Firebird client types, so there is no second spelling to catch.
+  - firebird
+  # Two keywords, like the prometheus pair above: `neo4j` is the type-id and the product, and
+  # `cypher` is what an evaluator looking for a Cypher client types.
+  - neo4j
+  - cypher
+  # A relative, not a provider: VictoriaMetrics answers the Prometheus HTTP API and connects as
+  # `prometheus` (docs/DATABASE_PROVIDERS.md, Prometheus). The first
+  # wire-compatible relative given a keyword, because an evaluator looking for a VictoriaMetrics
+  # client types that name and not the driver's.
+  - victoriametrics
+  # A relative of `kafka`, as VictoriaMetrics is of `prometheus`: Redpanda answers the Kafka
+  # protocol and connects as `kafka` (docs/DATABASE_PROVIDERS.md, Apache Kafka), and an evaluator looking for a Redpanda client types that name.
+  - redpanda
+  # One keyword each, like kafka above: `milvus` and `qdrant` are the type-ids and the words an
+  # evaluator looking for a Milvus or Qdrant client types, so there is no second spelling to catch.
+  - milvus
+  - qdrant
+  # Weaviate (#1566): the type-id is also the word an evaluator looking for a Weaviate client types.
+  - weaviate
+  # Three keywords, like the prometheus pair above with one more: `influxdb` and `influxdb3` are
+  # the two type-ids and the products, and `influxql` is what an evaluator looking for an
+  # InfluxQL client types.
+  - influxdb
+  - influxql
+  - influxdb3
+  # One keyword, like kafka above: `oxia` is the type-id and the word an evaluator looking for an
+  # Oxia client types, so there is no second spelling to catch.
+  - oxia
+  # One keyword, like oxia above: `databend` is the type-id and the word an evaluator looking for
+  # a Databend client types, so there is no second spelling to catch.
+  - databend
+  # Three keywords: `s3` is the type-id and the protocol an evaluator types, `object-storage` the
+  # category, and `minio` the server most self-hosted S3-compatible stores still run; the provider is
+  # verified on MinIO, Silo, Garage and RustFS (docs/DATABASE_PROVIDERS.md, S3-compatible object storage).
+  - s3
+  - object-storage
+  - minio
+  # One keyword, like databend above: `kubernetes` is the type-id and the word an evaluator looking
+  # for a cluster browser types.
+  - kubernetes
+  # One keyword, like databend above: `bigquery` is the type-id and the word an evaluator looking for a
+  # BigQuery client types.
+  - bigquery
+  # One keyword, like bigquery above: `snowflake` is the type-id and the word an evaluator looking for a
+  # Snowflake client types.
+  - snowflake
+  # One keyword, like snowflake above: `spark` is the type-id and the word an evaluator looking for an
+  # Apache Spark client types.
+  - spark
+  # One keyword, like kubernetes above: `mqtt` is the type-id and the protocol an evaluator looking
+  # for a broker browser types; no product name to catch, because every broker speaks the same standard.
+  - mqtt
+  # One keyword, like mqtt above: `firestore` is the type-id and the word an evaluator looking for a Firestore client types.
+  - firestore
+  # Two keywords, like the prometheus pair above: `rabbitmq` is the type-id and the product, and
+  # `amqp` the protocol an evaluator looking for a broker browser types.
+  - rabbitmq
+  - amqp
+  # One keyword, like mqtt above: `opcua` is the type-id and the protocol an evaluator looking for a
+  # plant browser types; no product name to catch, because every server speaks the same standard.
+  - opcua
+  # One keyword, like opcua above: `mtconnect` is the type-id and the protocol an evaluator
+  # searches for, and the agent itself is not a product name anyone would search.
+  - mtconnect
+  # One keyword, like mtconnect above: `modbus` is the type-id and the protocol an evaluator
+  # looking for a device reader searches for.
+  - modbus
+  - netconf
+  # One keyword, like mtconnect above: `snmp` is the type-id and the three letters an evaluator
+  # looking for device monitoring would type; the protocol has no product name to catch.
+  - snmp
+  # One keyword, like mtconnect above: `sparkplug` is the type-id and the specification an
+  # evaluator searches for. Its transport is MQTT, whose keyword is already above, so a search
+  # for the transport finds Studio either way; this is the keyword that finds the payload.
+  - sparkplug
+  # One keyword, like netconf above: `gnmi` is the type-id and the protocol an evaluator looking for a
+  # network device's configuration browser types.
+  - gnmi
+  # Two network servers of one protocol: `chirpstack` and `thethingsstack` are the type-ids and the products, and
+  # `lorawan` is what an evaluator looking for a LoRaWAN client types.
+  - chirpstack
+  - thethingsstack
+  - lorawan
+  # Two keywords, like the db2 pair above: `d1` is the type-id, and `cloudflare-d1` is what an evaluator who searches
+  # by vendor types, since the product is Cloudflare D1.
+  - d1
+  - cloudflare-d1
+  # One keyword each, like milvus and qdrant above: `dynamodb`, `solr` and `couchdb` are the type-ids and the words an
+  # evaluator looking for a client of them types.
+  - dynamodb
+  - solr
+  - couchdb
+  # One package and two type-ids, `hive` and `impala`, each the word an evaluator types.
+  - hive
+  - impala
+  - web-ide
+maintainers:
+  - name: cevheri
+    url: https://github.com/cevheri
+annotations:
+  artifacthub.io/category: database
+  artifacthub.io/license: MIT
+  artifacthub.io/prerelease: "false"
+  # Read by the OpenShift console's Helm catalog and the chart verifier.
+  charts.openshift.io/name: LibreDB Studio
+  charts.openshift.io/provider: LibreDB
+  charts.openshift.io/providerType: community
+  charts.openshift.io/supportURL: https://github.com/libredb/libredb-studio/issues
+  # False: 0.1.60 tracks app release 0.14.1, which repairs how the light theme is
+  # painted and how two wire families are asked for a query plan. Accent colours were
+  # picked for a dark ground and reused on the light one, so warning, success and danger
+  # text sat as low as 1.46:1 against the surface behind it; and both EXPLAIN grammars
+  # are now measured when the connection opens rather than assumed from the type id. No
+  # template, value or default moves, and the image is where every one of them lands.
+  # False: 0.1.58 tracks app release 0.13.7, which adds one metadata field to
+  # package.json and nothing else. The npm artifact declared no licence, so
+  # @libredb/studio showed as unlicensed on the registry while the repository shipped
+  # MIT throughout and the LICENSE file was always in the tarball. Nothing an operator
+  # deploys moves, no template or value changes, and the image behaves identically -
+  # the fix is legible only on the npm package page.
+  # False: 0.1.57 changes only what a DEFAULT install renders, and only on Helm 4.2+.
+  # `authCookieSecure: null` in values.yaml stayed nil under Helm 4.1 and is coerced to ""
+  # under 4.2, which passed the template's `kindIs "invalid"` guard and wrote
+  # AUTH_COOKIE_SECURE: "" into the ConfigMap of an install that configured nothing. The app
+  # reads an empty value as unset, so no cookie behaviour changed on any install - what
+  # changed is that the ConfigMap stopped carrying a key nobody set, which an operator
+  # reading it takes as a decision somebody made. Explicit `true`/`false` are untouched.
+  # False: 0.1.56 tracks app release 0.13.6, which removes a claim rather than fixing a
+  # weakness. The sign-in page carried an "Encrypted" badge that named no subject; on the
+  # default STORAGE_PROVIDER=local it had no referent beyond the TLS the browser already
+  # indicates, since credentials stay in the browser's localStorage in plaintext by design.
+  # Nothing an operator deploys moves, and no behaviour changes - the at-rest AES-256-GCM
+  # over the sqlite and postgres store is exactly what it was.
+  # True: 0.1.55 tracks app release 0.13.5, which carries three fixes an operator should
+  # weigh. The SSH tunnel passed no `hostVerifier` to ssh2 and the library has no default,
+  # so the tunnel completed its handshake with whatever answered on the bastion's address
+  # and everything it carried - the database password among it - was readable to anything
+  # that could occupy that address; it is now trust-on-first-use pinned per connection. The
+  # destructive-command confirmation gate spoke SQL only, so FLUSHALL and a deleteMany with
+  # an empty filter ran unconfirmed while DELETE FROM asked. And POST /api/db/maintenance
+  # validated that an operation exists rather than that it could take the given target, so
+  # a direct request could vacuum a whole SQLite file while naming one table. No chart
+  # template or value moves for any of them - the fixes are in the application image.
+  # False: 0.1.54 changes no packaged template and no value - it names one more engine in
+  # the README, the description and the keywords, DuckDB, which is a new provider in the
+  # app rather than a chart change. The README is a packaged file, so #167 costs it a
+  # chart version even though nothing an operator deploys moves.
+  # False: 0.1.53 changes no packaged template and no value - it names one more engine in
+  # the README, the description and the keywords, libSQL, which is a new provider in the
+  # app rather than a chart change. The README is a packaged file, so #167 costs it a
+  # chart version even though nothing an operator deploys moves.
+  # False: 0.1.52 adds one value, config.authCookieSecure, and changes no behaviour on its
+  # own - unset (the default) writes no AUTH_COOKIE_SECURE and the app keeps deciding, so
+  # every existing install renders exactly as before. It makes an already-supported setting
+  # discoverable from values.yaml instead of reachable only through extraEnv; `false` is a
+  # deliberate weakening an operator asks for, not one this version applies.
+  # 0.13.3's transport fixes stay recorded on 0.1.47 with this flag set, which is where an
+  # operator looking for them will find them. The app-level security fixes of earlier
+  # releases remain recorded on 0.1.37, the chart version that first shipped them; the
+  # adm-zip pin note belongs to 0.1.44, unchanged.
+  # True: 0.1.64 tracks app release 0.16.0, which carries two security-relevant changes in the
+  # image. A transaction belonged to the cached provider rather than to the session, so any
+  # account reaching a shared connection id could roll back another account's uncommitted work,
+  # measured through the product's own route on PostgreSQL 18.4; and the local auth provider
+  # gains an optional TOTP second factor, asserted as control 1.6 in docs/SECURITY_CONTROLS.md. The first
+  # is a cross-account authorization defect an operator running a shared connection needs to know
+  # about, which is what this flag exists to tell them.
+  # False: 0.1.66 tracks app release 0.16.1, which fixes correctness and startup
+  # behaviour rather than a weakness. The one an operator should still read before
+  # upgrading is the boot refusal: with AUTH_BOOTSTRAP off and no JWT secret the
+  # container used to start, report itself healthy and answer every login with a 503,
+  # and it now prints what is missing and exits. A chart install that set
+  # secrets.jwtSecret (or secrets.existingSecret) is unaffected, because the chart has
+  # always required it; an install that reached that state some other way now stops at
+  # boot instead of serving a login nobody can pass.
+  # True: 0.1.67 tracks app release 0.16.2, whose headline change is an authorization fix in
+  # the image. The database provider cache was keyed on the connection id the caller sent, so
+  # any signed-in account that named another session's connection id was handed that session's
+  # already-open provider, with its credentials, and could also disconnect it. It was reported
+  # privately as GHSA-3wh2-8x78-jfw4 and scored 8.8. An operator running shared or seeded
+  # connections should read it before deciding whether to upgrade; no chart template or value
+  # moves, so the upgrade is the image.
+  # True: 0.1.71 tracks app release 0.17.0, which carries two security fixes in the image. The
+  # managed seed route removed only password and connectionString, so the Elasticsearch API key
+  # pair and ssl.clientKey of a managed seed reached every signed-in user its roles admitted; and
+  # the HTTP transports built their URLs from unvalidated host and port values and followed
+  # redirects, while Trino followed any nextUri a coordinator sent with the connection's
+  # credential attached. An operator running managed seeds or HTTP-family engines should read
+  # both; no chart template or value moves for either, so the upgrade is the image.
+  # False: 0.1.72 adds one value, config.passkeyOrigin, and changes no behaviour on its
+  # own - unset (the default) writes no PASSKEY_ORIGIN, so every existing install renders
+  # exactly as before. Set, it is written to PASSKEY_ORIGIN, the public origin passkey
+  # sign-in (#785) is bound to. That needs an application image that includes passkey
+  # sign-in, and appVersion 0.17.0 does not read the variable, so the value acts only once
+  # an application release moves appVersion. Unlike the 0.1.52 precedent, which exposed a
+  # setting the image already read, this one exposes a setting ahead of the image.
+  # False: 0.1.73 changes chart metadata only, naming etcd in the description, the keywords and
+  # the README; no template, value or default moves.
+  # False: 0.1.74 changes chart metadata only, naming Neo4j in the description, the keywords and
+  # the README; no template, value or default moves.
+  # False: 0.1.75 changes chart metadata only, naming Db2 LUW in the description, the keywords and
+  # the README; no template, value or default moves.
+  # False: 0.1.76 changes chart metadata only, naming Milvus, Qdrant and InfluxDB in the
+  # description, the keywords and the README; no template, value or default moves.
+  # False: 0.1.77 changes chart metadata only, naming Oxia in the description, the keywords and
+  # the README; no template, value or default moves.
+  # True: 0.1.78 tracks app release 0.18.0, which carries three security fixes in the image. On a
+  # deployment with the OIDC_* variables set, whatever its auth provider, the oidc-state cookie that
+  # GET /api/auth/oidc/login hands any visitor was also accepted as the session cookie, so an
+  # unauthenticated visitor passed the session check outside /admin, from 0.7.0 through 0.17.0
+  # (GHSA-8gc9-2gm6-5c7f); a non-admin user's DuckDB connection could read, and in some cases write,
+  # any file the Studio process can reach; and SQLite, DuckDB and LibreDB connections now refuse
+  # Studio's own storage and credential files as their database path for every role, with SQLite
+  # opening only for an admin. An operator with the OIDC_* variables set, or offering DuckDB or
+  # SQLite to non-admin users, should read all three; no chart template or value moves for any of
+  # them, so the upgrade is the image. The chart's own edit is its description, which calls Trino by
+  # its own name (#1158).
+  # True: 0.1.79 tracks app release 0.18.1, which carries one security fix in the image. With
+  # server storage (config.storageProvider sqlite or postgres), an account that signed in on a
+  # browser profile another account had signed out of received that account's browser copy of
+  # the workspace: the connections it had added, with their saved credentials, and its query
+  # history, from 0.8.0 through 0.18.0 (GHSA-jwvh-6phv-j9jh). An operator running server storage where
+  # people share a browser profile should read it; no chart template or value moves, so the
+  # upgrade is the image. The chart's own edit names Databend in the description, the keywords
+  # and the README.
+  # False: 0.1.80 adds three values, extraVolumes, extraVolumeMounts and extraObjects (#1526),
+  # all empty by default, so every existing install renders exactly as before. They mount
+  # extra volumes into the app container and ship extra manifests with the release.
+  # False: 0.1.81 tracks app release 0.18.2, which carries no security fix: Databend's official
+  # icon, new connections that start unlabelled, Generate Test Data and Source tab fixes, and
+  # provider fixes. No template, value or default moves, so the upgrade is the image.
+  # False: 0.1.82 changes chart metadata only, naming S3-compatible object storage in the
+  # description, the keywords and the README; no template, value or default moves.
+  # True: 0.1.83 sets automountServiceAccountToken on the pod spec from
+  # serviceAccount.automountServiceAccountToken. The value used to reach only the
+  # ServiceAccount the chart renders, so an install with serviceAccount.create=false ran as
+  # the namespace's default account and mounted its API token into the pod, where anything
+  # able to read a file in the container could take it. Studio reads that token only for
+  # Vault Kubernetes auth (VAULT_ROLE), so the token now stays out unless the value is set
+  # to true. An install with create=false that logs in to Vault through the pod's account
+  # sets the value to true, or projects a token through extraVolumes and extraVolumeMounts
+  # and points VAULT_K8S_TOKEN_PATH at it.
+  # False: 0.1.84 changes chart metadata only, naming Kubernetes in the description, the
+  # keywords and the README; no template, value or default moves.
+  # False: 0.1.85 tracks app release 0.18.3, which carries no security fix: the read-only
+  # Kubernetes and S3-compatible object storage providers, a click on a pod that shows its last
+  # 50 log lines, and provider fixes. Query history keeps no value of a kubectl credential flag,
+  # and the text transport now refuses a method other than GET or POST, which no released
+  # caller sent. No template, value or default moves, so the upgrade is the image.
+  # False: 0.1.87 changes chart metadata only, naming BigQuery in the description, the keywords and the
+  # README; no template, value or default moves.
+  # False: 0.1.88 changes chart metadata only, naming Firestore in the description, the keywords and the
+  # README; no template, value or default moves.
+  # False: 0.1.89 changes chart metadata only, naming RabbitMQ in the description, the keywords and the
+  # README; no template, value or default moves.
+  # False: 0.1.90 changes chart metadata only, naming Snowflake in the description, the keywords and the
+  # README; no template, value or default moves.
+  # False: 0.1.91 changes chart metadata only, naming OPC UA in the description, the keywords and the
+  # README; no template, value or default moves.
+  # False: 0.1.92 changes chart metadata only, naming Apache Spark in the description, the keywords and the
+  # README; no template, value or default moves.
+  # False: 0.1.99 adds the governance values (governance.*, the Secret keys governance-postgres-url and
+  # governance-private-keys, stickySessions.enabled) and typed values for OIDC_USER_ROLES, OIDC_PROMPT,
+  # OIDC_AUTO_REDIRECT, OIDC_LOGOUT_HINT, AUTH_SESSION_TTL_SECONDS and STORAGE_POSTGRES_SCHEMA. Every one
+  # is off or empty by default, so an install that sets none of them renders exactly as before.
+  # True: 0.1.100 tracks app release 1.0.0, which scopes POST /api/db/disconnect to the caller's
+  # own providers: in every earlier release any signed-in user could close the providers and SSH
+  # tunnels other users had open on a connection by naming its id. 1.0.0 is also the first app
+  # release that reads the governance values 0.1.99 added; under 0.1.99's default image, 0.18.3,
+  # governance.enabled points readiness at /api/ready, which that image does not serve. No
+  # template, value or default moves, so the upgrade is the image.
+  # False: 0.1.101 adds config.llmModelEffort, written as LLM_MODEL_EFFORT, the reasoning effort for
+  # the openai provider. It is empty by default, so an install that does not set it renders exactly
+  # as before; the default image, 1.0.0, does not read it.
+  # True: 0.1.103 tracks app release 1.1.0, which hardens how the app checks what it is sent. The
+  # multi-query route validates its paging options as the query route does, a file database path
+  # can no longer stall the server, and the confirmation gate now asks before a write it used to
+  # miss: a data-modifying WITH list, EXPLAIN ANALYZE of a write, and a statement after a bare
+  # carriage return in a line comment. No template, value or default moves, so the upgrade is the
+  # image.
+  # False: 0.1.109 stops the old pod before it creates the new one when one pod holds the
+  # /app/data volume claim, so an upgrade on a ReadWriteOnce volume attached to another node no
+  # longer waits until helm --wait gives up. No value or default moves.
+  # False: 0.1.110 adds OpenShift values, all disabled by default, so an install that sets none of
+  # them renders as before, except that on OpenShift a networkPolicy.enabled install gains egress
+  # on 5353 and 6443; the one new object a default render carries is the
+  # helm.sh/hook: test pod, which helm install and upgrade never create. openshiftRoute.*
+  # renders a Route, openshift.trustedCABundle.enabled mounts the cluster's injected trusted CA
+  # bundle as NODE_EXTRA_CA_CERTS, openshift.topology.* adds Topology labels, and on OpenShift
+  # the NetworkPolicy also allows DNS on 5353 and the API server on 6443. The boot check that
+  # refuses a bundle that is missing, unreadable, empty, whitespace only or holds no PEM
+  # certificate is application code: appVersion 1.1.0 does not carry it, so it acts only once an
+  # application release moves appVersion, and until then a first start that races the injection
+  # runs without the bundle until the Deployment is restarted by hand.
+  # False: 0.1.111 makes the bundled PostgreSQL usable as Studio's storage: with postgresql.enabled
+  # and the subchart's TLS off (its default) the storage URL now carries sslmode=disable, so sign-in
+  # no longer fails with "server does not support SSL"; with postgresql.tls.enabled it adds nothing.
+  # False: 0.1.112 describes the default route `route.main` in values.schema.json, so the
+  # OpenShift console's Helm form view renders the route section. No value or default moves.
+  # False: 0.1.113 renders the discovery exporter's Role per opted-in kind and grants get on
+  # Services; the Service and Secret checks that use them are application code, which appVersion
+  # 1.1.0 does not carry, so edbpg, pgo and mongo and the 32-hex ids need the next Studio image.
+  # False: 0.1.114 adds openshift sign-in (authProvider: openshift), the console link
+  # (openshift.consoleLink), the operator namespace guard (operator.*) and
+  # discovery.kubernetes.clusterDomain, every one off or empty by default, so an install that sets
+  # none of them renders as before. networkPolicy.enabled now defaults to unset, which renders the
+  # policy only in openshift mode with discovery on; true and false behave as before. openshift
+  # mode needs an application image after 1.1.0, and the render fails while image.tag, or
+  # appVersion 1.1.0 when it is unset, is a version at or below 1.1.0.
+  # False: 0.1.115 lets operator.managed be the string "true" or "false" as well as a boolean,
+  # since helm-operator applies watches.yaml overrideValues as strings; any other string still
+  # fails the schema. A Helm install that leaves the value unset renders as before.
+  # False: 0.1.116 changes only the README and a values comment, documenting that Helm 4's
+  # default server-side apply refuses an extraEnv entry that repeats a variable the chart writes.
+  # False: 0.1.117 names the operator's own namespace as the source of
+  # operator.clusterStudioNamespace in its descriptions and in the operator namespace guard's
+  # message, and under operator.managed refuses serviceAccount.create=false. No value or default
+  # moves, and a Helm install renders as before.
+  # False: 0.1.118 adds openshift.consolePlugin, disabled unless set, so an install that does not set it
+  # renders as before. On, it renders the OpenShift console plugin's server and the ConsolePlugin
+  # libredb-studio: on a Helm install in a namespace of their own, refused in the release's namespace,
+  # a discovered namespace and a requested project; under the OLM operator in the operator's own
+  # namespace only. No Job: a cluster admin turns the plugin on in the console.
+  # True: 0.1.119 tracks app release 1.2.0, whose image carries hardening an operator should
+  # weigh: dependency updates that close published advisories, display masking that now also
+  # holds in charts, the pivot, its export and the phone layout's result cards, and a host-only
+  # __Host- session cookie on HTTPS, which signs every browser out once on upgrade. It is also
+  # the first default image the openshift-mode floor accepts, and the first that reads the
+  # OpenShift, access review and Kubernetes discovery values 0.1.110 to 0.1.118 added. No
+  # template or value moves; the default image tag is the change.
+  # False: 0.1.121 changes no packaged template and no value - it names one more engine in the
+  # description and the keywords, Firebird, which is a new provider in the app rather than a chart
+  # change.
+  # False: 0.1.122 changes no value and no default - the description and the README name the
+  # engines without a count and link the generated provider list, the README's dead links are
+  # restated, and the multi-replica agent refusal no longer cites a document the repository lacks.
+  # False: 0.1.130 tracks app release 2.2.0, which adds the governance engine catalog and admits
+  # each engine's own keys; a governed row whose host no open would take is now skipped at
+  # admission instead of failing at every open. No template, value or default moves, so the
+  # upgrade is the image.
+  # False: 0.1.131 changes one render guard - with governance.enabled, an empty
+  # governance.allowedEngines fails the render. Such an install ran with every governed
+  # connection skipped, so it must set the value before it upgrades; every other install
+  # renders as before.
+  # False: 0.1.133 tracks app release 2.3.0. governance.allowedEngines became required in 0.1.131;
+  # the rest of the upgrade is the image: the operator's own seed reaches private hosts again, and
+  # a governed row without a host is skipped at admission.
+  # True: 0.1.134 tracks app release 2.4.0, whose image carries hardening an operator should
+  # weigh: the Node.js 26.15.1 runtime, a security release, and with OIDC sign-in per-user state
+  # keyed by the identity provider's subject, with password sign-in refused in that mode. An
+  # OIDC install with server storage backs up its store and upgrades every replica at once (the
+  # release notes say how); the README and a values comment now state the password refusal. No
+  # template, value or default moves.
+  # False: 0.1.135 adds one value, config.aiOnUserConnections, which writes
+  # LIBREDB_AI_ON_USER_CONNECTIONS only when true, so an install that does not set it renders
+  # as before. Agent, Plan and MCP then reach a user's own stored connections only with an
+  # application image that reads the variable: appVersion 2.4.0 does not.
+  # False: 0.1.136 tracks app release 2.5.0, the first application image that reads
+  # LIBREDB_AI_ON_USER_CONNECTIONS, so config.aiOnUserConnections (0.1.135) takes effect with it.
+  # The rest of the upgrade is the image, with provider SDK 0.7.0 and its bundled packages; the
+  # node-opcua the OPC UA package moved from was in no published advisory's range. Beyond the
+  # default image, no template, value or default moves.
+  # False: 0.1.140 adds one value, config.llmContextWindow, which writes LLM_CONTEXT_WINDOW only
+  # when set, so an install that does not set it renders as before. It takes effect with an
+  # application image that reads the variable: appVersion 2.5.0 does not.
+  # True: 0.1.141 tracks app release 2.6.0, whose bundled PostgreSQL and SQL Server packages hold
+  # an agent's read-only statement to stricter rules. An operator checks two things before the
+  # upgrade: Studio stops at boot on a storage or governance PostgreSQL URL whose TLS or host it
+  # cannot settle itself (docs/STORAGE.md), and the agent needs a model served with a window of
+  # at least 16,384 tokens. config.llmContextWindow (0.1.140) takes effect with this image.
+  # Beyond the default image, no template, value or default moves.
+  # True: 0.1.142 tracks app release 2.7.0, whose image hardens sessions, the redirects of a model
+  # server and the error texts of the AI routes. With server storage (config.storageProvider sqlite or
+  # postgres, or postgresql.enabled) an administrator changes the AI model, the agent, AI on users'
+  # connections, MCP and the limits in Studio, on Admin, Settings;
+  # a value this chart writes wins there and locks its field, and LIBREDB_STORED_SETTINGS=false in
+  # extraEnv leaves the environment alone in charge. An operator checks two things before the upgrade:
+  # Studio stops at boot on a STORAGE_POSTGRES_URL that sets connectionTimeoutMillis (docs/STORAGE.md),
+  # and config.llmApiUrl names the model server itself, since a redirect elsewhere is followed without the key.
+  # With more than one replica, set agent.enabled=false: a model saved on that page turns the agent on,
+  # and its ledger is each pod's own. The chart's own edits are comments, schema descriptions and the
+  # README, and what it renders does not move.
+  # False: 0.1.143 adds the libredb value of config.storageProvider and config.storageLibredbPath,
+  # which writes STORAGE_LIBREDB_PATH only with that provider, so an install that does not choose it
+  # renders as before. It takes effect with an application image that knows the value: appVersion
+  # 2.7.0 does not, and keeps the data in the browser.
+  # True: 0.1.144 tracks app release 2.8.0, whose image hardens how the MongoDB and Oracle packages
+  # read a typed database or service name. An operator checks two things before the upgrade. A MongoDB
+  # or Oracle connection, saved or in a seed file, with options after that name, such as
+  # shop?authSource=admin, is refused until only the name stands there: MongoDB's options go into its
+  # connection string or its own fields, Oracle's into SSL / TLS or a connectionString in a seed file.
+  # An administrator's SQL on a SQLite or DuckDB connection now reaches that connection's own database
+  # file and no other file of the pod; LIBREDB_ADMIN_FILE_ACCESS=full in extraEnv keeps the reach of 2.7.0.
+  # config.storageProvider=libredb and config.storageLibredbPath (0.1.143) take effect with this image.
+  # Beyond the default image, no template, value or default moves.
+  # False: 0.1.146 raises two defaults, resources.limits.memory from 512Mi to 1Gi and
+  # maxOldSpaceSizeMiB from 384 to 640. The memory request stays 384Mi, so the pods are scheduled as
+  # before; a namespace with a quota on limits.memory needs 512 MiB more for each replica before the
+  # upgrade. The render now fails for a heap that is not below the limit, so an install that sets only
+  # a limit of 640Mi or less sets the heap with it. One that sets both from the table in
+  # docs/HELM_CHART.md renders as before.
+  artifacthub.io/containsSecurityUpdates: "false"
+  artifacthub.io/images: |
+    - name: libredb-studio
+      image: ghcr.io/libredb/libredb-studio:2.8.0
+      platforms:
+        - linux/amd64
+        - linux/arm64
+    - name: libredb-studio-openshift-plugin
+      image: ghcr.io/libredb/libredb-studio-openshift-plugin:0.1.0@sha256:39698233d019f4e69fe106e634af789291011d59d27d5858a7e4d0b41283d86e
+      platforms:
+        - linux/amd64
+        - linux/arm64
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://github.com/libredb/libredb-studio#readme
+    - name: Container Image
+      url: https://github.com/libredb/libredb-studio/pkgs/container/libredb-studio
+    - name: Source
+      url: https://github.com/libredb/libredb-studio
+  artifacthub.io/changes: |
+    - "Amazon DynamoDB, Apache Solr, Apache CouchDB, Apache Hive and Apache Impala, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
+dependencies:
+  - name: postgresql
+    version: "16.x.x"
+    repository: https://charts.bitnami.com/bitnami
+    condition: postgresql.enabled

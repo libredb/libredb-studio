@@ -1,0 +1,222 @@
+/**
+ * TypeScript 7's syntax trees for the tests and scripts that read source code as a tree
+ * (scripts/typescript-syntax.mts): a parser lives for one callback, its trees outlive it, and its syntax errors are the
+ * compiler's parse errors for the file as its path names it. The imported module names of a tree are the literal
+ * specifiers its code names, in source order.
+ */
+import { describe, expect, test } from "bun:test";
+import path from "node:path";
+import * as ts from "typescript/ast";
+import { importedModuleNames, parseSources, withSyntaxParser } from "../../../scripts/typescript-syntax.mjs";
+
+const ROOT = path.join(import.meta.dir, "../../..");
+
+/** The kinds of every node of a tree, in the order a depth-first walk meets them. */
+function kinds(node: ts.Node): string[] {
+  const found: string[] = [ts.SyntaxKind[node.kind]];
+  node.forEachChild((child) => {
+    found.push(...kinds(child));
+  });
+  return found;
+}
+
+describe("withSyntaxParser", () => {
+  test("a tree stays readable after the parser that made it stops", async () => {
+    const source = await withSyntaxParser((parser) => parser.parse("src/a.ts", "export const a = f(1);\n"));
+    expect(kinds(source)).toContain("CallExpression");
+    const [statement] = source.statements;
+    expect(statement?.getText(source)).toBe("export const a = f(1);");
+  });
+
+  test("a path is read in the syntax its extension names unless a kind is given", async () => {
+    const text = "const a = <div>{b}</div>;\n";
+    const [asTs, asTsx] = await withSyntaxParser((parser) =>
+      Promise.all([parser.parse("src/a.ts", text), parser.parse("src/a.ts", text, ts.ScriptKind.TSX)]),
+    );
+    expect(kinds(asTs)).not.toContain("JsxElement");
+    expect(kinds(asTsx)).toContain("JsxElement");
+    expect((await parseSources([{ path: "src/b.tsx", text }]))[0]?.languageVariant).toBe(ts.LanguageVariant.JSX);
+  });
+
+  test("a tree's fileName is the path resolved against the repository root", async () => {
+    const [relative, absolute] = await parseSources([
+      { path: "src/a.ts", text: "" },
+      { path: "/elsewhere/b.ts", text: "" },
+    ]);
+    expect<string>(relative.fileName).toBe(path.join(ROOT, "src/a.ts").replaceAll("\\", "/"));
+    expect<string>(absolute.fileName).toBe(path.resolve(ROOT, "/elsewhere/b.ts").replaceAll("\\", "/"));
+  });
+
+  test("the syntax errors of a file are its parse errors, in a declaration file as in any other", async () => {
+    const errors = await withSyntaxParser(async (parser) => ({
+      valid: await parser.syntaxErrors("src/a.ts", "export const a = 1;\n"),
+      missing: await parser.syntaxErrors("src/b.ts", "export const b = ;\n"),
+      declaration: await parser.syntaxErrors("src/c.d.ts", "export declare const c: ;\n"),
+      jsxInTs: await parser.syntaxErrors("src/d.ts", 'const d = <Icon type="x" />;\n'),
+      jsxInTsx: await parser.syntaxErrors("src/e.tsx", 'const e = <Icon type="x" />;\n'),
+    }));
+    const where = (list: readonly { code: number; pos: number }[]) => list.map((error) => `${error.code}@${error.pos}`);
+    expect(where(errors.valid)).toEqual([]);
+    expect(where(errors.missing)).toEqual(["1109@17"]);
+    expect(where(errors.declaration)).toEqual(["1110@24"]);
+    expect(errors.jsxInTs.length).toBeGreaterThan(0);
+    expect(where(errors.jsxInTsx)).toEqual([]);
+    expect(errors.missing[0]?.text).toBe("Expression expected.");
+    expect(errors.missing[0]?.startPosition).toEqual({ line: 0, character: 17 });
+  });
+
+  test("more requests than a parser keeps in flight all settle, each with its own file's answer", async () => {
+    const sources = Array.from({ length: 40 }, (_, i) => ({
+      path: `src/m${i}.ts`,
+      text: i % 2 === 0 ? `export const m${i} = ${i};\n` : `export const m${i} = ;\n`,
+    }));
+    const [trees, errors] = await withSyntaxParser((parser) =>
+      Promise.all([
+        Promise.all(sources.map((source) => parser.parse(source.path, source.text))),
+        Promise.all(sources.map((source) => parser.syntaxErrors(source.path, source.text))),
+      ]),
+    );
+    expect(trees.map((tree) => tree.statements[0]?.getText(tree))).toEqual(sources.map(({ text }) => text.trim()));
+    expect(errors.map((list) => list.map((error) => error.code))).toEqual(
+      sources.map((_, i) => (i % 2 === 0 ? [] : [1109])),
+    );
+  });
+
+  test("two syntax error reads of one path at once are refused, since the file holds one text", async () => {
+    await expect(
+      withSyntaxParser((parser) =>
+        Promise.all([
+          parser.syntaxErrors("src/a.ts", "const a = 1;\n"),
+          parser.syntaxErrors("src/a.ts", "const a = ;\n"),
+        ]),
+      ),
+    ).rejects.toThrow("src/a.ts");
+  });
+
+  test("the syntax errors of many files read at once are the errors each file has read alone", async () => {
+    const files = [
+      { path: "src/a.ts", text: "export const a = 1;\n" },
+      { path: "src/b.ts", text: "export const b = ;\n" },
+      { path: "src/c.d.ts", text: "export declare const c: ;\n" },
+      { path: "src/d.ts", text: 'const d = <Icon type="x" />;\n' },
+      { path: "src/e.tsx", text: 'const e = <Icon type="x" />;\n' },
+      { path: "src/f.js", text: "const f: number = 1;\n" },
+    ];
+    const { alone, together } = await withSyntaxParser(async (parser) => ({
+      alone: await Promise.all(files.map((file) => parser.syntaxErrors(file.path, file.text))),
+      together: await parser.syntaxErrorsOf(files),
+    }));
+    expect(together.map((errors) => errors.length > 0)).toEqual([false, true, true, true, false, true]);
+    expect(JSON.stringify(together)).toBe(JSON.stringify(alone));
+  });
+
+  test("a path given twice in one read of syntax errors is refused", async () => {
+    await expect(
+      withSyntaxParser((parser) =>
+        parser.syntaxErrorsOf([
+          { path: "src/a.ts", text: "const a = 1;\n" },
+          { path: "src/a.ts", text: "const a = ;\n" },
+        ]),
+      ),
+    ).rejects.toThrow("src/a.ts");
+  });
+
+  test("the parser stops when its callback throws, and a parse after that is refused", async () => {
+    let escaped: { parse(path: string, text: string): Promise<unknown> } | undefined;
+    await expect(
+      withSyntaxParser(async (parser) => {
+        escaped = parser;
+        throw new Error("the callback failed");
+      }),
+    ).rejects.toThrow("the callback failed");
+    await expect(escaped?.parse("src/a.ts", "const a = 1;\n")).rejects.toThrow();
+  });
+});
+
+describe("importedModuleNames", () => {
+  test("the names are the literal specifiers of every import form, in source order, duplicates kept", async () => {
+    const text = [
+      'import a from "default";',
+      'import "side-effect";',
+      'import type { B } from "type-only";',
+      'import * as c from "namespace";',
+      'export { d } from "re-export";',
+      'export * from "star";',
+      'export type { E } from "type-export";',
+      'import f = require("import-equals");',
+      'export import g = require("export-import-equals");',
+      'type H = typeof import("import-type");',
+      'const i = () => import("dynamic");',
+      "const j = () => import(`dynamic-template`);",
+      'const k = require("require");',
+      "const l = require(`require-template`);",
+      'import m from "default";',
+      "",
+    ].join("\n");
+    const [source] = await parseSources([{ path: "src/a.ts", text }]);
+    expect(importedModuleNames(source)).toEqual([
+      "default",
+      "side-effect",
+      "type-only",
+      "namespace",
+      "re-export",
+      "star",
+      "type-export",
+      "import-equals",
+      "export-import-equals",
+      "import-type",
+      "dynamic",
+      "dynamic-template",
+      "require",
+      "require-template",
+      "default",
+    ]);
+  });
+
+  test("an augmented or declared module, a require property or new require, and an AMD dependency are names", async () => {
+    const augmenting = [
+      "export {};",
+      'declare module "augmented" {',
+      "  interface Extra {}",
+      "}",
+      'const a = module.require("module-require");',
+      'const b = new require("new-require");',
+      'define(["amd-a", "amd-b"], function (a, b) {});',
+      'define("own-name", ["amd-c"], function (c) {});',
+      "",
+    ].join("\n");
+    const declaring = 'declare module "declared" {\n  export const d: 1;\n}\n';
+    const [module, script] = await parseSources([
+      { path: "src/a.ts", text: augmenting },
+      { path: "src/b.d.ts", text: declaring },
+    ]);
+    expect(importedModuleNames(module)).toEqual([
+      "augmented",
+      "module-require",
+      "new-require",
+      "amd-a",
+      "amd-b",
+      "amd-c",
+    ]);
+    expect(importedModuleNames(script)).toEqual(["declared"]);
+  });
+
+  test("a path in a comment, a string, a regular expression or JSDoc, or a call without a literal, is not a name", async () => {
+    const text = [
+      '// import "line-comment";',
+      '/* const a = require("block-comment"); */',
+      '/** @import { T } from "jsdoc-import" */',
+      '/** @param {import("jsdoc-type").P} p */',
+      "function f(p) {",
+      "  const plain = \"import x from 'plain-string'\";",
+      '  const pattern = /import("regular-expression")/;',
+      "  const name = p.name;",
+      "  return [plain, pattern, import(name), require(name), import(`a${name}`)];",
+      "}",
+      'module.exports = { f, g: require("kept") };',
+      "",
+    ].join("\n");
+    const [source] = await parseSources([{ path: "src/a.js", text }]);
+    expect(importedModuleNames(source)).toEqual(["kept"]);
+  });
+});

@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "dependencies": {
+    "@platformatic/kafka": "2.21.0"
+  }
+}

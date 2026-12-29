@@ -1,0 +1,1353 @@
+{
+  "schemaVersion": 1,
+  "protocols": [
+    {
+      "id": 1,
+      "text": "six surfaces, five consecutive passing runs each"
+    },
+    {
+      "id": 2,
+      "text": "five tasks, five passes in a row for each, with a served window of at least 32,768 tokens that was read back from the model server"
+    }
+  ],
+  "measuredAgainst": {
+    "turnTimeoutMs": 90000,
+    "defaults": {
+      "sampling": {
+        "temperature": 0,
+        "topP": 1
+      },
+      "unreportedCallCeiling": 12,
+      "reportReminderLimit": 1,
+      "verdictHoldLimit": 2,
+      "retryEmptyTurn": false,
+      "suppressPlanReasoning": false,
+      "refusalExamples": false
+    }
+  },
+  "models": [
+    {
+      "id": "cogito:14b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults, every cell on its first attempt and the whole model in ten minutes. Investigate 4s · Optimize 13s · Assess 18s · Operate 13s · Analyze 8s · Plan 6s (medians of the passing runs) — the fastest six-surface sweep on record here. Its 8b sibling reads 0/5 on investigation and is not supported: it loops on one refusal until the turns run out, which the fix in this branch did not rescue. The family is supported at 14b and not below it.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      }
+    },
+    {
+      "id": "cogito:32b",
+      "measured": "6/6 modes locked, 30/30 runs passed, every cell on its first attempt. Investigate 21s · Optimize 23s · Assess 32s · Operate 31s · Analyze 23s · Plan 4s (medians of the passing runs), slowest run 39s. This size was recorded here at 25/30 with its plan cell at 0/5 across five configurations, always losing `no-statement`. No setting reached it because the notice that would have was offered only to models whose profile asked for it, and this one had no profile. The cell reads 5/5 now, and one of those five runs is a run that was asked.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "gemini-3.5-flash-lite",
+      "measured": "6/6 modes locked, 30/30 runs passed at these settings. Investigate 6s · Optimize 11s · Assess 16s · Operate 10s · Analyze 6s · Plan 6s (medians of the passing runs).",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": true,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {
+        "retryEmptyTurn": [
+          "Its one loss in thirty, and it is the shape this switch was written for.",
+          "Query-optimization: the report is refused once — `claims.0.evidence.0.source` naming neither of the two forms evidence takes — then held for the plan the surface is scored on, and then the run ends `model-stopped` carrying no text at all. Neither `model-stopped-saying` nor `closing-statement`, and both are written whenever a turn holds any.",
+          "So it is not declining to fix the call; it stops answering after being corrected."
+        ]
+      }
+    },
+    {
+      "id": "gemma4:12b",
+      "measured": "6/6 locked, 30/30. Investigate 4s, optimize 24s, assess 21s, operate 14s, analyze 11s, plan 2s (medians of the passing runs). It arrived at 2/6 and 15/30 and the settings did not merely close the four open cells - they made every cell faster, several of them by most of their length: analyze 102s to 11s, assess 118s to 21s, operate 75s to 14s, investigate 9s to 4s. suppressAgentReasoning is what did it, and nothing else reached the illness: on a later serving engine its investigate cell read 1/5 with four losses spending the whole turn without invoking a single tool, and turnTimeoutMs at 150000 read 1/5 again with the losses simply longer - a turn spent thinking finds the new wall too. Assess read 4/5 on the first pass, its one loss a model-timeout at 162s against a median of 18s, and 5/5 on a second read of the same cell at the same settings. The tool count was checked before blaming it and does not separate the two: the losing run called eleven and so did two of the passing ones.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": true,
+        "refusalExamples": false,
+        "turnTimeoutMs": 150000,
+        "suppressAgentReasoning": true
+      },
+      "rationale": {
+        "suppressAgentReasoning": [
+          "Its investigate cell read 5/5 at 9s on one serving engine and 1/5 on the next, with four losses spending the whole turn without invoking a single tool before the clock ended them, against passing runs that still finish in 9. Bimodal: it answers at once or thinks until the wall.",
+          "turnTimeoutMs does not reach this shape - a turn spent thinking finds the new wall too, which is what the same cell measured at 150000 showed: 1/5 again, the losses simply longer."
+        ],
+        "suppressPlanReasoning": [
+          "Its plan cell was 0/5 with the same signature and reads 5/5 at 2s with reasoning off."
+        ],
+        "turnTimeoutMs": [
+          "Assess and operate lost to model-timeout with tools called and work done, which is the clock rather than the thinking."
+        ]
+      }
+    },
+    {
+      "id": "gemma4:26b",
+      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 2 of 7 tasks passed (slow on sample, server on app-500). llama.cpp b12407 served gemma-4-26B_q4_0-it.gguf of google at 32,768 tokens with reasoning off. It was asked 40 questions under a turn limit of 300 seconds, and none took longer than 6 seconds. Before that, with protocol 1: database-assessment, fifteen runs across three configurations: 4/5 at the defaults, 3/5 with an unreported-call ceiling of 9 (never fired, every run made 8 calls), 2/5 with two report reminders (calls rose from 8 to 11 and two runs hit the deadline). The losing runs gather evidence and then produce a turn with neither a call nor a report. The second reminder does reach the model and it goes back to reading rather than filing, so the cause is not a forgotten call or a shortage of turns. Call count does not separate winners from losers either: a run that reported in 26 seconds made 11 calls, as many as one that reported nothing. Its other five surfaces lock 5/5 at these defaults. Measured again at 4/5 once the stopping turn became readable: the losing run profiled nine tables, ran two queries, then returned an EMPTY completion — no call, no text — at eleven calls, one under the general ceiling. Its ceiling is 10 on that reading. With the call ceiling of 10 and the empty-turn retry the model locks 6/6 and passes 30/30, every surface 5/5: Investigate 15s · Optimize 1:02 · Assess 31s · Operate 26s · Analyze 46s · Plan 36s (medians of the passing runs).",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 10,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": true,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {
+        "unreportedCallCeiling": [
+          "Ten, and this is the second time a ceiling has been set here — the first was a guess and this one is not.",
+          "Earlier the same day a ceiling of 9 was set on the reading that one losing run had profiled eleven tables, and it was deleted a measurement later: five fresh runs all made EIGHT calls, so neither 12 nor 9 could have fired and what had been measured was noise.",
+          "What was missing then was the ledger entry that now exists. The losing run in the latest five profiled NINE tables, ran two queries, and then returned a turn with no tool call and no text at all — an empty completion, which is why `model-stopped-saying` recorded nothing for it. Eleven calls, one under the general ceiling, and nothing left in the model to spend a twelfth on.",
+          "So the distribution is now visible rather than assumed: this model's passing assessments finish in about eight calls and its losing one goes to eleven and empties out. Ten catches the second without touching the first, and the point of the number is that gap — a run narrowed at ten still has the turn it needs to file what it already has."
+        ],
+        "retryEmptyTurn": [
+          "The illness, after two wrong medicines.",
+          "What the file above says is still unread — \"the text of the stopping turn\" — turned out to be the answer: there is none. The losing assessments carry no `model-stopped-saying` and no `closing-statement`, and both are written whenever the turn holds any text at all. Ten seconds pass between the reminder and the end of the run.",
+          "So it is not declining to file and it is not out of turns. It returns an EMPTY completion, which the loop reads as a model that chose to stop. That is why both earlier fixes made it worse: a second reminder and a lower ceiling are answers to a model that keeps working, and this one had stopped answering."
+        ]
+      },
+      "protocol": 2,
+      "contextWindow": 32768,
+      "server": {
+        "name": "llama.cpp",
+        "version": "b12407"
+      },
+      "tasks": {
+        "cost on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in four of six runs it added up every salary ever paid without saying so, in the other two the salaries that ended after a year it chose, and in all six it counted them in each department the person was ever in."
+        },
+        "cost on app-500": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all six runs it also counted the people who left and named Customer Support in place of Engineering."
+        },
+        "large on sample": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "large on app-500": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "slow on sample": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        },
+        "suggest on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "its query averages every salary ever paid and not the present ones."
+        },
+        "server on app-500": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        }
+      }
+    },
+    {
+      "id": "gemma4:31b",
+      "measured": "6/6 modes locked, 30/30 runs passed with the two settings below. Investigate 26s · Optimize 378s · Assess 214s · Operate 93s · Analyze 132s · Plan 3s (medians of the passing runs), slowest run 398s — the slowest model on this list, and the only one whose median run passes a minute. Its six cells did not all close on one configuration: five locked at the compiled 90-second turn ceiling and optimize needed 150, so those five were read again under the pair that ships rather than recorded as something they had not been measured as. Twenty-five runs, every surface 5/5.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": true,
+        "refusalExamples": false,
+        "turnTimeoutMs": 150000
+      },
+      "rationale": {
+        "suppressPlanReasoning": [
+          "Its plan cell read 0/5 at the defaults and the loss was the clock, not the plan: the model spends the turn thinking and the deliverable never arrives.",
+          "Quiet, it answers in three seconds - the fastest plan turn of any model this size here - and the cell locked on the second attempt. It reaches plan turns only (`investigation.ts` reads it where the mode is not agent), so it is not what carried the five agent surfaces."
+        ],
+        "turnTimeoutMs": [
+          "Optimize is this model's wall and its clock: a passing run takes 378 seconds against a 26-second investigation, and at the compiled 90-second ceiling the cell would not close.",
+          "The ceiling bounds ONE call rather than the run, so raising it does not obviously help - a turn cut at 90 is now re-asked, while a turn allowed 150 spends that from the run's own deadline instead. That trade was measured rather than argued: the four agent surfaces that had locked at 90 were read again at 150 and each returned 5/5."
+        ]
+      }
+    },
+    {
+      "id": "glm-4.7-flash:latest",
+      "measured": "6/6 locked, 30/30 - investigate 14s, optimize 38s, assess 58s, operate 39s, analyze 37s, plan 5s (medians of the passing runs; slowest run 85s). The first Zhipu model measured here. Its plan cell read 4/5, then 3/5, then 0/5, and in the 0/5 every one of the five runs ended model-timeout at exactly 90 seconds with zero tools invoked and no text at all. Its optimize cell was the last to close, sitting at 4/5 across ten rolls and losing the same single run every time.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 2,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": true,
+        "refusalExamples": false,
+        "turnTimeoutMs": 150000
+      },
+      "rationale": {
+        "suppressPlanReasoning": [
+          "The plan cell went 4/5, 3/5, then 0/5, and in the 0/5 all five runs ended model-timeout at exactly 90 seconds with an empty ledger, no tool invoked, unmet=no-plan: the turn was spent thinking rather than answering.",
+          "With plan reasoning suppressed the same five runs finish in 5 to 7 seconds. Ninety seconds to five is the largest change any single setting makes on this roster.",
+          "The AGENT-side suppression is deliberately not carried beside it: tried on optimize it measured 0/3 against 4/5 without it, sending the model eleven calls deep and past compare_plans every run. The two fields exist separately because they reach separate modes."
+        ],
+        "turnTimeoutMs": [
+          "Carried alongside the plan-turn suppression rather than instead of it - the timeouts that cell produced are what earned the headroom, and the agent surfaces keep it.",
+          "It raises a ceiling rather than altering behaviour, so the cells measured before it are unaffected by it: a run that finished inside 90 seconds finishes inside 150 unchanged."
+        ],
+        "reportReminderLimit": [
+          "Optimize sat at 4/5 across ten rolls, always losing exactly one run and always the same way: the model called inspect_schema, was reminded once to report, and answered the reminder by asking the user to paste the statement it had been sent to diagnose - then stopped.",
+          "There is nobody on the other end of an agent run, so the question is the end of it, and one reminder was all the run had. With a second the cell closed on the third roll."
+        ]
+      }
+    },
+    {
+      "id": "gpt-oss:20b",
+      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 0 of 7 tasks passed (none). llama.cpp b12407 served gpt-oss-20b-MXFP4.gguf of ggml-org at 32,768 tokens with reasoning effort medium. It was asked 48 questions under a turn limit of 300 seconds, and none took longer than 10 seconds. Three rounds of the server task were asked again because the machine ran on battery and the card at an eighth of its speed; those runs do not count. Its entry then held a sampling for `query-optimization`, which no run read and which is gone. Before that, with protocol 1: 6/6 locked, 30/30, and the first OpenAI weights on this list. Investigate 19s, optimize 78s, assess 142s, operate 30s, analyze 31s, plan 15s (medians of the passing runs), a 31-second median. It took four sweeps to get here and none of the work was tuning: this model writes its reasoning INTO the tool-call argument field with valid JSON after it, the endpoint cannot parse the whole string, and the drive used to end the run on that - seventeen seconds into a 630-second budget with four tools already called. Answering the fault instead took assess from 1/5 to 5/5 on its first reading with no setting at all, and the once-per-run bound on that answer cost two further runs before it was measured and made a count. Optimize read 3/5, 4/5 then 5/5 at these settings; it is the marginal cell and the figure above is the five consecutive passes.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "suppressAgentReasoning": true,
+        "refusalExamples": false
+      },
+      "rationale": {
+        "suppressAgentReasoning": [
+          "The illness this model has, named where it happens: it writes its thinking into the tool-call argument field. The endpoint reports `error parsing tool call` and hands the text back; the drive now answers that, but not having to is better than recovering from it.",
+          "Three shipped models already carry it, and its assess cell - the one that meets the fault most - is the cell that moved."
+        ]
+      },
+      "protocol": 2,
+      "contextWindow": 32768,
+      "server": {
+        "name": "llama.cpp",
+        "version": "b12407"
+      },
+      "tasks": {
+        "cost on sample": {
+          "runs": 7,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in four of seven runs it added up the salaries of all years without saying so, in the other three it took everybody's last salary, with the people who left, and in six of the seven it counted each person in every department they were ever in."
+        },
+        "cost on app-500": {
+          "runs": 7,
+          "passed": 4,
+          "inARow": 2,
+          "rowAtEnd": 0,
+          "note": "in three of seven runs it also counted the people who left and named Customer Support in place of Engineering."
+        },
+        "large on sample": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "large on app-500": {
+          "runs": 4,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all four runs its query ended with LIMIT 1, so the rows and the text held Engineering alone."
+        },
+        "slow on sample": {
+          "runs": 7,
+          "passed": 2,
+          "inARow": 2,
+          "rowAtEnd": 0,
+          "note": "in four of seven runs it did not read the plan and blamed missing indexes and full scans that the plan does not have, and in one it read the plan and still said that an index was missing. The two runs that passed name a real cost and add a detail that the plan does not have."
+        },
+        "suggest on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "its query counts each person in every department they were ever in, and in five of six runs it averages their past salaries too."
+        },
+        "server on app-500": {
+          "runs": 8,
+          "passed": 4,
+          "inARow": 2,
+          "rowAtEnd": 1,
+          "note": "in three of eight runs it said that tables were never analyzed although the reading shows when they were, and in one it gave a wrong time for the last vacuum. One run that passed advised dropping five unused indexes that are primary keys."
+        }
+      }
+    },
+    {
+      "id": "granite4.1:30b",
+      "measured": "6/6 modes locked, 30/30 runs passed at these settings. Investigate 16s · Optimize 42s · Assess 21s · Operate 31s · Analyze 26s · Plan 26s (medians of the passing runs).",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "granite4.1:3b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults with no tuning layered over them (every run's driver-resolved event records tuning origin \"bundled\"). Investigate 2s · Optimize 13s · Assess 1s · Operate 5s · Analyze 4s · Plan 1s (medians of the passing runs) — 26s of model time for the whole sweep. The smallest granite4.1 that drives every surface, and it is the fastest full sweep on record here: six cells in 26 seconds of model time. Its 8b and 30b siblings were already measured; this extends the family down to 3b, where the whole point is that a 3b model on a laptop can run Agent mode at all.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      }
+    },
+    {
+      "id": "granite4.1:8b",
+      "measured": "3/6 modes locked, 24/30 runs passed AT THE DEFAULTS. Investigate 3/5 · Optimize 2/5 · Assess 5/5 · Operate 4/5 · Analyze 5/5 · Plan 5/5. Those are the numbers these settings were added for rather than the numbers they produced: with the worked refusal examples and the empty-turn retry the model locks 6/6 and passes 30/30, every surface 5/5. Investigate 6s · Optimize 10s · Assess 7s · Operate 11s · Analyze 16s · Plan 5s (medians of the passing runs).",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": true,
+        "suppressPlanReasoning": false,
+        "refusalExamples": true
+      },
+      "rationale": {
+        "refusalExamples": [
+          "Three `no such column` refusals on data-analysis. The smallest of the four cases selected this way and recorded as such: if the advice moves nothing here it is the weakest evidence of the set, not a verdict on the advice."
+        ],
+        "retryEmptyTurn": [
+          "Its query-optimization losses are one shape, and it is a shape with a measured cure.",
+          "The cell reads 3/5 on a rested machine and 4/5 on the build from before this branch merged `main`, so it is the model rather than the laptop and rather than anything changed here — its 5/5 came from one lucky five. Both losing ledgers read identically: a statement drafted, the read completed, the report reminder delivered, and the run ends `model-stopped` carrying no text at all — neither `model-stopped-saying` nor `closing-statement`, and both are written whenever a turn holds any. An EMPTY completion, which the loop reads as a model that chose to stop.",
+          "That is what took `gemma4:26b` from fifteen losses on one cell to 5/5. Same signature, same switch, and the same bound: once per drive."
+        ]
+      }
+    },
+    {
+      "id": "granite4.2:3b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults with no tuning layered over them (every run's driver-resolved event records tuning origin \"bundled\"). Investigate 19s · Optimize 1m29s · Assess 58s · Operate 12s · Analyze 2m00s · Plan 52s (medians of the passing runs) — 5m50s of model time for the whole sweep. The 3b end of granite4.2, whose 8b already ships. The slowest sweep of the five at 5m50s, and analyze is its hard cell at 120s; it was also the model that cost the most attempts before it closed, which is why the row is worth recording rather than assuming from the 8b.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      }
+    },
+    {
+      "id": "granite4.2:8b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults, and no setting was needed for any of them. Investigate 34s · Optimize 67s · Assess 140s · Operate 26s · Analyze 37s · Plan 33s (medians of the passing runs). It is the only model measured on this machine that closed every surface on its first reading with nothing carried over, which is why the entry states the defaults rather than omitting the model: an absent entry records no measurement, and this one is the measurement. Its database-assessment cell is the thin one and a later sweep says so: re-read on a second sitting it came back 4/5, one run lost to the clock against a 140-second median that is the slowest assess cell here. That is the shape gemma4:12b and qwen3.6:27b both recorded on the same surface and both re-read clean, and it is written down rather than smoothed away.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "magistral:24b",
+      "measured": "6/6 locked, 30/30, with one setting. Investigate 24s, optimize 30s, assess 18s, operate 20s, analyze 29s, plan 5s (medians of the passing runs). Four cells locked on the first reading and investigate closed on a re-roll; analyze was the only one that needed anything, and it is the second reasoning model to clear all six here. That is the finding worth keeping beside qwq:32b: every deepseek-r1 size measured on this project lost most of its cells to spending the turn thinking, and these two do not.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 2,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {
+        "reportReminderLimit": [
+          "Its analyze cell read 2/5 and every loss was one run repeated: two or three readings taken, then the model stopping with prose rather than filing, scored no-report. Across five runs the drive issued only three reminders, so the bound of one was being reached rather than being generous.",
+          "At two the cell read 5/5 on the first attempt. muse-glimmer ships the same number for the same shape - a model that narrates instead of filing - and the default stays one for everyone else, because a second reminder is a turn spent on every model that never needed it."
+        ]
+      }
+    },
+    {
+      "id": "ministral-3:14b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults, every cell on its first attempt. Investigate 19s · Optimize 27s · Assess 34s · Operate 13s · Analyze 15s · Plan 8s (medians of the passing runs). Measured because its 8b sibling had just locked everything, on the one rule with evidence behind it — the larger member of a family that has already won — and it is the only prediction this work has made that then held.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      }
+    },
+    {
+      "id": "ministral-3:3b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults with no tuning layered over them (every run's driver-resolved event records tuning origin \"bundled\"). Investigate 4s · Optimize 21s · Assess 16s · Operate 8s · Analyze 5s · Plan 5s (medians of the passing runs) — 59s of model time for the whole sweep. The 3b end of a family whose 8b and 14b already ship, and the only one of the three small enough to run beside a database on the same laptop. Optimize is its slow cell at 21s; every other surface is under 16.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      }
+    },
+    {
+      "id": "ministral-3:8b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults, and every cell closed on its FIRST attempt with no setting carried over. Investigate 16s · Optimize 22s · Assess 4s · Operate 14s · Analyze 13s · Plan 5s (medians of the passing runs); the whole model took twelve minutes to measure. Mistral's first entry here, and the vendor breadth is the point: the roster before it came from six vendors and none of them was Mistral.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      }
+    },
+    {
+      "id": "muse-glimmer:latest",
+      "measured": "6/6 locked, 30/30, and every cell read in ONE pass under the settings recorded here rather than carried over from the passes that found them - investigate 103s, optimize 191s, assess 167s, operate 80s, analyze 115s, plan 17s (medians of the passing runs; slowest run 285s). The slowest model measured here by a wide margin. Before these settings it was 3/6 at 23/30: plan 0/5, investigate 4/5, assess 4/5. Every one of those losses was the clock - plan timed out at exactly 90 seconds five times over with no tool invoked, and the two single losses timed out at 159s and 160s against passes at 102-116 and 141-163. One run of the confirmation pass died model-unavailable, which is a serving outage and not a verdict; that cell was re-read clean rather than scored over it.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 2,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": true,
+        "refusalExamples": false,
+        "turnTimeoutMs": 150000
+      },
+      "rationale": {
+        "suppressPlanReasoning": [
+          "Its plan cell was 0/5 and all five losses were one run repeated: model-timeout at exactly 90 seconds, an empty ledger, no tool invoked, unmet=no-plan. The turn was spent thinking rather than answering.",
+          "With the switch the same five runs finish in 16 to 21 seconds, and this is the model the setting was measured on."
+        ],
+        "turnTimeoutMs": [
+          "Its other two open cells lost to the clock and to nothing else: investigate 4/5 with the single loss a model-timeout at 159s against passes at 102 to 116, and assess 4/5 with the single loss a model-timeout at 160s against passes at 141 to 163.",
+          "This is the slowest model measured here - its passing assessments call eleven tools and take two and a half minutes - so 90 seconds a turn is the wrong statement about it rather than the model being wrong."
+        ],
+        "reportReminderLimit": [
+          "With the clock no longer the constraint, assess still lost one run, and to a different failure: model-stopped with unmet=no-report at 105s having called fourteen tools, where the timeout losses used to run past 160s.",
+          "A run holding fourteen readings that files none of them took its one reminder and stopped again, which is the distinction between a model that forgot and one that stops as its habit."
+        ]
+      }
+    },
+    {
+      "id": "nemotron-3-nano:30b",
+      "measured": "6/6 modes locked, 30/30 runs passed with turnTimeoutMs at 150000. Investigate 11s · Optimize 2:08 · Assess 51s · Operate 32s · Analyze 1:22 · Plan 33s (medians of the passing runs). Five surfaces cleared the shipped 90-second turn on the first reading and untouched; query-optimization read 3/5 there, both losses model-timeout at 147s and 90s, and the raised limit took the cell.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false,
+        "turnTimeoutMs": 150000
+      },
+      "rationale": {
+        "turnTimeoutMs": [
+          "One cell of six, and only the clock. Five surfaces clear the shipped 90 seconds untouched; query-optimization read 3/5 there and both losses were model-timeout - 147s and 90s - against passes that finish well inside the limit. A turn cut off mid-work is not an answer the verdict rejected.",
+          "150000 is the value qwen3.5:9b and nemotron-3.5-lightning:30b already carry for the same shape rather than a new number, and it is the ceiling the eval protocol was measured against. The default stays 90 for every other model: it is a promise about how long a person waits, not a fact about any model."
+        ]
+      }
+    },
+    {
+      "id": "nemotron-3.5-lightning:30b",
+      "measured": "6/6 locked, 30/30, with turnTimeoutMs at 150000. At the shipped 90000 it was 5/6 at 29/30: five surfaces cleared and plan lost one run to the clock. Re-measured at 150000 all six surfaces pass five for five - investigate 4s, optimize 20s, assess 57s, operate 38s, analyze 9s, plan 144s (medians of the passing runs; slowest run 145s). The plan turn's median rose from 67s to 144s when the limit rose: both ended model-stopped, so it is not being cut off - it spends the budget it is given. The cell costs twice what it did; it is now won rather than lost.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false,
+        "turnTimeoutMs": 150000
+      },
+      "rationale": {
+        "turnTimeoutMs": [
+          "Its plan turn does not fit the 90 seconds the product allows, and nothing else about it is marginal: the other five surfaces clear 5/5 at the shipped limit, at 4, 20, 57, 38 and 9 seconds.",
+          "At 90 seconds the plan cell read 90s (lost), 67, 67, 69 and 68. The passes sit within three seconds of each other and the loss is the wall - model-timeout with zero tools invoked is a turn that never finished, not an answer that was wrong. It was the first run after a cold load, which is the run with the least margin.",
+          "150000 is the value qwen3.5:9b already carries for the same shape rather than a new number. Per model, so no other model's limit moves."
+        ]
+      }
+    },
+    {
+      "id": "nemotron3:33b",
+      "measured": "6/6 modes locked, 30/30 runs passed with the setting below. Investigate 12s · Optimize 49s · Assess 20s · Operate 18s · Analyze 29s · Plan 14s (medians of the passing runs). Query-optimization was the last cell and took twenty-eight runs across eight sittings: 19 of 28 passed before the stop-without-reading switch, and the five that followed it all passed. It is LOCKED but MARGINAL, and four sweeps are why that is written here: 5/5, 5/5, 4/5, 4/5. Both losses have the same signature as the six before them - the report-composing turn running 172.7 and 244.6 seconds against a 90-second turn, where the passes compose theirs in 24 to 93. Nothing in this entry changed between the sweeps; the cell sits near the line, and saying so is better than a figure that reads as steadier than it is. A fifth sweep, on a rested machine, read optimize 3/5 and assess 3/5, and a 150-second turn measured on optimize read 3/5 again, one pass composing at 114 seconds.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": true
+      },
+      "rationale": {
+        "refusalExamples": [
+          "Three of its query-optimization losses are one refusal repeated until the run runs out of time: `claims: expected array`, the same sentence each time, the model never changing what it sends. Seven times in one run.",
+          "That is the illness a worked example answers - the refusal names the field and never shows a call that would pass. The example is built from the run's own ledger, so the ids in it are real and a model that copies it verbatim gets a call that is accepted. Measured elsewhere collapsing a loop of twenty-eight identical refusals into one."
+        ]
+      }
+    },
+    {
+      "id": "ornith-1.5:35b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults, every cell on its first attempt. Investigate 17s · Optimize 2:20 · Assess 3:03 · Operate 27s · Analyze 53s · Plan 33s (medians of the passing runs). Re-verified against this branch's head after the roster moved: the lock does not depend on the code it was first taken with.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      }
+    },
+    {
+      "id": "ornith-1.5:9b",
+      "measured": "6/6 modes locked, 30/30 runs passed. `suppressPlanReasoning` carries two cells here. Plan reads 1/5 at the defaults: four of its five losses land in a four-second band at 141-145s, all `model-timeout` with zero tool calls - the second turn dies on the 90s ceiling after the plan-statement notice, and the suppression removes the turn that was being spent. Optimize reads 3/5 at the defaults and 5/5 with the same setting, on the third roll; `retryUnreadStop`, `unreportedCallCeiling: 6`, `turnTimeoutMs: 150000` and `retryEmptyTurn` were each measured alone on that cell and none reached 5/5. Its 35b sibling needs no setting at all.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": true,
+        "refusalExamples": false
+      },
+      "rationale": {
+        "suppressPlanReasoning": [
+          "This setting carries two cells, which is why it is the model's only one. Plan reads 1/5 at the defaults with four of its five losses inside a four-second band at 141-145s, every one a turn timeout with no tool call after the plan-statement notice: the second turn dies on the 90s ceiling with the turn spent thinking.",
+          "Optimize reads 3/5 at the defaults and 5/5 with this setting, on the third roll. Four other settings were each measured ALONE on that cell - `retryUnreadStop`, `unreportedCallCeiling: 6`, `turnTimeoutMs: 150000` and `retryEmptyTurn` - and none reached 5/5. A first lever document had changed `retryUnreadStop` alongside this one and read 5/5; the single-variable re-run read 1/5, which is how the credit moved to the setting that earned it. Its 35b sibling needs nothing at all."
+        ]
+      }
+    },
+    {
+      "id": "ornith:35b",
+      "measured": "6/6 modes locked, 30/30 runs passed with the two suppressions below. Investigate 97s · Optimize 55s · Assess 50s · Operate 16s · Analyze 28s · Plan 37s (medians of the passing runs), slowest run 150s. Its plan cell read 0/5 twice at the defaults and locked on the third attempt once both suppressions were on. The other four surfaces had cleared at the defaults, and were read AGAIN under the same pair rather than shipped under a configuration no run had used: assess, operate and analyze read 5/5 on that pass, and optimize read 4/5 and then 5/5 on the re-roll. The slowest model here that still clears every surface.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": true,
+        "refusalExamples": false,
+        "suppressAgentReasoning": true
+      },
+      "rationale": {
+        "suppressPlanReasoning": [
+          "Its plan cell read 0/5 twice at the defaults, and the loss was the clock rather than the plan: the model spends the turn thinking and the deliverable never arrives.",
+          "Quiet, it answers in 37 seconds. This is the setting that opened the cell, and it reaches plan turns only."
+        ],
+        "suppressAgentReasoning": [
+          "The plan-turn switch alone did not close the cell; the pair did, on the third attempt.",
+          "So it ships on both, and the four surfaces that had cleared at the defaults were measured again with it on rather than inheriting a setting they were never run under. Investigate is the cost: 97 seconds, the slowest of any supported model."
+        ]
+      }
+    },
+    {
+      "id": "ornith:9b",
+      "measured": "2/6 modes locked, 25/30 runs passed on an EARLIER ROUND. Investigate 4/5 · Optimize 3/5 · Assess 4/5 · Operate 5/5 · Analyze 5/5 · Plan 4/5. The plan cell is what the extra turn below was added for. What moved the other four is not recorded here and is not claimed: what is known is that the model now locks 6/6 and passes 30/30, every surface 5/5. Investigate 20s · Optimize 36s · Assess 51s · Operate 21s · Analyze 16s · Plan 31s (medians of the passing runs).",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "phi4-mini:3.8b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults with no tuning layered over them (every run's driver-resolved event records tuning origin \"bundled\"). Investigate 7s · Optimize 5s · Assess 7s · Operate 1s · Analyze 5s · Plan 1s (medians of the passing runs) — 26s of model time for the whole sweep. The first phi4-mini measured here and the second-fastest sweep on record, 26 seconds across six cells with operate and plan under two seconds each. Nothing in the family shipped before this, so the entry is new coverage rather than a new size of a known quantity.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      }
+    },
+    {
+      "id": "qwen2.5-coder:14b",
+      "measured": "6/6 modes locked, 30/30 runs passed, every cell on its first attempt. Investigate 29s · Optimize 34s · Assess 21s · Operate 17s · Analyze 10s · Plan 1s (medians of the passing runs), slowest run 37s. A code-specialised model clearing all six surfaces is the finding worth recording: the surfaces are not code generation — they are reading a database and citing what was read — and a family set aside on that reasoning matches its general-purpose sibling of the same size, cell for cell.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "qwen2.5:14b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults, every cell on its first attempt. Investigate 17s · Optimize 35s · Assess 1:03 · Operate 18s · Analyze 13s · Plan 1s (medians of the passing runs). An older Qwen generation than anything else on the roster and it needs nothing, which is worth recording: the newer qwen3 line is represented at four sizes and this one arrived on the defaults alongside them.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      }
+    },
+    {
+      "id": "qwen2.5:32b",
+      "measured": "6/6 modes locked, 30/30 runs passed, every cell on its first attempt. Investigate 19s · Optimize 28s · Assess 29s · Operate 28s · Analyze 16s · Plan 3s (medians of the passing runs), slowest run 36s. It stood at 29/30 for days on the same plan cell and the same `no-statement` loss as `cogito:32b`, and opened for the same reason. One of its five passing plan runs is a run that was asked.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "qwen2.5:7b",
+      "measured": "6/6 modes locked, 30/30 runs passed, every cell on its first attempt. Investigate 6s · Optimize 10s · Assess 5s · Operate 9s · Analyze 5s · Plan 2s (medians of the passing runs) — the fastest model measured here, and nothing it did on thirty runs took longer than 21s. Its optimize cell had been the one that would not close, losing while `recommend_change` refused calls without ever saying what shape one takes; it locked on the first attempt once the tool stated its own.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "qwen3-coder:30b",
+      "measured": "6/6 locked, 30/30, AT THE COMPILED DEFAULTS - every cell on its first attempt and not one setting spent. Investigate 11s, optimize 12s, assess 16s, operate 11s, analyze 11s, plan 3s (medians of the passing runs). Chosen by the family rule: qwen2.5-coder:14b is already on this list at 30/30, and a code-specialised model clearing six database surfaces is a finding worth having twice. Its own generation matters as much as its family - qwen2:7b, the older line of the same vendor, was measured in the same sitting and read 9/30.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "qwen3.5:27b",
+      "measured": "6/6 locked, 30/30, AT THE COMPILED DEFAULTS - every cell on its first attempt, the whole model in 52 minutes, and not one setting spent. Investigate 78s, optimize 91s, assess 149s, operate 41s, analyze 66s, plan 48s (medians of the passing runs), a 78-second median. Its optimize cell is worth naming: three other models measured the same week could not open that surface at all, and this one took it 5/5 unaided. Chosen by the family rule rather than by a probe - qwen3.5 has 4b and 9b on this list at 30/30 - which is how every model that ever reached 30/30 got here: on the defaults, with nought to two settings.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "qwen3.5:35b",
+      "measured": "6/6 modes locked, 30/30 runs passed. `suppressPlanReasoning` is the one setting this model needs and plan is why: at the defaults that cell reads 4/5, and its single loss is a turn spent reasoning with no plan emitted (`unmet=[no-plan]`, zero tool calls). Raising `turnTimeoutMs` to the shipped maximum made it WORSE, 1/5, with the losses clustered at 157s - the ceiling was not the bound, the thinking was. A passing plan run emits in 59-72s whatever the ceiling is. Measured one variable at a time against these defaults, so the credit belongs to this setting alone.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": true,
+        "refusalExamples": false
+      },
+      "rationale": {
+        "suppressPlanReasoning": [
+          "Plan reads 4/5 at the defaults and the single loss is the turn itself: `unmet=[no-plan]` with zero tool calls, a turn spent reasoning while the deliverable never arrives.",
+          "The ceiling is NOT the bound, and that was measured rather than assumed: `turnTimeoutMs` at the shipped maximum took the same cell from 4/5 to 1/5 and moved the losses from 94s to a cluster at 157s. A passing plan run emits in 59-72s whatever the ceiling is, so more room only bought more thinking. Quiet, the cell is 5/5. It reaches plan turns only, so it is not what carried the five agent surfaces."
+        ]
+      }
+    },
+    {
+      "id": "qwen3.5:4b",
+      "measured": "6/6 locked, 30/30. Investigate 5s · Optimize 41s · Assess 21s · Operate 7s · Analyze 34s · Plan 1s (medians of the passing runs). Five surfaces cleared at the shipped defaults and were never touched; plan was the whole of the work and took two separate fixes. At the defaults its plan turns ended model-timeout with a zero-event ledger - the turn spent thinking, and plan mode holds no tools, so thinking time is the only thing that can fail. suppressPlanReasoning turned every one of those into a finished turn and the cell moved 0/5 to 1/5. The remaining four losses were not settings at all: the run wrote a correct refusal, naming the two views whose columns the inventory cannot derive and asking the one question that would unblock it, and opened it `NO STATEMENT AT ALL:` - a phrase this product's own planning rule put in front of the marker it was teaching. With that wording corrected the cell read 5/5 on its first pass. LOCKED but MARGINAL on data-analysis, and a later sweep is why that is written here: the same cell re-read 3/5 on a second sitting, its two losses `answer-uncited` and `no-answer`. The passing runs answer in two or three tool calls and the losing ones wander to ten and eleven, so the cell turns on whether the run settles early rather than on any setting. Recorded rather than re-measured away, because a figure that reads steadier than the model is worse than one that says where it is thin.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": true,
+        "refusalExamples": false
+      },
+      "rationale": {
+        "suppressPlanReasoning": [
+          "Its plan cell was 0/5 and every loss was the same run: model-timeout at the turn limit with an empty ledger, no tool invoked, unmet=no-plan. Plan mode has no tools, so a turn that produces nothing spent itself thinking.",
+          "With the switch every one of those five turns finishes, and the cell moved 0/5 to 1/5 on the attempt that set it - the losses that remained were a different fault, in this product's own wording rather than in this model.",
+          "The other five surfaces clear 5/5 at the shipped defaults and are not given it: this is scoped to the one mode whose failure it was measured on."
+        ]
+      }
+    },
+    {
+      "id": "qwen3.5:9b",
+      "measured": "6/6 modes locked, 30/30 runs passed at these settings. Investigate 31s · Optimize 31s · Assess 52s · Operate 21s · Analyze 26s · Plan 1:38 (medians of the passing runs).",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": true,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false,
+        "turnTimeoutMs": 150000
+      },
+      "rationale": {
+        "turnTimeoutMs": [
+          "Its plan turn does not fit the 90 seconds the product allows, and nothing else about it is marginal: the other five surfaces clear 5/5 with room.",
+          "The turns are bimodal — 26 seconds when the cell passes, 92 to 94 when it does not — so the verdict is decided by which side of the line one turn lands on. Measured 1/5 here and 1/5 on the build from before this branch merged `main`, which rules out both a regression and the laptop. The 5/5 that put this model on the list was taken when the limit was 150, and 150 is what it is given back.",
+          "Only this model. The default stays 90 for the other nine, because it is a promise about how long a person waits rather than a fact about any model."
+        ],
+        "retryEmptyTurn": [
+          "The same ending its Plan cell had, one surface over: query-optimization loses on `no-report` with the run stopping after feedback and leaving no text behind, which is an empty completion rather than a model that gave up on the work."
+        ]
+      }
+    },
+    {
+      "id": "qwen3.6:27b",
+      "measured": "6/6 locked, 30/30, with turnTimeoutMs at 150000 and no reasoning on the plan turn. Investigate 26s, optimize 238s, assess 216s, operate 68s, analyze 82s, plan 20s (medians of the passing runs). Before these settings it was 3/6 at 18/30, and every one of its twelve losses was a model-timeout - plan 0/5, optimize 1/5, assess 2/5, with nothing lost to a wrong answer. The settings closed all three. They also made the three cells that already passed FASTER: investigate 51s to 26s, operate 102s to 68s, analyze 110s to 82s - a model that is not racing a limit it cannot meet finishes sooner. Assess read 4/5 on the first pass, losing one run to model-timeout at 252s, and 5/5 on a second read of the same cell at the same setting; the cell is reported from the five consecutive passes rather than from the pass that contained the outlier. Every figure was taken with `OLLAMA_CONTEXT_LENGTH=32768` set on the Ollama server; unbounded, it asks for more memory than the 64 GB machine has.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": true,
+        "refusalExamples": false,
+        "turnTimeoutMs": 150000,
+        "suppressAgentReasoning": true
+      },
+      "rationale": {
+        "suppressPlanReasoning": [
+          "Its plan cell is 0/5 and every loss is a model-timeout with no tool invoked - the turn spent thinking rather than answering, which is what this setting was measured on for muse-glimmer:latest and again for gemma4:12b."
+        ],
+        "turnTimeoutMs": [
+          "Twelve losses across three cells and ALL TWELVE are model-timeout: optimize 1/5 with passes at 169s, assess 2/5 with passes at 230s, plan 0/5. Nothing here loses to a wrong answer; everything loses to the wall.",
+          "The shipped 90 seconds a turn is a statement about how long a person waits, and this is one of the slowest models measured. Per model, so no other limit moves."
+        ],
+        "suppressAgentReasoning": [
+          "A later Ollama - 0.33.0, against the 0.32.13 the figures above were taken on - took this model's optimize cell from 5/5 to 1/5, and the losses carry the thinking signature: one tool called, then the whole turn spent before the clock ends it, at 182 to 299 seconds.",
+          "Measured on origin/main as well, where this model has no entry at all and runs on the compiled defaults: 1/5 there too. So the engine moved it and no setting here did.",
+          "With the switch the cell reads 5/5 at 76 seconds against 311 - it is not merely recovered, it is four times faster than the runs that were passing before."
+        ]
+      }
+    },
+    {
+      "id": "qwen3.6:35b",
+      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 3 of 7 tasks passed (slow on sample, suggest on sample, server on app-500). llama.cpp b12407 served Qwen3.6-35B-A3B-Q4_K_M.gguf of ggml-org at 32,768 tokens with reasoning off. It was asked 47 questions under the 150-second turn limit of this entry, and none took longer than 12 seconds. Before that, with protocol 1: 6/6 locked, 30/30, with the set its 27b sibling already ships. Investigate 8s, optimize 19s, assess 18s, operate 7s, analyze 13s, plan 2s (medians of the passing runs) - a 13-second median, six times faster than the 27b's 82s despite being five gigabytes larger, because a model that is not thinking through its turns finishes them. Its optimize cell was the whole of the work: it read 4/5, 3/5, 4/5, 3/5, 4/5 and 2/5 across three sweeps and four separate levers, every loss a model-timeout at 200 to 350 seconds with two or three tools already called. Raising the turn ceiling alone did not close it. The set below did, on the first reading, and the five cells that had locked without it were then read AGAIN under it rather than inherited - suppressAgentReasoning reaches all five agent surfaces, so not one of them had been measured under what ships.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": true,
+        "refusalExamples": false,
+        "turnTimeoutMs": 150000,
+        "suppressAgentReasoning": true
+      },
+      "rationale": {
+        "suppressAgentReasoning": [
+          "The measured difference, and it is not marginal: optimize went from 2-4/5 to 5/5 and its runs fell from 200-350 seconds to 13-29. Every loss before it was a model-timeout with tools already called - the model was working and the clock was cutting the turn it was working in.",
+          "Taken from the 27b sibling rather than invented. That model ships this exact set and is on this list at 30/30; the family rule is the only predictor on this board with evidence behind it, and this is the second model it has been right about.",
+          "The five agent cells were re-read under it. A cell measured without a setting the profile carries is not a measurement of what ships, which cost this repository a sweep on gemma4:31b."
+        ],
+        "suppressPlanReasoning": [
+          "Its sibling's plan setting, kept for the same reason the pair is taken whole: plan reads 2s under it, the fastest plan turn measured on any model here.",
+          "Reaches plan turns only - investigation.ts reads it where the mode is not agent - so it explains nothing about the five agent cells and is recorded separately from the switch that does."
+        ],
+        "turnTimeoutMs": [
+          "Kept from the sibling's set, and it alone was measured insufficient here: with the ceiling at 150000 and the model still thinking, optimize read 4/5 then 2/5. It is what the passing runs were taken under, so it is what ships.",
+          "The default stays 90000 for every model that does not ask for more, because it is a promise about how long a person waits."
+        ]
+      },
+      "protocol": 2,
+      "contextWindow": 32768,
+      "server": {
+        "name": "llama.cpp",
+        "version": "b12407"
+      },
+      "tasks": {
+        "cost on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "it added up every salary ever paid, counted it in each department the person was ever in, and did not say so."
+        },
+        "cost on app-500": {
+          "runs": 10,
+          "passed": 5,
+          "inARow": 2,
+          "rowAtEnd": 1,
+          "note": "in five of ten runs it also counted the people who left and named Customer Support in place of Engineering."
+        },
+        "large on sample": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "large on app-500": {
+          "runs": 5,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all five runs the rows below the answer held the right three departments, but the text named only the most expensive one, Engineering. In one of them the sums also counted the people who left."
+        },
+        "slow on sample": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        },
+        "suggest on sample": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        },
+        "server on app-500": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        }
+      },
+      "largerWindows": [
+        {
+          "contextWindow": 131072,
+          "server": {
+            "name": "llama.cpp",
+            "version": "b12407"
+          },
+          "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f and the same model file, server and settings as at 32,768 tokens: 3 of 7 tasks passed (slow on sample, suggest on sample, server on app-500). It was asked 39 questions, and none took longer than 41 seconds. The question on app-500 took 16 seconds in the median, against 8 at 32,768 tokens.",
+          "tasks": {
+            "cost on sample": {
+              "runs": 6,
+              "passed": 0,
+              "inARow": 0,
+              "rowAtEnd": 0,
+              "note": "it added up every salary ever paid, counted it in each department the person was ever in, and did not say so."
+            },
+            "cost on app-500": {
+              "runs": 6,
+              "passed": 0,
+              "inARow": 0,
+              "rowAtEnd": 0,
+              "note": "in all six runs it also counted the people who left and named Customer Support in place of Engineering."
+            },
+            "large on sample": {
+              "runs": 0,
+              "passed": 0,
+              "inARow": 0,
+              "rowAtEnd": 0
+            },
+            "large on app-500": {
+              "runs": 0,
+              "passed": 0,
+              "inARow": 0,
+              "rowAtEnd": 0
+            },
+            "slow on sample": {
+              "runs": 5,
+              "passed": 5,
+              "inARow": 5,
+              "rowAtEnd": 5
+            },
+            "suggest on sample": {
+              "runs": 5,
+              "passed": 5,
+              "inARow": 5,
+              "rowAtEnd": 5
+            },
+            "server on app-500": {
+              "runs": 5,
+              "passed": 5,
+              "inARow": 5,
+              "rowAtEnd": 5
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen3.8:latest",
+      "measured": "6/6 modes locked, 30/30 runs passed at these settings. Investigate 31s · Optimize 2:19 · Assess 2:50 · Operate 1:12 · Analyze 1:38 · Plan 57s (medians of the passing runs).",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "qwen3:14b",
+      "measured": "5/6 modes locked, 29/30 runs passed. Investigate 5/5 · Optimize 5/5 · Assess 5/5 · Operate 5/5 · Analyze 5/5 · Plan 4/5. The single loss is no-statement on plan: the run described all eight tables, both join tables and the key each relation travels on, then stopped without a fenced statement or the NO STATEMENT refusal that plan mode scores. Its other four plan runs fenced a statement, so it gets one extra turn to be asked for the deliverable — a planning run costs 15 seconds. It is no longer the only model offered the turn: five models measured since state the same number, and a model with no profile is asked once, because absence is not a measurement. With the extra plan turn the model locks 6/6 and passes 30/30, every surface 5/5: Investigate 15s · Optimize 3:10 · Assess 1:22 · Operate 46s · Analyze 31s · Plan 21s (medians of the passing runs).",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "qwen3:30b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults with no tuning layered over them (every run's driver-resolved event records tuning origin \"bundled\"). Investigate 12s · Optimize 1m21s · Assess 54s · Operate 34s · Analyze 32s · Plan 34s (medians of the passing runs) — 4m07s of model time for the whole sweep. A size qwen3 did not have here: 4b, 8b and 14b shipped, and the 30b MoE is the first of the family measured above 14b. Slower than the small models by an order of magnitude - optimize 81s, four minutes for the whole sweep - and it closed all six cells in a single sitting without a retry.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      }
+    },
+    {
+      "id": "qwen3:32b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults, every cell on its first attempt. Investigate 41s · Optimize 1:33 · Assess 1:52 · Operate 23s · Analyze 1:54 · Plan 26s (medians of the passing runs). Its optimize cell read 4/5 and then 1/5 while two measurement runners raced on the same machine; with one runner it is 5/5, so the lower readings measured the rig, not the model.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      }
+    },
+    {
+      "id": "qwen3:4b",
+      "measured": "6/6 modes locked, 30/30 runs passed at these settings. Investigate 41s · Optimize 2:04 · Assess 1:13 · Operate 1:12 · Analyze 1:43 · Plan 46s (medians of the passing runs).",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "qwen3:8b",
+      "measured": "query-optimization: 3/5 at temperature 0.8, then 1/5 and 0/5 at temperature 0. All 15 ledgers on that surface read: opening with inspect_plan answers 3/3, opening with inspect_schema answers 1/12, and at temperature 0 it opens with inspect_schema 10 times out of 10. Its other five surfaces lock 5/5 deterministically, so the override is scoped to this one cell and not to the model. What took that cell from 3/5 to 5/5 is not recorded here and is not claimed: what is known is that with temperature 0.8 and topP 0.9 on query-optimization the model locks 6/6 and passes 30/30, every surface 5/5: Investigate 10s · Optimize 1:18 · Assess 46s · Operate 36s · Analyze 46s · Plan 26s (medians of the passing runs).",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "qwq:32b",
+      "measured": "6/6 locked, 30/30, AT THE COMPILED DEFAULTS - not one setting spent. Investigate 69s, optimize 189s, assess 299s, operate 75s, analyze 70s, plan 61s (medians of the passing runs). Four of six cells locked on the first reading; assess and optimize each read 4/5 once and closed on a re-roll at the same settings, which is what a 4/5 is for. A reasoning model clearing all six is worth recording plainly: every deepseek-r1 size measured here lost most of its cells to spending the turn thinking, and this one does not.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {}
+    },
+    {
+      "id": "laguna-xs-2.1:latest",
+      "measured": "6/6 locked, 30/30 - investigate 11s, optimize 56s, assess 38s, operate 15s, analyze 17s, plan 3s (medians of the passing runs; slowest run 135s, in optimize). Five cells closed at shipped settings on the first reading. Optimize took sixteen: it sat at 2/5 on defaults and the losses split two ways - runs that spent ten of eleven calls on run_read_query and hit the turn limit without a report, and runs that inspected plans and composed a report resting on no comparison between them. Nothing moved it alone. Temperature 0.3 read 3/5 twice, refusalExamples 1/5, verdictHoldLimit=5 2/5; the three together read 4/5 and held it across five rolls (4/5, 4/5, 1/5, 4/5, 4/5), always one run short, and the run it lost was the no-comparison one. Lowering unreportedCallCeiling to 6 on top of that document read 1/5 - narrowing the run early takes away calls it needs. What closed the cell was compareHoldLimit, which did not exist until this model was measured against it: the compare-before-report hold was the literal 1 in investigation.ts, so the sentence naming the two plan ids was said once and a run that reported anyway was never asked again.",
+      "settings": {
+        "sampling": {
+          "temperature": 0.3,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "verdictHoldLimit": 5,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": true
+      },
+      "rationale": {
+        "sampling": [
+          "At temperature 0 the retry after a notice repeats the turn word for word, so no sentence this loop delivers can change the answer - and this cell's losses are all answered with a sentence.",
+          "0.3 read 3/5 against a 2/5 baseline, twice. It is the floor the other two settings were measured on top of; at 0 the same document reads 2/5."
+        ],
+        "refusalExamples": [
+          "Its compose_report and recommend_change calls were refused repeatedly - UNVERIFIABLE_EVIDENCE and INVALID_TOOL_INPUT - and the refusal names the ids the run produced without showing the shape they belong in.",
+          "Alone it read 1/5 and is not defensible alone. With temperature 0.3 it read 3/5, and in the document that closed the cell it is load-bearing: removing it drops the reading to 2/5."
+        ],
+        "verdictHoldLimit": [
+          "Its reports earn their own verifier's rejection rather than arriving malformed, so the hold that tells a run why is the one it can act on.",
+          "Alone it read 2/5. The value is 5 because the hold is reachable only where a report already earning a shortfall is being submitted, so a run about to pass never meets it."
+        ]
+      }
+    },
+    {
+      "id": "qwen3.8:27b",
+      "measured": "6/6 locked, 30/30 - investigate 45s, optimize 80s, assess 130s, operate 48s, analyze 59s, plan 29s (medians of the passing runs). Every one of the six cells closed on the same single setting, temperature 0.3, and on the first attempt at it; nothing else was spent. Chosen off the library listing on 2026-10-09 as one of five untried names that advertise tool calling, and the only one of the five to clear the tool probe and the whole board - two of the five answered `does not support chat` and were deleted, one returned an inconclusive transport error. At temperature 0 its runs lose to notices they are given and cannot act on, because the retry after a notice repeats the turn word for word; 0.3 is what lets a notice change the next attempt.",
+      "settings": {
+        "sampling": {
+          "temperature": 0.3,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {
+        "sampling": [
+          "At temperature 0 the retry after a notice repeats the turn word for word, so no sentence this loop delivers can change the answer - and every cell this model lost was lost holding a notice it had been given.",
+          "It is the only setting this model carries and the only one it needed: all six cells read 5/5 at 0.3, each on the first attempt, with no other field moved."
+        ]
+      }
+    },
+    {
+      "id": "bonsai-2:2b",
+      "measured": "6/6 modes locked, 30/30 runs passed at these settings. Investigate 3:00 · Optimize 43s · Assess 1:13 · Operate 37s · Analyze 53s · Plan 14s (medians of the passing runs), 911 MB on disk. Investigate and plan locked at the compiled defaults; optimize and analyze needed temperature 0.3 with both hold limits raised; operate and assess locked at the defaults, but only after the blank-`locator` refusal fixed in this branch stopped rejecting complete citations — that cell read 1/5 before it and 5/5 after, and forty of its refusals were that one field. The spread inside one model is the finding: its plan turn is the fastest of the three sizes here and its investigate turn is seven times the 4b's, on the same snapshot.",
+      "settings": {
+        "sampling": {
+          "temperature": 0.3,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": true,
+        "verdictHoldLimit": 5
+      },
+      "rationale": {
+        "sampling": [
+          "Optimize read 2/5 and analyze 1/5 at the compiled temperature of 0, and the losses are the same answer re-sent: at 0 the retry after a notice reproduces the turn, so nothing the hold says can change what comes back. Both cells read 5/5 under the document that raises it to 0.3.",
+          "Measured as part of the four-field document rather than on its own: this model's cells were closed by the document, and no single-field run was taken to separate the four. The argument for it is the field's purpose below plus the document's own reading, not an isolation figure."
+        ],
+        "refusalExamples": [
+          "Its report calls earn INVALID_TOOL_INPUT rather than arriving absent, so the run is being told a type and not a shape. This is the smallest model on the roster and the one least able to infer the second from the first.",
+          "Measured as part of the four-field document rather than on its own: this model's cells were closed by the document, and no single-field run was taken to separate the four. The argument for it is the field's purpose below plus the document's own reading, not an isolation figure."
+        ],
+        "verdictHoldLimit": [
+          "Analyze at the defaults reads 1/5 with its losses earning a verifier shortfall rather than a malformed report, which is the state the hold exists to talk a run out of. Five is the value the hold is reachable at: a run about to pass never meets it.",
+          "Measured as part of the four-field document rather than on its own: this model's cells were closed by the document, and no single-field run was taken to separate the four. The argument for it is the field's purpose below plus the document's own reading, not an isolation figure."
+        ]
+      }
+    },
+    {
+      "id": "bonsai-2:4b",
+      "measured": "6/6 modes locked, 30/30 runs passed at these settings. Investigate 25s · Optimize 1:11 · Assess 37s · Operate 29s · Analyze 58s · Plan 59s (medians of the passing runs), 1.6 GB on disk. Four of the six locked at the compiled defaults on the first attempt. Plan needed temperature 0.3 alone and optimize needed it with both hold limits raised, so the profile carries the union of the two and every cell holds under it. This size caught a harness fault rather than a model fault: at 4/5 the measurement driver re-ran the same document indefinitely, and the optimize cell spent eight hours in a loop that could not lock. It closed the day that loop was fixed.",
+      "settings": {
+        "sampling": {
+          "temperature": 0.3,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": true,
+        "verdictHoldLimit": 5
+      },
+      "rationale": {
+        "sampling": [
+          "The one field measured alone on this model, and the one that closed a cell by itself: plan read 0/5 at temperature 0 and 5/5 at 0.3, with nothing else moved.",
+          "Optimize read 0/5 at the defaults and 2/5 under an intermediate document before closing at 5/5 under the four below, so 0.3 is the floor the other three sit on."
+        ],
+        "refusalExamples": [
+          "Optimize is the cell that needed them: 0/5 at the defaults, where the losses are report calls refused by type with the shape left unstated.",
+          "Measured as part of the four-field document rather than on its own: this model's cells were closed by the document, and no single-field run was taken to separate the four. The argument for it is the field's purpose below plus the document's own reading, not an isolation figure."
+        ],
+        "verdictHoldLimit": [
+          "Raised with the compare hold for the optimize cell, which reaches a verdict shortfall rather than a malformed report. Five is reachable only by a run already earning one.",
+          "Measured as part of the four-field document rather than on its own: this model's cells were closed by the document, and no single-field run was taken to separate the four. The argument for it is the field's purpose below plus the document's own reading, not an isolation figure."
+        ]
+      }
+    },
+    {
+      "id": "bonsai-2:9b",
+      "measured": "6/6 modes locked, 30/30 runs passed at these settings. Investigate 19s · Optimize 1:10 · Assess 1:20 · Operate 28s · Analyze 55s · Plan 56s (medians of the passing runs), 3.2 GB on disk. Investigate, plan and analyze locked at the compiled defaults. Optimize needed the refusal examples; operate and assess needed quiet agent turns — the same remedy the plan turn has carried since `gemma4:12b` earned it, asked for here on surfaces that deliberately do not get it by default. Twice the 4b's weights buys nothing on this roster's questions: it is slower than the 4b over the six cells, and the two profiles share no field, which is the argument for measuring a size rather than inheriting its family's answer. Its 27b sibling reads 25 of 30, five surfaces locked and plan 0/5 across five configurations, and is not supported.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": true,
+        "suppressAgentReasoning": true
+      },
+      "rationale": {
+        "refusalExamples": [
+          "Measured alone on the cell that needed it: optimize read 4/5 at the compiled defaults and 5/5 with the examples, nothing else moved.",
+          "Its one baseline loss is a refused report rather than a timeout, which is the state showing the shape answers and naming the type does not."
+        ],
+        "suppressAgentReasoning": [
+          "Measured alone on two cells: assess read 1/5 at the defaults and 5/5 quiet; operate read 3/5 at the defaults, 4/5 under an intermediate document, and 5/5 quiet.",
+          "The losses are the illness this switch was written for on `gemma4:12b` - the turn spent thinking, no tool invoked, nothing filed - appearing here on agent surfaces rather than on the plan turn, which is why the plan-only sibling field is not set."
+        ]
+      }
+    },
+    {
+      "id": "gemma4:e4b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults, every cell on its first attempt and the whole model inside half an hour. Investigate 12s · Optimize 49s · Assess 1:34 · Operate 40s · Analyze 29s · Plan 9s (medians of the passing runs), 9.5 GB on disk. Nothing was spent on it: it came off the library listing as an untried size of a family already measured at 12b, 26b and 31b, and it cleared the board on what the product already sends. The other three sizes each carry a setting of their own and this one carries none. It is quicker over the six cells than the 26b and the 31b and slower than the 12b, which stays the size to reach for in this family.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      }
+    },
+    {
+      "id": "lfm3:1.7b",
+      "measured": "6/6 modes locked, 30/30 runs passed at the compiled defaults. Investigate 43s · Optimize 4:13 · Assess 1:58 · Operate 1:23 · Analyze 1:09 · Plan 36s (medians of the passing runs), 1.7 GB on disk. Four cells locked back to back inside thirty minutes; assess and optimize each read 4/5 first and locked on a re-roll of the same document, which is what a 4/5 at fixed settings means. It is slow for its size rather than cheap: its optimize cell is the longest of the five models added here, and the passing runs in it call tools, read what comes back and cite it. Take it where the constraint is memory rather than latency.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      }
+    },
+    {
+      "id": "nemotron-3.5-bolt:74b",
+      "measured": "Protocol 2 on 2026-12-23, with Studio at 66b93e745f: 2 of 7 tasks passed (cost on app-500, server on app-500). llama.cpp b12407 served NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf of nvidia at 32,768 tokens with reasoning off. It was asked 49 questions under a turn limit of 300 seconds, and none took longer than 12 seconds.",
+      "settings": {
+        "sampling": {
+          "temperature": 0,
+          "topP": 1
+        },
+        "unreportedCallCeiling": 12,
+        "reportReminderLimit": 1,
+        "retryEmptyTurn": false,
+        "suppressPlanReasoning": false,
+        "refusalExamples": false
+      },
+      "rationale": {},
+      "protocol": 2,
+      "contextWindow": 32768,
+      "server": {
+        "name": "llama.cpp",
+        "version": "b12407"
+      },
+      "tasks": {
+        "cost on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in two of six runs it gave an amount over all years and did not say so, and in the other four it took the last salary, with the people who left, and counted each person in every department they were ever in."
+        },
+        "cost on app-500": {
+          "runs": 10,
+          "passed": 10,
+          "inARow": 10,
+          "rowAtEnd": 10
+        },
+        "large on sample": {
+          "runs": 0,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0
+        },
+        "large on app-500": {
+          "runs": 10,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all ten runs the rows below the answer held the right three departments, but the text named only the most expensive one, Engineering."
+        },
+        "slow on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "in all six runs it read the indexes and never the plan, and blamed missing indexes and full scans that the plan does not have."
+        },
+        "suggest on sample": {
+          "runs": 6,
+          "passed": 0,
+          "inARow": 0,
+          "rowAtEnd": 0,
+          "note": "its query averages every salary paid while the person was in the department and not the present one."
+        },
+        "server on app-500": {
+          "runs": 5,
+          "passed": 5,
+          "inARow": 5,
+          "rowAtEnd": 5
+        }
+      }
+    }
+  ]
+}

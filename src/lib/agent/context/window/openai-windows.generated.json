@@ -1,0 +1,168 @@
+{
+  "generated": "GENERATED FILE - do not edit. Run: bun run openai:windows",
+  "source": "https://models.dev/api.json",
+  "notice": [
+    "MIT License",
+    "",
+    "Copyright (c) 2025 models.dev",
+    "",
+    "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:",
+    "",
+    "The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.",
+    "",
+    "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."
+  ],
+  "models": {
+    "gpt-4.1": {
+      "context": 1047576
+    },
+    "gpt-4.1-mini": {
+      "context": 1047576
+    },
+    "gpt-4o": {
+      "context": 128000
+    },
+    "gpt-4o-2024-08-06": {
+      "context": 128000
+    },
+    "gpt-4o-2024-11-20": {
+      "context": 128000
+    },
+    "gpt-4o-mini": {
+      "context": 128000
+    },
+    "gpt-5.1": {
+      "context": 400000,
+      "input": 272000
+    },
+    "gpt-5.2": {
+      "context": 400000,
+      "input": 272000
+    },
+    "gpt-5.2-pro": {
+      "context": 400000,
+      "input": 272000
+    },
+    "gpt-5.3-codex": {
+      "context": 400000,
+      "input": 272000
+    },
+    "gpt-5.4": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-5.4-mini": {
+      "context": 400000,
+      "input": 272000
+    },
+    "gpt-5.4-nano": {
+      "context": 400000,
+      "input": 272000
+    },
+    "gpt-5.4-pro": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-5.5": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-5.5-pro": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-5.6": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-5.6-luna": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-5.6-sol": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-5.6-terra": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6-astra": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6-astra-healthcare": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6-luna": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6-luna-healthcare": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6-sol": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6.1-sol": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6.1-sol-healthcare": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6.1-terra": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6.1-terra-healthcare": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6.2-astra": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6.2-astra-healthcare": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6.2-sol": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6.2-sol-healthcare": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6.3-astra": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-6.3-astra-healthcare": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-daybreak-blue-latest": {
+      "context": 1050000,
+      "input": 922000
+    },
+    "gpt-daybreak-red-latest": {
+      "context": 400000,
+      "input": 272000
+    },
+    "text-embedding-3-large": {
+      "context": 8191
+    },
+    "text-embedding-3-small": {
+      "context": 8191
+    },
+    "text-embedding-ada-002": {
+      "context": 8192
+    }
+  }
+}

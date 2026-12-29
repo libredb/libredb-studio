@@ -1,0 +1,606 @@
+/*
+ * LibreDB Studio theme layer — the ONLY place a studio surface colour is written.
+ *
+ * This file is shipped in the package (`dist/styles.css`) because
+ * `src/app/globals.css` is not: anything expressed as a global CSS rule reaches
+ * standalone studio only, so a component that resolves its colour through a token
+ * defined here would be colourless wherever the library surface is embedded. An
+ * app consuming `@libredb/studio` imports this file once, after Tailwind, with the
+ * ER diagram's `xyflow` cascade layer named between Tailwind's `base` and
+ * `components` before Tailwind names its own layers:
+ *
+ *   @layer theme, base, xyflow, components, utilities;
+ *   @import "tailwindcss";
+ *   @import "@libredb/studio/styles.css";
+ *
+ * The entry then declares a class-based `dark` variant, as docs/EMBEDDING.md
+ * shows, so the workspace's `dark:` utilities, which that compile generates,
+ * follow the `dark` class on `<html>` rather than the operating system's colour
+ * scheme.
+ *
+ * Without the import `var(--studio-…)` resolves to nothing, which is invalid at
+ * computed-value time: grounds fall back to transparent and hairlines to
+ * currentColor. Standalone studio is unaffected — globals.css imports it.
+ *
+ * Two ramps, one contract:
+ *
+ *   surface   canvas → sunken → surface → raised → overlay   (recessed → elevated)
+ *   text      fg-bright → fg → fg-secondary → fg-tertiary → fg-muted → fg-subtle
+ *
+ * In dark, elevation means LIGHTER. In light, elevation means WHITER, and the text
+ * ramp inverts around `fg-muted` (zinc-500), which reads correctly on both grounds
+ * and is therefore the hinge the two palettes share.
+ *
+ * The dark values are the literals the components carried before the token layer
+ * existed (`bg-[#0a0a0a]`, `border-white/5`, `text-zinc-500`, …), reproduced
+ * exactly — switching a component to a token must not change how it looks in dark.
+ */
+
+:root {
+  /* ── Surfaces (light) ─────────────────────────────────────────────────── */
+  --studio-canvas: #f4f4f5;
+  --studio-sunken: #f0f0f1;
+  --studio-surface: #fafafa;
+  --studio-raised: #ffffff;
+  --studio-overlay: #ffffff;
+  /* Translucent card ground — the `bg-zinc-900/50` of the dark theme. */
+  --studio-panel: rgb(255 255 255 / 0.6);
+
+  /* ── Hairlines ────────────────────────────────────────────────────────── */
+  --studio-hairline: rgb(9 9 11 / 0.08);
+  --studio-hairline-strong: rgb(9 9 11 / 0.14);
+  /*
+   * Above the hairlines: the edge of a control the user is meant to SEE — a
+   * checkbox, a selected card, an outline button — and the heavier fill that
+   * goes with it. `edge-hover` is its hover step.
+   */
+  --studio-edge: rgb(9 9 11 / 0.22);
+  --studio-edge-hover: rgb(9 9 11 / 0.38);
+
+  /* ── Interactive fills (hover / selected / inset) ─────────────────────── */
+  --studio-fill-subtle: rgb(9 9 11 / 0.025);
+  --studio-fill: rgb(9 9 11 / 0.05);
+  --studio-fill-strong: rgb(9 9 11 / 0.09);
+
+  /*
+   * ── Scrollbar ──────────────────────────────────────────────────────────
+   * Its own pair rather than a ramp step. The thumb has to stay legible over
+   * the editor ground in both themes: the hairlines are far too faint, and the
+   * text ramp — the first thing tried — is too loud, so in dark it turned a
+   * chrome detail into the brightest thing on a quiet panel. These are the
+   * values the editor already used, kept exactly.
+   */
+  --studio-scrollbar: #d4d4d8;
+  --studio-scrollbar-hover: #a1a1aa;
+
+  /* ── Text ramp ────────────────────────────────────────────────────────── */
+  --studio-fg-bright: #09090b;
+  --studio-fg: #18181b;
+  --studio-fg-secondary: #27272a;
+  --studio-fg-tertiary: #3f3f46;
+  --studio-fg-muted: #71717a;
+  --studio-fg-subtle: #a1a1aa;
+  /* Below the ramp: decoration and hints — separator dots, empty-state subtext. */
+  --studio-fg-faint: #d4d4d8;
+
+  /*
+   * ── Accents: state ────────────────────────────────────────────────────
+   * #402. The neutral ramp was tokenised in #384; the accents were not, so they
+   * kept values selected against a near-black ground and were then asked to serve
+   * two. `text-blue-300` on `bg-blue-500/15` reads at 9.5:1 over `#0a0a0a` and at
+   * 1.46:1 over `#fafafa` — the same two class names, a chip you can see and a
+   * word you cannot read.
+   *
+   * Four roles, each with two text steps. `-bright` is the emphasised one, and it
+   * inverts exactly like `fg-bright` does: brighter than its base in dark, darker
+   * in light. Both directions mean "further from the ground".
+   *
+   * `-tint` is the wash the roles are painted over (`bg-brand-tint/15`), and it is
+   * the SAME value in both palettes on purpose — a wash is alpha over whatever is
+   * behind it, so it already adapts, and the text step above is what has to move.
+   * `-solid` and `-solid-hover` are the filled-button grounds, mode-independent for
+   * the same reason: a button's label sits on the button, not on the page.
+   *
+   * Every value here was selected by measurement, not by eye, and
+   * `tests/unit/theme-accent-contrast.test.ts` re-measures it on every run.
+   */
+  --studio-brand: #1447e6;
+  --studio-brand-bright: #193cb8;
+  --studio-brand-tint: #2b7fff;
+  --studio-brand-solid: #155dfc;
+  --studio-brand-solid-hover: #2b7fff;
+  /*
+   * The three standalone error pages hover the other way — they darken rather than
+   * lighten. Flattening them onto `-solid-hover` inverted the direction AND took
+   * white-on-hover from 6.8:1 to 3.8:1, so they keep a step of their own.
+   */
+  --studio-brand-solid-active: #1447e6;
+
+  --studio-warning: #973c00;
+  --studio-warning-bright: #7b3306;
+  --studio-warning-tint: #fe9a00;
+  --studio-warning-solid: #e17100;
+  --studio-warning-solid-hover: #fe9a00;
+
+  --studio-success: #006045;
+  --studio-success-bright: #004f3b;
+  --studio-success-tint: #00bc7d;
+  --studio-success-solid: #009966;
+  --studio-success-solid-hover: #00bc7d;
+
+  --studio-danger: #9f0712;
+  --studio-danger-bright: #82181a;
+  --studio-danger-tint: #fb2c36;
+  --studio-danger-solid: #e7000b;
+  --studio-danger-solid-hover: #fb2c36;
+
+  /*
+   * ── Accents: identity ─────────────────────────────────────────────────
+   * Colour that answers WHICH THING, not what state: which engine, which bottom
+   * panel, added vs removed, primary key vs foreign key, number vs boolean. Folding
+   * these into the four state roles would repaint every engine in four colours,
+   * so they get their own family — SELECTED per mode, the way `charts/palette.ts`
+   * selects rather than flipping a ramp, and for the same reason: the two modes run
+   * out of room in different places. Dark's tightest pair is amber/yellow; light's
+   * is blue/indigo.
+   *
+   * `-alt` is a second step of the same hue. For blue, sky, yellow, emerald, teal
+   * and fuchsia it is a second IDENTITY (there are more engines than there are
+   * hues, and `db-ui-config`'s own test asserts every engine colour differs), and
+   * those six therefore join the separation set. Elsewhere it is emphasis on one
+   * identity.
+   *
+   * One deviation from "the lightest step that clears AA", forced by separation
+   * rather than by contrast: orange sits at -900, because Tailwind's amber ramp
+   * rotates toward orange as it darkens and amber-800 / orange-800 land 0.029
+   * apart in Oklab — under the shipped dark set's own tightest pair. Teal's alt
+   * drops to -950 against emerald's for the same reason. The warm hues and the
+   * greens converge as they darken; nothing else does.
+   */
+  --studio-hue-blue: #1447e6;
+  --studio-hue-blue-alt: #193cb8;
+  --studio-hue-blue-tint: #2b7fff;
+  --studio-hue-sky: #00598a;
+  --studio-hue-sky-alt: #024a70;
+  --studio-hue-indigo: #432dd7;
+  --studio-hue-indigo-alt: #372aac;
+  --studio-hue-indigo-tint: #615fff;
+  --studio-hue-violet: #7008e7;
+  --studio-hue-violet-alt: #5d0ec0;
+  --studio-hue-purple: #8200db;
+  --studio-hue-purple-alt: #6e11b0;
+  --studio-hue-purple-tint: #ad46ff;
+  --studio-hue-pink: #a3004c;
+  --studio-hue-pink-alt: #861043;
+  --studio-hue-rose: #a50036;
+  --studio-hue-rose-alt: #8b0836;
+  --studio-hue-rose-tint: #ff2056;
+  --studio-hue-red: #9f0712;
+  --studio-hue-red-alt: #82181a;
+  --studio-hue-red-tint: #fb2c36;
+  --studio-hue-orange: #7e2a0c;
+  --studio-hue-orange-alt: #441306;
+  --studio-hue-orange-tint: #ff6900;
+  --studio-hue-amber: #973c00;
+  --studio-hue-amber-alt: #7b3306;
+  --studio-hue-amber-tint: #fe9a00;
+  --studio-hue-yellow: #894b00;
+  --studio-hue-yellow-alt: #733e0a;
+  --studio-hue-yellow-tint: #f0b100;
+  --studio-hue-green: #016630;
+  --studio-hue-green-alt: #0d542b;
+  --studio-hue-green-tint: #00c950;
+  --studio-hue-emerald: #006045;
+  --studio-hue-emerald-alt: #004f3b;
+  --studio-hue-emerald-tint: #00bc7d;
+  --studio-hue-teal: #005f5a;
+  --studio-hue-teal-alt: #022f2e;
+  --studio-hue-teal-tint: #00bba7;
+  --studio-hue-cyan: #005f78;
+  --studio-hue-cyan-alt: #104e64;
+  --studio-hue-cyan-tint: #00b8db;
+  /*
+   * Two identity hues carry a filled control of their own: Database Docs' "AI
+   * Describe" button is teal because the panel is, and VisualExplain's AI tab is
+   * purple for the same reason. Added on demand rather than sixteen times over —
+   * the other fourteen hues have no solid, and a third one that needs it can ask.
+   *
+   * White on teal-600 measures 3.66:1, and on purple's hover step 4.12:1 — both
+   * under AA. Those are the values the buttons already carried, in both themes, so
+   * they are not this migration's to change; they are filed separately along with
+   * the state solids, which fail the same way.
+   */
+  --studio-hue-teal-solid: #009689;
+  --studio-hue-teal-solid-hover: #00bba7;
+  --studio-hue-purple-solid: #9810fa;
+  --studio-hue-purple-solid-hover: #ad46ff;
+
+  --studio-hue-fuchsia: #8a0194;
+  --studio-hue-fuchsia-alt: #721378;
+  --studio-hue-lime: #3c6300;
+  --studio-hue-lime-alt: #35530e;
+  --studio-hue-mist: #394447;
+  /* #1677: every hue and every -alt step was taken by the time an industrial protocol engine registered, so the
+     palette gains one, and a steel grey is the one colour a plant's address space can carry
+     without borrowing another engine's. */
+  --studio-hue-slate: #1d293d;
+  /* #1723: every base hue and every `-alt` step was an engine's by the time a second industrial protocol
+     registered - a third had just taken `slate-alt` - so the palette gains one. `stone-800` clears AA in light,
+     and a warm grey stands apart from `slate`, which the first one holds: both are industrial protocols and
+     telling them apart on a tree matters more than telling either apart from a database. */
+  --studio-hue-stone: #292524;
+  /* #1724. The step is NOT chosen by contrast, and that is the measurement worth
+     keeping: `neutral-600`, `-700` and `-800` all clear AA in light by a wide margin (6.85, 9.12,
+     13.27 against the worst ground). Separation decides it. In OKLab distance `neutral-800` sits
+     `neutral-700` sits 0.0166 from another engine's `mist-700`, nearer than the closest pair on record,
+     in the palette, "it clears AA" stopped being enough to choose a step. */
+  --studio-hue-neutral: #525252;
+  /* #1722 takes the step this hue never had. MEASURED against this file at 90881379:
+     of nineteen base hues, exactly two carried no `-alt` in either theme, `mist` and `slate`, so
+     this is one of the two steps the palette was still missing rather than a new colour. A base
+     and its `-alt` step say nothing about a provider family: an SQL engine and a platform
+     share one hue. */
+  --studio-hue-slate-alt: #0f172b;
+  --studio-hue-taupe: #473c39;
+  --studio-hue-mauve: #463947;
+  /* #1566. Every base hue, every `-alt` step and the greys mist, slate, taupe, stone, neutral,
+     mauve and olive were an engine's by the time it registered, so the palette gains `zinc`, the grey that
+     the `stone` measurement found clearing every test at -700, -800 and -900. MEASURED against this file: `zinc-900` in light and
+     `zinc-400` in dark leave both closest identity pairs where they were (0.0205 light, amber-alt vs
+     orange; 0.0076 dark, stone vs taupe); its nearest identity is `slate-alt` at 0.0362 in light and
+     `mauve` at 0.0130 in dark. `zinc-800` falls to 0.0110 from `stone` and `zinc-700` to 0.0175 from
+     `mist`, each tightening the light set. */
+  --studio-hue-zinc: #18181b;
+  /* #2779. Its legacy row named `text-hue-olive` while no stylesheet declared the hue, so
+     the mark drew its surrounding text colour. MEASURED against the declared identity set: `olive-600` in
+     light and `olive-400` in dark leave both closest identity pairs where they were (0.0205 light, 0.0076
+     dark); its nearest identity is `neutral` at 0.0373 in light and `taupe` at 0.0305 in dark. */
+  --studio-hue-olive: #5b5b4b;
+
+  /* ── shadcn/ui names (light) ──────────────────────────────────────────── */
+  /* The values Studio's primitives read under the shadcn/ui colour names, prefixed so this file sets no
+     unprefixed custom property: the `@theme default inline` block below maps each name to the host's own variable
+     first, and the workspace's scoped style (src/workspace/StudioWorkspace.tsx) sets the names to these
+     inside its subtree. */
+  --studio-shadcn-background: #ffffff;
+  --studio-shadcn-foreground: #09090b;
+  --studio-shadcn-card: #ffffff;
+  --studio-shadcn-card-foreground: #09090b;
+  --studio-shadcn-popover: #ffffff;
+  --studio-shadcn-popover-foreground: #09090b;
+  --studio-shadcn-primary: #18181b;
+  --studio-shadcn-primary-foreground: #fafafa;
+  --studio-shadcn-secondary: #f4f4f5;
+  --studio-shadcn-secondary-foreground: #18181b;
+  --studio-shadcn-muted: #f4f4f5;
+  --studio-shadcn-muted-foreground: #52525b;
+  --studio-shadcn-accent: #f4f4f5;
+  --studio-shadcn-accent-foreground: #18181b;
+  --studio-shadcn-destructive: #dc2626;
+  --studio-shadcn-destructive-foreground: #fafafa;
+  --studio-shadcn-border: #e4e4e7;
+  --studio-shadcn-input: #e4e4e7;
+  --studio-shadcn-ring: #71717a;
+  --studio-shadcn-chart-1: #18181b;
+  --studio-shadcn-chart-2: #3f3f46;
+  --studio-shadcn-chart-3: #52525b;
+  --studio-shadcn-chart-4: #71717a;
+  --studio-shadcn-chart-5: #a1a1aa;
+}
+
+.dark {
+  /* ── Surfaces (dark) ──────────────────────────────────────────────────── */
+  --studio-canvas: #050505;
+  --studio-sunken: #080808;
+  --studio-surface: #0a0a0a;
+  --studio-raised: #0d0d0d;
+  --studio-overlay: #111111;
+  --studio-panel: rgb(24 24 27 / 0.5);
+
+  /* ── Hairlines ────────────────────────────────────────────────────────── */
+  --studio-hairline: rgb(255 255 255 / 0.05);
+  --studio-hairline-strong: rgb(255 255 255 / 0.1);
+  --studio-edge: rgb(255 255 255 / 0.2);
+  --studio-edge-hover: rgb(255 255 255 / 0.4);
+
+  /* ── Interactive fills ────────────────────────────────────────────────── */
+  --studio-fill-subtle: rgb(255 255 255 / 0.02);
+  --studio-fill: rgb(255 255 255 / 0.05);
+  --studio-fill-strong: rgb(255 255 255 / 0.1);
+
+  /* ── Scrollbar ────────────────────────────────────────────────────────── */
+  --studio-scrollbar: #262626;
+  --studio-scrollbar-hover: #404040;
+
+  /* ── Text ramp ────────────────────────────────────────────────────────── */
+  --studio-fg-bright: #ffffff;
+  --studio-fg: #e4e4e7;
+  --studio-fg-secondary: #d4d4d8;
+  --studio-fg-tertiary: #a1a1aa;
+  --studio-fg-muted: #71717a;
+  --studio-fg-subtle: #52525b;
+  --studio-fg-faint: #3f3f46;
+
+  /*
+   * ── Accents ───────────────────────────────────────────────────────────
+   * Every value below is the literal the components carried before #402 — the -400
+   * step for a base, -300 for `-bright` and `-alt` — reproduced exactly. Switching
+   * a component onto an accent token must not change how it looks in dark, and
+   * `tests/unit/theme-accent-contrast.test.ts` resolves these against the installed
+   * Tailwind palette rather than against transcribed hexes, so a Tailwind upgrade
+   * that restyles `blue-400` reports itself as the dark-mode change it is.
+   */
+  --studio-brand: #51a2ff;
+  --studio-brand-bright: #8ec5ff;
+  --studio-brand-tint: #2b7fff;
+  --studio-brand-solid: #155dfc;
+  --studio-brand-solid-hover: #2b7fff;
+  /*
+   * The three standalone error pages hover the other way — they darken rather than
+   * lighten. Flattening them onto `-solid-hover` inverted the direction AND took
+   * white-on-hover from 6.8:1 to 3.8:1, so they keep a step of their own.
+   */
+  --studio-brand-solid-active: #1447e6;
+
+  --studio-warning: #ffb900;
+  --studio-warning-bright: #ffd230;
+  --studio-warning-tint: #fe9a00;
+  --studio-warning-solid: #e17100;
+  --studio-warning-solid-hover: #fe9a00;
+
+  --studio-success: #00d492;
+  --studio-success-bright: #5ee9b5;
+  --studio-success-tint: #00bc7d;
+  --studio-success-solid: #009966;
+  --studio-success-solid-hover: #00bc7d;
+
+  --studio-danger: #ff6467;
+  --studio-danger-bright: #ffa2a2;
+  --studio-danger-tint: #fb2c36;
+  --studio-danger-solid: #e7000b;
+  --studio-danger-solid-hover: #fb2c36;
+
+  --studio-hue-blue: #51a2ff;
+  --studio-hue-blue-alt: #8ec5ff;
+  --studio-hue-blue-tint: #2b7fff;
+  --studio-hue-sky: #00bcff;
+  --studio-hue-sky-alt: #74d4ff;
+  --studio-hue-indigo: #7c86ff;
+  --studio-hue-indigo-alt: #a3b3ff;
+  --studio-hue-indigo-tint: #615fff;
+  --studio-hue-violet: #a684ff;
+  --studio-hue-violet-alt: #c4b4ff;
+  --studio-hue-purple: #c27aff;
+  --studio-hue-purple-alt: #dab2ff;
+  --studio-hue-purple-tint: #ad46ff;
+  --studio-hue-pink: #fb64b6;
+  --studio-hue-pink-alt: #fda5d5;
+  --studio-hue-rose: #ff637e;
+  --studio-hue-rose-alt: #ffa1ad;
+  --studio-hue-rose-tint: #ff2056;
+  --studio-hue-red: #ff6467;
+  --studio-hue-red-alt: #ffa2a2;
+  --studio-hue-red-tint: #fb2c36;
+  --studio-hue-orange: #ff8904;
+  --studio-hue-orange-alt: #ffb86a;
+  --studio-hue-orange-tint: #ff6900;
+  --studio-hue-amber: #ffb900;
+  --studio-hue-amber-alt: #ffd230;
+  --studio-hue-amber-tint: #fe9a00;
+  --studio-hue-yellow: #fdc700;
+  --studio-hue-yellow-alt: #ffdf20;
+  --studio-hue-yellow-tint: #f0b100;
+  --studio-hue-green: #05df72;
+  --studio-hue-green-alt: #7bf1a8;
+  --studio-hue-green-tint: #00c950;
+  --studio-hue-emerald: #00d492;
+  --studio-hue-emerald-alt: #5ee9b5;
+  --studio-hue-emerald-tint: #00bc7d;
+  --studio-hue-teal: #00d5be;
+  --studio-hue-teal-alt: #46ecd5;
+  --studio-hue-teal-tint: #00bba7;
+  --studio-hue-cyan: #00d3f2;
+  --studio-hue-cyan-alt: #53eafd;
+  --studio-hue-cyan-tint: #00b8db;
+  --studio-hue-teal-solid: #009689;
+  --studio-hue-teal-solid-hover: #00bba7;
+  --studio-hue-purple-solid: #9810fa;
+  --studio-hue-purple-solid-hover: #ad46ff;
+
+  --studio-hue-fuchsia: #ed6aff;
+  --studio-hue-fuchsia-alt: #f4a8ff;
+  --studio-hue-lime: #9ae600;
+  --studio-hue-lime-alt: #bbf451;
+  --studio-hue-mist: #9ca8ab;
+  --studio-hue-slate: #90a1b9;
+  --studio-hue-stone: #a6a09b;
+  --studio-hue-neutral: #a1a1a1;
+  --studio-hue-slate-alt: #cad5e2;
+  --studio-hue-taupe: #aba09c;
+  --studio-hue-mauve: #a89ea9;
+  --studio-hue-zinc: #9f9fa9;
+  --studio-hue-olive: #abab9c;
+
+  /* ── shadcn/ui names (dark) ───────────────────────────────────────────── */
+  --studio-shadcn-background: #09090b;
+  --studio-shadcn-foreground: #fafafa;
+  --studio-shadcn-card: #09090b;
+  --studio-shadcn-card-foreground: #fafafa;
+  --studio-shadcn-popover: #09090b;
+  --studio-shadcn-popover-foreground: #fafafa;
+  --studio-shadcn-primary: #fafafa;
+  --studio-shadcn-primary-foreground: #09090b;
+  --studio-shadcn-secondary: #27272a;
+  --studio-shadcn-secondary-foreground: #fafafa;
+  --studio-shadcn-muted: #27272a;
+  --studio-shadcn-muted-foreground: #a1a1aa;
+  --studio-shadcn-accent: #27272a;
+  --studio-shadcn-accent-foreground: #fafafa;
+  --studio-shadcn-destructive: #dc2626;
+  --studio-shadcn-destructive-foreground: #fafafa;
+  --studio-shadcn-border: #27272a;
+  --studio-shadcn-input: #27272a;
+  --studio-shadcn-ring: #d4d4d8;
+  --studio-shadcn-chart-1: #e4e4e7;
+  --studio-shadcn-chart-2: #a1a1aa;
+  --studio-shadcn-chart-3: #71717a;
+  --studio-shadcn-chart-4: #52525b;
+  --studio-shadcn-chart-5: #3f3f46;
+}
+
+/*
+ * `inline` so the generated utility emits `var(--studio-surface)` rather than the
+ * value resolved at build time — without it every utility would freeze whichever
+ * palette was in scope when Tailwind compiled, and `.dark` would change nothing.
+ *
+ * These are colour tokens, so naming them `text-fg-muted` is safe: the known
+ * tailwind-merge hazard is `text-*` tokens that carry a FONT SIZE, which twMerge
+ * misreads as colours and silently strips. A `text-*` token that really is a
+ * colour is exactly what twMerge expects.
+ */
+@theme inline {
+  --color-canvas: var(--studio-canvas);
+  --color-sunken: var(--studio-sunken);
+  --color-surface: var(--studio-surface);
+  --color-raised: var(--studio-raised);
+  --color-overlay: var(--studio-overlay);
+  --color-panel: var(--studio-panel);
+
+  --color-hairline: var(--studio-hairline);
+  --color-hairline-strong: var(--studio-hairline-strong);
+  --color-edge: var(--studio-edge);
+  --color-edge-hover: var(--studio-edge-hover);
+
+  --color-fill-subtle: var(--studio-fill-subtle);
+  --color-fill: var(--studio-fill);
+  --color-fill-strong: var(--studio-fill-strong);
+
+  --color-fg-bright: var(--studio-fg-bright);
+  --color-fg: var(--studio-fg);
+  --color-fg-secondary: var(--studio-fg-secondary);
+  --color-fg-tertiary: var(--studio-fg-tertiary);
+  --color-fg-muted: var(--studio-fg-muted);
+  --color-fg-subtle: var(--studio-fg-subtle);
+  --color-fg-faint: var(--studio-fg-faint);
+
+  --color-brand: var(--studio-brand);
+  --color-brand-bright: var(--studio-brand-bright);
+  --color-brand-tint: var(--studio-brand-tint);
+  --color-brand-solid: var(--studio-brand-solid);
+  --color-brand-solid-hover: var(--studio-brand-solid-hover);
+  --color-brand-solid-active: var(--studio-brand-solid-active);
+
+  --color-warning: var(--studio-warning);
+  --color-warning-bright: var(--studio-warning-bright);
+  --color-warning-tint: var(--studio-warning-tint);
+  --color-warning-solid: var(--studio-warning-solid);
+  --color-warning-solid-hover: var(--studio-warning-solid-hover);
+
+  --color-success: var(--studio-success);
+  --color-success-bright: var(--studio-success-bright);
+  --color-success-tint: var(--studio-success-tint);
+  --color-success-solid: var(--studio-success-solid);
+  --color-success-solid-hover: var(--studio-success-solid-hover);
+
+  --color-danger: var(--studio-danger);
+  --color-danger-bright: var(--studio-danger-bright);
+  --color-danger-tint: var(--studio-danger-tint);
+  --color-danger-solid: var(--studio-danger-solid);
+  --color-danger-solid-hover: var(--studio-danger-solid-hover);
+
+  --color-hue-blue: var(--studio-hue-blue);
+  --color-hue-blue-alt: var(--studio-hue-blue-alt);
+  --color-hue-blue-tint: var(--studio-hue-blue-tint);
+  --color-hue-sky: var(--studio-hue-sky);
+  --color-hue-sky-alt: var(--studio-hue-sky-alt);
+  --color-hue-indigo: var(--studio-hue-indigo);
+  --color-hue-indigo-alt: var(--studio-hue-indigo-alt);
+  --color-hue-indigo-tint: var(--studio-hue-indigo-tint);
+  --color-hue-violet: var(--studio-hue-violet);
+  --color-hue-violet-alt: var(--studio-hue-violet-alt);
+  --color-hue-purple: var(--studio-hue-purple);
+  --color-hue-purple-alt: var(--studio-hue-purple-alt);
+  --color-hue-purple-tint: var(--studio-hue-purple-tint);
+  --color-hue-pink: var(--studio-hue-pink);
+  --color-hue-pink-alt: var(--studio-hue-pink-alt);
+  --color-hue-rose: var(--studio-hue-rose);
+  --color-hue-rose-alt: var(--studio-hue-rose-alt);
+  --color-hue-rose-tint: var(--studio-hue-rose-tint);
+  --color-hue-red: var(--studio-hue-red);
+  --color-hue-red-alt: var(--studio-hue-red-alt);
+  --color-hue-red-tint: var(--studio-hue-red-tint);
+  --color-hue-orange: var(--studio-hue-orange);
+  --color-hue-orange-alt: var(--studio-hue-orange-alt);
+  --color-hue-orange-tint: var(--studio-hue-orange-tint);
+  --color-hue-amber: var(--studio-hue-amber);
+  --color-hue-amber-alt: var(--studio-hue-amber-alt);
+  --color-hue-amber-tint: var(--studio-hue-amber-tint);
+  --color-hue-yellow: var(--studio-hue-yellow);
+  --color-hue-yellow-alt: var(--studio-hue-yellow-alt);
+  --color-hue-yellow-tint: var(--studio-hue-yellow-tint);
+  --color-hue-green: var(--studio-hue-green);
+  --color-hue-green-alt: var(--studio-hue-green-alt);
+  --color-hue-green-tint: var(--studio-hue-green-tint);
+  --color-hue-emerald: var(--studio-hue-emerald);
+  --color-hue-emerald-alt: var(--studio-hue-emerald-alt);
+  --color-hue-emerald-tint: var(--studio-hue-emerald-tint);
+  --color-hue-teal: var(--studio-hue-teal);
+  --color-hue-teal-alt: var(--studio-hue-teal-alt);
+  --color-hue-teal-tint: var(--studio-hue-teal-tint);
+  --color-hue-cyan: var(--studio-hue-cyan);
+  --color-hue-cyan-alt: var(--studio-hue-cyan-alt);
+  --color-hue-cyan-tint: var(--studio-hue-cyan-tint);
+  --color-hue-fuchsia: var(--studio-hue-fuchsia);
+  --color-hue-fuchsia-alt: var(--studio-hue-fuchsia-alt);
+  --color-hue-lime: var(--studio-hue-lime);
+  --color-hue-lime-alt: var(--studio-hue-lime-alt);
+  --color-hue-mist: var(--studio-hue-mist);
+  --color-hue-slate: var(--studio-hue-slate);
+  --color-hue-stone: var(--studio-hue-stone);
+  --color-hue-neutral: var(--studio-hue-neutral);
+  --color-hue-slate-alt: var(--studio-hue-slate-alt);
+  --color-hue-taupe: var(--studio-hue-taupe);
+  --color-hue-mauve: var(--studio-hue-mauve);
+  --color-hue-zinc: var(--studio-hue-zinc);
+  --color-hue-olive: var(--studio-hue-olive);
+  --color-hue-teal-solid: var(--studio-hue-teal-solid);
+  --color-hue-teal-solid-hover: var(--studio-hue-teal-solid-hover);
+  --color-hue-purple-solid: var(--studio-hue-purple-solid);
+  --color-hue-purple-solid-hover: var(--studio-hue-purple-solid-hover);
+}
+
+/*
+ * The shadcn/ui colour names Studio's primitives are written in (`bg-popover`, `text-muted-foreground`,
+ * `border-border`, ...). Each reads the host's variable of that name when the host defines one, as a shadcn/ui
+ * app does, and Studio's `--studio-shadcn-*` value otherwise, so a host without shadcn/ui still gets readable
+ * menus, listboxes and dialogs, the parts Radix portals to `<body>` outside the workspace's scoped style included.
+ * The block is `default`, so a theme key of the same name the host declares in its own `@theme` block wins, before
+ * or after this file's import, and the host's own `bg-primary` keeps its colour. Standalone Studio maps the same
+ * names again in src/app/globals.css, after importing this file.
+ */
+@theme default inline {
+  --color-background: var(--background, var(--studio-shadcn-background));
+  --color-foreground: var(--foreground, var(--studio-shadcn-foreground));
+  --color-card: var(--card, var(--studio-shadcn-card));
+  --color-card-foreground: var(--card-foreground, var(--studio-shadcn-card-foreground));
+  --color-popover: var(--popover, var(--studio-shadcn-popover));
+  --color-popover-foreground: var(--popover-foreground, var(--studio-shadcn-popover-foreground));
+  --color-primary: var(--primary, var(--studio-shadcn-primary));
+  --color-primary-foreground: var(--primary-foreground, var(--studio-shadcn-primary-foreground));
+  --color-secondary: var(--secondary, var(--studio-shadcn-secondary));
+  --color-secondary-foreground: var(--secondary-foreground, var(--studio-shadcn-secondary-foreground));
+  --color-muted: var(--muted, var(--studio-shadcn-muted));
+  --color-muted-foreground: var(--muted-foreground, var(--studio-shadcn-muted-foreground));
+  --color-accent: var(--accent, var(--studio-shadcn-accent));
+  --color-accent-foreground: var(--accent-foreground, var(--studio-shadcn-accent-foreground));
+  --color-destructive: var(--destructive, var(--studio-shadcn-destructive));
+  --color-destructive-foreground: var(--destructive-foreground, var(--studio-shadcn-destructive-foreground));
+  --color-border: var(--border, var(--studio-shadcn-border));
+  --color-input: var(--input, var(--studio-shadcn-input));
+  --color-ring: var(--ring, var(--studio-shadcn-ring));
+  --color-chart-1: var(--chart-1, var(--studio-shadcn-chart-1));
+  --color-chart-2: var(--chart-2, var(--studio-shadcn-chart-2));
+  --color-chart-3: var(--chart-3, var(--studio-shadcn-chart-3));
+  --color-chart-4: var(--chart-4, var(--studio-shadcn-chart-4));
+  --color-chart-5: var(--chart-5, var(--studio-shadcn-chart-5));
+}

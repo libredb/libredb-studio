@@ -1,0 +1,103 @@
+{
+  "cases": [
+    {
+      "name": "costed and executed",
+      "plan": {
+        "root": {
+          "label": "Join",
+          "role": "join",
+          "metrics": { "estRows": 40, "estCost": 210.5, "actualRows": 52, "actualTimeMs": 18.25 },
+          "cacheHits": 64,
+          "diskReads": 3,
+          "children": [
+            {
+              "label": "Full scan",
+              "target": "left_items",
+              "role": "full-scan",
+              "metrics": { "estRows": 900, "estCost": 150, "actualRows": 12000, "actualTimeMs": 14.5 },
+              "filter": "state = 'open'",
+              "cacheHits": 60,
+              "diskReads": 3,
+              "children": []
+            },
+            {
+              "label": "Index scan",
+              "target": "right_items",
+              "role": "index-scan",
+              "metrics": { "estRows": 1, "estCost": 0.5, "actualRows": 1, "actualTimeMs": 0.02 },
+              "index": "right_items_by_key",
+              "cacheHits": 4,
+              "children": []
+            }
+          ]
+        },
+        "raw": { "planted": "costed and executed" },
+        "costing": {
+          "executed": true,
+          "plannedRows": 40,
+          "executionTimeMs": 18.25,
+          "totalRows": 52,
+          "totalCost": 210.5,
+          "findings": [
+            { "severity": "critical", "title": "Planted full scan", "description": "A planted step reads every row." },
+            { "severity": "warning", "title": "Planted estimate gap", "description": "A planted step read more rows than estimated." },
+            { "severity": "info", "title": "Planted index", "description": "A planted step reads an index." }
+          ],
+          "insights": [
+            { "label": "Planted time", "value": "18.25 ms", "status": "good" },
+            { "label": "Planted reads", "value": "3 blocks", "status": "warning" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "costed and estimated",
+      "plan": {
+        "root": {
+          "label": "Scan",
+          "target": "items",
+          "role": "scan",
+          "metrics": { "estRows": 120, "estCost": 33 },
+          "children": []
+        },
+        "raw": "planted estimate text",
+        "costing": {
+          "executed": false,
+          "plannedRows": 120,
+          "executionTimeMs": 0,
+          "totalRows": 0,
+          "totalCost": 33,
+          "findings": [],
+          "insights": []
+        }
+      }
+    },
+    {
+      "name": "a tree with metrics",
+      "plan": {
+        "root": {
+          "label": "Sort",
+          "detail": "by key",
+          "metrics": { "estRows": 10, "estCost": 4 },
+          "children": [
+            {
+              "label": "Aggregate",
+              "detail": "count per group",
+              "children": [{ "label": "Read", "detail": "items", "metrics": { "actualRows": 10 }, "children": [] }]
+            },
+            { "label": "Limit", "detail": "10", "children": [] }
+          ]
+        },
+        "raw": [{ "planted": "a tree with metrics" }]
+      }
+    },
+    {
+      "name": "a tree with processed",
+      "plan": {
+        "root": { "label": "Planted step", "detail": "reads one planted table", "children": [] },
+        "raw": "planted processed text",
+        "processed": "1.5 MB"
+      }
+    }
+  ]
+}

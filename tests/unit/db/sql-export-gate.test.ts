@@ -1,0 +1,33 @@
+/**
+ * `offersSqlExport`, the one reader of a dialect row's `offersSqlExport` (vector-family spec 3.10, backlog U69).
+ *
+ * The gate reads the row its reader passes, the engine's catalog entry's `client.editor.dialect`, and no capabilities:
+ * the row is known before provider-meta answers. The shipped rows are
+ * passed as the generated registry holds them; two rows crafted here, which no shipped dialect states, stand in for one
+ * that declines them and one that offers them, so the rule is pinned apart from any engine.
+ */
+import { describe, expect, test } from "bun:test";
+import { type DialectOffers, offersSqlExport } from "@/lib/db/types";
+
+const ROW: DialectOffers = {
+  offersColumnProfiling: false,
+  offersCodeGeneration: false,
+  offersCountQuery: false,
+  offersSqlExport: true,
+  generators: null,
+};
+
+describe("offersSqlExport", () => {
+  test("offers both formats where the engine states no dialect row", () => {
+    expect(offersSqlExport(null)).toBe(true);
+  });
+
+  test("offers them to a dialect whose record offers them", () => {
+    expect(offersSqlExport(ROW)).toBe(true);
+  });
+
+  test("withholds them only from a record that declines them", () => {
+    expect(offersSqlExport({ ...ROW, offersSqlExport: false })).toBe(false);
+    expect(offersSqlExport({ ...ROW, offersSqlExport: true })).toBe(true);
+  });
+});

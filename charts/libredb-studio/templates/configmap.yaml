@@ -1,0 +1,137 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "libredb-studio.configMapName" . }}
+  labels:
+    {{- include "libredb-studio.labels" . | nindent 4 }}
+data:
+  NODE_ENV: "production"
+  PORT: {{ .Values.service.targetPort | quote }}
+  # Empty is the sentinel meaning "nobody chose": the image's entrypoint then
+  # resolves the bind address itself and prefers a verified dual-stack "::".
+  # The key is written explicitly rather than omitted so that whatever HOSTNAME
+  # the runtime injects (a pod name, a container id) can never reach the server.
+  HOSTNAME: {{ .Values.config.bindAddress | quote }}
+  NEXT_TELEMETRY_DISABLED: "1"
+  {{- /* V8's old space from the one explicit value, set beside resources.limits.memory from docs/HELM_CHART.md,
+         "15. Heap limit"; the young generation is capped at 8 MB semi-spaces, which V8 otherwise grows to 64 MB or
+         more at start-up and after bursts of requests and keeps resident (#3532). */}}
+  NODE_OPTIONS: "--max-old-space-size={{ .Values.maxOldSpaceSizeMiB }} --max-semi-space-size=8"
+  NEXT_PUBLIC_AUTH_PROVIDER: {{ .Values.authProvider | quote }}
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  {{- if .Values.config.authBootstrap }}
+  AUTH_BOOTSTRAP: {{ .Values.config.authBootstrap | quote }}
+  {{- end }}
+  {{- /* Three-state, on the same rule as agent.enabled: unset writes nothing, so the
+         app keeps its own default (Secure in production, except a loopback host reached
+         over plain http). `false` is the operator's answer for a browser reaching a
+         non-loopback host over plain http, where a Secure cookie is rejected and login
+         silently loops. kindIs "invalid" rather than truthiness, because `false` is the
+         value that matters most here and an `if` would drop it.
+
+         The empty string is tested BESIDE nil because the two spellings of "unset" are
+         not the same across Helm versions: 4.1 leaves the `authCookieSecure: null` in
+         values.yaml as nil, and 4.2 coerces it to "", which passes `kindIs "invalid"`
+         and writes `AUTH_COOKIE_SECURE: ""` on a default install. The app reads that
+         back as unset, so nothing about the cookie changed — but the ConfigMap then
+         carries a key nobody set, which an operator reading it takes as a decision
+         somebody made. `--set config.authCookieSecure=null` still produced a true nil
+         on both, which is why only the default install broke and only on 4.2. */}}
+  {{- $cookieSecure := get .Values.config "authCookieSecure" }}
+  {{- if and (not (kindIs "invalid" $cookieSecure)) (ne (toString $cookieSecure) "") }}
+  AUTH_COOKIE_SECURE: {{ $cookieSecure | quote }}
+  {{- end }}
+  STORAGE_PROVIDER: {{ include "libredb-studio.storageProvider" . | quote }}
+  {{- if eq (include "libredb-studio.storageProvider" .) "sqlite" }}
+  STORAGE_SQLITE_PATH: {{ .Values.config.storageSqlitePath | quote }}
+  {{- end }}
+  {{- /* The documented default stands in for a values set from before the key, as an upgrade with
+         --reuse-values carries. */}}
+  {{- if eq (include "libredb-studio.storageProvider" .) "libredb" }}
+  STORAGE_LIBREDB_PATH: {{ get .Values.config "storageLibredbPath" | default "/app/data/libredb-storage.libredb" | quote }}
+  {{- end }}
+  {{- if .Values.config.passkeyOrigin }}
+  PASSKEY_ORIGIN: {{ .Values.config.passkeyOrigin | quote }}
+  {{- end }}
+  {{- if .Values.config.llmProvider }}
+  LLM_PROVIDER: {{ .Values.config.llmProvider | quote }}
+  {{- end }}
+  {{- if .Values.config.llmModel }}
+  LLM_MODEL: {{ .Values.config.llmModel | quote }}
+  {{- end }}
+  {{- if .Values.config.llmApiUrl }}
+  LLM_API_URL: {{ .Values.config.llmApiUrl | quote }}
+  {{- end }}
+  {{- if .Values.config.llmModelEffort }}
+  LLM_MODEL_EFFORT: {{ .Values.config.llmModelEffort | quote }}
+  {{- end }}
+  {{- if .Values.config.llmContextWindow }}
+  LLM_CONTEXT_WINDOW: {{ .Values.config.llmContextWindow | int64 | toString | quote }}
+  {{- end }}
+  {{- if eq .Values.authProvider "oidc" }}
+  {{- if .Values.config.oidcIssuer }}
+  OIDC_ISSUER: {{ .Values.config.oidcIssuer | quote }}
+  {{- end }}
+  {{- if .Values.config.oidcPublicUrl }}
+  OIDC_PUBLIC_URL: {{ .Values.config.oidcPublicUrl | quote }}
+  {{- end }}
+  OIDC_SCOPE: {{ .Values.config.oidcScope | quote }}
+  {{- if .Values.config.oidcRoleClaim }}
+  OIDC_ROLE_CLAIM: {{ .Values.config.oidcRoleClaim | quote }}
+  {{- end }}
+  {{- if .Values.config.oidcRolePrefix }}
+  OIDC_ROLE_PREFIX: {{ .Values.config.oidcRolePrefix | quote }}
+  {{- end }}
+  OIDC_ADMIN_ROLES: {{ .Values.config.oidcAdminRoles | quote }}
+  {{- with get .Values.config "oidcUserRoles" }}
+  OIDC_USER_ROLES: {{ . | quote }}
+  {{- end }}
+  {{- with get .Values.config "oidcPrompt" }}
+  OIDC_PROMPT: {{ . | quote }}
+  {{- end }}
+  {{- if get .Values.config "oidcAutoRedirect" }}
+  OIDC_AUTO_REDIRECT: "true"
+  {{- end }}
+  {{- if get .Values.config "oidcLogoutHint" }}
+  OIDC_LOGOUT_HINT: "true"
+  {{- end }}
+  {{- end }}
+  {{- /* null and "" both mean unset, for the reason authCookieSecure gives above. */}}
+  {{- $sessionTtl := get .Values.config "sessionTtlSeconds" }}
+  {{- if and (not (kindIs "invalid" $sessionTtl)) (ne (toString $sessionTtl) "") }}
+  AUTH_SESSION_TTL_SECONDS: {{ $sessionTtl | toString | quote }}
+  {{- end }}
+  {{- with get .Values.config "storagePostgresSchema" }}
+  STORAGE_POSTGRES_SCHEMA: {{ . | quote }}
+  {{- end }}
+  {{- /* Three-state on the authCookieSecure rule: null and "" write nothing and the app keeps
+         custom connections on; false is the value that matters, so truthiness cannot test it.
+         openshift mode with discovery on writes false while it is unset: a connection of a user's
+         own would reach any database the pod can, past the review of every discovered one. */}}
+  {{- $customConnections := get .Values.config "allowCustomConnections" }}
+  {{- if and (not (kindIs "invalid" $customConnections)) (ne (toString $customConnections) "") }}
+  ALLOW_CUSTOM_CONNECTIONS: {{ $customConnections | toString | quote }}
+  {{- else if and (include "libredb-studio.openshiftSignIn" .) (include "libredb-studio.discoveryEnabled" .) }}
+  ALLOW_CUSTOM_CONNECTIONS: "false"
+  {{- end }}
+  {{- if get .Values.config "aiOnUserConnections" }}
+  LIBREDB_AI_ON_USER_CONNECTIONS: "true"
+  {{- end }}
+  {{- if get .Values.config "seedLiteralValues" }}
+  SEED_LITERAL_VALUES: "true"
+  {{- end }}
+  {{- /* Governance (docs/GOVERNANCE.md): nothing by default. Enabled, the non-secret values; the URL
+         comes from the Secret and GOVERNANCE_INSTANCE_ID from the pod spec, in deployment.yaml. */}}
+  {{- if include "libredb-studio.governanceEnabled" . }}
+  {{- $gov := .Values.governance }}
+  GOVERNANCE_SOURCE: "postgres"
+  GOVERNANCE_POSTGRES_SCHEMA: {{ get $gov "postgresSchema" | default "bridge" | quote }}
+  GOVERNANCE_PRIVATE_KEYS_FILE: "{{ include "libredb-studio.governanceKeyringDir" . }}/keyring.json"
+  {{- range $key, $name := dict "refreshMs" "GOVERNANCE_REFRESH_MS" "maxStalenessMs" "GOVERNANCE_MAX_STALENESS_MS" }}
+  {{- $value := get $gov $key }}
+  {{- if and (not (kindIs "invalid" $value)) (ne (toString $value) "") }}
+  {{ $name }}: {{ $value | toString | quote }}
+  {{- end }}
+  {{- end }}
+  GOVERNANCE_ALLOWED_ENGINES: {{ get $gov "allowedEngines" | quote }}
+  {{- end }}

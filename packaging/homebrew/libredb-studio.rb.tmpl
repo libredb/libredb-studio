@@ -1,0 +1,183 @@
+# ==============================================================================
+# Homebrew formula template for libredb-studio (issue #111).
+#
+# Rendered by scripts/render-homebrew-formula.mjs: the version and the four
+# per-platform sha256 placeholders are filled from the SHA256SUMS file
+# attached to the GitHub release, then the result is pushed to
+# libredb/homebrew-tap as Formula/libredb-studio.rb by
+# .github/workflows/release-artifacts.yml. Never edit the rendered formula in
+# the tap by hand - change this template and re-release.
+# ==============================================================================
+class LibredbStudio < Formula
+  # No engine count in the desc: nothing regenerates this template from the
+  # provider registry, so a number here is stale the day the next engine
+  # lands (issue #445). Name the span instead. `brew audit` caps desc at 80
+  # characters, forbids a leading article and forbids the formula name.
+  desc "Web-based SQL IDE for SQL, NoSQL, analytics and search engines"
+  homepage "https://github.com/libredb/libredb-studio"
+  version "{{VERSION}}"
+  license "MIT"
+
+  # The standalone payload runs under Node and ships a better-sqlite3 native
+  # binding compiled against the Node 24 ABI in release CI. The floating
+  # "node" formula tracks the latest major (satisfying the engines range but
+  # not the ABI: loading the binding there fails with ERR_DLOPEN_FAILED), so
+  # pin the versioned formula - matching the Node 24 runtime bundled into the
+  # deb/rpm/snap channels by packaging/linux/fetch-node.sh.
+  depends_on "node@24"
+
+  on_macos do
+    on_intel do
+      url "https://github.com/libredb/libredb-studio/releases/download/{{VERSION}}/libredb-studio-standalone-{{VERSION}}-darwin-x64.tar.gz"
+      sha256 "{{SHA256_DARWIN_X64}}"
+    end
+    on_arm do
+      url "https://github.com/libredb/libredb-studio/releases/download/{{VERSION}}/libredb-studio-standalone-{{VERSION}}-darwin-arm64.tar.gz"
+      sha256 "{{SHA256_DARWIN_ARM64}}"
+    end
+  end
+
+  on_linux do
+    on_intel do
+      url "https://github.com/libredb/libredb-studio/releases/download/{{VERSION}}/libredb-studio-standalone-{{VERSION}}-linux-x64.tar.gz"
+      sha256 "{{SHA256_LINUX_X64}}"
+    end
+    on_arm do
+      url "https://github.com/libredb/libredb-studio/releases/download/{{VERSION}}/libredb-studio-standalone-{{VERSION}}-linux-arm64.tar.gz"
+      sha256 "{{SHA256_LINUX_ARM64}}"
+    end
+  end
+
+  def install
+    # The tarball is rooted under a top-level libredb-studio-<version>/
+    # directory (issue #133); Homebrew strips that single top-level
+    # directory automatically for the formula's main url/sha256 download,
+    # so server.js and friends land directly in the staged working
+    # directory. Install everything - including the hidden .next
+    # directory - into libexec.
+    libexec.install Dir["*", ".next"]
+
+    # Launcher: run the standalone server under Homebrew's node@24, passing
+    # the caller's environment through otherwise untouched. All configuration
+    # is environment-driven; the zero-config first run generates missing auth
+    # secrets and prints the admin password once.
+    (bin/"libredb-studio").write <<~SCRIPT
+      #!/bin/bash
+      # The server below ignores its arguments, so `libredb-studio providers
+      # lock` here would start a second server: refuse `providers` by one
+      # sentence naming where the lock command runs, until this channel gets a
+      # providers directory of its own. No backslash in this heredoc: Ruby
+      # would rewrite it, and the repository's test runs the raw text.
+      if [ "${1:-}" = "providers" ]; then
+        echo 'libredb-studio: this install does not run providers lock; run npx @libredb/studio providers lock --dir <absolute directory>, or libredb-studio providers lock --dir <absolute directory> in a LibreDB Studio container image.' >&2
+        exit 2
+      fi
+      # Only Studio sets the bundled providers directory: refuse a value the
+      # environment already holds, the empty one included, before a server
+      # starts (docs/DISTRIBUTION.md, "Bundled providers directory").
+      if [ -n "${LIBREDB_BUNDLED_PROVIDERS_DIR+set}" ]; then
+        echo 'libredb-studio: LIBREDB_BUNDLED_PROVIDERS_DIR is set in the environment this launcher runs in, and only Studio sets it: this launcher sets it to the providers directory of its payload, so unset it (docs/DISTRIBUTION.md#bundled-providers-directory).' >&2
+        exit 1
+      fi
+      # Local-first bind (issue #134): default to loopback on a direct run,
+      # regardless of any inherited HOSTNAME (empty, or - e.g. under Docker -
+      # a container ID that Next.js would otherwise bind to); LIBREDB_BIND
+      # opts in to a different bind address. The `brew services` block below
+      # already passes HOSTNAME=127.0.0.1, so this resolves to the same
+      # default there too.
+      export HOSTNAME="${LIBREDB_BIND:-127.0.0.1}"
+      # Local-first state (issue #135): server.js chdirs into the payload
+      # (libexec) before resolving its default `./data`, so a direct run with
+      # no STORAGE_SQLITE_PATH would persist the zero-config
+      # auth-bootstrap.json (and any STORAGE_PROVIDER=sqlite data) inside the
+      # versioned keg - wiped on every `brew upgrade`. Default to the same
+      # path the `service` block below already uses, so state survives
+      # upgrades and both run modes share one install.
+      if [ -z "${STORAGE_SQLITE_PATH:-}" ]; then
+        export STORAGE_SQLITE_PATH="#{var}/libredb-studio/libredb-storage.db"
+      fi
+      # A direct run keeps its data in that file, as the service does, so an
+      # administrator can change the settings on Admin, Settings. An operator's
+      # value, STORAGE_PROVIDER=local included, is kept.
+      if [ -z "${STORAGE_PROVIDER:-}" ]; then
+        export STORAGE_PROVIDER=sqlite
+      fi
+      # A direct run serves the person who started it, who owns the files a
+      # statement would reach, so the SQL of an administrator may open them.
+      # The service block below sets database, the default of the server, and
+      # under a systemd unit (on Linux) an unset value stays so; an operator's
+      # value is kept. INVOCATION_ID alone names no unit, since a terminal of a
+      # desktop session can hand it on, as Ptyxis does: a run there has a
+      # controlling terminal and is in a scope, not in a service
+      # (packaging/linux/libredb-studio says more).
+      started_by_unit=${INVOCATION_ID:+1}
+      if [ -n "$started_by_unit" ] && (: </dev/tty) 2>/dev/null; then
+        case "$(cat /proc/self/cgroup)" in *.scope) started_by_unit= ;; esac
+      fi
+      if [ -z "$started_by_unit" ] && [ -z "${LIBREDB_ADMIN_FILE_ACCESS:-}" ]; then
+        export LIBREDB_ADMIN_FILE_ACCESS=full
+      fi
+      # The agent's run history lies beside the storage database: the server's
+      # own default, .workflow-data, would resolve inside the versioned keg and
+      # be gone after a `brew upgrade`.
+      if [ -z "${WORKFLOW_LOCAL_DATA_DIR:-}" ]; then
+        export WORKFLOW_LOCAL_DATA_DIR="$(dirname -- "$STORAGE_SQLITE_PATH")/workflow-data"
+      fi
+      # Studio's bundled providers directory ships in the payload
+      # (libexec/providers); a value from the environment was refused above.
+      export LIBREDB_BUNDLED_PROVIDERS_DIR="#{libexec}/providers"
+      # Studio's shutdown handler ends the server on SIGTERM and SIGINT
+      # (docs/DISTRIBUTION.md, "Stopping the server"), since the runtime
+      # below is Node.js. Presence, not emptiness: an operator's empty value
+      # leaves the exit to Next.js's handler.
+      if [ -z "${NEXT_MANUAL_SIG_HANDLE+set}" ]; then
+        export NEXT_MANUAL_SIG_HANDLE=true
+      fi
+      # On Linux, where Homebrew runs on glibc, fix glibc's mmap threshold at
+      # its own initial 128 KiB (mallopt(3), M_MMAP_THRESHOLD): it switches
+      # off the dynamic raise under which large blocks freed during start-up
+      # stay resident, so the server's idle memory is lower and steadier.
+      # macOS has no glibc, so nothing is set there. Presence, not emptiness:
+      # an operator's value, the empty one included, is kept as given.
+      if [ "$(uname -s)" = "Linux" ] && [ -z "${GLIBC_TUNABLES+set}" ]; then
+        export GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072
+      fi
+      # V8's young generation capped at 8 MB semi-spaces: V8 otherwise grows
+      # it to 64 MB or more at start-up and after bursts of requests and
+      # keeps it resident (#3532). The flag goes first, so an operator's own
+      # NODE_OPTIONS, kept after it, still decides: inside NODE_OPTIONS the
+      # last value wins.
+      export NODE_OPTIONS="--max-semi-space-size=8${NODE_OPTIONS:+ $NODE_OPTIONS}"
+      exec "#{Formula["node@24"].opt_bin}/node" "#{libexec}/server.js" "$@"
+    SCRIPT
+    (bin/"libredb-studio").chmod 0755
+  end
+
+  def post_install
+    (var/"libredb-studio").mkpath
+  end
+
+  # brew services start libredb-studio: serve on the default port with the
+  # server-side storage database under var (server.js chdirs into the payload,
+  # so a relative STORAGE_SQLITE_PATH would otherwise land inside the keg),
+  # mirroring the systemd unit and the snap.
+  service do
+    run [opt_bin/"libredb-studio"]
+    keep_alive false
+    working_dir var
+    # Studio's shutdown takes up to 25 s (docs/DISTRIBUTION.md, "Stopping the
+    # server"); launchd's own ExitTimeOut is 20 s. Needs Homebrew 6.0.13 or later.
+    stop_timeout 30
+    # HOSTNAME keeps the service loopback-only (local-first); run the binary
+    # manually with LIBREDB_BIND=0.0.0.0 or use a reverse proxy to expose it.
+    environment_variables STORAGE_PROVIDER: "sqlite",
+                          LIBREDB_ADMIN_FILE_ACCESS: "database",
+                          STORAGE_SQLITE_PATH: var/"libredb-studio/libredb-storage.db",
+                          HOSTNAME: "127.0.0.1"
+  end
+
+  test do
+    assert_path_exists libexec/"server.js"
+    assert_predicate bin/"libredb-studio", :executable?
+  end
+end

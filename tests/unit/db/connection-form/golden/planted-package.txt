@@ -1,0 +1,72 @@
+== discrete
+p#none "Configure your database connection parameters securely."
+button "Paste URL"
+label[for=name] "Connection Name"
+input#name type=none placeholder="My Database" describedby=none
+label[for=none] "Environment"
+button "PROD"
+button "STAGING"
+button "DEV"
+button "LOCAL"
+button "Other"
+button "This driver also serves 1 other product: tested versions and limits"
+button "Import Acme profile"
+label[for=host] "Host & Instance"
+input#host type=none placeholder="acme.example" describedby="host-hint"
+input#port type=none placeholder=none describedby=none
+p#host-hint "The Acme server's host name."
+label[for=saslMechanism] "SASL Mechanism"
+select#saslMechanism placeholder=none describedby=none
+label[for=user] "Username"
+input#user type=none placeholder="user" describedby=none
+label[for=password] "Shared secret"
+input#password type="password" placeholder="***" describedby=none
+label[for=database] "Vault"
+input#database type=none placeholder="main" describedby="database-hint"
+p#database-hint "The vault every statement opens."
+button "Advanced"
+button "SSL / TLS"
+label[for=queryTimeout] "Query Timeout (ms)"
+input#queryTimeout type="number" placeholder="60000" describedby="queryTimeout-hint"
+p#queryTimeout-hint "Leave blank to use the default of 60 seconds."
+button "Cancel"
+button "Test Connection"
+button "Establish Connection"
+== advanced open
+p#none "Configure your database connection parameters securely."
+button "Paste URL"
+label[for=name] "Connection Name"
+input#name type=none placeholder="My Database" describedby=none
+label[for=none] "Environment"
+button "PROD"
+button "STAGING"
+button "DEV"
+button "LOCAL"
+button "Other"
+button "This driver also serves 1 other product: tested versions and limits"
+button "Import Acme profile"
+label[for=host] "Host & Instance"
+input#host type=none placeholder="acme.example" describedby="host-hint"
+input#port type=none placeholder=none describedby=none
+p#host-hint "The Acme server's host name."
+label[for=saslMechanism] "SASL Mechanism"
+select#saslMechanism placeholder=none describedby=none
+label[for=user] "Username"
+input#user type=none placeholder="user" describedby=none
+label[for=password] "Shared secret"
+input#password type="password" placeholder="***" describedby=none
+label[for=database] "Vault"
+input#database type=none placeholder="main" describedby="database-hint"
+p#database-hint "The vault every statement opens."
+button "Advanced"
+label[for=none] "Realm"
+input#none type="password" placeholder="" describedby=none
+button "SSL / TLS"
+label[for=queryTimeout] "Query Timeout (ms)"
+input#queryTimeout type="number" placeholder="60000" describedby="queryTimeout-hint"
+p#queryTimeout-hint "Leave blank to use the default of 60 seconds."
+button "Cancel"
+button "Test Connection"
+button "Establish Connection"
+== build
+{"color":"#6b7280","database":"","environment":"other","host":"acme.example","name":"acmeform-connection","password":"","port":7443,"serviceName":"svc","type":"acmeform","user":""}

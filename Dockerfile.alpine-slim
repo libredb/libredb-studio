@@ -1,0 +1,303 @@
+# ==============================================================================
+# LibreDB Studio - Alpine "slim" image  [issue #840, size variant]
+#
+# A THIRD variant, and the only one that trades FEATURES for size. `Dockerfile`
+# (Debian) is the default tag and `Dockerfile.alpine` is the security variant
+# with the full engine set; this one answers a different question - how small
+# can the image get before the product stops being itself.
+#
+# Named `-slim` rather than `-core` deliberately. Each suffix is meant to carry
+# exactly one fact, so a tag reads left to right as base then content:
+# `:X.Y.Z` Debian/full, `:X.Y.Z-alpine` Alpine/full, `:X.Y.Z-alpine-slim`
+# Alpine/reduced. `-core` failed that test in the worst direction: it reads as
+# "the essential one", which would make the REDUCED image sound more central
+# than the complete one, and it says nothing about size. `-slim` is the
+# convention the Docker ecosystem already teaches (node:slim, python:slim,
+# debian:*-slim) - same product, fewer parts - which is exactly this file.
+#
+# Measured with `docker save | gzip`, amd64, 2026-09-18, building all three
+# files at this commit: 203 MB Debian, 124 MB `-alpine`, 57 MB this file. The
+# image published today is 310 MB, and the whole of that difference is work the
+# other two files now do as well - the payload prune and the native-payload
+# prune - rather than anything this variant gives up.
+# (An earlier arm64 pass read 308 / 142 / 51; the 51 was a build that also
+# deleted Monaco's workers, which cost the product its editor - see below.)
+# Every number in the comments here was measured on a real build rather than
+# estimated.
+#
+# WHAT THIS VARIANT GIVES UP, so nobody has to discover it at runtime:
+#
+#   1. The native files of the provider packages this image's variant of
+#      distribution/bundled/package.json lists (-22 MB, measured 2026-09-18):
+#      the single biggest removable item in the image. The bundled-providers
+#      stage leaves those packages' native files out (`--variant alpine-slim`)
+#      and keeps the packages, so the absence is inert until somebody opens a
+#      connection of their engine - and then the package turns the missing
+#      addon into a sentence naming the tags that do ship it. That seam exists
+#      FOR this image: without it the operator got a raw "Cannot find module
+#      ... Require stack:" in a browser toast. Every other engine is untouched.
+#   2. sharp / libvips (-8 MB). Next's image optimizer. Nothing in `src` imports
+#      `next/image`; the social-preview URLs in src/app/layout.tsx point at
+#      raw.githubusercontent.com, so `/_next/image` is never reached. Verified:
+#      this image boots and renders /login with sharp absent. If a `<Image>` is
+#      ever added, THIS is the file that breaks - pair the removal with
+#      `images: { unoptimized: true }` in next.config.ts to make that loud.
+#
+# NOT on this list any more: the repo tree (-11 MB raw). Next's output file
+# tracing copies into `.next/standalone` the project files whose path matches a
+# file read of the server, and this variant was the first to run
+# `scripts/lib/prune-standalone-payload.sh` over it. All three files run it now,
+# so `src/` and the other entries it names are out of every image
+# rather than out of the smallest one - it was
+# never a size trade, it is issue #124 closing for the container channel.
+#
+# WHAT IT DOES NOT GIVE UP: every other engine, the agent,
+# the embedded LibreDB store, the embedded samples, RBAC, OIDC, and the
+# bind-address resolver.
+#
+# MONACO'S WORKERS STAY, and this is the one saving that looks free and is not.
+# `min/vs` carries ~16 MB of language workers, ~13 MB of it two copies of the TS
+# worker that a SQL editor's completions never consult. Deleting them was
+# measured on 2026-09-18 to remove the query editor from the product entirely.
+# The language services are not what breaks: `editor.main.js` bundles the json,
+# css, html and typescript contributions, each one's mode chunk declares its
+# worker stub as a HARD AMD dependency (`vs/jsonMode-<hash>` requires
+# `./json.worker-<hash>`), and the loader resolves that graph when the editor
+# loads rather than when a buffer of that language is opened. One missing chunk
+# therefore rejects `loader.init()` and no editor mounts - with a SQL-only model
+# on screen. The image still booted, still served /login and still seeded the
+# sample database, which is why the build stayed green and a browser was what
+# caught it. `e2e/embedded-samples.spec.ts` waits on `.monaco-editor` and the
+# Channel E2E job now runs it against this image.
+# ==============================================================================
+
+FROM oven/bun:1.5.0-alpine AS deps
+WORKDIR /usr/src/app
+RUN apk add --no-cache python3 make g++
+# The provider loader is a file: dependency, copied whole: without its directory the frozen install fails, and with only
+# its package.json the install exits 0 with no code (docs/TOOLCHAIN.md, "The provider loader").
+COPY src/lib/provider-loader/ ./src/lib/provider-loader/
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
+
+# Studio's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers
+# directory"): the bundled step installs and locks the packages
+# distribution/bundled/package.json lists. It runs under Bun on the deps
+# stage's dependency install, which only this stage has, so it gets a stage of
+# its own built on deps, and the builder below stays Node only. It writes into
+# an existing empty directory outside the source tree, as the step requires
+# (scripts/bundled-providers.ts); the runner copies that directory to
+# /app/providers. A packed package is JavaScript, but for the native files its
+# manifest declares under runtime.native, one set per platform: the step keeps
+# only the musl files for the build arch (--native-target) and requires every
+# one the manifests declare for that target, but for the packages this image's
+# variant of distribution/bundled-providers.json leaves out (--variant
+# alpine-slim, item 1 above), whose native files it keeps none of, so the
+# directory is this image's platform's.
+FROM deps AS bundled-providers
+COPY . .
+RUN set -eux; \
+    ARCH="$(bun -e 'console.log(process.arch)')"; \
+    mkdir /usr/src/bundled-providers; \
+    bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-${ARCH}-musl" --variant alpine-slim
+
+# The BUILD still runs on the official, version-pinned Node: `next build` is the
+# step most sensitive to the toolchain, and pinning it keeps this file's output
+# a function of the lockfile rather than of Alpine's current package index.
+# The RUNTIME below is a different Node on purpose - see that stage.
+FROM node:26.15.1-alpine3.25 AS builder
+WORKDIR /usr/src/app
+RUN apk add --no-cache bash
+COPY --from=deps /usr/src/app/node_modules ./node_modules
+COPY . .
+
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV DOCKER_BUILD=true
+ARG BASE_PATH=""
+ARG JWT_SECRET_BUILD="build-time-placeholder-secret-32ch"
+ARG ADMIN_PASSWORD_BUILD="build"
+ARG USER_PASSWORD_BUILD="build"
+ENV JWT_SECRET=$JWT_SECRET_BUILD
+ENV ADMIN_PASSWORD=$ADMIN_PASSWORD_BUILD
+ENV USER_PASSWORD=$USER_PASSWORD_BUILD
+
+RUN node scripts/copy-monaco.mjs && npx next build
+
+# The lock command's module, dist/providers-lock.mjs, which the runner copies
+# for the image's `libredb-studio providers lock` (scripts/build-lock-module.mjs),
+# and the installer's module with its child admission, dist/providers-install.mjs
+# and dist/providers-admit.mjs, for `libredb-studio providers install`
+# (scripts/build-install-module.mjs, scripts/build-admit-module.mjs).
+# dist/ is not in the build context, so they are built here from source.
+RUN node scripts/build-lock-module.mjs
+RUN node scripts/build-admit-module.mjs
+RUN node scripts/build-install-module.mjs
+
+# Prune BOTH module trees, and both for the same reason the -alpine file
+# explains at length: `next build` writes a second, traced copy of some packages
+# into `.next/standalone/node_modules`, the runner unpacks that onto /app, and a
+# prune of the top-level tree alone therefore removes nothing from the image.
+# A `rm` in the runner stage would be worse still - it deletes in a later layer
+# while every byte stays in the layer the COPY created.
+#
+# The same second tree is ALSO why the traced copies of the packages the runner
+# COPYs explicitly are deleted here. An explicit COPY does not replace the traced
+# copy, it LAYERS OVER it: the bytes in `.next/standalone/node_modules/
+# better-sqlite3` stay in the lower layer forever while the upper layer shadows
+# them, so the image pays for the package twice. Measured on this file before
+# the fix: 4.7 MB of a 55 MB image, and the published Debian image carries the
+# same duplication today.
+# Only that package: the traced @libredb scope stays whole, because the runner
+# copies nothing of it. @libredb/provider-loader is in
+# serverExternalPackages, so the server requires it by name at boot and the
+# traced copy is the only one the image has (docs/TOOLCHAIN.md, "The provider
+# loader"); deleting the whole scope booted to "Cannot find module".
+#
+# `test` lines, not decoration: a glob that deleted the payload this image
+# actually loads would otherwise surface as a provider failure long after the
+# build went green.
+RUN set -eux; \
+    for root in node_modules .next/standalone/node_modules; do \
+      rm -rf "$root/detect-libc" "$root/@img" "$root/sharp"; \
+      rm -rf "$root/better-sqlite3/deps" "$root/better-sqlite3/src" "$root/better-sqlite3/binding.gyp"; \
+      true; \
+    done; \
+    ARCH="$(node -p 'process.arch')"; \
+    find node_modules/better-sqlite3/prebuilds -maxdepth 1 -type f -name '*.node' ! -name "linuxmusl-${ARCH}.node" -delete; \
+    rm -rf .next/standalone/node_modules/better-sqlite3; \
+    rm -rf public/screenshots .next/standalone/public/screenshots; \
+    bash scripts/lib/prune-standalone-payload.sh .next/standalone; \
+    test -f "node_modules/better-sqlite3/prebuilds/linuxmusl-${ARCH}.node"; \
+    test -f .next/standalone/server.js; \
+    test ! -e .next/standalone/src; \
+    test ! -e .next/standalone/Dockerfile.alpine-slim; \
+    test -f public/monaco/vs/nls/lang/tr.js; \
+    test "$(find public/monaco/vs -maxdepth 1 -name '*.worker-*.js' | wc -l)" \
+         -eq "$(find node_modules/monaco-editor/min/vs -maxdepth 1 -name '*.worker-*.js' | wc -l)"; \
+    test -f .next/standalone/node_modules/@libredb/provider-loader/index.cjs; \
+    du -sh .next/standalone node_modules public
+
+# Runtime on Alpine's OWN Node, not the official image, and this is the single
+# largest saving in the file: -34 MB compressed.
+#
+# The official node:*-alpine binary is 146 MB and ships WITH debug_info (`file`
+# reports "not stripped"); it costs 53 MB compressed, 48 MB even after a strip,
+# because it statically carries OpenSSL, ICU, zlib and the rest. Alpine's own
+# package is stripped and links those as shared libraries: 19 MB compressed for
+# the binary plus ~7 MB for the libraries it pulls in.
+#
+# TWO REAL COSTS, both measured rather than waved away:
+#   - The version follows Alpine's index (v26.15.1 on 2026-12-19), not a
+#     Dependabot-tracked pin, so a security release of Node.js reaches this
+#     image only when it is rebuilt. It satisfies package.json `engines`
+#     (>=24) and it is the runtime, not the compiler - the build above is
+#     still pinned.
+#   - Alpine ships English-only ICU data, so a default-locale `Intl` call
+#     formats in English. Safe HERE, and that is read off the code: every
+#     server-side locale call in `src` passes "en-US" explicitly, and every
+#     default-locale call is in a React component, formatted by the browser's
+#     own ICU. Add `icu-data-full` if that ever stops being true (~+9 MB).
+#
+# su-exec (20 KB, main) rather than gosu (3 MB, community), exposed under the
+# name the shared docker-entrypoint.sh calls: identical CLI for the
+# `gosu user:group cmd` form, one entrypoint serving all three variants.
+FROM alpine:3.25 AS runner
+WORKDIR /app
+
+RUN set -eux; \
+    apk add --no-cache nodejs su-exec; \
+    ln -s /sbin/su-exec /usr/local/bin/gosu; \
+    addgroup -S -g 1001 nodejs; \
+    adduser -S -u 1001 -G nodejs nextjs; \
+    gosu nobody true; \
+    node --version
+
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+# --max-semi-space-size=8 caps V8's young generation, and Node.js derives the
+# heap from the container's memory (see Dockerfile, #3532).
+ENV NODE_OPTIONS="--max-semi-space-size=8"
+ENV WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow
+
+# Studio's shutdown handler owns the exit on SIGTERM and SIGINT: it closes the
+# HTTP server, waits for the requests in flight, inserts the queued query events
+# and closes the providers before it exits (docs/DISTRIBUTION.md, "Stopping the
+# server"). Set it to the empty string to leave the exit to Next.js's handler.
+ENV NEXT_MANUAL_SIG_HANDLE=true
+
+RUN mkdir -p .next data && chown nextjs:nodejs .next data
+
+# Ownership is written BY the COPY. A `RUN chown -R` afterwards is what makes
+# the published Debian image's single largest layer - 106 MB of a 316 MB
+# artifact - because changing a file's owner copies it into the new layer.
+COPY --chown=nextjs:nodejs --from=builder /usr/src/app/public ./public
+COPY --chown=nextjs:nodejs --from=builder /usr/src/app/.next/standalone ./
+COPY --chown=nextjs:nodejs --from=builder /usr/src/app/.next/static ./.next/static
+COPY --chown=nextjs:nodejs --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
+# Studio's bundled providers directory, installed and locked in the bundled-providers
+# stage above; LIBREDB_BUNDLED_PROVIDERS_DIR names it for the server, and the Helm
+# chart and the OpenShift operator inherit this ENV (docs/DISTRIBUTION.md,
+# "Bundled providers directory").
+COPY --chown=nextjs:nodejs --from=bundled-providers /usr/src/bundled-providers ./providers
+ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
+# The provider installer module the runner copies below; the server's boot install
+# runs it as a child in provider install store mode (docs/DISTRIBUTION.md,
+# "Provider installer").
+ENV LIBREDB_PROVIDER_INSTALLER=/usr/local/lib/libredb-studio/providers-install.mjs
+# The notices of code a provider package's native addon links, which the
+# addon's npm tarball does not carry (keep scripts/build-standalone-payload.sh
+# in sync).
+COPY --chown=nextjs:nodejs --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.txt
+# LICENSE and README.md, the MIT notice that travels with every copy, used to
+# arrive inside .next/standalone through file tracing and no longer do, so they
+# are copied by name (keep scripts/build-standalone-payload.sh in sync).
+COPY --chown=nextjs:nodejs --from=builder /usr/src/app/LICENSE /usr/src/app/README.md ./
+
+# Group 0 with the owner's bits on the two paths the app writes at run time, so
+# an arbitrary UID whose only group is 0 can write them, which is how
+# OpenShift's restricted-v2 SCC starts an image ("Support arbitrary user ids" in
+# the OpenShift image creation guidelines): /app/data for storage, /app/.next for
+# the cache Next creates on first use (the image ships no .next/cache). The
+# sticky bit on .next lets that UID create the cache but not unlink or rename
+# what nextjs owns there. Nothing changes for a root start or for uid 1001.
+# There is no USER line, because a root-owned bind mount on /app/data needs the
+# root start's chown in docker-entrypoint.sh; the Helm chart remains the
+# supported way to run on OpenShift. After the COPYs above, which would reset
+# the group of .next, and not recursive, so no file is copied into a new layer.
+RUN chgrp 0 /app/data /app/.next && chmod g=u /app/data && chmod g=u,+t /app/.next
+
+# The load probe belongs in the runner: this runtime is Alpine's own nodejs, not
+# the builder's node image, and an addon that links a shared library of the
+# system loads only where this runtime carries it, which only a load under this
+# runtime proves. The probe (scripts/lib/probe-native-addons.mjs) reads the
+# packages' manifests and loads every addon the bundled-providers stage kept for
+# this platform; it is bind mounted from the builder for this step alone, so the
+# image gains no file.
+RUN --mount=type=bind,from=builder,source=/usr/src/app/scripts/lib/probe-native-addons.mjs,target=/tmp/probe-native-addons.mjs node /tmp/probe-native-addons.mjs /app/providers
+
+COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY docker/bind-address.mjs /usr/local/lib/libredb-studio/bind-address.mjs
+# The CapRover discovery exporter runs as root with the Docker socket mounted,
+# so it is copied WITHOUT --chown: the uid 1001 web process must never be able
+# to rewrite it. No image creates the directory it writes to.
+COPY docker/discover.mjs /usr/local/lib/libredb-studio/discover.mjs
+# The Kubernetes discovery exporter's token reads the credential Secrets of the
+# opted-in namespaces, so it is copied WITHOUT --chown too.
+COPY docker/discover-kubernetes.mjs /usr/local/lib/libredb-studio/discover-kubernetes.mjs
+# The providers commands (docs/DISTRIBUTION.md, "Docker"): the modules the
+# builder built, the installer's child admission beside the installer, and the
+# wrapper that runs only `providers lock` and `providers install`, linked onto
+# PATH as `libredb-studio`. Copied WITHOUT --chown: no uid 1001 process may
+# rewrite what an operator runs.
+COPY --from=builder /usr/src/app/dist/providers-lock.mjs /usr/local/lib/libredb-studio/providers-lock.mjs
+COPY --from=builder /usr/src/app/dist/providers-install.mjs /usr/local/lib/libredb-studio/providers-install.mjs
+COPY --from=builder /usr/src/app/dist/providers-admit.mjs /usr/local/lib/libredb-studio/providers-admit.mjs
+COPY --chmod=755 docker/libredb-studio.mjs /usr/local/lib/libredb-studio/libredb-studio.mjs
+RUN ln -s /usr/local/lib/libredb-studio/libredb-studio.mjs /usr/local/bin/libredb-studio
+
+EXPOSE 3000/tcp
+ENV PORT=3000
+ENV HOSTNAME=""
+
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["node", "server.js"]

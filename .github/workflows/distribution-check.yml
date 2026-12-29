@@ -1,0 +1,66 @@
+name: Distribution Check
+
+# Weekly visibility report: measures every distribution channel's pinned
+# version (distribution/channels.yaml) against package.json and writes the
+# drift table to the Job Summary. Warn-only by design - PaaS catalog drift is
+# routine and must never block anything; per-channel enforcement lives where
+# it is owned (e.g. the required chart:check gate for Helm).
+#
+# Also freshness-checks distribution/CHANNELS.md (the audience matrix). Path-filtered
+# pull_request runs catch a forgotten `bun run distribution:matrix` before merge;
+# only that offline step runs on a PR, never the networked drift report.
+#
+# Deliberately NOT triggered on release: published - releases are published
+# by release-artifacts.yml under GITHUB_TOKEN, whose events never trigger
+# other workflows (see the explicit dispatch chain in that file). A weekly
+# cron plus manual dispatch covers the reporting need without joining the
+# release chain.
+on:
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "distribution/channels.yaml"
+      - "distribution/CHANNELS.md"
+      - "scripts/distribution-check.mjs"
+      - ".github/workflows/distribution-check.yml"
+
+concurrency:
+  # Keyed by ref: without this, a pull_request run and the weekly cron run share
+  # one group and cancel each other, leaving a cancelled check on the PR.
+  group: distribution-check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      # Warn-only by design and it talks to GHCR, Docker Hub, Snap and winget.
+      # Runs first so the drift table still reaches the Job Summary even if the
+      # freshness check below fails main - that table is this workflow's actual
+      # reason to exist. Kept out of PR status; the freshness check is offline
+      # and cheap.
+      - name: Check distribution channels
+        if: github.event_name != 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun run distribution:check
+
+      - name: Check CHANNELS.md matrix freshness
+        run: bun run distribution:matrix --check

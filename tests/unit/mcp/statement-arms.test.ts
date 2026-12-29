@@ -1,0 +1,771 @@
+/**
+ * The MCP statement arms: one per statement language, total over the language ids, each built from its language's MCP
+ * facet, reading its engines from the one served-engine resolver, and each non-SQL arm reading and fencing its statement
+ * with the agent's own adapter, so an MCP client meets the agent's sentences. Every tool-name list MCP keeps is derived
+ * from the arms.
+ */
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { McpServer } from "@modelcontextprotocol/server";
+import { type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
+import {
+  agentLanguageMcpFacets,
+  type AgentDeclaredMcpTool,
+  type AgentLanguageMcpFacet,
+  type AgentLanguageMcpTool,
+  MODULE_MCP_TOOLS,
+} from "@/lib/agent/languages/mcp";
+import { serverLanguageClientPack } from "@/lib/agent/languages/server";
+import { namedList } from "@/lib/agent/engine-support";
+import { UnknownProviderError } from "@/lib/db/errors";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { typeIdRefusal, unknownTypeSentence } from "@/lib/db/type-id";
+import type { McpToolAction } from "@/lib/mcp/audit";
+import { MCP_ENGINE_NOT_OFFERED_TEXT } from "@/lib/mcp/availability";
+import type { McpConnectionContext } from "@/lib/mcp/context";
+import { MCP_UNTRUSTED_NOTICE } from "@/lib/mcp/output";
+import { mcpToolInputSchemas, type McpToolName } from "@/lib/mcp/tools";
+import { listedConnectionSchema, registerListConnections } from "@/lib/mcp/tools/list-connections";
+import { MCP_STATEMENT_LIMITS, MCP_TIMEOUT_BOUNDS_MS } from "@/lib/mcp/tools/read-query-limits";
+import { RUN_READ_QUERY_DESCRIPTION, RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
+import { registerStatementTools } from "@/lib/mcp/tools/run-statement";
+import { mcpStatementEngines } from "@/lib/mcp/tools/served-engines";
+import {
+  type McpStatementSurface,
+  mcpStatementSurface,
+  type McpStatementTool,
+  mcpStatementArm,
+  mcpStatementToolFor,
+  mcpTablelessReadTool,
+  listedStatementArms,
+  mcpWithholdsDatabase,
+  servingStatementArms,
+} from "@/lib/mcp/tools/statement-arms";
+import { admittedFor, admittedManifest, type EditableEngine, withCatalog } from "../../helpers/package-catalog";
+import { publishedServerCatalog } from "../../helpers/planted-client-catalog";
+import { nonEmptySubjects, publishedEngineIds } from "../../helpers/served-subjects";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { mcpPackageLanguageCatalog, mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
+import { plantedEngineId } from "../../helpers/generator-engine";
+import { acmereadData, acmereadReadingData } from "../../helpers/declared-agent-language";
+import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
+import { shippedEngines } from "../../helpers/shipped-engines";
+import { sdkSchemaFile } from "../../helpers/sdk-files";
+import { fakeUnavailable } from "../../helpers/mcp-fixtures";
+
+/** The installed SDK's manifest schema. */
+const SDK_SCHEMA = sdkSchemaFile();
+
+/**
+ * The bundled set's arms: nothing is installed when this file loads, and every case that reads them runs with nothing
+ * installed, so they are the composition every read of the accessor answers here.
+ */
+const BUNDLED_ARMS = mcpStatementSurface().arms;
+const ARMS = Object.values(BUNDLED_ARMS).flatMap((arm) => (arm === null ? [] : [arm]));
+const RUN_READ_QUERY_ARM = mcpStatementArm("run_read_query");
+/**
+ * An arm that serves no engine, under a language and a tool no registry holds: SQL's arm with its engines taken away.
+ * With nothing installed SQL's is the one arm since LibreDB's libredbkv, the last module language besides SQL, became
+ * its provider package's data (#3182).
+ */
+const IDLE_ARM = Object.freeze({ ...RUN_READ_QUERY_ARM, tool: "run_acmeidle_read", language: "acmeidle", types: [] });
+const RunReadQueryInputSchema = RUN_READ_QUERY_ARM.inputSchema;
+
+/**
+ * The catalog serving PostgreSQL's provider package beside Studio's own engines, and the SQL arm it composes: no bundled
+ * engine is served by run_read_query since PostgreSQL's and DuckDB's moves into their provider packages (#3177), so the
+ * cases of an arm that serves an engine read this one.
+ */
+const SERVING_POSTGRES = servingCommittedPackages("provider-postgres");
+/** The catalog serving PostgreSQL's provider package and LibreDB's: two engines, each read with an arm of its own. */
+const SERVING_POSTGRES_AND_LIBREDB = servingCommittedPackages("provider-postgres", "provider-libredb");
+const SERVED_SQL_ARM = (() => {
+  installServerCatalog(SERVING_POSTGRES);
+  try {
+    const arm = mcpStatementSurface().arms.sql;
+    if (arm === null || arm.types.length === 0) throw new Error("the catalog serving PostgreSQL serves no SQL arm");
+    return arm;
+  } finally {
+    forgetServerCatalog();
+  }
+})();
+
+/** True only when `A` and `B` are the same union, member for member. */
+type SameUnion<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+/** The tools every engine shares, which no language's facet declares. */
+const SHARED_TOOLS = ["list_connections", "inspect_schema"] as const;
+
+describe("the statement arms", () => {
+  test("is total over the statement languages, and keyed by the language each arm reads", () => {
+    expect(Object.keys(BUNDLED_ARMS).sort()).toEqual(Object.keys(AGENT_LANGUAGE_COPY).sort());
+    for (const [language, arm] of Object.entries(BUNDLED_ARMS)) {
+      if (arm !== null) expect(arm.language).toBe(language as (typeof arm)["language"]);
+    }
+  });
+
+  test("every declared facet has its arm, keyed by the facet's language and named by the facet's tool", () => {
+    for (const [language, facet] of Object.entries(agentLanguageMcpFacets())) {
+      if (facet === null) continue;
+      const arm = BUNDLED_ARMS[language as keyof McpStatementSurface["arms"]];
+      expect(arm?.tool).toBe(facet.tool);
+      expect(arm?.language).toBe(language as never);
+    }
+  });
+
+  test("the tool names are distinct, run_<word>_<read|query|command> shaped, a word a digit may end, and none is a metadata tool's", () => {
+    const tools = ARMS.map((arm) => arm.tool);
+    expect(new Set(tools).size).toBe(tools.length);
+    for (const tool of tools) {
+      expect(tool).toMatch(/^run_[a-z][a-z0-9]*_(?:read|query|command)$/);
+      expect(SHARED_TOOLS as readonly string[]).not.toContain(tool);
+    }
+  });
+
+  test("an arm's argument and refusal noun are its language's composed copy, the browser projection's own for every bundled language", () => {
+    expect(ARMS.length).toBeGreaterThan(0);
+    for (const language of Object.keys(AGENT_LANGUAGE_COPY) as (keyof typeof AGENT_LANGUAGE_COPY)[]) {
+      // The copy the server composes for each language is the very object the browser's projection holds.
+      expect([language, serverLanguageClientPack(language).copy === AGENT_LANGUAGE_COPY[language]]).toEqual([
+        language,
+        true,
+      ]);
+    }
+    for (const arm of ARMS)
+      expect([arm.tool, arm.argument]).toEqual([arm.tool, AGENT_LANGUAGE_COPY[arm.language].argument]);
+    expect(() => serverLanguageClientPack("acmenone" as never)).toThrow("no client facet for acmenone");
+  });
+
+  test("is built from the languages' MCP facets, one arm per declared facet, in the registry's order", () => {
+    expect(Object.keys(BUNDLED_ARMS)).toEqual(Object.keys(agentLanguageMcpFacets()));
+    for (const [language, facet] of Object.entries(agentLanguageMcpFacets())) {
+      const arm = BUNDLED_ARMS[language as keyof McpStatementSurface["arms"]];
+      expect(arm === null).toBe(facet === null);
+      if (facet === null) continue;
+      expect(arm?.tool).toBe(facet?.tool);
+      expect(arm?.title).toBe(facet?.title);
+      expect(arm?.paging).toBe(facet?.paging);
+      expect(arm?.holdsNoTables).toBe(facet?.holdsNoTables);
+      expect(arm?.inputSchema.shape[arm.argument]).toBe(facet?.statementInput as never);
+      expect(Object.hasOwn(arm?.inputSchema.shape ?? {}, "database")).toBe(facet?.takesDatabase);
+    }
+  });
+
+  test("takes the shared least timeout, 500 ms, unless its facet declares one, and refuses below it in its words", () => {
+    for (const arm of ARMS) {
+      const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
+      const least = facet.leastTimeout?.ms ?? 500;
+      const timeoutIssues = (timeout_ms: number) =>
+        (arm.inputSchema.safeParse({ connection_id: "seed:c", timeout_ms }).error?.issues ?? [])
+          .filter((issue) => issue.path.join(".") === "timeout_ms")
+          .map((issue) => issue.message);
+      expect(timeoutIssues(least)).toEqual([]);
+      expect(timeoutIssues(least - 1)).toHaveLength(1);
+      if (facet.leastTimeout !== undefined) {
+        expect(timeoutIssues(least - 1)).toEqual([
+          `timeout_ms must be at least ${least} for ${arm.tool}: ${facet.leastTimeout.why}`,
+        ]);
+      }
+    }
+    // Vacuity over every shipped engine: some language states its own least timeout, so both branches above are the
+    // product's; a module language's is read in the loop, and declared-language-pack holds a declared language's.
+    expect(
+      shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent?.mcp?.leastTimeout).length,
+    ).toBeGreaterThan(0);
+  });
+
+  test("carries the provider's warnings as notes only where its facet says they are Studio's own sentences", async () => {
+    for (const arm of ARMS) {
+      const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
+      expect(arm.answersWarnings).toBe(facet.answersWarnings === true);
+    }
+    expect(RUN_READ_QUERY_ARM.answersWarnings).toBe(false);
+    // An arm whose facet says so carries the notes: a planted package language stating it, composed into its arm.
+    const data = acmereadData("acmewarnarmql", "run_acmewarnarm_read");
+    const agent = data.agent as NonNullable<typeof data.agent>;
+    const answering = {
+      ...data,
+      agent: { ...agent, mcp: { ...(agent.mcp as NonNullable<typeof agent.mcp>), answersWarnings: true as const } },
+    };
+    await withCatalog(mcpPackageLanguageCatalog({ id: "acmewarnarm", data: answering }), () => {
+      const arm = mcpStatementSurface().arms[answering.name as AgentStatementLanguageId];
+      if (arm === null || arm === undefined) throw new Error("the installed catalog composes the language's arm");
+      expect(arm.answersWarnings).toBe(true);
+    });
+  });
+
+  test("leaves a connection's database setting out of list_connections where its facet says it is a stored value, or its engine is granted no statement language", async () => {
+    for (const arm of ARMS) {
+      const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
+      expect(arm.withholdsDatabase).toBe(facet.withholdsDatabase === true);
+    }
+    // Vacuity over every shipped engine: some language withholds the database setting, so both answers above are the
+    // product's; a module language's is read in the loop, and declared-language-pack holds a declared language's.
+    expect(
+      shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent?.mcp?.withholdsDatabase)
+        .length,
+    ).toBeGreaterThan(0);
+    // LibreDB's record is its committed package's since it moved into it (#3182).
+    expect(await withCatalog(SERVING_POSTGRES_AND_LIBREDB, () => mcpWithholdsDatabase("libredb"))).toBe(false);
+  });
+
+  // A type that names no provider (FND-1) has no language row to read, and an inherited key such as `constructor` would
+  // read `Object.prototype`'s: each lookup refuses it by name rather than answering a tool, null or false.
+  test("mcpStatementToolFor, mcpTablelessReadTool and mcpWithholdsDatabase refuse a type that is no type id by name", () => {
+    for (const type of ["acmefoo", "constructor", undefined] as unknown[]) {
+      for (const read of [mcpStatementToolFor, mcpTablelessReadTool, mcpWithholdsDatabase]) {
+        let thrown: unknown;
+        try {
+          read(type as string);
+        } catch (error) {
+          thrown = error;
+        }
+        expect(thrown).toBeInstanceOf(UnknownProviderError);
+        expect((thrown as UnknownProviderError).message).toBe(typeIdRefusal(type)?.sentence as string);
+      }
+    }
+  });
+
+  test("the module languages' MCP tools boot hands the set rules are the tools the facet registry composes for them", () => {
+    // With nothing installed, the registry holds the module languages alone.
+    const composed = Object.values(agentLanguageMcpFacets()).flatMap((facet) => (facet === null ? [] : [facet.tool]));
+    expect(composed.length).toBeGreaterThan(0);
+    expect(MODULE_MCP_TOOLS).toEqual(composed);
+    expect(Object.isFrozen(MODULE_MCP_TOOLS)).toBe(true);
+  });
+
+  test("finds an arm by its tool, and names the tool no language declares", () => {
+    for (const arm of ARMS) expect(mcpStatementArm(arm.tool)).toBe(arm);
+    expect(() => mcpStatementArm("run_nothing" as McpStatementTool)).toThrow("no MCP statement arm for run_nothing");
+  });
+
+  test.each(ARMS.map((arm) => [arm.tool, arm] as const))(
+    "%s takes the agent's own argument and reads its engines from the resolver",
+    (_tool, arm) => {
+      expect(arm.argument).toBe(AGENT_LANGUAGE_COPY[arm.language].argument);
+      expect(arm.inputSchema.shape).toHaveProperty(arm.argument);
+      expect(arm.types).toEqual(mcpStatementEngines(arm.language).map((engine) => engine.id));
+    },
+  );
+
+  test.each(ARMS.map((arm) => [arm.tool, arm] as const))(
+    "%s registers the schema the route validates against",
+    (tool, arm) => {
+      expect(mcpToolInputSchemas()[tool]).toBe(arm.inputSchema as never);
+    },
+  );
+
+  test.each(ARMS.map((arm) => [arm.tool, arm] as const))(
+    "%s describes itself in 2,048 characters, names its engines and ends with the notice",
+    (_tool, arm) => {
+      expect(arm.description.length).toBeLessThanOrEqual(2_048);
+      expect(arm.description).toContain(`Runs on ${arm.engines}`);
+      expect(arm.description.endsWith(MCP_UNTRUSTED_NOTICE)).toBe(true);
+    },
+  );
+});
+
+describe("the statement arms are composed after the MCP modules load", () => {
+  test("each served engine's name in a description is its record's display name", () => {
+    for (const arm of ARMS) {
+      expect(arm.engines).toBe(namedList(arm.types.map((id) => servedEngineRecord(id).displayName)));
+    }
+  });
+
+  test("statement-arms.ts composes nothing when it loads: its only top-level exports are functions, types and the defect classes", () => {
+    const source = readFileSync(join(import.meta.dir, "../../../src/lib/mcp/tools/statement-arms.ts"), "utf8");
+    const exported = [...source.matchAll(/^export\s+(?:declare\s+)?(\w+)\s+(\w+)/gm)].map(([, kind, name]) => [
+      kind,
+      name,
+    ]);
+    expect(exported.length).toBeGreaterThan(0);
+    expect(exported.filter(([kind]) => !["function", "interface", "type", "class"].includes(kind as string))).toEqual(
+      [],
+    );
+    expect(exported.filter(([kind]) => kind === "class")).toEqual([
+      ["class", "McpCompositionOrderError"],
+      ["class", "McpCatalogBootUnfinishedError"],
+    ]);
+    // No re-export or default export carries a value composed elsewhere.
+    expect(source).not.toMatch(/^export\s+(?:default|\{|\*)/m);
+  });
+});
+
+/**
+ * MCP writes no tool name by hand: the audit actions, the route's schema map and `list_connections`' `read_tool` are
+ * all derived from the arms, so a language that declares a facet reaches every one of them and edits none.
+ */
+describe("the tool names MCP keeps are the arms' own", () => {
+  test("the statement tools are the facets' tools, and the audit actions are those and the shared tools", () => {
+    const statementTools: SameUnion<McpStatementTool, AgentLanguageMcpTool> = true;
+    const actions: SameUnion<McpToolAction, (typeof SHARED_TOOLS)[number] | AgentLanguageMcpTool> = true;
+    const names: SameUnion<McpToolName, McpToolAction> = true;
+    // A tool a language declares as data is one of them, by its brand; a bare string is none of them.
+    const declared: SameUnion<Extract<McpToolName, AgentDeclaredMcpTool>, AgentDeclaredMcpTool> = true;
+    // @ts-expect-error A bare string is not a statement tool: only a facet's literal or a declared tool's brand is.
+    const bare: McpStatementTool = String("run_acme_read");
+    expect([statementTools, actions, names, declared, typeof bare]).toEqual([true, true, true, true, "string"]);
+  });
+
+  test("list_connections' read_tool takes exactly the arms' tools, in record order", () => {
+    expect(listedConnectionSchema(mcpStatementSurface().tools).shape.read_tool.unwrap().options).toEqual(
+      ARMS.map((arm) => arm.tool),
+    );
+  });
+
+  test("a package language that states a curated reading adds no MCP tool for it", async () => {
+    // A reading is agent mode's alone: the language's statement tool is its one MCP tool, and the reading's tool is no
+    // MCP tool, whatever the language states.
+    const data = acmereadReadingData("acmereadingarmql", "run_acmereadingarm_read");
+    await withCatalog(mcpPackageLanguageCatalog({ id: "acmereadingarm", data }), () => {
+      const tools = Object.keys(mcpToolInputSchemas());
+      expect(tools).toContain("run_acmereadingarm_read");
+      expect(tools).not.toContain("sample_widgets");
+      expect(tools).toEqual([
+        ...SHARED_TOOLS,
+        ...Object.values(mcpStatementSurface().arms).flatMap((arm) => (arm === null ? [] : [arm.tool])),
+      ]);
+    });
+  });
+
+  test("the route's schema map holds the shared tools, then exactly the arms' tools, in record order", () => {
+    expect(Object.keys(mcpToolInputSchemas())).toEqual([...SHARED_TOOLS, ...ARMS.map((arm) => arm.tool)]);
+  });
+});
+
+describe("the SQL arm", () => {
+  test("is run_read_query as SQL clients knew it: sql, offset paging, the SQL fence", async () => {
+    expect(RUN_READ_QUERY_ARM.argument).toBe("sql");
+    expect(RUN_READ_QUERY_ARM.paging).toBe("offset");
+    expect<readonly string[]>(RUN_READ_QUERY_ARM.types).toEqual(RUN_READ_QUERY_TYPES);
+    expect(RUN_READ_QUERY_ARM.description).toBe(RUN_READ_QUERY_DESCRIPTION);
+    expect(RUN_READ_QUERY_ARM.inputSchema.shape).toHaveProperty("offset");
+    // The statement is parsed as a non-empty string before the handler runs, so an object or empty one never reaches it.
+    expect(
+      RUN_READ_QUERY_ARM.inputSchema.safeParse({ connection_id: "seed:shop", sql: { sql: "SELECT 1" } }).success,
+    ).toBe(false);
+    expect(RUN_READ_QUERY_ARM.inputSchema.safeParse({ connection_id: "seed:shop", sql: "" }).success).toBe(false);
+    // The fence reads the record of the engine it names: PostgreSQL's served package (#3177).
+    await withCatalog(SERVING_POSTGRES, () => {
+      expect(RUN_READ_QUERY_ARM.fence("SELECT 1", "postgres")).toBeNull();
+      expect(RUN_READ_QUERY_ARM.fence("DROP TABLE users", "postgres")).toStartWith(
+        "The statement was refused before it reached the database (",
+      );
+      expect(RUN_READ_QUERY_ARM.tooLarge("SELECT 1", "postgres")).toEqual({});
+    });
+  });
+
+  test("takes a database, drops an unknown key rather than refusing it, and refuses an empty statement in its own words", () => {
+    expect(RUN_READ_QUERY_ARM.title).toBe("Run a read-only query");
+    expect(RUN_READ_QUERY_ARM.inputSchema.shape).toHaveProperty("database");
+    const parsed = RunReadQueryInputSchema.safeParse({
+      connection_id: "seed:s",
+      sql: "SELECT 1",
+      database: "app",
+      extra: 1,
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).toMatchObject({ connection_id: "seed:s", sql: "SELECT 1", database: "app" });
+    expect(parsed.data).not.toHaveProperty("extra");
+    const empty = RunReadQueryInputSchema.safeParse({ connection_id: "seed:s", sql: "" });
+    expect(empty.success).toBe(false);
+    expect(empty.error?.issues.map((issue) => issue.message)).toEqual(["SQL cannot be empty"]);
+  });
+
+  test("sends a client on another engine to the read_tool list_connections names, not to inspect_schema", () => {
+    expect(RUN_READ_QUERY_ARM.description).toContain(
+      `Runs on ${RUN_READ_QUERY_ARM.engines}; other engines refuse it, and list_connections' read_tool names the tool that reads each connection.`,
+    );
+    expect(RUN_READ_QUERY_ARM.description).not.toContain("inspect_schema");
+  });
+
+  test("the SQL arm serves a package engine that takes a read-only execute", async () => {
+    const id = plantedEngineId();
+    const statements = `a SELECT, or a planted ${randomUUID()}`;
+    await withCatalog(mcpPackageSqlCatalog({ id, statements }), () => {
+      const engine = servedEngineRecord(id);
+      // The premise: a package's record, which offers no execution profile, takes a read-only execute, and holds
+      // the forms it declares.
+      expect(engine.offers).toMatchObject({ readOnlyStatements: true });
+      expect(engine.readQueryForms?.statements).toBe(statements);
+      const served = mcpStatementEngines("sql");
+      expect(served[served.length - 1]).toBe(engine);
+      expect<readonly string[]>(served.slice(0, -1).map((record) => record.id)).toEqual(RUN_READ_QUERY_TYPES);
+      const arm = mcpStatementSurface().arms.sql;
+      expect<readonly string[] | undefined>(arm?.types).toEqual([...RUN_READ_QUERY_TYPES, id]);
+      expect(arm?.description).toContain(engine.displayName);
+      expect(mcpStatementToolFor(id)).toBe("run_read_query");
+      expect(arm?.fence("DROP TABLE t", id)).toEndWith(
+        `On this engine run_read_query runs one read-only statement: ${statements}.`,
+      );
+    });
+  });
+
+  test("run_read_query serves a package engine that states session paging, and its description names it", async () => {
+    const id = plantedEngineId();
+    const statements = `a SELECT, or a planted ${randomUUID()}`;
+    const paging = `ORDER BY ... SKIP m ROWS TAKE n ROWS ${randomUUID()}`;
+    const declare = (engine: EditableEngine) => {
+      delete (engine.sqlText as { paging?: unknown }).paging;
+      engine.sqlText.readQueryForms = { statements, sessionPaging: { paging, pagesWithOffset: true } };
+    };
+    await withCatalog(mcpPackageSqlCatalog({ id, statements: null, declare }), () => {
+      const engine = servedEngineRecord(id);
+      // The premise: Studio writes none of its pages, and the record holds the forms the declaration states.
+      expect(engine.paging).toBeNull();
+      expect<unknown>(engine.readQueryForms).toEqual({
+        statements,
+        paging,
+        pagesWithOffset: true,
+        grammar: engine.statementGrammar,
+      });
+      const served = mcpStatementEngines("sql");
+      expect(served[served.length - 1]).toBe(engine);
+      const arm = mcpStatementSurface().arms.sql;
+      expect<readonly string[] | undefined>(arm?.types).toEqual([...RUN_READ_QUERY_TYPES, id]);
+      expect(arm?.paging).toBe("offset");
+      expect(arm?.description).toContain(engine.displayName);
+      expect(mcpStatementToolFor(id)).toBe("run_read_query");
+      expect(arm?.moreRows("SELECT n FROM t", id, { maxRows: 5, shown: 5, cut: "max_rows" })).toBe(
+        `More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: ${paging}.`,
+      );
+    });
+  });
+});
+
+describe("the tool each engine is read with", () => {
+  test("the tools registered are the arms that serve an engine", () => {
+    expect(servingStatementArms()).toEqual(ARMS.filter((arm) => arm.types.length > 0));
+  });
+
+  test("an arm that serves no engine is neither listed nor registered", () => {
+    const arms = {
+      ...Object.fromEntries(Object.keys(BUNDLED_ARMS).map((language) => [language, null])),
+      sql: SERVED_SQL_ARM,
+      [IDLE_ARM.language]: IDLE_ARM,
+    } as unknown as McpStatementSurface["arms"];
+    expect(servingStatementArms(arms)).toEqual([SERVED_SQL_ARM]);
+    const registerTool = mock<(name: string) => undefined>(() => undefined);
+    registerStatementTools({ registerTool } as unknown as McpServer, {} as McpConnectionContext, undefined, arms);
+    expect(registerTool.mock.calls.map(([name]) => name)).toEqual(["run_read_query"]);
+    const reachGraph = mock<(name: string) => undefined>(() => undefined);
+    registerStatementTools(
+      { registerTool: reachGraph } as unknown as McpServer,
+      {} as McpConnectionContext,
+      new Set(["druid"]),
+      arms,
+    );
+    expect(reachGraph.mock.calls).toEqual([]);
+    const reachSql = mock<(name: string) => undefined>(() => undefined);
+    registerStatementTools(
+      { registerTool: reachSql } as unknown as McpServer,
+      {} as McpConnectionContext,
+      new Set(["postgres"]),
+      arms,
+    );
+    expect(reachSql.mock.calls.map(([name]) => name)).toEqual(["run_read_query"]);
+  });
+});
+
+describe("list_connections on a connection whose type names no provider (FND-1)", () => {
+  test("lists its type as written, no read tool, the refusal's sentence and no database, reading no per-engine fact", async () => {
+    let handler: ((args: unknown, ctx: unknown) => Promise<{ structuredContent?: unknown }>) | undefined;
+    const registerTool = (_name: string, _config: unknown, callback: typeof handler) => {
+      handler = callback;
+    };
+    const record = {
+      id: "seed:acme",
+      name: "Acme Store",
+      type: "acmefoo",
+      database: "/srv/acme/store.db",
+      environment: "production",
+      createdAt: new Date(),
+      managed: true,
+      roles: ["*"],
+      seedId: "acme",
+    };
+    const context = {
+      caller: { username: "alice", role: "admin" },
+      unavailable: fakeUnavailable({ username: "alice", role: "admin" }),
+      visibleConnections: async () => [record],
+    } as unknown as McpConnectionContext;
+    registerListConnections({ registerTool } as unknown as McpServer, context);
+    if (handler === undefined) throw new Error("list_connections was not registered");
+
+    const result = await handler(
+      { environment: "all", offset: 0 },
+      { mcpReq: { signal: new AbortController().signal } },
+    );
+
+    expect(result.structuredContent).toEqual({
+      connections: [
+        {
+          id: "seed:acme",
+          name: "Acme Store",
+          engine: "acmefoo",
+          environment: "production",
+          read_tool: null,
+          unavailable: unknownTypeSentence("acmefoo"),
+        },
+      ],
+      total_connections: 1,
+      has_more: false,
+      next_offset: null,
+    });
+  });
+});
+
+// An engine only a refused package names is listed as the type that names no provider is: its type as written, no read
+// tool, and the server catalog's refusal, which names the refusal code. An admitted package's engine is listed by its
+// record, and with no register row offering it to MCP it carries the exposure refusal.
+describe("list_connections on a connection of an engine a provider package serves or a refused package names", () => {
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  test("lists a refused package's engine with the server catalog's refusal and an admitted one with the exposure refusal, its type as written and no read tool, reading no per-engine fact", async () => {
+    installServerCatalog(
+      composeServerCatalog(
+        [admittedFor("acme-list-served", admittedManifest("acmelistserved"))],
+        [{ name: "acme-list-gone", version: "1.0.0", engines: ["acmelistgone"], code: "PROVIDER_LOAD_FAILED" }],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    let handler: ((args: unknown, ctx: unknown) => Promise<{ structuredContent?: unknown }>) | undefined;
+    const registerTool = (_name: string, _config: unknown, callback: typeof handler) => {
+      handler = callback;
+    };
+    const record = (type: string) => ({
+      id: `seed:${type}`,
+      name: "Acme Store",
+      type,
+      database: "/srv/acme/store.db",
+      createdAt: new Date(),
+      managed: true,
+      roles: ["*"],
+      seedId: type,
+    });
+    const context = {
+      caller: { username: "alice", role: "admin" },
+      unavailable: fakeUnavailable({ username: "alice", role: "admin" }),
+      visibleConnections: async () => [record("acmelistgone"), record("acmelistserved")],
+    } as unknown as McpConnectionContext;
+    registerListConnections({ registerTool } as unknown as McpServer, context);
+    if (handler === undefined) throw new Error("list_connections was not registered");
+
+    const result = await handler(
+      { environment: "all", offset: 0 },
+      { mcpReq: { signal: new AbortController().signal } },
+    );
+
+    expect(result.structuredContent).toEqual({
+      connections: [
+        {
+          id: "seed:acmelistgone",
+          name: "Acme Store",
+          engine: "acmelistgone",
+          read_tool: null,
+          unavailable:
+            'The connection type "acmelistgone" is served by a provider package this LibreDB Studio refused when it started (PROVIDER_LOAD_FAILED), so no provider can open it; the server\'s log names the package and why.',
+        },
+        {
+          id: "seed:acmelistserved",
+          name: "Acme Store",
+          engine: "acmelistserved",
+          read_tool: null,
+          unavailable: MCP_ENGINE_NOT_OFFERED_TEXT,
+        },
+      ],
+      total_connections: 2,
+      has_more: false,
+      next_offset: null,
+    });
+  });
+});
+
+describe("listedStatementArms", () => {
+  test("lists no statement tool for an empty reach", () => {
+    expect(listedStatementArms(new Set())).toEqual([]);
+  });
+
+  test("lists the arm that serves a reached engine", () =>
+    // Under the catalog serving PostgreSQL's package, whose SQL arm serves it; LibreDB's arm, a module language's,
+    // served it with nothing installed before LibreDB moved into its provider package (#3182).
+    withCatalog(SERVING_POSTGRES, () => {
+      const sql = mcpStatementSurface().arms.sql;
+      if (sql === null) throw new Error("the catalog serving PostgreSQL serves no SQL arm");
+      expect(listedStatementArms(new Set(["postgres"]))).toEqual([sql]);
+    }));
+
+  test("lists nothing for an engine no statement tool serves", () => {
+    expect(listedStatementArms(new Set(["druid", "databend"]))).toEqual([]);
+  });
+
+  test("lists each arm once, in record order, however many of its engines are reached", () =>
+    // Under the catalog serving PostgreSQL's package, whose SQL arm serves it (#3177), and LibreDB's, whose language's
+    // arm is its package's data (#3182).
+    withCatalog(SERVING_POSTGRES_AND_LIBREDB, () => {
+      const sql = mcpStatementSurface().arms.sql;
+      // The second arm is read at run time: the first serving arm other than the SQL arm, reached by its first type.
+      const other = servingStatementArms().find((arm) => arm !== sql);
+      if (other === undefined || sql === null) throw new Error("no statement arm but the SQL arm serves an engine");
+      const expected = servingStatementArms().filter((arm) => arm === sql || arm === other);
+      // The reach names the other arm's engine first, so a lister that kept reach order would list it first and fail.
+      expect(expected).toEqual([sql, other]);
+      expect(listedStatementArms(new Set<string>([other.types[0], "postgres", "libredb"]))).toEqual(expected);
+    }));
+
+  test("never lists an arm that serves nothing, whatever the reach", () => {
+    const arms = {
+      ...Object.fromEntries(Object.keys(BUNDLED_ARMS).map((language) => [language, null])),
+      sql: SERVED_SQL_ARM,
+      [IDLE_ARM.language]: IDLE_ARM,
+    } as unknown as McpStatementSurface["arms"];
+    expect(listedStatementArms(new Set(["libredb", "postgres"]), arms)).toEqual([SERVED_SQL_ARM]);
+  });
+
+  test("lists every serving arm for a reach of every served engine", async () => {
+    // Over the published catalog, every engine of which is served by a provider package.
+    await withCatalog(publishedServerCatalog(), () => {
+      const served = new Set<string>(
+        nonEmptySubjects(
+          "the published engines a serving arm reads",
+          publishedEngineIds().filter((type) =>
+            servingStatementArms().some((arm) => arm.types.some((id) => id === type)),
+          ),
+        ) as readonly string[],
+      );
+      expect(listedStatementArms(served)).toEqual(servingStatementArms());
+    });
+  });
+});
+
+// The libredbkv arm's input, fence, hints and description are LibreDB's provider package's data since #3182: its
+// package's tests hold them, and a package language's arm is held below ("a provider package's own language").
+
+/**
+ * An engine that holds no object inspect_schema lists is refused there by name, rather than answered an empty page,
+ * and the refusal names its statement tool. The arm declares it for its language, and every engine it serves is held
+ * to its provider's own declaration: no relation kind where the arm says none, at least one where it does not.
+ */
+describe("the arms whose engines hold no table", () => {
+  test("SQL does not declare it", () => {
+    expect(RUN_READ_QUERY_ARM.holdsNoTables).toBe(false);
+  });
+});
+
+describe("a provider package's own language", () => {
+  test("a package language granted by its row composes its arm with no composer change", async () => {
+    const data = acmereadData("acmemcparmql", "run_acmemcparm_read");
+    const mcp = data.agent?.mcp;
+    if (mcp === null || mcp === undefined) throw new Error("the crafted language states an MCP tool");
+    const language = data.name as AgentStatementLanguageId;
+    const id = "acmemcparm";
+    // The MCP modules loaded at the top of this file; the catalog is installed after them.
+    await withCatalog(mcpPackageLanguageCatalog({ id, data }), () => {
+      const arm = mcpStatementSurface().arms[language];
+      if (arm === null || arm === undefined) throw new Error("the installed catalog composes the language's arm");
+      const displayName = servedEngineRecord(id).displayName;
+      expect<string>(arm.tool).toBe(mcp.tool);
+      expect<string>(arm.title).toBe(mcp.text.title as string);
+      expect<readonly string[]>(arm.types).toEqual([id]);
+      expect(arm.engines).toBe(displayName);
+      const argument = serverLanguageClientPack(language).copy.argument;
+      expect<string>(arm.argument).toBe(argument);
+      expect(Object.keys(arm.inputSchema.shape)).toEqual(["connection_id", argument, "max_rows", "timeout_ms"]);
+      // Strict: an unknown key is refused, and neither a database nor an offset is taken.
+      const call = { connection_id: "c", [argument]: '{"read":"topics"}' };
+      expect(arm.inputSchema.safeParse(call).success).toBe(true);
+      for (const extra of [{ database: "d" }, { offset: 1 }, { unknown: true }]) {
+        expect([extra, arm.inputSchema.safeParse({ ...call, ...extra }).success]).toEqual([extra, false]);
+      }
+      expect(arm.paging).toBe("none");
+      expect(arm.description).toBe(
+        `${mcp.text.description[0] as string} Runs on ${displayName}. ${MCP_STATEMENT_LIMITS}. ${MCP_UNTRUSTED_NOTICE}`,
+      );
+      expect(arm.description.length).toBeLessThanOrEqual(2048);
+      // The fence is the language's own admission: a request its form refuses answers the declared sentence.
+      const form = data.agent?.request;
+      const topicRefusal = form?.kind === "json-object" ? form.reads[0]?.refuses[0]?.refusal : undefined;
+      expect(arm.fence('{"read":"topics","topic":"orders"}', id)).toContain(topicRefusal?.sentence as string);
+      expect(arm.fence('{"read":"topics"}', id)).toBeNull();
+      expect(arm.holdsNoTables).toBe(true);
+      expect<string | null>(mcpStatementToolFor(id)).toBe(mcp.tool);
+      expect<string | null>(mcpTablelessReadTool(id)).toBe(mcp.tool);
+      expect(mcpWithholdsDatabase(id)).toBe(false);
+      expect<string[]>(servingStatementArms().map((serving) => serving.tool)).toContain(mcp.tool);
+    });
+    // Forgotten: the bundled set, which declares no such language.
+    expect(mcpStatementSurface().arms[language]).toBeUndefined();
+  });
+
+  test("a declared MCP tool's least timeout refuses a smaller timeout_ms before anything is acquired, and its withheld database is left out of list_connections", async () => {
+    const data = acmereadData("acmeleastql", "run_acmeleast_read");
+    const mcp = data.agent?.mcp;
+    if (mcp === null || mcp === undefined) throw new Error("the crafted language states an MCP tool");
+    const why = `Each read waits for its window ${randomUUID()}`;
+    const declared = {
+      ...data,
+      agent: {
+        ...data.agent,
+        mcp: { ...mcp, leastTimeout: { ms: 5000, why: [why, "."] }, withholdsDatabase: true },
+      },
+    } as typeof data;
+    const language = data.name as AgentStatementLanguageId;
+    const id = "acmeleast";
+    await withCatalog(mcpPackageLanguageCatalog({ id, data: declared }), async () => {
+      const arm = mcpStatementSurface().arms[language];
+      if (arm === null || arm === undefined) throw new Error("the installed catalog composes the language's arm");
+      const call = { connection_id: "c", [arm.argument]: '{"read":"topics"}' };
+      // The schema refuses a smaller timeout in the declared words, so the call is refused before a connection is read.
+      expect(
+        arm.inputSchema.safeParse({ ...call, timeout_ms: 4999 }).error?.issues.map((issue) => issue.message),
+      ).toEqual([`timeout_ms must be at least 5000 for run_acmeleast_read: ${why}.`]);
+      expect(arm.inputSchema.safeParse({ ...call, timeout_ms: 5000 }).success).toBe(true);
+      // A call that names no timeout runs under the default, which the SDK's ceiling keeps at or above the least.
+      expect(arm.inputSchema.parse(call).timeout_ms).toBe(10000);
+      expect(mcpWithholdsDatabase(id)).toBe(true);
+
+      let handler: ((args: unknown, ctx: unknown) => Promise<{ structuredContent?: unknown }>) | undefined;
+      const registerTool = (_name: string, _config: unknown, callback: typeof handler) => {
+        handler = callback;
+      };
+      const record = {
+        id: `seed:${id}`,
+        name: "Acme Store",
+        type: id,
+        database: `filter-${randomUUID()}`,
+        createdAt: new Date(),
+        managed: true,
+        // The planted package's engine opens host files, which an admin reaches only on a seed limited to admins.
+        roles: ["admin"],
+        seedId: id,
+      };
+      const context = {
+        caller: { username: "alice", role: "admin" },
+        unavailable: fakeUnavailable({ username: "alice", role: "admin" }),
+        visibleConnections: async () => [record],
+      } as unknown as McpConnectionContext;
+      registerListConnections({ registerTool } as unknown as McpServer, context);
+      if (handler === undefined) throw new Error("list_connections was not registered");
+      const result = await handler(
+        { environment: "all", offset: 0 },
+        { mcpReq: { signal: new AbortController().signal } },
+      );
+      const [listed] = (result.structuredContent as { connections: Record<string, unknown>[] }).connections;
+      expect(listed?.read_tool).toBe("run_acmeleast_read");
+      expect(listed !== undefined && Object.hasOwn(listed, "database")).toBe(false);
+      expect(JSON.stringify(result)).not.toContain(record.database);
+    });
+    // The SDK bounds a declared least above the shared least and at most the default a call that names no timeout
+    // takes, so that call is never below it.
+    const least = JSON.parse(readFileSync(SDK_SCHEMA, "utf8")).$defs.agentMcpLeastTimeout;
+    expect(least.properties.ms.minimum).toBe(MCP_TIMEOUT_BOUNDS_MS.min + 1);
+    expect(least.properties.ms.maximum).toBe(
+      RUN_READ_QUERY_ARM.inputSchema.parse({ connection_id: "c", sql: "x" }).timeout_ms,
+    );
+  });
+});

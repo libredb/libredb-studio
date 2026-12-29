@@ -1,0 +1,144 @@
+import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { UnknownProviderError } from "@/lib/db/errors";
+import { literalBackslash, literalStandard, unquoteBackslash, unquoteStandard } from "@/lib/db/sql-writing/shared";
+import { quoteIdentifier } from "@/lib/sql/identifier";
+import { positionalPlaceholder, quoteLiteral, temporalLiteral, unquoteLiteral } from "@/lib/sql/values";
+
+// A value reaching SQL generation is arbitrary text — a pasted cell, an imported
+// result, a natural key read back from the table. Doubling the quote is only half
+// the escape: the dialects that read a backslash as an escape
+// inside a string literal, so `\'` there closes the literal early and the rest of
+// the value is parsed as statement text (issue #290). Binding the value is the
+// real fix; this quoting is what the dialects without a positional bind form get. DuckDB's quoting, placeholder and
+// literal forms left with its move into its provider package, whose manifest states them (measured there on v1.5.5:
+// a doubled quote, a backslash as data, `?` bound).
+
+describe("quoteLiteral", () => {
+  // The standard writer is read by its shared name, as a provider package binds it: no engine Studio bundles binds it
+  // by type since LibreDB's move into its provider package (#3182), whose row names it.
+  test("doubles an embedded single quote where doubling is the escape", () => {
+    expect(literalStandard("O'Brien")).toBe("'O''Brien'");
+  });
+
+  test("escapes both the quote and the backslash with a backslash under the backslash-only writer", () => {
+    // The writer of an engine whose lexer pairs a backslash with the next character inside '...' and reads no doubled
+    // quote, which a provider package binds by its shared name.
+    expect(literalBackslash("O'Brien")).toBe("'O\\'Brien'");
+    expect(literalBackslash("C:\\dir")).toBe("'C:\\\\dir'");
+    expect(literalBackslash("a\\'b")).toBe("'a\\\\\\'b'");
+    expect(unquoteBackslash(literalBackslash("a\\'b"))).toBe("a\\'b");
+  });
+
+  test("leaves a backslash alone where it is data", () => {
+    expect(literalStandard("a\\b")).toBe("'a\\b'");
+  });
+
+  // An engine that has no SQL of its own, given the standard form, had LibreDB's legacy engine as its last bundled
+  // subject: its provider package serves it since #3182, and its SQL writing row is its package's data.
+
+  test("falls back to the standard form when no dialect is known", () => {
+    // A generator that has no connection yet (no engine has been picked) can only
+    // claim the SQL standard, which is also what its identifier quoting claims.
+    // Doubling a backslash there would corrupt the value on the dialects that read
+    // it as data — the larger group.
+    expect(quoteLiteral("a\\b", undefined)).toBe("'a\\b'");
+    expect(quoteLiteral("O'Brien", undefined)).toBe("'O''Brien'");
+  });
+});
+
+describe("positionalPlaceholder", () => {
+  // The placeholder each dialect's driver binds was PostgreSQL's `$n` and DuckDB's `?` until both moved into their
+  // provider packages (#3177), whose manifests state them and the provider SDK's tests hold; no legacy engine binds one
+  // (backlog PP398).
+  // A null placeholder, where no positional bind form exists, had LibreDB's legacy engine as its last bundled subject
+  // (#3182): a row stating none composes to null in tests/unit/db/sql-writing/compose.test.ts.
+});
+
+// The inverse of `quoteLiteral`, and it lives here because the escape rules it undoes are
+// already measured in this module. A catalog that reports a default as the literal AS
+// WRITTEN is read back through this (issue #795).
+describe("unquoteLiteral", () => {
+  test("decodes a literal in the doubling dialects, the compatibility default's", () => {
+    expect(unquoteLiteral("'abc'", undefined)).toBe("abc");
+    expect(unquoteLiteral("'it''s'", undefined)).toBe("it's");
+    expect(unquoteLiteral("''", undefined)).toBe("");
+    // A backslash is DATA here, so it survives untouched.
+    expect(unquoteLiteral("'a\\b'", undefined)).toBe("a\\b");
+  });
+
+  test("decodes the backslash-only grammar, where doubling is not an escape", () => {
+    expect(unquoteBackslash("'a\\'b'")).toBe("a'b");
+    expect(unquoteBackslash("'a\\\\b'")).toBe("a\\b");
+    // Two literals side by side, not one with a doubled quote, so this is not one literal.
+    expect(unquoteBackslash("'a''b'")).toBeUndefined();
+  });
+
+  test("answers undefined for text that is not exactly one literal", () => {
+    // What a catalog reports for an expression default or a number, which the caller
+    // passes through as written rather than decoding.
+    expect(unquoteLiteral("42", undefined)).toBeUndefined();
+    expect(unquoteLiteral("current_timestamp()", undefined)).toBeUndefined();
+    expect(unquoteLiteral("concat('x','y')", undefined)).toBeUndefined();
+    // The literal closes before the end, so stripping the outer quotes would corrupt it.
+    expect(unquoteLiteral("('a' = 'b')", undefined)).toBeUndefined();
+    expect(unquoteLiteral("'a' = 'b'", undefined)).toBeUndefined();
+    // Never closed, and one lone quote.
+    expect(unquoteLiteral("'abc", undefined)).toBeUndefined();
+    expect(unquoteLiteral("'", undefined)).toBeUndefined();
+    expect(unquoteLiteral("", undefined)).toBeUndefined();
+  });
+
+  test("an unknown dialect decodes the standard form, matching what quoteLiteral writes", () => {
+    expect(unquoteLiteral("'a\\b'", undefined)).toBe("a\\b");
+    expect(unquoteLiteral("'it''s'", undefined)).toBe("it's");
+  });
+
+  // The binding test. The two halves can now only break together, which is what stops a
+  // third, half-right copy of the escape rules from being written somewhere else.
+  test("round-trips every value quoteLiteral can produce, on every dialect", () => {
+    const values = ["", "abc", "it's", "a''b", "a\\b", "a\\", "'", "\\", "a\nb", "a\tb", "a\u0000b", "O'Brien\\"];
+    // No dialect, the one by-type reading left (#3182), and the shared writers a provider package binds by name.
+    for (const value of values) expect(unquoteLiteral(quoteLiteral(value, undefined), undefined)).toBe(value);
+    for (const value of values) expect(unquoteStandard(literalStandard(value))).toBe(value);
+    for (const value of values) expect(unquoteBackslash(literalBackslash(value))).toBe(value);
+  });
+});
+
+// An engine whose dialect read a quoted string in a date position through a session mask stated a temporal literal
+// that names its own mask (Oracle's TO_DATE, #1400, which left with Oracle's move into its provider package). No
+// engine Studio bundles states one now, and none is bundled since #3182, so no dialect writes the quoted text.
+describe("temporalLiteral", () => {
+  test("no dialect keeps the quoted text it had", () => {
+    expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", undefined)).toBe("'2026-01-27 14:30:00'");
+    expect(temporalLiteral("2026-01-27", "date", undefined)).toBe("'2026-01-27'");
+  });
+});
+
+describe("a packaged id", () => {
+  test("a packaged id is refused by name by every by-type writer, never read from the bundled table", () => {
+    // An engine id no bundled engine holds, as a package's engine's id is: no by-type writer may answer another engine's
+    // spelling for it.
+    const id = `acme${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    const writers: [string, () => unknown][] = [
+      ["quoteLiteral", () => quoteLiteral("x", id)],
+      ["temporalLiteral", () => temporalLiteral("2024-01-01", "date", id)],
+      ["unquoteLiteral", () => unquoteLiteral("'x'", id)],
+      ["positionalPlaceholder", () => positionalPlaceholder(id, 1)],
+      ["quoteIdentifier", () => quoteIdentifier("x", id)],
+    ];
+    for (const [name, write] of writers) {
+      let raised: unknown;
+      try {
+        write();
+      } catch (error) {
+        raised = error;
+      }
+      expect([name, raised instanceof UnknownProviderError]).toEqual([name, true]);
+      expect([name, (raised as Error).message]).toEqual([
+        name,
+        `No provider for the connection type "${id}" is installed in this LibreDB Studio.`,
+      ]);
+    }
+  });
+});

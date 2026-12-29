@@ -1,0 +1,134 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "oxc", "react", "react-hooks", "jsx-a11y", "nextjs", "import"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "warn",
+    "pedantic": "off",
+    "style": "off"
+  },
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "react/no-unstable-nested-components": "off",
+    "import/no-unassigned-import": "off",
+    "import/no-named-as-default": "off",
+    // What eslint-config-next (core-web-vitals and typescript) held under ESLint, at the severity
+    // it had there, for each rule the categories above leave off or hold at another severity
+    // (docs/TOOLCHAIN.md, "Linting (bun lint)").
+    "react/display-name": "error",
+    "react/no-unescaped-entities": "warn",
+    "react/require-render-return": "error",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    "react/unsupported-syntax": "warn",
+    "import/no-anonymous-default-export": "warn",
+    "prefer-const": ["warn", { "destructuring": "any", "ignoreReadBeforeAssign": false }],
+    "no-array-constructor": "error",
+    // typescript-eslint's defaults: no name is exempt, an underscore-prefixed one included.
+    "no-unused-vars": [
+      "warn",
+      {
+        "args": "after-used",
+        "argsIgnorePattern": "",
+        "varsIgnorePattern": "",
+        "caughtErrors": "all",
+        "caughtErrorsIgnorePattern": "",
+        "destructuredArrayIgnorePattern": "",
+        "ignoreRestSiblings": false
+      }
+    ],
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-empty-object-type": "error",
+    "typescript/no-explicit-any": "warn",
+    "typescript/no-namespace": "error",
+    "typescript/no-require-imports": "error",
+    "typescript/no-unsafe-function-type": "error",
+    // oxlint 1.97 held this rule at error through the suspicious category above; Bun's copy has it
+    // but leaves it off by default, so it is named (docs/TOOLCHAIN.md, "Linting (bun lint)").
+    "typescript/no-non-null-asserted-nullish-coalescing": "error",
+    "jsx-a11y/alt-text": ["error", { "img": ["Image"] }],
+    // dangerouslySetInnerHTML is an XSS sink: LLM markdown renders through
+    // src/components/rich-text.tsx's React-node renderer, and this rule keeps a use of the
+    // attribute from being added silently. It sits in oxlint's restriction category, which is
+    // off, so it is named here.
+    "react/no-danger": "error",
+    // The React Compiler rules are oxlint's ports of eslint-plugin-react-hooks' rules; the
+    // categories above hold the others at error. set-state-in-effect is a warning, as it was
+    // under ESLint. memo-dependencies and exhaustive-effect-dependencies check the dependency
+    // lists react/exhaustive-deps checks, so they stay off and one rule reports a list.
+    "react/immutability": "error",
+    "react/preserve-manual-memoization": "error",
+    "react/set-state-in-effect": "warn",
+    "react/memo-dependencies": "off",
+    "react/exhaustive-effect-dependencies": "off",
+    // The React Compiler rules skip a whole function that holds a react-hooks/exhaustive-deps or
+    // rules-of-hooks suppression, so this warning names each suppression that hides one.
+    "react/rule-suppression": "warn",
+    // An expect(...).resolves or .rejects that is neither awaited nor returned, an expect with no
+    // matcher, with no argument or with a matcher that is not called, and a focused test, in a
+    // file that imports bun:test. scripts/only-check.mjs, the last step of the lint script, still
+    // reads focused tests in every runner (docs/TOOLCHAIN.md, "Linting (bun lint)").
+    "bun:test/valid-expect": "error",
+    "bun:test/no-focused-tests": "error",
+    "no-underscore-dangle": "off",
+    "no-shadow": "off",
+    "no-control-regex": "off",
+    "jsx-a11y/no-static-element-interactions": "error",
+    "jsx-a11y/click-events-have-key-events": "error",
+    "jsx-a11y/label-has-associated-control": "error",
+    "jsx-a11y/prefer-tag-over-role": "error",
+    // no-autofocus is off by policy (#100): every autoFocus in the app is
+    // user-initiated focus management (inline editors, dialogs), not
+    // page-load focus stealing, and removing it would regress UX.
+    "jsx-a11y/no-autofocus": "off",
+    "jsx-a11y/control-has-associated-label": "error",
+    "jsx-a11y/no-noninteractive-element-interactions": "error",
+    "jsx-a11y/anchor-has-content": "error"
+  },
+  "options": {
+    "reportUnusedDisableDirectives": "warn"
+  },
+  "overrides": [
+    {
+      // typescript-eslint's eslint-recommended set held these three on TypeScript files only.
+      "files": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
+      "rules": {
+        "no-var": "error",
+        "prefer-rest-params": "error",
+        "prefer-spread": "error"
+      }
+    },
+    {
+      "files": ["tests/**", "**/*.test.ts", "**/*.test.tsx"],
+      "rules": {
+        "typescript/no-extraneous-class": "off",
+        "no-useless-constructor": "off",
+        "no-new": "off",
+        "no-constant-binary-expression": "off"
+      }
+    },
+    {
+      // Vendored shadcn/ui primitives track upstream; fixing jsx-a11y findings
+      // in place would fork them and complicate future syncs (#100). App code
+      // outside this directory enforces these rules at error level.
+      //
+      // The same reasoning holds two React Compiler findings at a warning here: carousel.tsx's
+      // embla `onSelect(api)` effect (react/set-state-in-effect, a warning everywhere) and
+      // sidebar.tsx's `Math.random()` skeleton width (react/purity) are both verbatim upstream
+      // shadcn. Rewriting them would fork the primitives for no user-visible gain.
+      "files": ["src/components/ui/**"],
+      "rules": {
+        "react/purity": "warn",
+        "jsx-a11y/no-static-element-interactions": "off",
+        "jsx-a11y/click-events-have-key-events": "off",
+        "jsx-a11y/label-has-associated-control": "off",
+        "jsx-a11y/prefer-tag-over-role": "off",
+        "jsx-a11y/control-has-associated-label": "off",
+        "jsx-a11y/no-noninteractive-element-interactions": "off",
+        "jsx-a11y/anchor-has-content": "off"
+      }
+    }
+  ],
+  "ignorePatterns": ["dist/**", ".lib-build/**", ".next/**", "public/monaco/**", "out/**", "build/**", "coverage/**", "node_modules/**", "snap-payload/**", "desktop/src-tauri/payload/**", "desktop/src-tauri/target/**", "desktop/src-tauri/bin/**", ".claude/**", "next-env.d.ts", "src/lib/yaml/yaml-entry.generated.mjs", "vscode-extension/dist/**", "vscode-extension/out/**", "vscode-extension/dist-vsix/**", "vscode-extension/.vscode-test/**", "vscode-extension/coverage/**", "vscode-extension/node_modules/**"]
+}

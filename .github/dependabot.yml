@@ -1,0 +1,281 @@
+# Dependabot version updates (backlog C5).
+#
+# Grouping is the whole point of this file. Ungrouped, a repository with ~1170
+# installed packages raises one pull request per package, every one of which has
+# to pass the same six gates as a human's - the line coverage gate among them,
+# so a bot pull request is never a rubber stamp. So updates are batched
+# into a handful of pull requests a week, split only where the split changes how
+# a reviewer reads them: what ships versus what does not.
+#
+# Bun is its own ecosystem (`package-ecosystem: "bun"`), NOT part of `npm`. The
+# `npm` ecosystem covers npm, pnpm and Yarn - internally Dependabot calls it
+# `npm_and_yarn` - so its updater looks for package-lock.json, pnpm-lock.yaml or
+# yarn.lock, and cannot see `bun.lock` at all. Configuring bun under `npm` is what
+# shipped in #375, and the result was five pull requests that bumped
+# `package.json` alone - every CI job then died in its first step on
+# `error: lockfile had changes, but lockfile is frozen`. That internal name was
+# the tell twice over: the compatibility badge in those pull request bodies said
+# `package-manager=npm_and_yarn`, and the branches were called
+# `dependabot/npm_and_yarn/...`. Only version updates work today; Bun security
+# updates are not implemented upstream, which is why the security side still runs
+# through Trivy and `bun audit`.
+#
+# CI installs with `bun install --frozen-lockfile` (scripts/ci-install.sh), so a
+# pull request whose `bun.lock` does not match its `package.json` fails loudly
+# rather than resolving around the difference. That is the safety net behind
+# every group below - and it worked exactly as designed above; the bug was the
+# ecosystem name, never the gate.
+
+version: 2
+
+updates:
+  # ---------------------------------------------------------------------- bun
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Istanbul"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
+
+    # Every group batches minor and patch only, which means a major that is not
+    # ignored below arrives as its own pull request. That is deliberate, not an
+    # oversight: batching majors with routine updates makes one pull request that
+    # cannot be merged as a unit - refusing recharts 3 would also hold back the
+    # `next` patch riding along with it - and majors are individually a decision
+    # rather than a bump. The fan-out is bounded: nine majors are outstanding as
+    # of 2026-08-15 across ~1170 installed packages, and open-pull-requests-limit
+    # caps how many wait at once.
+    #
+    # `dependency-type` under `bun` works, despite the warning. The options
+    # reference lists it inside `groups` for bundler, composer, mix, maven, npm
+    # and pip only, and every bun run logs "The 'dependency-type' option is not
+    # supported for the 'bun' package manager ... This option will be ignored"
+    # (update jobs 1672062153 and 1673702438, Actions runs 41381574627 and
+    # 41433090980, 2026-11-02). It is not ignored: that
+    # check only writes the warning, while DependencyGroup#contains? in
+    # dependabot-core applies the rule for every package manager. Both runs
+    # split the two groups cleanly: #2167 and #2188 hold production
+    # dependencies only, #2168 development ones only. If a later Dependabot
+    # release starts doing what the warning says, both groups match everything
+    # and the split collapses into one pull request; separate them with
+    # `patterns` then.
+    groups:
+      # Measured pins stay out of both groups below, so each arrives as a pull
+      # request of its own. These are the drivers Studio's own code loads (pg,
+      # ssh2, yaml, @grpc/grpc-js), the pins docs/TOOLCHAIN.md says are
+      # checked by hand before a bump (cytoscape and its fcose layout, and
+      # comrak-wasm and htmlparser2, which read the Markdown anchors), and
+      # monaco-editor, whose version
+      # tests/isolated/monaco-language-ids.test.ts pins and whose language
+      # table is generated (bun run editor:languages). Inside a group, any one
+      # of them turns the whole batch red: #3305 bundled seven drivers,
+      # cytoscape and monaco with 37 safe updates, and the build refused all
+      # seven driver packs. On its own, each one is a measurement to make,
+      # while patch and minor updates of everything else still merge on green
+      # checks. The provider packages' drivers are pinned in
+      # libredb/libredb-studio-plugins. Both groups carry the same list, so
+      # change it in both. Each measured pin that waits for its measurement
+      # holds one open pull request, which is why the bun entry's
+      # open-pull-requests-limit is 10 rather than 5: the weekly groups still
+      # find a slot while a few driver bumps wait.
+
+      # The provider SDK, pinned exactly: the contract every bundled provider
+      # package is built against, so a bump is read against the bundled set
+      # rather than batched with unrelated production updates. It cannot join
+      # the bundled-providers group below: a group batches the updates of one
+      # update entry, and `group-by: dependency-name`, the one way to join
+      # directories, joins the same dependency across them, while the SDK and
+      # the provider packages are different dependencies in different
+      # directories. So it is a group of its own, every update type included,
+      # since a 0.x minor of the SDK may change the contract.
+      provider-sdk:
+        applies-to: version-updates
+        patterns: ["@libredb/provider-sdk"]
+
+      # What ships. Kept separate from tooling because a reviewer weighs these
+      # against "does the editor still work in a browser", not "does lint pass".
+      production:
+        applies-to: version-updates
+        dependency-type: "production"
+        exclude-patterns:
+          - "@libredb/provider-sdk"
+          - "pg"
+          - "ssh2"
+          - "yaml"
+          - "@grpc/grpc-js"
+          - "cytoscape"
+          - "cytoscape-fcose"
+          - "comrak-wasm"
+          - "htmlparser2"
+          - "monaco-editor"
+        update-types: ["minor", "patch"]
+
+      # What never leaves CI or a developer's machine. Safe to batch wide: the
+      # gates are themselves the test of a tooling bump.
+      development:
+        applies-to: version-updates
+        dependency-type: "development"
+        exclude-patterns:
+          - "pg"
+          - "ssh2"
+          - "yaml"
+          - "@grpc/grpc-js"
+          - "cytoscape"
+          - "cytoscape-fcose"
+          - "comrak-wasm"
+          - "htmlparser2"
+          - "monaco-editor"
+        update-types: ["minor", "patch"]
+
+    ignore:
+      # Database driver majors are deliberate work, not a merge: our unit
+      # tests mock these drivers, so a major that changes wire behaviour passes
+      # CI green and breaks only against a real server. Patch and minor updates
+      # still flow. pg and better-sqlite3 are the storage layer's own drivers;
+      # the provider packages' drivers move in libredb/libredb-studio-plugins.
+      - dependency-name: "pg"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "better-sqlite3"
+        update-types: ["version-update:semver-major"]
+
+      # The agent runtime is pinned to exact versions the owner ratified, and
+      # tests/unit/agent-dependency-boundary.test.ts fails if any of them moves.
+      # A bot bump here is a guaranteed red build, so do not raise one.
+      - dependency-name: "ai"
+      - dependency-name: "workflow"
+      - dependency-name: "@workflow/world-local"
+      - dependency-name: "@workflow/world-postgres"
+      - dependency-name: "@ai-sdk/openai"
+      - dependency-name: "@ai-sdk/google"
+      - dependency-name: "@ai-sdk/anthropic"
+
+      # Exact-pinned on purpose: the html-to-image family mis-renders Tailwind 4
+      # computed styles, which is why the ER diagram export uses this engine and
+      # this version (see tsup.config.ts). Moving it is an export-quality
+      # decision to make in a browser, not a version bump.
+      - dependency-name: "@zumer/snapdom"
+
+      # Held at the major @simplewebauthn/server depends on (^2.1.0 as of
+      # 14.0.3). tests/helpers/attestation-chain.ts builds attestation chains
+      # with it, and tests/unit/lib/passkey/dependency-floor.test.ts fails unless
+      # this range equals the server's own, so both resolve to one copy. Two
+      # copies register into the one shared tsyringe container and the first to
+      # load answers for both: measured with x509 3 beside the server's x509 2
+      # (#2169), certificate generation fails with "Cannot get schema for
+      # 'AlgorithmIdentifier' target", and node-opcua-crypto, split off onto its
+      # own nested copy, fails the same way once the server has loaded. Lift
+      # this when a server release moves to x509 3.
+      - dependency-name: "@peculiar/x509"
+        update-types: ["version-update:semver-major"]
+
+  # ------------------------------------------------------ bundled providers
+  # The provider packages every channel ships, pinned exactly in
+  # distribution/bundled/package.json with their own bun.lock and installed by
+  # `bun run bundled:install`. They are published together from
+  # libredb/libredb-studio-plugins, so their bumps arrive as one pull request.
+  - package-ecosystem: "bun"
+    directory: "/distribution/bundled"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Istanbul"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      bundled-providers:
+        applies-to: version-updates
+        patterns: ["@libredb/provider-*"]
+
+  # ------------------------------------------------------- VS Code extension
+  # vscode-extension/ is an npm package with its own package-lock.json (vsce
+  # reads dependencies only through npm or Yarn 1), so it is the one place the
+  # `npm` ecosystem is right. No groups: its packages are build and test tools,
+  # and each bump is reviewed on its own (docs/TOOLCHAIN.md, "VS Code
+  # extension"). The VS Code builds the tests run on, in
+  # test/vscode-versions.json, are bumped by hand; the scheduled Insiders run
+  # (.github/workflows/vscode-extension-insiders.yml) is the early warning.
+  - package-ecosystem: "npm"
+    directory: "/vscode-extension"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Istanbul"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(deps)"
+      prefix-development: "chore(deps-dev)"
+    ignore:
+      # Pinned to the engines.vscode floor: vsce refuses typings above it, so
+      # it moves only with the floor.
+      - dependency-name: "@types/vscode"
+      # Both runtimes, the job's Node and VS Code's Electron, are Node 24.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  # ------------------------------------------------------------ GitHub Actions
+  # Actions are SHA-pinned with the human-readable tag in a trailing comment
+  # (`uses: actions/checkout@de0fac2... # v6`). Dependabot moves both together,
+  # which is the only practical way to keep SHA pinning current.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Istanbul"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+      - "github-actions"
+    commit-message:
+      prefix: "ci(deps)"
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns: ["*"]
+
+  # ------------------------------------------------------------------- Docker
+  # Two Dockerfiles: the application image and the OLM operator image. The
+  # generated .next/standalone/Dockerfile is build output and is not tracked.
+  - package-ecosystem: "docker"
+    directories:
+      - "/"
+      - "/operator"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Istanbul"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+      - "docker"
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      docker:
+        applies-to: version-updates
+        patterns: ["*"]
+    ignore:
+      # The Bun version lives in package.json's `packageManager`, which every
+      # CI job reads; the `oven/bun:<version>` images repeat it because a `FROM`
+      # line cannot read package.json. Bumping only the image would build the
+      # release with a different Bun than every CI job used - including a
+      # different lockfile writer. tests/unit/bun-version-pin.test.ts holds the
+      # images equal to `packageManager`, so move both by hand, in one pull
+      # request.
+      - dependency-name: "oven/bun"

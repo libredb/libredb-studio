@@ -1,0 +1,8 @@
+version: "1"
+
+connections:
+  - id: "test-readonly"
+    name: "Test Read-only"
+    type: libredb
+    readOnly: "${TEST_READ_ONLY}"
+    roles: ["*"]

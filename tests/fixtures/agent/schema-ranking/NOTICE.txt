@@ -1,0 +1,43 @@
+Two public schemas, reduced to the names of their tables and columns, the types and the keys, and the questions asked
+about them. They are the test set of the agent's table ranking (src/lib/agent/context/rank.ts).
+scripts/reduce-ranking-schemas.ts wrote gitlab.txt and ofbiz.txt from the sources below and describes their format.
+
+gitlab.txt
+  Source: db/structure.sql of https://gitlab.com/gitlab-org/gitlab
+  Commit: 39fe38486009a407a320f6e78bf08748e84a38f1
+  Changed: partitions, comments, defaults, constraints other than keys, indexes, functions and triggers are left out.
+  Licence: the file stands outside the directories that GitLab's LICENSE puts under another licence, so it is under the
+  MIT Expat licence below.
+
+  Copyright (c) 2011-present GitLab Inc.
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+ofbiz.txt
+  Source: the entity models under applications/*/entitydef and framework/*/entitydef, and
+  framework/entity/fieldtype/fieldtypepostgres.xml, of https://github.com/apache/ofbiz-framework
+  Commit: 71067f24d15fb567b00af4dedba5b6a626d2051b (release24.09.09)
+  Changed: each entity is written as the table it becomes, views, titles and descriptions are left out.
+  Licence: Apache License, Version 2.0, http://www.apache.org/licenses/LICENSE-2.0
+
+  Apache OFBiz
+  Copyright 2001-2025 The Apache Software Foundation
+
+  This product includes software developed at
+  The Apache Software Foundation (http://www.apache.org/).

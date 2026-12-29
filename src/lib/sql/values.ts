@@ -1,0 +1,84 @@
+import { sqlWritingFor } from "@/lib/db/sql-writing";
+
+/**
+ * Literals and binds for a call that names no engine, read from Studio's no-connection SQL writing row.
+ *
+ * An engine states how it escapes a string literal, which placeholder its driver binds and how it spells a date in the
+ * `sqlWriting` segment its catalog entry serves, each function by the name Studio's SQL writing function table binds,
+ * or takes Studio's standard SQL writing by name there.
+ * A writer holding an engine reads the engine's row from its catalog entry (`sqlWritingOf`); the functions below answer
+ * an undefined dialect only, and refuse any defined one by name (`sqlWritingFor`), since Studio holds no row by type id
+ * (issue #290 is why no engine's text is written under another engine's rules).
+ */
+
+/**
+ * Quote a value as a string literal for a dialect.
+ *
+ * This is the weaker half of the fix and it is the fallback, not the default: use
+ * `positionalPlaceholder` and bind the value wherever the dialect has a bind form,
+ * so the value never becomes statement text at all. Quoting is what remains for a
+ * dialect that has no positional form.
+ *
+ * Doubling the quote alone is not enough. In a dialect where a backslash escapes,
+ * a value ending in `\` would escape the closing quote and everything after it
+ * would be read as SQL — a `WHERE` clause pasted into a cell then becomes the
+ * statement's real predicate (issue #290).
+ *
+ * An undefined dialect is the generator that has no connection to name one. It
+ * gets the standard form, matching the standard identifier quoting such a
+ * generator already emits: doubling the backslash there would corrupt the value on
+ * every dialect that reads it as data, which is the larger group.
+ *
+ * The inverse is `unquoteLiteral` below, which reads these same rules backwards.
+ */
+export function quoteLiteral(value: string, dialect: string | undefined): string {
+  return sqlWritingFor(dialect).escapeLiteral(value);
+}
+
+/**
+ * The literal for a date or a timestamp a generator writes as text: `YYYY-MM-DD` for a date
+ * and `YYYY-MM-DD HH24:MI:SS` for a timestamp.
+ *
+ * A provider package states its own temporal literal as templates, so no engine writes the value
+ * its own way here. One engine's did (with the #1400 measurement), and its provider package now
+ * states it as templates beside another engine's, which the test data generator reads from the engine's catalog entry
+ * (`sqlWritingOf`), not here. Where that function answers `undefined`, or the engine declares
+ * none, the text is quoted as it is: that is the measured status quo, not a claim that the
+ * text is right everywhere, and an engine found to refuse the text states its own literal.
+ */
+export function temporalLiteral(text: string, kind: "date" | "timestamp", dialect: string | undefined): string {
+  return sqlWritingFor(dialect).temporalLiteral?.(text, kind) ?? quoteLiteral(text, dialect);
+}
+
+/**
+ * The value inside a single-quoted literal, or `undefined` when `text` is not exactly one.
+ *
+ * The inverse of `quoteLiteral`, and it is here rather than beside its caller because the
+ * escape rules it undoes are the ones each engine's module already declares. A second copy
+ * elsewhere is how one of them ends up half right (#795).
+ *
+ * The `undefined` answer is half the contract, not an error path. A catalog that reports a
+ * default as the expression AS WRITTEN hands this function string literals and bare
+ * expressions through the same column, so "is this one literal" is the question the caller
+ * needs answered, and the answer has to come from the grammar. A literal that CLOSES before
+ * the end of the text is not one literal: `'a' = 'b'` is an expression, and stripping its
+ * outer quotes would produce `a' = 'b`, a value nobody wrote.
+ */
+export function unquoteLiteral(text: string, dialect: string | undefined): string | undefined {
+  return sqlWritingFor(dialect).unescapeLiteral(text);
+}
+
+/**
+ * The placeholder a dialect's driver binds for the 1-based `position`, or `null`
+ * where this repo has not pinned a positional bind form.
+ *
+ * Each form is the one the provider's own `query(sql, params)` actually binds, so
+ * changing one without changing the provider breaks the pair; each engine's module
+ * says which form that is and, where it is `null`, why.
+ *
+ * `null` is the signal to quote the value with `quoteLiteral` instead, never to emit
+ * a placeholder nothing will bind.
+ */
+export function positionalPlaceholder(dialect: string, position: number): string | null {
+  return sqlWritingFor(dialect).placeholder?.(position) ?? null;
+}

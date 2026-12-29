@@ -1,0 +1,25 @@
+/**
+ * Golden files of the migration text per key, clock frozen (see fixtures.ts).
+ *
+ * `UPDATE_GOLDEN=1` writes the files instead of comparing, and fails so a regenerated
+ * set is never mistaken for a passing run.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { GOLDEN_KEYS, renderGolden } from "./fixtures";
+
+const GOLDEN_DIR = join(import.meta.dir, "golden");
+describe("migration DDL golden files", () => {
+  for (const key of GOLDEN_KEYS) {
+    test(key, () => {
+      const file = join(GOLDEN_DIR, `${key}.txt`);
+      const actual = renderGolden(key);
+      if (process.env.UPDATE_GOLDEN === "1") {
+        writeFileSync(file, actual);
+        throw new Error("golden files written, commit them");
+      }
+      expect(actual).toBe(readFileSync(file, "utf8"));
+    });
+  }
+});

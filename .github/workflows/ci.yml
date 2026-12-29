@@ -1,0 +1,1519 @@
+name: CI
+
+# What a pull request runs: only the jobs behind the required checks (Lint,
+# Typecheck and Build; Unit & Integration Tests; Engine Smoke - Build Payload;
+# Out-of-tree Provider Acceptance) and Helm Chart Lint, which takes a minute.
+# Every other job carries `if: github.event_name != 'pull_request'` and runs on
+# push to main and by dispatch: the cross-platform, extension, e2e, smoke, live
+# and SonarCloud jobs. A branch runs them before it merges with
+# `gh workflow run ci.yml --ref <branch>`. tests/unit/workflow-triggers.test.ts
+# holds the split, so a new job has to be put on one side of it.
+on:
+  push:
+    branches:
+      - ci
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened]
+  # Runs every job on a branch before it merges, the main-only ones included:
+  # `gh workflow run ci.yml --ref <branch>`. A dispatch run adds evidence; it
+  # cannot report a pull request's required check.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+# A newer push supersedes this run: on a pull request the running run is
+# cancelled, and on main only a run still pending is replaced, so a started main
+# run always finishes. Keyed by event too, so a push, a schedule and a dispatch on
+# one ref never cancel each other (tests/unit/workflow-triggers.test.ts).
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint-and-build:
+    name: Lint, Typecheck and Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      # Node 24, the root's engines floor, for every Node tool below, and npm's
+      # cache for the VS Code extension's install before knip.
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: vscode-extension/package-lock.json
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Chart version sync guard (issue #138)
+        # Runs inside the required "Lint, Typecheck and Build" check on
+        # purpose: a separate job would be advisory-only without a branch
+        # protection change. actions/checkout is shallow and single-ref, so
+        # fetch main explicitly for the base comparison (appVersion changed
+        # => chart version must change too and must not be a released tag).
+        # Strict mode makes unavailable git state a failure in CI rather than
+        # a skipped check.
+        run: |
+          git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          bun run chart:check
+        env:
+          CHART_SYNC_STRICT: "1"
+
+      - name: Login channel showcase drift guard (#425)
+        # Same reasoning as the chart guard above: inside the required check so
+        # it actually gates. src/lib/distribution/channels.generated.ts is the
+        # login hero's copy of distribution/channels.yaml, generated and
+        # committed so the unauthenticated page parses no yaml at runtime -
+        # nothing else notices when the inventory moves on without it.
+        run: bun run channels:showcase:check
+
+      - name: Localized README drift guard (#317)
+        # Same reasoning as the chart guard above: inside the required check so
+        # it actually gates. The translations restate README.md's install
+        # commands, and nothing else notices drift.
+        run: bun run readme:check
+
+      - name: Provider list drift guard
+        # Same reasoning as the chart guard above: inside the required check so
+        # it actually gates. docs/DATABASE_PROVIDERS.md and the engine block of
+        # every README are generated from the bundled packages' manifests;
+        # this fails when a manifest or the bundled list moved on without them.
+        run: bun run providers:docs:check
+
+      - name: Model roster drift guard
+        # Same reasoning as the chart guard above: inside the required check so
+        # it actually gates. The roster in docs/llms/README.md is generated from
+        # src/lib/agent/model-tuning/measured-profiles.json; this fails when
+        # the profiles moved on without it.
+        run: bun run models:docs:check
+
+      - name: Security posture drift guard (control 3.3)
+        # Same reasoning as the two guards above: inside the required check so it actually gates.
+        # docs/SECURITY_CONTROLS.md states which controls exist, and each verifying test declares its
+        # rows in a describe title ("control 1.1: ..."); this fails the build when a control claims to
+        # be implemented with no executed test declaring it, when a security test declares no control,
+        # when a declaration is malformed, names no row or a retired one, or sits in a file no runner
+        # executes or in an engine's own test, when the control table holds a link or a gap in its ids,
+        # or when the page links an engine's own file or test.
+        run: bun run security:check
+
+      - name: Isolation ratchet counters (report only)
+        # Prints every counter of provider knowledge in core, so a review
+        # reads them from this log. The gate is
+        # tests/unit/isolation-ratchet.test.ts inside bun run test, whose
+        # output the runner prints only when it fails.
+        run: bun scripts/isolation-ratchet.ts
+
+      - name: Check formatting
+        run: bun run format
+
+      - name: Run linters
+        run: bun run lint
+
+      # The Windows launcher (issue #114) is dependency-free Go whose pure
+      # logic tests run on any OS. Gate it here, not only in the release
+      # workflow: windows-package is a hard release gate, so a launcher
+      # regression discovered first at tag time would block the release.
+      - name: Setup Go (Windows launcher toolchain)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: packaging/windows/launcher/go.mod
+          # Dependency-free module (no go.sum) - caching would only warn.
+          cache: false
+
+      - name: Vet and test the Windows launcher (Go)
+        run: |
+          cd packaging/windows/launcher
+          gofmt -l . | tee /tmp/gofmt.out
+          test ! -s /tmp/gofmt.out
+          go vet ./...
+          go test ./...
+
+      - name: Run TypeScript type check
+        run: bun run typecheck
+
+      - name: Install the VS Code extension's dependencies for knip
+        # knip's vscode-extension workspace reads the extension's own manifest:
+        # without vscode-extension/node_modules it reports c8, mocha and
+        # vscode-test as unlisted binaries and c8 and @vscode/test-cli as unused.
+        run: npm ci --ignore-scripts
+        working-directory: vscode-extension
+
+      - name: Run knip (unused files, exports, dependencies)
+        run: bun run knip
+
+      - name: Build project
+        run: bun run build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+          JWT_SECRET: test-secret-for-ci-build-only-32ch
+          ADMIN_EMAIL: admin@libredb.org
+          ADMIN_PASSWORD: test-admin
+          USER_EMAIL: user@libredb.org
+          USER_PASSWORD: test-user
+
+      - name: Build library package (tsup)
+        run: bun run build:lib
+
+      - name: Check package types resolution (attw)
+        run: bun run attw
+
+      - name: Check package entry closures (lib:closure)
+        run: bun run lib:closure
+
+      - name: Check that the packed library loads (lib:load)
+        run: bun run lib:load
+
+      - name: Check that the packed CLI locks a providers directory (lib:lock)
+        run: bun run lib:lock
+
+  # The suite as four shards, each running every fourth test file with coverage
+  # (`bun run test --coverage --shard=I/4`, docs/TOOLCHAIN.md "Coverage
+  # measurement"). Not themselves required: the `test` job below is the required
+  # check, and it fails unless every shard passed. fail-fast is off so a red pull
+  # request shows every failing file in one run. Each shard uploads its raw
+  # per-file reports, and only when it passed: the merge refuses a missing shard.
+  # overwrite: re-running one shard replaces its own artifact.
+  test-shard:
+    name: Unit & Integration Tests Shard ${{ matrix.shard }} of 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node
+        # The suite runs under Bun, but tests that spawn `bin/studio.js` get
+        # whatever `node` the image happens to ship - currently 22.x, below the
+        # launcher's own Node 24 floor, so the launcher refuses and the test
+        # dies on a bare exit 1. Pin the product's baseline instead of
+        # inheriting the runner's default (#709 was red on exactly this).
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.1.3
+
+      - name: Add Bitnami repo
+        run: helm repo add bitnami https://charts.bitnami.com/bitnami --timeout 5m
+
+      # --skip-refresh: the `helm repo add` above already fetched the index; Helm 4's `dependency build` re-fetches it by default and takes no --timeout.
+      - name: Build chart dependencies
+        run: helm dependency build charts/libredb-studio --skip-refresh
+
+      - name: Run this shard of the test suite with coverage
+        # tests/run-tests.ts runs every test file of this shard in its own bun
+        # process, several at a time, and writes one lcov report per file. It is
+        # the command a contributor runs (`bun run test`) with coverage and a
+        # shard, so `bun run test --shard=I/4` reproduces this job locally.
+        run: bun run test --coverage --shard=${{ matrix.shard }}/4
+        env:
+          # Optional on a contributor's machine, mandatory here: this job installs Helm and
+          # builds the chart dependency, so a chart test that did not run is a defect, and the
+          # runner refuses the run instead of listing it as not run (tests/runner/requirements.ts).
+          LIBREDB_REQUIRE_HELM: "1"
+          JWT_SECRET: test-secret-for-ci-build-only-32ch
+          ADMIN_EMAIL: admin@libredb.org
+          ADMIN_PASSWORD: test-admin
+          USER_EMAIL: user@libredb.org
+          USER_PASSWORD: test-user
+
+      - name: Upload this shard's raw coverage reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-raw-${{ matrix.shard }}
+          path: coverage/raw/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  # The required check. It needs every shard, runs unless the run was cancelled,
+  # and fails first on any shard result but success: a job skipped because a job
+  # it needs failed reports "skipped", which branch protection accepts like
+  # success, so the result is checked here rather than left to `needs`.
+  # The shards' raw reports are merged once, as one unsharded run merges them,
+  # because the merge is not associative (tests/runner/shard.ts).
+  test:
+    name: Unit & Integration Tests
+    needs: [test-shard]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Require every test shard to have passed
+        env:
+          SHARDS: ${{ needs.test-shard.result }}
+        run: |
+          if [ "$SHARDS" != "success" ]; then
+            echo "::error::The test shards ended '$SHARDS', not 'success'; see the failing shard's log."
+            exit 1
+          fi
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node
+        # The merge and the coverage gate run under Node, on the product's
+        # baseline, as the shards' suite does (#709).
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Download every shard's raw coverage reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-raw-*
+          merge-multiple: true
+          path: coverage/raw
+
+      - name: Merge the shards' coverage
+        run: bun tests/run-tests.ts --merge-shards=4 --merge-into=coverage/lcov.info
+
+      # Every line of src/ runs, except the blocks scripts/coverage-accepted-lines.json
+      # names (owner, 2026-12-13, #3313). The step names each other line that does
+      # not run, and each list entry whose block runs, is gone or is found twice.
+      - name: Enforce line coverage
+        run: bun run coverage:check
+
+      # Production runs the Node release the Dockerfile's runner stage names, and the byte transport's refusal of a
+      # link-local DNS answer with DB_HTTP_BLOCK_PRIVATE_HOSTS off rests on that runtime's Agent using the transport's
+      # own lookup, so the transport's runtime cases run once more on exactly that release, and so do the shutdown
+      # drain's cases, which watch that release's experimental
+      # http.server.request.start diagnostics channel, and the built-in names a provider package may import, each of
+      # which that release must still serve in both forms, or its bare form resolves as a package through node_modules
+      # and its node: form fails at the import, and the lock command's cases, whose module the images run on that
+      # release (its scanner's depth refusal depends on that release's stack).
+      # The suite above runs every one of these files on Node 24, the engines floor, so they are not run on it again.
+      # The release is read from the Dockerfiles when the job runs, not written here: Dependabot moves the image's Node
+      # and never this file, and a literal here stayed at 26.10.0 through four image bumps from #1696 on.
+      # Dockerfile.alpine's runner stage must name the same release, or this step fails; Dockerfile.alpine-slim is not
+      # read, because its runner is plain Alpine with Alpine's own nodejs package and names no Node release.
+      # tests/unit/ci-image-node.test.ts runs this step's shell against the Dockerfiles.
+      - name: Read the Node release of the Dockerfile runner stages
+        id: image-node
+        shell: bash
+        run: |
+          runner_node() {
+            sed -n 's/^FROM node:\([^-[:space:]]*\)-[^[:space:]]* AS runner$/\1/p' "$1"
+          }
+          debian="$(runner_node Dockerfile)"
+          alpine="$(runner_node Dockerfile.alpine)"
+          if ! [[ "$debian" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error file=Dockerfile::The runner stage must be one FROM node:<major>.<minor>.<patch>-<variant> AS runner line; read '${debian//$'\n'/ }'."
+            exit 1
+          fi
+          if [ "$alpine" != "$debian" ]; then
+            echo "::error file=Dockerfile.alpine::The runner stage runs Node '${alpine//$'\n'/ }' and Dockerfile's runs $debian; the two images must ship one Node release."
+            exit 1
+          fi
+          echo "version=$debian" >> "$GITHUB_OUTPUT"
+
+      - name: Setup the image's Node for the runtime cases
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.image-node.outputs.version }}
+
+      - name: Run the shutdown drain's channel cases, the cut-request cases, the provider built-in names and the lock command's scanner on the image's Node
+        env:
+          IMAGE_NODE: ${{ steps.image-node.outputs.version }}
+        run: |
+          test "$(node --version)" = "v$IMAGE_NODE"
+          NODE_TRANSPORT_NODES="$(command -v node)" bun tests/run-tests.ts tests/unit/lib/shutdown-drain-runtimes.test.ts tests/unit/lib/cut-request-runtimes.test.ts tests/unit/lib/provider-host/node-builtins-runtimes.test.ts tests/unit/scripts/providers-lock.test.ts
+
+      - name: Upload coverage artifact
+        # always(): keep the lcov available for debugging when coverage:check
+        # fails for a non-obvious reason (e.g. malformed report, merge bug).
+        # overwrite: this job re-runs whenever a shard is re-run.
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage
+          path: coverage/lcov.info
+          overwrite: true
+
+      # Codecov publishes the same merged lcov for PR annotations and the README
+      # badge. It is NOT the coverage gate: `coverage:check` above is, and it runs
+      # first. Two consequences are deliberate here:
+      #   - always(), so a run that trips the gate still ships the report that
+      #     shows which lines regressed, matching the artifact step above.
+      #   - fail_ci_if_error stays false. This job is a required check, and a
+      #     Codecov outage - or a fork PR, which gets no secrets and so no token -
+      #     must not be able to block a merge. Codecov's own PR statuses are
+      #     informational for the same reason (see codecov.yml).
+      - name: Upload coverage to Codecov
+        if: always()
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage/lcov.info
+          # The merged lcov is the only report worth sending; without this the
+          # action walks the tree and uploads the per-file intermediates that
+          # `merge-lcov.mjs` already folded in.
+          disable_search: true
+          fail_ci_if_error: false
+
+  # The test suite on Windows, the platform contributors run besides Linux. The
+  # steps and their measured budgets live in the reusable workflow, which
+  # macos-daily.yml calls with macos-latest once a day: a hosted macOS runner can
+  # stay unacquired for over an hour, and no timeout bounds that wait (#3368).
+  test-cross-platform:
+    name: Cross-platform Tests
+    # Main only (see the note at the top of this file).
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/cross-platform-tests.yml
+    with:
+      os: '["windows-latest"]'
+
+  # The VS Code extension's gates: typecheck, build, the unit leg with its own
+  # line coverage floor, both integration runtimes, the e2e leg, the VSIX,
+  # and a Windows smoke subset. The steps live in the reusable workflow, which
+  # vscode-extension-release.yml calls too on a vscode-extension-* tag, so the
+  # gates cannot drift; the release smokes on Windows too, and macos-daily.yml
+  # runs the macOS smoke once a day (#3368).
+  # Not a required check until the owner adds it to main's branch protection.
+  vscode-extension:
+    name: VS Code Extension
+    # Main only (see the note at the top of this file).
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/vscode-extension.yml
+    with:
+      smoke-os: '["windows-latest"]'
+
+  e2e:
+    name: E2E Tests
+    # Main only (see the note at the top of this file).
+    if: github.event_name != 'pull_request'
+    needs: [lint-and-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Runs INSIDE Playwright's own image so `playwright install` never touches
+    # apt. `--with-deps` used to pull ~111 MB of system libraries from
+    # azure.archive.ubuntu.com on every run; when that mirror degrades - as it
+    # did on 2026-08-18/19, down to 21.8 kB/s - the step took 86 minutes and
+    # twice ran into the 6-hour job default, against 12 seconds of actual
+    # browser download and 3 minutes of actual tests. The image ships those
+    # libraries prebuilt, so the apt path is removed rather than retried.
+    # The tag MUST track @playwright/test in package.json: a mismatch only
+    # costs a re-download into PLAYWRIGHT_BROWSERS_PATH (the install step below
+    # is the fail-safe), never a broken job, which is why it went unnoticed;
+    # tests/unit/ci-playwright-image.test.ts now fails on it.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      # oven-sh/setup-bun is not usable inside the Playwright image: it
+      # extracts bun from a .zip via @actions/tool-cache, which shells out to
+      # `unzip` - a binary this image does not ship, and installing it would
+      # put apt back on the critical path, which is the whole point of moving
+      # here. npm resolves bun through platform tarballs instead, so it needs
+      # no unzip. The version is package.json's `packageManager`, the one every
+      # setup-bun step reads through `bun-version-file`.
+      - name: Setup Bun
+        # The read stands on its own line so that `sh -e` stops the step when it
+        # fails; inside the install's argument a failed read would install the
+        # latest Bun.
+        run: |
+          version=$(node -p 'require("./package.json").packageManager.split("bun@")[1]')
+          npm install -g "bun@$version"
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Install Playwright browsers
+        # webkit is required alongside chromium: playwright.config.ts's
+        # webkit-security project (scoped to e2e/security-headers.spec.ts)
+        # runs under this job's unfiltered `playwright test` invocation. The
+        # other Playwright-installing workflows (docker-build-push.yml,
+        # release-artifacts.yml, and the channel-e2e job below) all drive
+        # scripts/channel-embedded-sample-e2e.sh, which pins
+        # --config=playwright.channel.config.ts - a chromium-only project
+        # list that never resolves the webkit-security project - so they stay
+        # chromium-only on purpose.
+        # No --with-deps: the container image already carries the system
+        # libraries. This step is now only a fail-safe for a tag/package
+        # version drift, and is a no-op when they agree.
+        run: bunx playwright install chromium webkit
+
+      - name: Run E2E tests
+        # --grep-invert: e2e/functional-smoke.spec.ts needs a Docker daemon,
+        # which a container job does not have. It has its own job below. Being
+        # explicit matters: the spec's own `test.skip(!dockerAvailable())` would
+        # let it vanish silently here (it did - PR #435 turned 0 skipped into 1
+        # skipped with CI still green), and a test that disappears without
+        # saying so is worse than one that is openly not run.
+        run: bunx playwright test --grep-invert "Functional smoke"
+        env:
+          JWT_SECRET: test-secret-for-ci-build-only-32ch
+          ADMIN_EMAIL: admin@libredb.org
+          ADMIN_PASSWORD: test-admin
+          USER_EMAIL: user@libredb.org
+          USER_PASSWORD: test-user
+
+      - name: Run subpath deployment E2E
+        # Separate build, after the root-path servers have stopped.
+        run: bun run test:e2e:base-path
+
+      - name: Upload Playwright report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: playwright-report
+          path: playwright-report/
+
+  # The product's reason to exist, end to end: boot the app, create a real
+  # PostgreSQL connection through the modal, run SQL, see rows. Split out of the
+  # e2e job because the spec starts its own throwaway postgres with
+  # `docker run -p 127.0.0.1::5432` - that binds the HOST loopback, and a
+  # container job has its own network namespace and cannot reach it. Keeping
+  # this on the bare runner is what lets the spec stay free of any CI-only
+  # branch, which is the whole point of a test that claims to exercise the real
+  # path.
+  functional-smoke:
+    name: Functional Smoke (PostgreSQL)
+    # Main only (see the note at the top of this file).
+    if: github.event_name != 'pull_request'
+    needs: [lint-and-build]
+    runs-on: ubuntu-latest
+    # The 30 minutes this job had before the provider live checks, which left with their packages
+    # for libredb/libredb-studio-plugins.
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Passkey storage contract on PostgreSQL
+        # The same contract cases tests/unit/lib/storage/providers/sqlite-passkeys.test.ts runs on
+        # SQLite in `bun run test`, against a real PostgreSQL: its casts, row locks and ON CONFLICT
+        # behaviour under concurrency are what the multi-replica guarantees rest on, and a mocked
+        # pg cannot show them. Superuser, because one case deletes an account with foreign keys off.
+        # The host port is Docker's pick and the name is per run: a fixed loopback port inside the ephemeral range
+        # (32768-60999) can be held by a client socket, open or in TIME_WAIT, and Docker then refuses the bind
+        # with "address already in use", as 54332 did for the check below on PR #2216.
+        run: |
+          pg="passkey-contract-pg-$(openssl rand -hex 4)"
+          trap 'docker rm -f "$pg" > /dev/null' EXIT
+          docker run -d --rm --name "$pg" -e POSTGRES_PASSWORD=contract -p 127.0.0.1::5432 postgres:17
+          port="$(docker port "$pg" 5432/tcp | head -n 1)"
+          port="${port##*:}"
+          export LIBREDB_LIVE_POSTGRES_URL="postgresql://postgres:contract@127.0.0.1:${port}/postgres?sslmode=disable"
+          # The image's first start runs a temporary server on its Unix socket only, stops it and starts the real
+          # one, so a psql over the socket can answer from the temporary server and the contract's TCP connection
+          # then lands in the restart ("Connection terminated unexpectedly"). Wait on TCP, where only the real
+          # server listens, and stop here if it never does.
+          ready=""
+          for i in $(seq 1 60); do
+            docker exec "$pg" pg_isready -q -h 127.0.0.1 -p 5432 -U postgres && { ready=yes; break; }
+            sleep 1
+          done
+          if [ -z "$ready" ]; then
+            echo "PostgreSQL accepted no TCP connection within 60 s"
+            docker logs "$pg"
+            exit 1
+          fi
+          bun tests/live/passkey-store-postgres.ts
+          # The provider set store contract on the same server, in a throwaway database: eight applies of one base at once
+          # from eight pools, exactly one of which may win.
+          bun tests/live/provider-set-store-postgres.ts
+          # The owner claim store contract on the same server, in a throwaway database: eight moves of one key at once
+          # from eight pools, exactly one of which may win.
+          bun tests/live/owner-claim-store-postgres.ts
+          # The settings store contract on the same server, in a throwaway database: eight saves of one base at once from
+          # eight pools, exactly one of which may win, and a read held by a lock, which ends after 2 seconds.
+          bun tests/live/settings-store-postgres.ts
+          # STORAGE_POSTGRES_SCHEMA on the same server: a throwaway database and a role that owns only schema
+          # studio and has no CREATE on public, so one unqualified table, foreign key or index fails the step.
+          bun tests/live/storage-schema-postgres.ts
+          # Governance on the same server: a throwaway database holding a governance source built from the published
+          # manifest, read by the real snapshot loader as libredb_studio. Any failed case exits non-zero and fails the
+          # step; later governance slices add their cases to the same script.
+          bun tests/live/governance-live-check.ts
+
+      - name: Install Playwright browsers
+        # chromium only and no --with-deps: ubuntu-latest ships Google Chrome,
+        # so chromium's shared libraries are already present, and this job runs
+        # no webkit - webkit is the browser that needs the extra packages whose
+        # apt download made these jobs take 86 minutes (PR #435).
+        run: bunx playwright install chromium
+
+      - name: Run functional smoke
+        run: bunx playwright test --project=chromium --grep "Functional smoke"
+        env:
+          JWT_SECRET: test-secret-for-ci-build-only-32ch
+          ADMIN_EMAIL: admin@libredb.org
+          ADMIN_PASSWORD: test-admin
+          USER_EMAIL: user@libredb.org
+          USER_PASSWORD: test-user
+
+      - name: Upload Playwright report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: playwright-report-functional-smoke
+          path: playwright-report/
+
+  # The engines floor in package.json (>=24.0.0) is a tested claim: build the
+  # standalone payload once, then boot it through the npx launcher on every
+  # supported Node tier and assert the documented behaviour of each
+  # (scripts/engine-smoke.sh).
+  engine-payload:
+    name: Engine Smoke - Build Payload
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node.js
+        # build-standalone-payload.sh aligns the better-sqlite3 binding to the
+        # ambient node (probe + npm rebuild). The payload must ship the Node 24
+        # ABI exactly like release-artifacts.yml does - without this, the
+        # runner's default node dictates the ABI and the matrix legs assert
+        # against a payload no release would ever ship.
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      # The bundled list's install, every target's native packages included,
+      # audited by `npm audit signatures` (the npm of the Node set up above):
+      # every package bun.lock locks comes from the default registry at the
+      # integrity it serves, every installed package's registry signature
+      # verifies, and every provider package's SLSA provenance names the
+      # plugins repository's release workflow and the bytes bun.lock locks
+      # (scripts/bundled-provenance.ts). It reads the public registry only, as
+      # the payload's own install does, so it needs no secret.
+      - name: Check the provenance of the bundled provider packages
+        run: bun scripts/bundled-provenance.ts
+
+      - name: Build standalone payload
+        run: bash scripts/build-standalone-payload.sh dist-payload
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+
+      # No provider package's code, nor a driver it declares, passes through
+      # the Next.js build: scripts/check-build-output.ts fails by file when a
+      # file under the payload's .next or node_modules equals a file of a
+      # provider package's source or of one of its drivers, or holds the
+      # package's name; and by chunk and marker when a client chunk under the
+      # payload's .next/static holds a server-only marker: an engine's grants,
+      # an admission schema's $id or a server-only agent sentence, each read
+      # from the committed manifests and schemas. It reads the extracted
+      # payload and runs none of it. Every bundled package is compared by its
+      # installed copy under distribution/bundled; the out-of-tree fixture is
+      # named too, so a package outside the bundled set is compared.
+      - name: Extract the payload for the build output check
+        run: |
+          mkdir -p "$RUNNER_TEMP/standalone"
+          tar -xzf dist-payload/libredb-studio-standalone-*.tar.gz -C "$RUNNER_TEMP/standalone" --strip-components=1
+
+      - name: Check that the payload holds no provider package's files
+        run: bun scripts/check-build-output.ts --standalone "$RUNNER_TEMP/standalone" "$GITHUB_WORKSPACE/tests/fixtures/out-of-tree-provider"
+
+      - name: Upload payload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-smoke-payload
+          path: dist-payload/libredb-studio-standalone-*.tar.gz
+          retention-days: 1
+
+      # What importing each bundled provider package's entry adds to a Node
+      # process, in KiB, one row a package in the providers lock's order
+      # (scripts/provider-import-memory.mjs), read from the payload extracted
+      # above. A report: it sets no memory limit and fails only when an entry
+      # cannot be imported; the boot budget stays the Engine Smoke's idle
+      # memory reading.
+      - name: Report the import memory of the bundled provider packages
+        run: node --expose-gc scripts/provider-import-memory.mjs "$RUNNER_TEMP/standalone/providers"
+
+  engine-smoke:
+    name: Engine Smoke (Node ${{ matrix.node-version }})
+    # Main only (see the note at the top of this file).
+    if: github.event_name != 'pull_request'
+    needs: [engine-payload]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The reference runtime the payload above was built on.
+          - node-version: "24"
+            tier: node24
+          # The current upper release. Asserts the SAME outcome as node24,
+          # which is what proves the payload is portable across majors:
+          # better-sqlite3 is N-API since v13, so the binary built into a
+          # Node 24 payload has to load and work here too.
+          - node-version: "26"
+            tier: node26
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node ${{ matrix.node-version }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Download payload artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-smoke-payload
+          path: dist-payload
+
+      - name: Run engine smoke (${{ matrix.tier }})
+        env:
+          # The owner's boot budget (OQ-3): 90% of the chart's resources.requests.memory
+          # (384Mi = 393216 KiB), rounded down; scripts/lib/read-idle-memory.sh compares it.
+          BOOT_BUDGET_KIB: "353894"
+        run: bash scripts/engine-smoke.sh dist-payload/libredb-studio-standalone-*.tar.gz ${{ matrix.tier }}
+
+  # SIGTERM and SIGINT sent to the built standalone server, with and without
+  # NEXT_MANUAL_SIG_HANDLE, and an unsupported value refused at boot: who ends
+  # the process and with which exit code (docs/DISTRIBUTION.md, "Stopping the
+  # server"; tests/live/shutdown-signal-live.ts). The drain cases hold a sign-in
+  # in flight across the signal, and the governance cases stop the server under
+  # the default image's environment with query events queued and a statement in
+  # flight; the script starts its own PostgreSQL container for those, with the
+  # Docker of ubuntu-latest. Linux only, because the cases read lines written at
+  # exit, which reach a pipe synchronously only there. The Bun leg starts the
+  # server on the pinned Bun, where an operator may set the variable to true.
+  shutdown-signal-live:
+    name: Shutdown Signal Live Check (${{ matrix.server }})
+    # Main only (see the note at the top of this file).
+    if: github.event_name != 'pull_request'
+    needs: [engine-payload]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - server: Node 24
+            runtime: node
+            node-version: "24"
+          - server: Node 26
+            runtime: node
+            node-version: "26"
+          - server: Bun
+            runtime: bun
+            node-version: "24"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node ${{ matrix.node-version }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Download payload artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-smoke-payload
+          path: dist-payload
+
+      - name: Extract payload
+        run: |
+          mkdir -p "$RUNNER_TEMP/standalone"
+          tar -xzf dist-payload/libredb-studio-standalone-*.tar.gz -C "$RUNNER_TEMP/standalone" --strip-components=1
+
+      - name: Run shutdown signal live check
+        run: bun tests/live/shutdown-signal-live.ts
+        env:
+          LIBREDB_LIVE_STANDALONE_DIR: ${{ runner.temp }}/standalone
+          LIBREDB_LIVE_SERVER_RUNTIME: ${{ matrix.runtime }}
+
+  # The built standalone server's routes answer through the provider host core
+  # its boot installed, in their own error classes: a statement, a refusal the
+  # core answers as a record, and a provider error passed through it
+  # (tests/live/host-core-live.ts). An
+  # inline SQLite connection in a temporary directory, so no database service.
+  host-core-live:
+    name: Host Core Live Check (Node ${{ matrix.node-version }})
+    # Main only (see the note at the top of this file).
+    if: github.event_name != 'pull_request'
+    needs: [engine-payload]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["24", "26"]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node ${{ matrix.node-version }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Download payload artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-smoke-payload
+          path: dist-payload
+
+      - name: Extract payload
+        run: |
+          mkdir -p "$RUNNER_TEMP/standalone"
+          tar -xzf dist-payload/libredb-studio-standalone-*.tar.gz -C "$RUNNER_TEMP/standalone" --strip-components=1
+
+      - name: Run host core live check
+        run: bun tests/live/host-core-live.ts
+        env:
+          LIBREDB_LIVE_STANDALONE_DIR: ${{ runner.temp }}/standalone
+
+  # A provider written outside the repository, built against the packed SDK
+  # alone, is admitted by the built standalone server with no change to
+  # Studio's files: it answers a statement through the API, a statement over
+  # the text bound of the statement language it states is refused before it
+  # is sent, a plan-mode run on its seed connection completes through a
+  # stand-in model endpoint the script runs on 127.0.0.1 in its own process
+  # (so the job needs no model credential and no network), an agent-mode run
+  # is refused as not reviewed, MCP lists the connection and refuses it by
+  # grant, a browser on the server's page creates a connection of its engine,
+  # sees its objects in the tree and runs a query into the result grid
+  # (scripts/out-of-tree-browser.mjs, Playwright's library API on the
+  # runner's installed Google Chrome, so nothing downloads a browser), and one
+  # changed byte of it is refused at the next boot
+  # (scripts/out-of-tree-acceptance.ts, issues #2520, #2622 and #2680). It is built
+  # by its own build through the pack step and locked by the lock module
+  # under Node.js, and its build output step runs the build output check over
+  # the payload. The payload is downloaded and extracted under the runner's
+  # temporary directory, outside the checkout, because the script's clean-tree
+  # step asserts that the checkout is unchanged. The payload records the
+  # commit it was built from, and the script refuses one built from another
+  # commit than this checkout's HEAD before its first step. After bun install
+  # nothing reaches a registry: the SDK's dependencies are packed from this
+  # checkout's install and npm installs offline. A required check on main.
+  out-of-tree-acceptance:
+    name: Out-of-tree Provider Acceptance
+    needs: [engine-payload]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Download payload artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-smoke-payload
+          path: ${{ runner.temp }}/dist-payload
+
+      - name: Extract payload
+        run: |
+          mkdir -p "$RUNNER_TEMP/standalone"
+          tar -xzf "$RUNNER_TEMP"/dist-payload/libredb-studio-standalone-*.tar.gz -C "$RUNNER_TEMP/standalone" --strip-components=1
+
+      - name: Run the out-of-tree provider acceptance
+        run: bun scripts/out-of-tree-acceptance.ts --standalone "$RUNNER_TEMP/standalone"
+
+  # Browser E2E of the embedded samples against the PACKAGED artifact: the
+  # tarball channel (extract + node server.js) and the npx channel
+  # (bin/studio.js --archive). The regular e2e job covers the same spec
+  # against the repo build; this one catches packaging-only regressions
+  # (e.g. a payload missing providers/). scripts/channel-embedded-sample-e2e.sh
+  channel-e2e:
+    name: Channel E2E (tarball + npx)
+    # Main only (see the note at the top of this file).
+    if: github.event_name != 'pull_request'
+    needs: [engine-payload]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Same Playwright image as the e2e job above, for the same reason (no apt
+    # on the critical path). Safe here because the tarball and npx channels
+    # only need node + bun; the docker/deb/rpm/snap channels elsewhere need a
+    # daemon or a package manager and therefore stay on the bare runner.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      # No actions/setup-node: the Playwright image already ships Node 24
+      # (24.18.1 at v1.62.1-noble), and setup-node would unpack a Node tarball
+      # with `xz`, which this image does not ship either.
+
+      # npm rather than oven-sh/setup-bun, at package.json's `packageManager` -
+      # see the e2e job's note on unzip.
+      - name: Setup Bun
+        # The read stands on its own line so that `sh -e` stops the step when it
+        # fails; inside the install's argument a failed read would install the
+        # latest Bun.
+        run: |
+          version=$(node -p 'require("./package.json").packageManager.split("bun@")[1]')
+          npm install -g "bun@$version"
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Install Playwright browsers
+        # Fail-safe only - see the e2e job's note on the container image.
+        run: bunx playwright install chromium
+
+      - name: Download payload artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engine-smoke-payload
+          path: dist-payload
+
+      - name: Channel E2E - tarball
+        run: bash scripts/channel-embedded-sample-e2e.sh tarball dist-payload/libredb-studio-standalone-*.tar.gz
+
+      - name: Channel E2E - npx
+        run: bash scripts/channel-embedded-sample-e2e.sh npx dist-payload/libredb-studio-standalone-*.tar.gz
+
+  helm-lint:
+    name: Helm Chart Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.1.3
+
+      - name: Add Bitnami repo
+        run: helm repo add bitnami https://charts.bitnami.com/bitnami --timeout 5m
+
+      # --skip-refresh: the `helm repo add` above already fetched the index; Helm 4's `dependency build` re-fetches it by default and takes no --timeout.
+      - name: Build chart dependencies
+        run: helm dependency build charts/libredb-studio --skip-refresh
+
+      - name: Lint Helm chart
+        run: helm lint charts/libredb-studio --strict
+
+      # Deployability with DEFAULT values is a certified-catalog requirement
+      # (Rancher partner-charts) and the chart's zero-config promise, but until
+      # now only helm-release's lint-test job proved it - and that job runs on
+      # main pushes, so a regression first surfaced post-merge (#170). Run the
+      # same install here, skipped when the PR leaves charts/ alone: a kind
+      # cluster is not worth several minutes on unrelated PRs. Same skip shape
+      # as the operator-bundle step below.
+      # Two conditions decide it. This file is in the path set on purpose:
+      # otherwise a PR that edits the install step below would be the one PR
+      # that never runs it.
+      - name: Decide whether the default-values install can run
+        id: chart-changes
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          if [ "${{ github.event_name }}" = "pull_request" ] && git diff --quiet origin/main...HEAD -- charts/ .github/workflows/ci.yml; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "charts/ and this workflow unchanged - skipping the default-values install"
+            exit 0
+          fi
+          # Image gate, the same one helm-release's preflight applies (#161): with
+          # default values the chart deploys
+          # ghcr.io/libredb/libredb-studio:<appVersion>, and a version-bump commit
+          # precedes that image by the whole release chain - so an ungated install
+          # fails on every bump with ImagePullBackOff for an image that does not
+          # exist yet. Nothing is lost by skipping: for a release, helm-release's
+          # lint-test runs the same default-values install once the image is
+          # published; a release candidate publishes no chart, so its install
+          # runs here on the first main run after its image exists.
+          app_version=$(grep '^appVersion:' charts/libredb-studio/Chart.yaml | awk '{print $2}' | tr -d '"')
+          if ! docker manifest inspect "ghcr.io/libredb/libredb-studio:${app_version}" >/dev/null 2>&1; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::ghcr.io/libredb/libredb-studio:${app_version} is not on GHCR yet - skipping the default-values install. helm-release runs it after a release image is published, and the first main run after the image exists runs it here for a release candidate."
+            exit 0
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python (for chart-testing)
+        if: steps.chart-changes.outputs.changed == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up chart-testing
+        if: steps.chart-changes.outputs.changed == 'true'
+        uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+
+      - name: Create Kind cluster
+        if: steps.chart-changes.outputs.changed == 'true'
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+
+      - name: Run chart-testing install (default values, zero-config)
+        if: steps.chart-changes.outputs.changed == 'true'
+        run: |
+          ct install \
+            --target-branch ${{ github.event.repository.default_branch }} \
+            --charts charts/libredb-studio
+
+      # The operator embeds a copy of the chart (checked by the required
+      # chart:check gate) and commits the OLM bundle generated from
+      # operator/config. This step catches bundle drift: config edited without
+      # re-running 'make bundle'. -I ignores the volatile createdAt stamp.
+      # Skipped when the PR does not touch operator/ (the tool download is
+      # not worth it on unrelated PRs).
+      - name: Verify operator bundle is up to date
+        run: |
+          git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          if [ "${{ github.event_name }}" = "pull_request" ] && git diff --quiet origin/main...HEAD -- operator/; then
+            echo "operator/ unchanged - skipping bundle freshness check"
+            exit 0
+          fi
+          make -C operator bundle
+          # intent-to-add: without it, git diff ignores files the bundle
+          # generation CREATED (the exact drift this gate exists to catch).
+          git add --intent-to-add operator/
+          if ! git diff -I '^ *createdAt:' --exit-code operator/; then
+            echo "::error::operator/bundle or operator/config is stale. Run 'make -C operator bundle' and commit the result."
+            exit 1
+          fi
+
+  # The chart's providers.install end to end (#3538, acceptance criterion 1): a
+  # chart install with two first-party packages not in the image serves them,
+  # with readOnlyRootFilesystem kept. The shipped image bundles every provider
+  # package, so the job derives a test-only image from the one this commit
+  # builds, less two packages, in e2e/fixtures/kind-provider-install/; neither
+  # image is pushed. The init container installs the two from the npm registry.
+  kind-provider-install:
+    name: Kind Provider Install
+    # Main only (see the note at the top of this file).
+    if: github.event_name != 'pull_request'
+    needs: [lint-and-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BASE_IMAGE: libredb-studio-kind-base:ci
+      TEST_IMAGE: libredb-studio-kind-test:provider-install
+      CLUSTER: provider-install
+      RELEASE: studio
+      DEPLOYMENT: studio-libredb-studio
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The repository's Dockerfile with the build arguments docker-build-push.yml
+      # passes, for the runner's platform alone, loaded into the local daemon and
+      # never pushed. It reads the layer cache inside the published main image,
+      # which docker-build-push.yml writes, and writes none.
+      - name: Build the image from this commit
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          load: true
+          tags: ${{ env.BASE_IMAGE }}
+          cache-from: type=registry,ref=ghcr.io/libredb/libredb-studio:main
+          build-args: |
+            JWT_SECRET_BUILD=build-time-placeholder-secret-32ch
+            ADMIN_PASSWORD_BUILD=build
+            USER_PASSWORD_BUILD=build
+
+      # On the daemon's own builder, which reads the image the step above loaded.
+      - name: Build the test-only image without two bundled packages
+        run: docker buildx build --builder default --build-arg "BASE_IMAGE=$BASE_IMAGE" -t "$TEST_IMAGE" e2e/fixtures/kind-provider-install
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.1.3
+
+      - name: Build chart dependencies
+        run: |
+          helm repo add bitnami https://charts.bitnami.com/bitnami --timeout 5m
+          helm dependency build charts/libredb-studio --skip-refresh
+
+      - name: Create Kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: ${{ env.CLUSTER }}
+
+      - name: Load the test-only image into the cluster
+        run: kind load docker-image "$TEST_IMAGE" --name "$CLUSTER"
+
+      - name: Install the chart with the two packages in providers.install
+        run: |
+          set -euo pipefail
+          admin_password="$(openssl rand -hex 16)"
+          echo "::add-mask::$admin_password"
+          echo "ADMIN_PASSWORD=$admin_password" >> "$GITHUB_ENV"
+          helm install "$RELEASE" charts/libredb-studio \
+            -f e2e/fixtures/kind-provider-install/values.yaml \
+            --set "secrets.jwtSecret=$(openssl rand -hex 32)" \
+            --set "secrets.adminPassword=$admin_password" \
+            --wait --timeout 8m
+          kubectl rollout status "deployment/$DEPLOYMENT" --timeout=2m
+
+      - name: The init container exited 0 and installed both packages
+        run: |
+          set -euo pipefail
+          pod="$(kubectl get pods -l "app.kubernetes.io/instance=$RELEASE" -o jsonpath='{.items[0].metadata.name}')"
+          echo "POD=$pod" >> "$GITHUB_ENV"
+          code="$(kubectl get pod "$pod" -o jsonpath='{.status.initContainerStatuses[?(@.name=="install-providers")].state.terminated.exitCode}')"
+          echo "install-providers exit code: $code"
+          test "$code" = "0"
+          kubectl logs "$pod" -c install-providers | tee install-providers.log
+          grep -F '@libredb/provider-libsql' install-providers.log
+          grep -F '@libredb/provider-prometheus' install-providers.log
+
+      - name: The server admitted both packages from the registry
+        run: |
+          set -euo pipefail
+          kubectl port-forward "svc/$DEPLOYMENT" 18080:80 > port-forward.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null http://127.0.0.1:18080/api/db/health; then break; fi
+            sleep 2
+          done
+          curl -sf -o /dev/null http://127.0.0.1:18080/api/db/health
+          curl -sf -o /dev/null -D login-headers.txt -X POST http://127.0.0.1:18080/api/auth/login \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"admin@libredb.org\",\"password\":\"$ADMIN_PASSWORD\"}"
+          cookie="$(grep -i '^set-cookie:' login-headers.txt | sed -E 's/^[Ss]et-[Cc]ookie: *([^;]*).*/\1/' | paste -sd ';' -)"
+          test -n "$cookie"
+          curl -sf -H "Cookie: $cookie" http://127.0.0.1:18080/api/admin/providers > providers.json
+          jq '[.packages[] | select(.name == "@libredb/provider-libsql" or .name == "@libredb/provider-prometheus")]' providers.json
+          jq -e '[.packages[] | select(.name == "@libredb/provider-libsql" or .name == "@libredb/provider-prometheus")]
+            | length == 2
+              and all(.[]; .directory == "operator" and .state == "admitted" and .source == "registry" and .version == "0.1.3")
+              and ([.[].engines[]] | sort) == ["libsql", "prometheus"]' providers.json
+
+      - name: The server's root filesystem and the providers volume are read-only
+        run: |
+          set -euo pipefail
+          kubectl get pod "$POD" -o jsonpath='{.spec.containers[?(@.name=="libredb-studio")].securityContext.readOnlyRootFilesystem}' | grep -x true
+          for path in /x /providers/x; do
+            if kubectl exec "$POD" -c libredb-studio -- touch "$path" 2> touch.err; then
+              echo "::error::touch $path succeeded in the server container"
+              exit 1
+            fi
+            cat touch.err
+            grep -F 'Read-only file system' touch.err
+          done
+
+      - name: Dump the pod on failure
+        if: failure()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl describe pods -l "app.kubernetes.io/instance=$RELEASE" || true
+          kubectl logs -l "app.kubernetes.io/instance=$RELEASE" -c install-providers --tail=-1 || true
+          kubectl logs -l "app.kubernetes.io/instance=$RELEASE" -c libredb-studio --tail=-1 || true
+          kubectl get events --sort-by=.lastTimestamp || true
+
+  # The provider install screen end to end (#3539): two replicas on a shared
+  # Postgres store, the admin installs a first-party package the image does not
+  # hold through the routes the screen calls, the rollout view requires a restart
+  # until both replicas run the desired set, and after `kubectl rollout restart`
+  # each replica serves the package and opens a connection of its engine. The
+  # image is the test-only image of kind-provider-install, from the same
+  # Dockerfile; neither image is pushed. The new pods install the set from the
+  # npm registry at boot.
+  kind-provider-screen:
+    name: Kind Provider Screen
+    # Main only (see the note at the top of this file).
+    if: github.event_name != 'pull_request'
+    needs: [lint-and-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      BASE_IMAGE: libredb-studio-kind-base:ci
+      TEST_IMAGE: libredb-studio-kind-test:provider-screen
+      CLUSTER: provider-screen
+      RELEASE: studio
+      DEPLOYMENT: studio-libredb-studio
+      LIBSQL: "@libredb/provider-libsql"
+      # Every answer a step saves, uploaded when the job fails.
+      ANSWERS: kind-provider-screen-answers
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # As kind-provider-install builds it.
+      - name: Build the image from this commit
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+          load: true
+          tags: ${{ env.BASE_IMAGE }}
+          cache-from: type=registry,ref=ghcr.io/libredb/libredb-studio:main
+          build-args: |
+            JWT_SECRET_BUILD=build-time-placeholder-secret-32ch
+            ADMIN_PASSWORD_BUILD=build
+            USER_PASSWORD_BUILD=build
+
+      - name: Build the test-only image without two bundled packages
+        run: docker buildx build --builder default --build-arg "BASE_IMAGE=$BASE_IMAGE" -t "$TEST_IMAGE" e2e/fixtures/kind-provider-install
+
+      - name: Set up Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.1.3
+
+      - name: Build chart dependencies
+        run: |
+          helm repo add bitnami https://charts.bitnami.com/bitnami --timeout 5m
+          helm dependency build charts/libredb-studio --skip-refresh
+
+      - name: Create Kind cluster
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: ${{ env.CLUSTER }}
+
+      - name: Load the test-only image into the cluster
+        run: kind load docker-image "$TEST_IMAGE" --name "$CLUSTER"
+
+      - name: Start the libSQL server
+        run: |
+          set -euo pipefail
+          kubectl apply -f e2e/fixtures/kind-provider-screen/libsql.yaml
+          kubectl rollout status deployment/libsql --timeout=3m
+
+      - name: Install the chart with the screen on, two replicas and the bundled Postgres
+        run: |
+          set -euo pipefail
+          mkdir -p "$ANSWERS"
+          admin_password="$(openssl rand -hex 16)"
+          echo "::add-mask::$admin_password"
+          echo "ADMIN_PASSWORD=$admin_password" >> "$GITHUB_ENV"
+          helm install "$RELEASE" charts/libredb-studio \
+            -f e2e/fixtures/kind-provider-screen/values.yaml \
+            --set "secrets.jwtSecret=$(openssl rand -hex 32)" \
+            --set "secrets.adminPassword=$admin_password" \
+            --set "postgresql.auth.password=$(openssl rand -hex 16)" \
+            --wait --timeout 10m
+          kubectl rollout status "deployment/$DEPLOYMENT" --timeout=4m
+          pods="$(kubectl get pods -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/name=libredb-studio" \
+            --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}')"
+          echo "Studio pods: $pods"
+          test "$(wc -w <<< "$pods")" = "2"
+          echo "OLD_PODS=$pods" >> "$GITHUB_ENV"
+
+      - name: Sign in as the admin through the Service
+        run: |
+          set -euo pipefail
+          kubectl port-forward --address 127.0.0.1 "svc/$DEPLOYMENT" 18080:80 > port-forward.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null --max-time 5 http://127.0.0.1:18080/api/db/health; then break; fi
+            sleep 2
+          done
+          curl -sf -o /dev/null --max-time 5 http://127.0.0.1:18080/api/db/health
+          curl -sf -o /dev/null --max-time 30 -D login-headers.txt -X POST http://127.0.0.1:18080/api/auth/login \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"admin@libredb.org\",\"password\":\"$ADMIN_PASSWORD\"}"
+          cookie="$(grep -i '^set-cookie:' login-headers.txt | sed -E 's/^[Ss]et-[Cc]ookie: *([^;]*).*/\1/' | paste -sd ';' -)"
+          test -n "$cookie"
+          echo "::add-mask::$cookie"
+          echo "COOKIE=$cookie" >> "$GITHUB_ENV"
+          rm login-headers.txt
+
+      # Each replica writes its row once its boot install and admission are done, which waits for the bundled Postgres
+      # (up to 30 s), so both rows exist before the plan counts the replicas for the restart cost.
+      - name: Both replicas report, serving with no failed install
+        run: |
+          set -euo pipefail
+          check='($old | split(" ")) as $o
+            | [.replicas[] | select(.replica as $r | $o | index($r))]
+            | length == 2 and all(.[]; .recent and .state == "serving" and .failure == null)'
+          for attempt in $(seq 1 24); do
+            curl -sf --max-time 30 -H "Cookie: $COOKIE" http://127.0.0.1:18080/api/admin/providers/rollout > "$ANSWERS/rollout-boot.json"
+            echo "poll $attempt: $(jq '.replicas | length' "$ANSWERS/rollout-boot.json") replica rows"
+            if jq -e --arg old "$OLD_PODS" "$check" "$ANSWERS/rollout-boot.json" > /dev/null; then break; fi
+            sleep 5
+          done
+          jq '.replicas' "$ANSWERS/rollout-boot.json"
+          jq -e --arg old "$OLD_PODS" "$check" "$ANSWERS/rollout-boot.json"
+
+      - name: Store mode is on and no set is desired yet
+        run: |
+          set -euo pipefail
+          curl -sf --max-time 30 -H "Cookie: $COOKIE" http://127.0.0.1:18080/api/admin/providers > "$ANSWERS/status-before.json"
+          jq '.install' "$ANSWERS/status-before.json"
+          jq -e --arg name "$LIBSQL" '.install.mode == "store" and .install.desired == null
+            and ([.packages[] | select(.name == $name)] | length == 0)' "$ANSWERS/status-before.json"
+
+      - name: The catalog lists libSQL as installable and a bundled package as not
+        run: |
+          set -euo pipefail
+          curl -sf --max-time 300 -H "Cookie: $COOKIE" http://127.0.0.1:18080/api/admin/providers/catalog > "$ANSWERS/catalog.json"
+          version="$(jq -r --arg name "$LIBSQL" '[.rows[] | select(.name == $name and .installable)]
+            | max_by(.version | split(".") | map(tonumber)) | .version' "$ANSWERS/catalog.json")"
+          echo "libSQL version to install: $version"
+          test -n "$version" && test "$version" != "null"
+          echo "LIBSQL_VERSION=$version" >> "$GITHUB_ENV"
+          jq -e '[.rows[] | select(.name == "@libredb/provider-postgres")] | length > 0
+            and all(.[]; .installable == false and ([.reasons[].rule] | index("install-bundled-name") != null))' "$ANSWERS/catalog.json"
+
+      - name: The plan answers 201 with a passing trial and a rolling restart
+        run: |
+          set -euo pipefail
+          status="$(curl -s --max-time 300 -o "$ANSWERS/plan.json" -w '%{http_code}' -X POST \
+            -H "Cookie: $COOKIE" -H "Content-Type: application/json" \
+            -d "{\"action\":\"install\",\"name\":\"$LIBSQL\",\"version\":\"$LIBSQL_VERSION\"}" \
+            http://127.0.0.1:18080/api/admin/providers/plans)"
+          jq '{plan, outcome: .report.outcome, packages: [.report.packages[] | {name, version, outcome}], restartCost}' "$ANSWERS/plan.json"
+          test "$status" = "201"
+          jq -e --arg name "$LIBSQL" --arg version "$LIBSQL_VERSION" '.report.outcome == "would-write"
+            and ([.report.packages[] | select(.name == $name and .version == $version and .outcome == "passed")] | length == 1)
+            and .restartCost.cases == [{"case": "rolling-possible", "recentReplicas": 2}]' "$ANSWERS/plan.json"
+          echo "PLAN_ID=$(jq -r '.plan.id' "$ANSWERS/plan.json")" >> "$GITHUB_ENV"
+
+      - name: Apply appends set version 1
+        run: |
+          set -euo pipefail
+          status="$(curl -s --max-time 60 -o "$ANSWERS/apply.json" -w '%{http_code}' -X POST \
+            -H "Cookie: $COOKIE" -H "Content-Type: application/json" -d '{}' \
+            "http://127.0.0.1:18080/api/admin/providers/plans/$PLAN_ID/apply")"
+          cat "$ANSWERS/apply.json"
+          test "$status" = "200"
+          jq -e '.version == 1 and (.digest | test("^[0-9a-f]{64}$"))' "$ANSWERS/apply.json"
+          echo "DIGEST=$(jq -r '.digest' "$ANSWERS/apply.json")" >> "$GITHUB_ENV"
+
+      - name: The rollout requires a restart, both replicas on no installed set
+        run: |
+          set -euo pipefail
+          curl -sf --max-time 30 -H "Cookie: $COOKIE" http://127.0.0.1:18080/api/admin/providers/rollout > "$ANSWERS/rollout-before.json"
+          jq '{desired, replicas, restartRequired}' "$ANSWERS/rollout-before.json"
+          jq -e --arg digest "$DIGEST" --arg pods "$OLD_PODS" '($pods | split(" ")) as $old
+            | .desired.digest == $digest and .restartRequired == true
+            and ([.replicas[] | select(.replica as $r | $old | index($r))
+                  | select(.recent and .state == "serving" and .runningDigest == null)] | length == 2)' "$ANSWERS/rollout-before.json"
+
+      - name: Restart the deployment
+        run: |
+          set -euo pipefail
+          kubectl rollout restart "deployment/$DEPLOYMENT"
+          kubectl rollout status "deployment/$DEPLOYMENT" --timeout=8m
+          # A rolled pod lingers while it terminates; wait until only the two new pods are left.
+          for _ in $(seq 1 60); do
+            pods="$(kubectl get pods -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/name=libredb-studio" \
+              -o jsonpath='{.items[*].metadata.name}')"
+            if [ "$(wc -w <<< "$pods")" = "2" ]; then break; fi
+            sleep 2
+          done
+          echo "Studio pods: $pods"
+          test "$(wc -w <<< "$pods")" = "2"
+          for pod in $pods; do
+            case " $OLD_PODS " in *" $pod "*) echo "::error::$pod was not replaced"; exit 1 ;; esac
+          done
+          echo "NEW_PODS=$pods" >> "$GITHUB_ENV"
+
+      - name: Both new replicas serve the desired set, the old ones are stopped, no restart is required
+        run: |
+          set -euo pipefail
+          # The Service's port-forward ended with the pod it was bound to.
+          pkill -f "port-forward --address 127.0.0.1 svc/$DEPLOYMENT" || true
+          kubectl port-forward --address 127.0.0.1 "svc/$DEPLOYMENT" 18080:80 > port-forward.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null --max-time 5 http://127.0.0.1:18080/api/db/health; then break; fi
+            sleep 2
+          done
+          check='($new | split(" ")) as $n | ($old | split(" ")) as $o
+            | ([.replicas[] | select(.replica as $r | $n | index($r))
+                | select(.recent and .state == "serving" and .runningDigest == $digest)] | length == 2)
+            and ([.replicas[] | select(.replica as $r | $o | index($r)) | select(.state == "stopped")] | length == 2)
+            and .restartRequired == false'
+          # Each replica writes its row at boot, before it is ready, so this holds at once; the bound covers a slow store.
+          for _ in $(seq 1 24); do
+            curl -sf --max-time 30 -H "Cookie: $COOKIE" http://127.0.0.1:18080/api/admin/providers/rollout > "$ANSWERS/rollout-after.json"
+            if jq -e --arg digest "$DIGEST" --arg new "$NEW_PODS" --arg old "$OLD_PODS" "$check" "$ANSWERS/rollout-after.json" > /dev/null; then break; fi
+            sleep 5
+          done
+          jq '{desired, replicas, restartRequired}' "$ANSWERS/rollout-after.json"
+          jq -e --arg digest "$DIGEST" --arg new "$NEW_PODS" --arg old "$OLD_PODS" "$check" "$ANSWERS/rollout-after.json"
+
+      - name: Each replica admits libSQL and opens a connection of its engine
+        run: |
+          set -euo pipefail
+          port=18090
+          for pod in $NEW_PODS; do
+            port=$((port + 1))
+            # Bound to this pod, so every answer below is this replica's.
+            kubectl port-forward --address 127.0.0.1 "pod/$pod" "$port:3000" > "port-forward-$pod.log" 2>&1 &
+            forward=$!
+            for _ in $(seq 1 30); do
+              if curl -sf -o /dev/null --max-time 5 "http://127.0.0.1:$port/api/db/health"; then break; fi
+              sleep 2
+            done
+            base="http://127.0.0.1:$port"
+            curl -sf --max-time 30 -H "Cookie: $COOKIE" "$base/api/admin/providers" > "$ANSWERS/status-$pod.json"
+            jq --arg name "$LIBSQL" '{install, libsql: [.packages[] | select(.name == $name)]}' "$ANSWERS/status-$pod.json"
+            jq -e --arg name "$LIBSQL" --arg version "$LIBSQL_VERSION" --arg digest "$DIGEST" '
+              .install.served.digest == $digest and .install.failure == null
+              and ([.packages[] | select(.name == $name)] | length == 1
+                and all(.[]; .directory == "operator" and .state == "admitted" and .version == $version
+                  and .engines == ["libsql"]))' "$ANSWERS/status-$pod.json"
+            connection='{"id":"kind-libsql","name":"kind libSQL","type":"libsql","host":"libsql","port":8080,"ssl":{"mode":"disable"}}'
+            curl -sf --max-time 60 -X POST -H "Cookie: $COOKIE" -H "Content-Type: application/json" \
+              -d "{\"connection\":$connection}" "$base/api/db/test-connection" > "$ANSWERS/test-connection-$pod.json"
+            cat "$ANSWERS/test-connection-$pod.json"
+            jq -e '.success == true' "$ANSWERS/test-connection-$pod.json"
+            curl -sf --max-time 60 -X POST -H "Cookie: $COOKIE" -H "Content-Type: application/json" \
+              -d "{\"connection\":$connection,\"sql\":\"SELECT 1 AS one\"}" "$base/api/db/query" > "$ANSWERS/query-$pod.json"
+            cat "$ANSWERS/query-$pod.json"
+            jq -e '.rows | length == 1' "$ANSWERS/query-$pod.json"
+            kill "$forward"
+          done
+
+      - name: Dump the cluster on failure
+        if: failure()
+        run: |
+          mkdir -p "$ANSWERS/logs"
+          kubectl get pods,svc,events -o wide > "$ANSWERS/logs/cluster.txt" 2>&1 || true
+          kubectl describe pods > "$ANSWERS/logs/describe-pods.txt" 2>&1 || true
+          for pod in $(kubectl get pods -o jsonpath='{.items[*].metadata.name}'); do
+            kubectl logs "$pod" --all-containers --tail=-1 > "$ANSWERS/logs/$pod.log" 2>&1 || true
+            kubectl logs "$pod" --all-containers --previous --tail=-1 > "$ANSWERS/logs/$pod.previous.log" 2>&1 || true
+          done
+          cp port-forward*.log "$ANSWERS/logs/" 2>/dev/null || true
+          cat "$ANSWERS/logs/cluster.txt"
+
+      # The saved answers carry no secret: the plan answers no package text, and the cookie and password are never written.
+      - name: Upload the answers and logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kind-provider-screen-answers
+          path: ${{ env.ANSWERS }}
+          retention-days: 7
+          if-no-files-found: ignore
+
+  sonarcloud:
+    name: SonarCloud Analysis
+    needs: [test]
+    # Main only, and on the canonical repository's pushes and dispatches, where
+    # SONAR_TOKEN is readable: the scanner fails rather than degrades without it.
+    if: github.repository == 'libredb/libredb-studio' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          fetch-depth: 0
+
+      - name: Download coverage artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage
+          path: coverage
+
+      - name: Verify coverage file
+        run: |
+          echo "=== Coverage file check ==="
+          ls -la coverage/
+          echo "=== First 5 SF lines ==="
+          grep "^SF:" coverage/lcov.info | head -5
+          echo "=== Record count ==="
+          grep -c "^SF:" coverage/lcov.info
+          echo "=== Sample record ==="
+          head -20 coverage/lcov.info
+
+      # Report the package version so SonarCloud's "previous_version" new-code
+      # definition resets its baseline at each release. Single source of truth:
+      # package.json (node is preinstalled on the runner). Read into a step
+      # output, then passed to the scanner via args (not shell-interpolated).
+      - name: Resolve project version
+        id: pkg
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: SonarCloud Scan
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        with:
+          args: >
+            -Dsonar.projectVersion=${{ steps.pkg.outputs.version }}
+            -Dsonar.verbose=true
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

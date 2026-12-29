@@ -1,0 +1,28 @@
+[Unit]
+Description=LibreDB Studio
+After=docker.service network-online.target
+# Wants= not BindsTo=/Requires=: dependency-triggered stops bypass
+# Restart=always, so a docker daemon restart (e.g. unattended-upgrades)
+# would leave the app down permanently. With Wants= the container process
+# simply dies and Restart= re-runs it until docker is back.
+Wants=network-online.target docker.service
+
+[Service]
+ExecStartPre=-/usr/bin/docker rm -f libredb-studio
+ExecStart=/usr/bin/docker run \
+  --name libredb-studio \
+  --init \
+  --stop-timeout 30 \
+  -p 3000:3000 \
+  --env-file /etc/libredb-studio.env \
+  -v /app/data:/app/data \
+  -v /etc/libredb-studio/seed:/app/seed:ro \
+  ghcr.io/libredb/libredb-studio:PINNED_VERSION
+ExecStop=/usr/bin/docker stop libredb-studio
+ExecStopPost=-/usr/bin/docker rm -f libredb-studio
+Restart=always
+RestartSec=10
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

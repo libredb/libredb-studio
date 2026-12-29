@@ -1,0 +1,39 @@
+# Chart values for ci.yml's kind-provider-screen job (#3539): the admin screen installs a provider package on two
+# replicas that share a Postgres store. The image is the test-only image e2e/fixtures/kind-provider-install/Dockerfile
+# derives, which holds neither @libredb/provider-libsql nor @libredb/provider-prometheus, loaded into the kind cluster
+# and never pulled. The job sets secrets.jwtSecret, secrets.adminPassword and postgresql.auth.password from openssl on
+# each run, so no secret is in this file.
+image:
+  repository: libredb-studio-kind-test
+  # Not a semver, so the chart's rule refusing a tag at or below 2.0.0 does not apply.
+  tag: provider-screen
+  pullPolicy: Never
+# Two replicas, so a rollout restart is a rolling one and the rollout view has two rows to read.
+replicaCount: 2
+# Several replicas need the agent off (the chart refuses an agent with more than one replica).
+agent:
+  enabled: false
+config:
+  storageProvider: postgres
+# The chart's bundled PostgreSQL, the server store both replicas share.
+postgresql:
+  enabled: true
+  primary:
+    resources:
+      requests:
+        memory: 256Mi
+      limits:
+        memory: 512Mi
+providers:
+  screen:
+    enabled: true
+# The floors the chart refuses below with the screen on: a memory limit of 1088Mi and a startup budget of 180 s.
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    memory: 1088Mi
+startupProbe:
+  failureThreshold: 90
+  periodSeconds: 2

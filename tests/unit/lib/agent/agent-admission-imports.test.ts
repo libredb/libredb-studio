@@ -1,0 +1,128 @@
+/**
+ * Core's agent admission and composer of a statement language an engine declares as data read the language's data
+ * alone: the generic read descriptor builder (src/lib/db/operations/declared-language-read.ts), the generic descriptor
+ * builder of a curated reading and its composed input (src/lib/db/operations/declared-reading.ts), the composer of the
+ * language's client, server and MCP facets (src/lib/agent/languages/declared-client.ts, declared-server.ts,
+ * declared-mcp.ts) reach, by value import, no module of any statement language. The
+ * engine-neutral admission of a language's request form is the SDK's (`@libredb/provider-sdk/manifest`), which can
+ * import no module of Studio's by the plugins repository's package import rule. A language's module is one under
+ * src/lib/agent/languages/<language>/, or its admission
+ * src/lib/db/operations/<language>-admission.ts; the languages are read from the tree, joined by every language a
+ * provider package's manifest states data for (tests/helpers/declared-language-census.ts) and by a crafted one, so the
+ * check names each of today's language modules and still holds once a language's modules are gone or its engine has
+ * moved into a package.
+ */
+import { describe, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import path from "node:path";
+import { shippedLanguageData } from "../../../helpers/declared-language-census";
+import { ACME_LANGUAGE_DATA } from "../../../helpers/package-catalog";
+import { plantedBundledList, plantedInstalledPackage } from "../../../helpers/planted-bundled-list";
+import { plantedRoot, removePlantedRoot } from "../../../helpers/planted-package";
+import { shippedEngines } from "../../../helpers/shipped-engines";
+import { valueImportClosure } from "../../../helpers/value-import-closure";
+
+const ROOT = path.resolve(import.meta.dir, "../../../..");
+
+/** The modules whose value import closures this test holds. */
+const ENTRIES = [
+  "src/lib/db/operations/declared-language-read.ts",
+  "src/lib/db/operations/declared-reading.ts",
+  "src/lib/agent/languages/declared-client.ts",
+  "src/lib/agent/languages/declared-server.ts",
+  "src/lib/agent/languages/declared-mcp.ts",
+];
+
+/** The subdirectories of the repository directory `directory`. */
+function subdirectories(directory: string): string[] {
+  return readdirSync(path.join(ROOT, directory), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+}
+
+/**
+ * Every statement language with a module in the tree, every language of `declared`, and the crafted `acmeread`.
+ * `declared` is by default every language a provider package's manifest states data for.
+ */
+function statementLanguages(declared: readonly { name: string }[] = shippedLanguageData()): string[] {
+  const admissions = readdirSync(path.join(ROOT, "src/lib/db/operations"))
+    .filter((file) => file.endsWith("-admission.ts"))
+    .map((file) => file.slice(0, -"-admission.ts".length));
+  return [
+    ...new Set([
+      ...subdirectories("src/lib/agent/languages"),
+      ...admissions,
+      ...declared.map((data) => data.name),
+      "acmeread",
+    ]),
+  ].sort();
+}
+
+/** The modules of `entry`'s value import closure that belong to one of `languages`. */
+function languageModulesReached(entry: string, languages: readonly string[]): string[] {
+  return valueImportClosure(entry).modules.filter((module) =>
+    languages.some(
+      (language) =>
+        module.startsWith(`src/lib/agent/languages/${language}/`) ||
+        module === `src/lib/db/operations/${language}-admission.ts`,
+    ),
+  );
+}
+
+describe("the agent admission's imports", () => {
+  test("the agent admission and the composer import no module of a statement language some engine declares as data", () => {
+    const languages = statementLanguages();
+    expect(languages).toContain("acmeread");
+    // Each language a package states as data is read from that data alone: no agent module of it is left in the tree.
+    const shipped = shippedLanguageData().map((data) => data.name);
+    // The languages every shipped engine's manifest states as data.
+    const stated = shippedEngines().flatMap(({ declaration }) =>
+      declaration.statementLanguageData === undefined ? [] : [declaration.statementLanguageData.name],
+    );
+    expect(stated.length).toBeGreaterThan(0);
+    expect([...shipped].sort()).toEqual([...new Set(stated)].sort());
+    for (const name of shipped) {
+      expect(subdirectories("src/lib/agent/languages")).not.toContain(name);
+      expect(languages).toContain(name);
+    }
+
+    for (const entry of ENTRIES) {
+      const closure = valueImportClosure(entry);
+      expect({ entry, unresolved: closure.unresolved }).toEqual({ entry, unresolved: [] });
+      expect({ entry, reached: languageModulesReached(entry, languages) }).toEqual({ entry, reached: [] });
+    }
+
+    // The control: the agent's language registry reaches the modules of the languages Studio still holds as modules
+    // (SQL's at least), so the walk finds a language's module and the check is not vacuous. No admission is the control
+    // any more: since Kubernetes' move, no admission left under src/lib/db/operations reaches a module of its own
+    // language.
+    const held = subdirectories("src/lib/agent/languages").filter((name) => name !== "engines");
+    expect(languageModulesReached("src/lib/agent/languages/index.ts", held).length).toBeGreaterThan(0);
+  });
+
+  test("a language a planted provider package states is among the languages held", () => {
+    const planted = plantedRoot({
+      copy: [],
+      linkNodeModules: false,
+      files: {
+        ...plantedBundledList(["@libredb/provider-alpha"]),
+        ...plantedInstalledPackage("@libredb/provider-alpha", {
+          engines: [{ id: "alpha", statementLanguageData: { ...ACME_LANGUAGE_DATA, name: "alpharead" } }],
+        }),
+      },
+    });
+    try {
+      const data = shippedLanguageData(planted);
+      expect(data.map(({ name }) => name)).toEqual(["alpharead"]);
+      const languages = statementLanguages(data);
+      expect(languages).toContain("alpharead");
+      expect(languages).toContain("acmeread");
+      // The planted root holds none of the repository's packages stating data, so none of their languages is held.
+      const shipped = shippedLanguageData().map(({ name }) => name);
+      expect(shipped.length).toBeGreaterThan(0);
+      for (const name of shipped) expect(languages).not.toContain(name);
+    } finally {
+      removePlantedRoot(planted);
+    }
+  });
+});

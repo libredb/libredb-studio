@@ -1,0 +1,676 @@
+/**
+ * The pure rules of run_read_query (#246): the offset rule's answers, the mapping of a failure to
+ * its answer by its error kind, whatever its words, the timeout classification, the deadline race
+ * and the texts a caller reads.
+ */
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { ERROR_KINDS } from "@libredb/provider-sdk/errors";
+import {
+  ByteBudgetRefusal,
+  ConnectionError,
+  CutValueRefusal,
+  QueryCancelledError,
+  QueryError,
+  ReadAllowanceExceededError,
+  RefusedBeforeSendError,
+  RowBudgetRefusal,
+  SerialisedResultRefusal,
+  StudioByteBudgetRefusal,
+  StudioRowBudgetRefusal,
+  StudioTimeBudgetRefusal,
+  StudioTimeoutRefusal,
+  TimeBudgetRefusal,
+  TimeoutError,
+} from "@/lib/db/errors";
+import { readQueryFormsOf } from "@/lib/sql/read-query-forms";
+import {
+  servedEngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+} from "@/lib/db/server-catalog";
+import { analyzeQuery } from "@/lib/db/utils/query-limiter";
+import { mcpStatementToolFor } from "@/lib/mcp/tools/statement-arms";
+import type { EngineId } from "@/lib/db/server-catalog";
+import {
+  BYTE_BUDGET_PREFIX,
+  byteBudgetSentence,
+  ROW_BUDGET_PREFIX,
+  rowBudgetSentence,
+  TIME_BUDGET_PREFIX,
+} from "@/lib/db/read-only-budget";
+import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
+import { logger } from "@/lib/logger";
+import type { McpConnectionContext, McpToolCall } from "@/lib/mcp/context";
+import type { OpenWait } from "@/lib/provider-host/core/open-once";
+import type { ManagedConnection } from "@/lib/seed";
+import {
+  classifyReadQueryFailure,
+  fenceRefusalText,
+  inSqlPaging,
+  MCP_FAILURE_OF_KIND,
+  MCP_TIMEOUT_BOUNDS_MS,
+  moreRowsThanPageableHint,
+  nextPageHint,
+  offsetRefusalText,
+  pagesWithOffset,
+  profileRefusalText,
+  raceDeadline,
+  statementTargetWithinCall,
+  ROW_OVER_CAP_TEXT,
+  timeoutText,
+  tooLargeTextsOf,
+  treeReadWithinCall,
+} from "@/lib/mcp/tools/read-query-limits";
+import { RUN_READ_QUERY_ENGINES } from "../../helpers/run-read-query";
+import { mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
+import { plantedEngineId } from "../../helpers/generator-engine";
+import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
+import { type EditableEngine, withHostPaging } from "../../helpers/package-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+
+// PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
+// package's committed manifest.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-postgres")));
+afterAll(forgetServerCatalog);
+
+/** Runs `read` with `catalog` installed in place of this file's PostgreSQL catalog, which is installed again after. */
+const inPlaceOfFileCatalog = <T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> =>
+  withCatalogInPlaceOf(() => servingCommittedPackages("provider-postgres"), catalog, read);
+
+const ROWS =
+  "The result has more than 1000 rows, the most this server reads for one call. Add a LIMIT of 1000 or less, or remove your own LIMIT and page with offset.";
+const BYTES =
+  "The result is larger than 1 MiB, the most this server reads for one call. Select fewer or narrower columns, or add a smaller LIMIT.";
+const CUT_VALUE =
+  "One value in this result is 1 MiB or larger, and the server cut it at the most this server reads for one call. Select fewer or narrower columns, for example a substring of a long text column.";
+const SERIALISED =
+  "The server returned this result as one serialised value, which this server cannot bound. Select the rows themselves rather than one serialised value.";
+const OWN_LIMIT =
+  "This query has its own LIMIT or TOP, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: LIMIT n OFFSET m.";
+/**
+ * The paging words of an engine whose SQL has no OFFSET, which Studio writes for a package engine whose pages it writes
+ * with LIMIT alone: the next page is asked for by key, as measured on Elasticsearch 9.1.4.
+ */
+const KEYSET = "ORDER BY a unique field, and for the next page add WHERE that field > the last value read";
+const NO_OFFSET = `This engine's SQL has no OFFSET, so this query cannot be paged with offset. Page it in SQL: ${KEYSET}.`;
+
+describe("the texts", () => {
+  test("are the design's words", () => {
+    expect(inSqlPaging("postgres")).toBe("Page it in SQL: LIMIT n OFFSET m.");
+    expect(moreRowsThanPageableHint("postgres")).toBe(
+      "More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
+    );
+    expect(nextPageHint(100)).toBe("Call again with offset 100 for the next page.");
+    expect(timeoutText(500)).toBe(
+      "The statement did not finish within timeout_ms (500 ms). Narrow it, or raise timeout_ms up to 30000.",
+    );
+    expect(ROW_OVER_CAP_TEXT).toBe(
+      "One row of this result is larger than the 32 KiB result limit. Select fewer or narrower columns, for example a substring of a long text column.",
+    );
+    expect(fenceRefusalText("NON_READ_STATEMENT", "postgres")).toBe(
+      "The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE.",
+    );
+    expect(
+      profileRefusalText("the engine has no read-only statement path", "PostgreSQL and DuckDB", "run_read_query"),
+    ).toBe(
+      "run_read_query cannot run on this connection: the engine has no read-only statement path. It runs on PostgreSQL and DuckDB.",
+    );
+  });
+
+  test("the timeout answer offers more time only below the most timeout_ms allows", () => {
+    expect(MCP_TIMEOUT_BOUNDS_MS.max).toBe(30_000);
+    expect(timeoutText(500)).toBe(
+      "The statement did not finish within timeout_ms (500 ms). Narrow it, or raise timeout_ms up to 30000.",
+    );
+    expect(timeoutText(29_999)).toBe(
+      "The statement did not finish within timeout_ms (29999 ms). Narrow it, or raise timeout_ms up to 30000.",
+    );
+    expect(timeoutText(30_000)).toBe("The statement did not finish within timeout_ms (30000 ms). Narrow it.");
+  });
+
+  // #1462: an ExecutionProfileError message (postgres.ts's assertAgentRoleIsUnprivileged,
+  // and SQL Server's assertAgentPrincipalIsUnprivileged, now its package's) already ends in a period, and
+  // inspect_schema is refused by the same profile, so neither a double period nor the
+  // "inspect_schema works on every engine" claim should appear.
+  test("profileRefusalText strips a message's own trailing period rather than doubling it, and no longer claims inspect_schema works on every engine", () => {
+    expect(
+      profileRefusalText(
+        "The agent read-only execution profile requires a least-privilege PostgreSQL role; this role is unverified or too broad (is_superuser). A read-only transaction does not stop server-side file access or program execution.",
+        RUN_READ_QUERY_ENGINES,
+        "run_read_query",
+      ),
+    ).toBe(
+      `run_read_query cannot run on this connection: The agent read-only execution profile requires a least-privilege PostgreSQL role; this role is unverified or too broad (is_superuser). A read-only transaction does not stop server-side file access or program execution. It runs on ${RUN_READ_QUERY_ENGINES}.`,
+    );
+  });
+});
+
+/**
+ * The statements each served engine takes, among those the fence admits, so a refusal names only what the connection's
+ * engine runs (MySQL's row is its provider package's, @libredb/provider-mysql). Oracle's row, measured on Oracle AI
+ * Database 26ai Free 23.26.3, left with its move into its provider package, which serves no run_read_query, and
+ * DuckDB's row is its provider package's (@libredb/provider-duckdb). Db2's row and its measurement left with its
+ * provider package.
+ */
+describe("the accepted forms each engine's refusal names", () => {
+  test.each([["postgres", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"]] as const)(
+    "%s: %s",
+    (type, statements) => {
+      expect(fenceRefusalText("NON_READ_STATEMENT", type)).toBe(
+        `The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: ${statements}.`,
+      );
+    },
+  );
+
+  test("an engine with no row is refused by name, never answered with another engine's forms", () => {
+    // A record holding no forms, as a planted one does: no legacy row is null since LibreDB's, the last, moved into
+    // its provider package (#3182).
+    const record = { id: "acmenoforms" as EngineId, readQueryForms: null };
+    expect(() => readQueryFormsOf(record)).toThrow("run_read_query has no read query forms for acmenoforms");
+  });
+});
+
+/**
+ * A package engine's words, read from its record: a planted engine whose declaration states host paging, an unpaged
+ * ending of made-up words (`KEEP <word>`), a trailing limit clause of made-up words (`HOLD FAST`) and its read query
+ * forms, whose statements are a marker generated at run time, so no bundled row can answer them.
+ */
+/** The message `read` throws, or a sentence saying it threw none. */
+function messageThrownBy(read: () => unknown): string {
+  try {
+    read();
+  } catch (error) {
+    return (error as Error).message;
+  }
+  return "threw nothing";
+}
+
+describe("a package engine's read query forms", () => {
+  const FORMED = plantedEngineId();
+  const UNFORMED = plantedEngineId();
+  const STATEMENTS = `a SELECT, or a planted ${randomUUID()}`;
+  const declare = (engine: EditableEngine) => {
+    withHostPaging([{ source: "\\bKEEP\\s+[A-Z]+\\s*$", flags: "i" }])(engine);
+    (engine.sqlText.grammar as { trailingLimitClauses: unknown[] }).trailingLimitClauses = [
+      { source: "\\s+HOLD\\s+FAST\\s*$", flags: "i" },
+    ];
+  };
+  const formed = () => mcpPackageSqlCatalog({ id: FORMED, statements: STATEMENTS, declare });
+  const unformed = () => mcpPackageSqlCatalog({ id: UNFORMED, statements: null, declare });
+  const NOT_PAGEABLE = "This statement's result cannot be paged. Call again without offset.";
+  const TEXTS: readonly (readonly [string, (type: string) => unknown])[] = [
+    ["pagesWithOffset", (type) => pagesWithOffset(type)],
+    ["tooLargeTextsOf", (type) => tooLargeTextsOf(type)],
+    ["inSqlPaging", (type) => inSqlPaging(type)],
+    ["moreRowsThanPageableHint", (type) => moreRowsThanPageableHint(type)],
+    ["offsetRefusalText", (type) => offsetRefusalText("SELECT n FROM t", type)],
+    ["fenceRefusalText", (type) => fenceRefusalText("NON_READ_STATEMENT", type)],
+  ];
+
+  test("a package engine's refusals and paging words are its declared row's, and an engine that declares none is not served the tool", async () => {
+    await inPlaceOfFileCatalog(formed(), () => {
+      const type = FORMED;
+      expect(fenceRefusalText("NON_READ_STATEMENT", type)).toBe(
+        `The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: ${STATEMENTS}.`,
+      );
+      expect(pagesWithOffset(type)).toBe(true);
+      expect(inSqlPaging(type)).toBe("Page it in SQL: LIMIT n OFFSET m.");
+      expect(moreRowsThanPageableHint(type).endsWith("Page it in SQL: LIMIT n OFFSET m.")).toBe(true);
+      expect(tooLargeTextsOf(type)).toEqual({});
+      expect(offsetRefusalText("VALUES (1)", type)).toBe(NOT_PAGEABLE);
+      expect(offsetRefusalText("EXPLAIN SELECT 1", type)).toBe(NOT_PAGEABLE);
+      expect(offsetRefusalText("SELECT n FROM t LIMIT 4", type)).toBe(OWN_LIMIT);
+      expect(offsetRefusalText("SELECT n FROM t KEEP alive", type)).toBe(
+        "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
+      );
+    });
+    await inPlaceOfFileCatalog(unformed(), () => {
+      const type = UNFORMED;
+      // The premise: Studio writes its pages, and its record holds no forms.
+      expect(servedEngineRecord(type).paging).not.toBeNull();
+      expect(servedEngineRecord(type).readQueryForms).toBeNull();
+      for (const [label, text] of TEXTS) {
+        expect([label, messageThrownBy(() => text(type))]).toEqual([
+          label,
+          `run_read_query has no read query forms for ${UNFORMED}`,
+        ]);
+      }
+      expect(mcpStatementToolFor(type)).toBeNull();
+    });
+  });
+
+  test("a package engine's offset refusal reads its statement under the grammar its record holds", async () => {
+    const sql = "SELECT n FROM t LIMIT 5 HOLD FAST";
+    // The no-connection grammar reads no bound at the end of this statement.
+    expect(analyzeQuery(sql).hasLimit).toBe(false);
+    await inPlaceOfFileCatalog(formed(), () => {
+      expect(offsetRefusalText(sql, FORMED)).toBe(OWN_LIMIT);
+    });
+  });
+
+  test("a package engine whose pages Studio writes with LIMIT alone is refused offset paging in Studio's key words", async () => {
+    const LIMITED = plantedEngineId();
+    const limited = () =>
+      mcpPackageSqlCatalog({
+        id: LIMITED,
+        statements: STATEMENTS,
+        declare: (engine) => {
+          declare(engine);
+          (engine.sqlText.paging as { clause: string }).clause = "limit";
+        },
+      });
+    await inPlaceOfFileCatalog(limited(), () => {
+      const type = LIMITED;
+      expect(pagesWithOffset(type)).toBe(false);
+      expect(inSqlPaging(type)).toBe(`Page it in SQL: ${KEYSET}.`);
+      expect(moreRowsThanPageableHint(type)).toBe(
+        `More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: ${KEYSET}.`,
+      );
+      expect(offsetRefusalText("SELECT k FROM probe_buckets", type)).toBe(NO_OFFSET);
+      expect(offsetRefusalText("SELECT k FROM probe_buckets ORDER BY k LIMIT 5", type)).toBe(NO_OFFSET);
+      expect(offsetRefusalText("EXPLAIN SELECT k FROM probe_buckets", type)).toBe(NOT_PAGEABLE);
+    });
+  });
+
+  test("a package engine that pages with no offset and states no row limiting clause is told, past the row cap, to page in SQL", async () => {
+    const LIMITED = plantedEngineId();
+    const limited = () =>
+      mcpPackageSqlCatalog({
+        id: LIMITED,
+        statements: STATEMENTS,
+        declare: (engine) => {
+          declare(engine);
+          (engine.sqlText.paging as { clause: string }).clause = "limit";
+        },
+      });
+    await inPlaceOfFileCatalog(limited(), () => {
+      // The premise: no row limiting clause of its own, and no offset.
+      expect(readQueryFormsOf(servedEngineRecord(LIMITED)).rowLimit).toBeUndefined();
+      expect(pagesWithOffset(LIMITED)).toBe(false);
+      // Only the row refusal changes: an offset is never named, and the byte refusal stays the shared one.
+      expect(tooLargeTextsOf(LIMITED)).toEqual({
+        rows: `The result has more than 1000 rows, the most this server reads for one call. Add a LIMIT of 1000 or less, and page it in SQL: ${KEYSET}.`,
+      });
+    });
+  });
+
+  test("a session-paged engine's row refusal names its own row limiting clause", async () => {
+    const SESSION_PAGED = plantedEngineId();
+    // Neutral words no engine of Studio's writes: an engine whose session writes its own page, whose SQL has no LIMIT.
+    const paging = "ORDER BY ... SKIP m ROWS TAKE n ROWS";
+    const rowLimit = { own: "TAKE FIRST or SKIP ... TAKE", add: "TAKE FIRST n ROWS" };
+    const sessionPaged = () =>
+      mcpPackageSqlCatalog({
+        id: SESSION_PAGED,
+        statements: null,
+        declare: (engine) => {
+          declare(engine);
+          delete (engine.sqlText as { paging?: unknown }).paging;
+          engine.sqlText.readQueryForms = {
+            statements: STATEMENTS,
+            sessionPaging: { paging, pagesWithOffset: true, rowLimit },
+          };
+        },
+      });
+    await inPlaceOfFileCatalog(sessionPaged(), () => {
+      const type = SESSION_PAGED;
+      // The premise: Studio writes none of its pages.
+      expect(servedEngineRecord(type).paging).toBeNull();
+      expect(pagesWithOffset(type)).toBe(true);
+      expect(tooLargeTextsOf(type)).toEqual({
+        rows: `The result has more than 1000 rows, the most this server reads for one call. Add ${rowLimit.add} with n of 1000 or less, or remove your own ${rowLimit.own} and page with offset.`,
+        bytes: `The result is larger than 1 MiB, the most this server reads for one call. Select fewer or narrower columns, or add ${rowLimit.add} with a smaller n.`,
+      });
+      expect(inSqlPaging(type)).toBe(`Page it in SQL: ${paging}.`);
+      expect(offsetRefusalText("SELECT n FROM t LIMIT 4", type)).toBe(
+        `This query has its own ${rowLimit.own}, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: ${paging}.`,
+      );
+      expect(fenceRefusalText("NON_READ_STATEMENT", type)).toBe(
+        `The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: ${STATEMENTS}.`,
+      );
+    });
+  });
+
+  // A characterization: each text refuses such a value by name before this change, and keeps doing so when it reads
+  // the engine's record.
+  test("every text refuses a value that names no engine by name", () => {
+    for (const [label, value] of OUTSIDE_THE_UNION) {
+      for (const [name, text] of TEXTS) {
+        expect([label, name, refusalThrownBy(() => text(value as string))]).toEqual([label, name, refusalOf(value)]);
+      }
+    }
+  });
+});
+
+describe("the offset rule", () => {
+  test.each([
+    ["TABLE numbers", "postgres", "This statement's result cannot be paged. Call again without offset."],
+    [
+      "EXPLAIN SELECT id FROM numbers",
+      "postgres",
+      "This statement's result cannot be paged. Call again without offset.",
+    ],
+  ] as const)("answers %p on %s with the case that applies", (sql, type, expected) => {
+    expect(offsetRefusalText(sql, type)).toBe(expected);
+  });
+});
+
+describe("control 3.43: the provider refusal mapper", () => {
+  const deadline = 10_000;
+
+  test("answers any failure that settles at or after the deadline as the deadline", () => {
+    expect(classifyReadQueryFailure(new Error("Query was cancelled"), deadline, deadline)).toEqual({
+      kind: "deadline",
+    });
+    expect(
+      classifyReadQueryFailure(new RowBudgetRefusal(rowBudgetSentence(1001, 1000)), deadline + 1, deadline),
+    ).toEqual({
+      kind: "deadline",
+    });
+  });
+
+  test("a failure settling at or after the deadline is the deadline, whatever its class", () => {
+    for (const error of [
+      new TimeBudgetRefusal(rowBudgetSentence(1001, 1000), "postgres"),
+      new QueryError("relation does not exist", "postgres"),
+      new RefusedBeforeSendError("the statement writes", "postgres"),
+      "a thrown string",
+    ]) {
+      expect(classifyReadQueryFailure(error, deadline, deadline)).toEqual({ kind: "deadline" });
+      expect(classifyReadQueryFailure(error, deadline + 1, deadline)).toEqual({ kind: "deadline" });
+    }
+  });
+
+  test("a time budget refusal before the deadline is the timeout", () => {
+    expect(classifyReadQueryFailure(new TimeBudgetRefusal("over time", "postgres"), deadline - 1, deadline)).toEqual({
+      kind: "timeout",
+    });
+  });
+
+  test("answers a pre-send refusal with the error itself, for the caller to render", () => {
+    const error = new RefusedBeforeSendError(
+      "Read-only execution refused the statement before sending it: not-a-real-fence",
+    );
+    expect(classifyReadQueryFailure(error, 1_000, deadline)).toEqual({ kind: "not-sent", error });
+  });
+
+  test("answers a provider's own subclass of a pre-send refusal with the error itself", () => {
+    class FenceRefusal extends RefusedBeforeSendError {}
+    const error = new FenceRefusal(`${crypto.randomUUID()} ${crypto.randomUUID()}`, "postgres");
+    expect(classifyReadQueryFailure(error, 1_000, deadline)).toEqual({ kind: "not-sent", error });
+  });
+
+  test("keeps the read allowance's refusal as too large, though it too is refused before sending", () => {
+    const error = new ReadAllowanceExceededError("Read-only execution exceeded the read allowance: not-a-real-read");
+    expect(classifyReadQueryFailure(error, 1_000, deadline)).toEqual({ kind: "too-large", text: error.message });
+  });
+
+  test("leaves any other failure before the deadline to the engine error", () => {
+    const error = new Error("no such table: missing");
+    expect(classifyReadQueryFailure(error, 1_000, deadline)).toEqual({ kind: "engine", error });
+  });
+});
+
+describe("control 3.43: a failure is answered by its class", () => {
+  const deadline = 10_000;
+  const words = () => `${crypto.randomUUID()} ${crypto.randomUUID()}`;
+  const TIMEOUT = { kind: "timeout" } as const;
+  const tooLarge = (text: string) => ({ kind: "too-large", text }) as const;
+
+  test.each([
+    ["RowBudgetRefusal", "too-large", (text: string) => new RowBudgetRefusal(text, "postgres"), tooLarge(ROWS)],
+    [
+      "StudioRowBudgetRefusal",
+      "too-large",
+      (text: string) => new StudioRowBudgetRefusal(text, "postgres"),
+      tooLarge(ROWS),
+    ],
+    ["ByteBudgetRefusal", "too-large", (text: string) => new ByteBudgetRefusal(text, "postgres"), tooLarge(BYTES)],
+    [
+      "StudioByteBudgetRefusal",
+      "too-large",
+      (text: string) => new StudioByteBudgetRefusal(text, "postgres"),
+      tooLarge(BYTES),
+    ],
+    ["CutValueRefusal", "too-large", (text: string) => new CutValueRefusal(text, "postgres"), tooLarge(CUT_VALUE)],
+    [
+      "SerialisedResultRefusal",
+      "too-large",
+      (text: string) => new SerialisedResultRefusal(text, "postgres"),
+      tooLarge(SERIALISED),
+    ],
+    ["TimeBudgetRefusal", "the timeout", (text: string) => new TimeBudgetRefusal(text, "postgres"), TIMEOUT],
+    [
+      "StudioTimeBudgetRefusal",
+      "the timeout",
+      (text: string) => new StudioTimeBudgetRefusal(text, "postgres"),
+      TIMEOUT,
+    ],
+  ] as const)("a %s answers %s, whatever its words", (_label, _answer, make, expected) => {
+    expect(classifyReadQueryFailure(make(words()), 1_000, deadline)).toEqual(expected);
+  });
+
+  test("an arm's own texts answer each too-large class in its statement language's words", () => {
+    const texts = { rows: words(), bytes: words(), "cut-value": words(), serialised: words() };
+    expect(classifyReadQueryFailure(new RowBudgetRefusal(words()), 1_000, deadline, texts)).toEqual(
+      tooLarge(texts.rows),
+    );
+    expect(classifyReadQueryFailure(new ByteBudgetRefusal(words()), 1_000, deadline, texts)).toEqual(
+      tooLarge(texts.bytes),
+    );
+    expect(classifyReadQueryFailure(new CutValueRefusal(words()), 1_000, deadline, texts)).toEqual(
+      tooLarge(texts["cut-value"]),
+    );
+    expect(classifyReadQueryFailure(new SerialisedResultRefusal(words()), 1_000, deadline, texts)).toEqual(
+      tooLarge(texts.serialised),
+    );
+  });
+
+  // A `TimeoutError` says some timeout fired, not that it was the call's: Cassandra's coordinator, a connection's own
+  // query timeout or a client socket timeout may be shorter than timeout_ms. Before the deadline the provider's own
+  // text names which one, so the timeout answer, which says timeout_ms was reached, would be false.
+  test("a timeout of any author before the deadline is the engine's, whose text names which timeout fired", () => {
+    for (const error of [
+      new TimeoutError(words(), "cassandra", 1_000),
+      new StudioTimeoutRefusal(words(), "postgres", 1_000),
+    ]) {
+      expect(classifyReadQueryFailure(error, 1_000, deadline)).toEqual({ kind: "engine", error });
+    }
+  });
+
+  test("a timeout of any author at or after the deadline answers the deadline", () => {
+    for (const error of [
+      new TimeoutError(words(), "cassandra", 1_000),
+      new StudioTimeoutRefusal(words(), "postgres", 1_000),
+    ]) {
+      expect(classifyReadQueryFailure(error, deadline, deadline)).toEqual({ kind: "deadline" });
+    }
+  });
+
+  test("a failure whose class is no budget's is the engine's, whatever its words", () => {
+    const sentences = [
+      ROW_BUDGET_PREFIX,
+      BYTE_BUDGET_PREFIX,
+      TIME_BUDGET_PREFIX,
+      rowBudgetSentence(1001, 1000),
+      byteBudgetSentence(2000000, 1048576),
+    ];
+    for (const sentence of sentences) {
+      for (const error of [
+        new QueryError(sentence, "postgres"),
+        new Error(sentence),
+        sentence,
+        new ConnectionError(sentence, "postgres"),
+      ]) {
+        expect(classifyReadQueryFailure(error, 1_000, deadline)).toEqual({ kind: "engine", error });
+      }
+    }
+  });
+
+  test("MySQL's deadline refusal is the timeout before the deadline", () => {
+    const error = new TimeBudgetRefusal(
+      "Read-only execution exceeded the statement deadline of 500ms and was killed server-side",
+      "mysql",
+    );
+    expect(classifyReadQueryFailure(error, 1_000, deadline)).toEqual(TIMEOUT);
+  });
+
+  test("every error kind has one answer", () => {
+    expect(Object.keys(MCP_FAILURE_OF_KIND).sort()).toEqual([...ERROR_KINDS].sort());
+  });
+});
+
+describe("raceDeadline", () => {
+  const soon = () => Date.now() + 1_000;
+
+  test("answers the work's value", async () => {
+    expect(await raceDeadline(async () => 42, new AbortController().signal, soon())).toEqual({
+      kind: "settled",
+      value: 42,
+    });
+  });
+
+  test("answers a rejection, or a synchronous throw, with the time it settled", async () => {
+    const error = new Error("refused");
+    const before = Date.now();
+    const rejected = await raceDeadline(() => Promise.reject(error), new AbortController().signal, soon());
+    expect(rejected).toMatchObject({ kind: "failed", error });
+    expect(rejected.kind === "failed" && rejected.settledAt >= before).toBe(true);
+    const thrown = await raceDeadline(
+      () => {
+        throw error;
+      },
+      new AbortController().signal,
+      soon(),
+    );
+    expect(thrown).toMatchObject({ kind: "failed", error });
+  });
+
+  test("answers cancelled when the signal aborts while the work runs", async () => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 10);
+    expect(await raceDeadline(() => new Promise<never>(() => {}), controller.signal, soon())).toEqual({
+      kind: "cancelled",
+    });
+  });
+
+  test("answers timeout when the deadline passes while the work runs", async () => {
+    expect(
+      await raceDeadline(() => new Promise<never>(() => {}), new AbortController().signal, Date.now() + 20),
+    ).toEqual({ kind: "timeout" });
+  });
+
+  test("never starts the work on an aborted signal or with no time left", async () => {
+    let started = 0;
+    const work = async () => {
+      started += 1;
+      return 1;
+    };
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(await raceDeadline(work, aborted.signal, soon())).toEqual({ kind: "cancelled" });
+    expect(await raceDeadline(work, new AbortController().signal, Date.now() - 1)).toEqual({ kind: "timeout" });
+    expect(started).toBe(0);
+  });
+});
+
+describe("statementTargetWithinCall", () => {
+  const soon = () => Date.now() + 1_000;
+  const listed = { id: "seed:shop", type: "acmeengine" } as unknown as ManagedConnection;
+  const target = {} as unknown as ReadOnlyStatementTarget;
+
+  /** A call whose context's read-only statement session open is `statementTarget`, under the request signal `signal`. */
+  function callWith(
+    statementTarget: (listed: ManagedConnection, wait: OpenWait) => Promise<ReadOnlyStatementTarget>,
+    signal: AbortSignal = new AbortController().signal,
+  ): McpToolCall {
+    return { context: { statementTarget } as unknown as McpConnectionContext, signal };
+  }
+
+  /** Resolves once `signal` has aborted, with its reason. */
+  function abortOf(signal: AbortSignal): Promise<unknown> {
+    if (signal.aborted) return Promise.resolve(signal.reason);
+    return new Promise((resolve) => signal.addEventListener("abort", () => resolve(signal.reason), { once: true }));
+  }
+
+  test("hands the open the call's wait, ended by the request leaving or the call's deadline while the open runs", async () => {
+    const reasons: Promise<unknown>[] = [];
+    const pending = mock((_listed: ManagedConnection, wait: OpenWait) => {
+      const reason = abortOf(wait.signal);
+      reasons.push(reason);
+      return reason.then((stopped) => Promise.reject(stopped));
+    });
+    const request = new AbortController();
+    const leaving = statementTargetWithinCall(callWith(pending, request.signal), listed, soon());
+    const reason = new Error("the client left");
+    request.abort(reason);
+    expect(await leaving).toEqual({ kind: "cancelled" });
+    expect(await reasons[0]).toBe(reason);
+
+    expect(await statementTargetWithinCall(callWith(pending), listed, Date.now() + 30)).toEqual({ kind: "timeout" });
+    expect(((await reasons[1]) as Error).name).toBe("TimeoutError");
+  });
+
+  test("releases the open's wait once the open settled, so a request that leaves afterwards ends nothing (#3531)", async () => {
+    const waits: OpenWait[] = [];
+    const open = mock(async (_listed: ManagedConnection, wait: OpenWait) => {
+      waits.push(wait);
+      return target;
+    });
+    const request = new AbortController();
+
+    const answered = await statementTargetWithinCall(callWith(open, request.signal), listed, soon());
+
+    expect(answered).toEqual({ kind: "settled", value: target });
+    expect(answered.kind === "settled" && answered.value).toBe(target);
+    expect(open.mock.calls.map(([opened]) => opened)).toEqual([listed]);
+    request.abort(new Error("the client left"));
+    expect(waits[0].signal.aborted).toBe(false);
+  });
+
+  test("answers cancelled or timeout without opening when the request has left or the deadline has passed", async () => {
+    const open = mock(async () => target);
+    const left = new AbortController();
+    left.abort();
+
+    expect(await statementTargetWithinCall(callWith(open, left.signal), listed, soon())).toEqual({ kind: "cancelled" });
+    expect(await statementTargetWithinCall(callWith(open), listed, Date.now() - 1)).toEqual({ kind: "timeout" });
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  test("answers the wait's own reason as the request leaving or the deadline, never as a failure", async () => {
+    // The request leaves while the session opens, and the open rejects with the wait's reason at once, before the
+    // race listens to the request's signal, so the answer is read from the failure itself.
+    const request = new AbortController();
+    const leaving = callWith(async (_listed, wait) => {
+      request.abort(new Error("the client left"));
+      throw wait.signal.reason;
+    }, request.signal);
+    expect(await statementTargetWithinCall(leaving, listed, soon())).toEqual({ kind: "cancelled" });
+
+    // The open releases the call at the deadline with the wait's reason, as the host's open table does.
+    const released = callWith(async (_listed, wait) => {
+      throw await abortOf(wait.signal);
+    });
+    expect(await statementTargetWithinCall(released, listed, Date.now() + 30)).toEqual({ kind: "timeout" });
+  });
+
+  test("passes any other failure of the open by reference with its settle time", async () => {
+    const error = new Error("the connection was refused");
+    const before = Date.now();
+
+    const answered = await statementTargetWithinCall(
+      callWith(async () => {
+        throw error;
+      }),
+      listed,
+      soon(),
+    );
+
+    expect(answered).toMatchObject({ kind: "failed", error });
+    expect(answered.kind === "failed" && answered.error).toBe(error);
+    expect(answered.kind === "failed" && answered.settledAt >= before).toBe(true);
+  });
+});

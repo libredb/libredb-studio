@@ -1,0 +1,310 @@
+# ==============================================================================
+# LibreDB Studio - Production Dockerfile
+# Optimized for Render, Railway, Fly.io, and Kubernetes
+# ==============================================================================
+
+# Bun for fast dependency installation, Node.js for build
+# Bun's JIT compiler segfaults under QEMU emulation (ARM64 cross-build),
+# so we use Node.js for the Next.js build step.
+FROM oven/bun:1.5.0 AS deps
+WORKDIR /usr/src/app
+RUN apt-get update && apt-get install -y python3 make g++ --no-install-recommends && rm -rf /var/lib/apt/lists/*
+# The provider loader is a file: dependency, copied whole: without its directory the frozen install fails, and with only
+# its package.json the install exits 0 with no code (docs/TOOLCHAIN.md, "The provider loader").
+COPY src/lib/provider-loader/ ./src/lib/provider-loader/
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
+
+# Studio's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers
+# directory"): the bundled step installs and locks the packages
+# distribution/bundled/package.json lists. It runs under Bun on the deps
+# stage's dependency install, which only this stage has, so it gets a stage of
+# its own built on deps, and the builder below stays Node only. It writes into
+# an existing empty directory outside the source tree, as the step requires
+# (scripts/bundled-providers.ts); the runner copies that directory to
+# /app/providers. A packed package is JavaScript, but for the native files its
+# manifest declares under runtime.native, an addon per platform and the shared
+# libraries an addon links from beside it: the step keeps only the glibc files
+# for the build arch (--native-target) and requires every one the manifests
+# declare for that target, so the directory is this image's platform's and holds
+# each native file it ships.
+FROM deps AS bundled-providers
+COPY . .
+RUN set -eux; \
+    ARCH="$(bun -e 'console.log(process.arch)')"; \
+    mkdir /usr/src/bundled-providers; \
+    bun scripts/bundled-providers.ts --out /usr/src/bundled-providers --native-target "linux-${ARCH}-glibc"
+
+# Build with Node.js to avoid Bun/QEMU segfaults on ARM64.
+# trixie-slim keeps the toolchain consistent with the oven/bun deps stage, but
+# it is no longer load-bearing for the better-sqlite3 native module: v13 ships
+# every prebuild inside the package and picks one in the RUNNING process
+# (lib/binding.js reads process.platform/arch and detects musl via
+# process.report), so neither the ABI nor the libc of the installing stage
+# constrains the stage that requires it.
+FROM node:26.15.1-trixie-slim AS builder
+WORKDIR /usr/src/app
+COPY --from=deps /usr/src/app/node_modules ./node_modules
+COPY . .
+
+ENV NEXT_TELEMETRY_DISABLED=1
+ENV DOCKER_BUILD=true
+
+# Next.js bakes this prefix into routes and browser bundles. Rebuild to change it.
+ARG BASE_PATH=""
+
+ARG JWT_SECRET_BUILD="build-time-placeholder-secret-32ch"
+ARG ADMIN_PASSWORD_BUILD="build"
+ARG USER_PASSWORD_BUILD="build"
+ENV JWT_SECRET=$JWT_SECRET_BUILD
+ENV ADMIN_PASSWORD=$ADMIN_PASSWORD_BUILD
+ENV USER_PASSWORD=$USER_PASSWORD_BUILD
+
+# Stage Monaco from node_modules into public/ so the editor is served from our own
+# origin (issue #247). Explicit here: this bypasses the package.json build script.
+RUN node scripts/copy-monaco.mjs && npx next build
+
+# The lock command's module, dist/providers-lock.mjs, which the runner copies
+# for the image's `libredb-studio providers lock` (scripts/build-lock-module.mjs),
+# and the installer's module with its child admission, dist/providers-install.mjs
+# and dist/providers-admit.mjs, for `libredb-studio providers install`
+# (scripts/build-install-module.mjs, scripts/build-admit-module.mjs).
+# dist/ is not in the build context, so they are built here from source.
+RUN node scripts/build-lock-module.mjs
+RUN node scripts/build-admit-module.mjs
+RUN node scripts/build-install-module.mjs
+
+# Drop the repo-root extras Next's output file tracing copied into the payload
+# (issue #124). Tracing copies in the project files whose path matches a file
+# read of the server, so `.next/standalone` carries `src/`, `bin/`
+# and other entries the prune names - and the runner below unpacks all of it
+# onto /app. Shipping application source in a
+# production image is a security property before it is a size one.
+#
+# The deny-list is not reimplemented here: `prune-standalone-payload.sh` is the
+# one the release tarballs, .deb/.rpm, snap and the npx cache already use, so a
+# new root file leaves every artifact family through one edit. The script refuses
+# to run against anything that is not an assembled payload, and the asserts below
+# are what turn an over-eager future entry into a failed build rather than a
+# provider failing at runtime. `providers/` is not on the list and is COPYed
+# explicitly below, from the bundled-providers stage, where
+# LIBREDB_BUNDLED_PROVIDERS_DIR names it; nothing else under /app is read at
+# runtime.
+#
+# HERE rather than in the runner: an `rm` after a COPY deletes the files in a
+# later layer while leaving every byte of them in the layer the COPY created.
+#
+# `public/screenshots` goes with it: 4.4 MB of README and marketing artwork that
+# no running container ever serves, because src/app/layout.tsx points social
+# previews at raw.githubusercontent.com. It is not a payload-root entry, so the
+# deny-list cannot reach it.
+#
+# The native payload is pruned in the same step, and it is the larger half.
+# sharp's libvips packages declare no libc field, so bun installs the glibc AND
+# the musl one whatever the stage runs on; and better-sqlite3 13 carries eight
+# prebuilds (darwin, win32, linux, linuxmusl x two arches) plus the 9.9 MB SQLite
+# amalgamation it would compile from if it ever had to. Measured in the image
+# published on 2026-09-18: 71 MB of a driver's musl bindings (that driver now
+# ships inside its provider package, whose glibc files alone the bundled-providers
+# stage keeps), 19 MB of musl libvips and six unloadable prebuilds, none of which
+# any process in a glibc image can open. It lands twice, because `next build` writes a second traced copy of
+# those packages into `.next/standalone/node_modules` and the runner unpacks it
+# onto the same /app the explicit COPYs below land in - which is why the loop
+# below walks both trees, and why this step took the image from 892 MB to 649 MB
+# (292 MB to 203 MB compressed, amd64) rather than the ~115 MB one tree holds.
+#
+# GLOBS AND $(node -p process.arch), NEVER A LITERAL. The deps stage installs the
+# native packages for the BUILD arch, so naming linux-x64 would break the arm64
+# leg of the same manifest (tests/unit/packaging-image-variants.test.ts asserts
+# no per-arch package is named). `*-linux-*` does not match `*-linuxmusl-*`, because
+# "linux-" is not a prefix of "linuxmusl-", so the two sharp patterns below are
+# each other's complement rather than overlapping.
+#
+# The `test` lines are the point of the step: a glob that took the payload this
+# image DOES load would otherwise surface as a provider failing at runtime, long
+# after the build went green.
+#
+RUN set -eux; \
+    bash scripts/lib/prune-standalone-payload.sh .next/standalone; \
+    rm -rf public/screenshots .next/standalone/public/screenshots; \
+    ARCH="$(node -p 'process.arch')"; \
+    for root in node_modules .next/standalone/node_modules; do \
+      [ -d "$root/@img" ] && find "$root/@img" -maxdepth 1 -type d -name '*-linuxmusl-*' -exec rm -rf {} + ; \
+      [ -d "$root/better-sqlite3/prebuilds" ] && find "$root/better-sqlite3/prebuilds" -maxdepth 1 -type f -name '*.node' ! -name "linux-${ARCH}.node" -delete ; \
+      rm -rf "$root/better-sqlite3/deps" "$root/better-sqlite3/src" "$root/better-sqlite3/binding.gyp"; \
+      true; \
+    done; \
+    test -d "node_modules/@img/sharp-libvips-linux-${ARCH}"; \
+    test -f "node_modules/better-sqlite3/prebuilds/linux-${ARCH}.node"; \
+    test -f .next/standalone/server.js; \
+    test -d .next/standalone/node_modules; \
+    test ! -e .next/standalone/src; \
+    test ! -e .next/standalone/Dockerfile; \
+    echo "--- native payload surviving the prune ---"; \
+    find node_modules .next/standalone/node_modules \( -name '*.node' -o -name '*.so' -o -name '*.so.*' \) | sort | xargs -r ls -lh | awk '{print $5, $9}'
+
+# Production image - use Node.js slim for lower memory footprint
+# trixie-slim: glibc must match the stage where native modules were built (see builder).
+FROM node:26.15.1-trixie-slim AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+
+# No --max-old-space-size here: Node.js derives the heap from the container's
+# memory limit, or from the machine's memory where there is none (docs/MEMORY.md).
+# --max-semi-space-size=8 caps the young generation, which V8 otherwise grows
+# to 64 MB of semi-space at boot and after request bursts and keeps resident:
+# the standalone server is ready at 191 MB instead of 243 MB (#3532).
+ENV NODE_OPTIONS="--max-semi-space-size=8"
+
+# glibc's own initial mmap threshold, 128 KiB, fixed for the server (mallopt(3),
+# M_MMAP_THRESHOLD): it switches off glibc's dynamic raise of the threshold,
+# under which large blocks freed during start-up stayed resident in the brk
+# heap, so the server's idle resident memory under a heap limit of 384 MiB
+# spread from 198,824 to 286,628 KiB between boots of one payload; with it,
+# 191,824 to 200,356 KiB (measured locally on Node 24). glibc reads it only when a
+# process starts. An operator's `-e GLIBC_TUNABLES=...` replaces it. The alpine
+# variants run on musl, which has no equivalent setting.
+ENV GLIBC_TUNABLES=glibc.malloc.mmap_threshold=131072
+
+# Where the agent's durable ledger lives, and half of what decides whether the
+# agent is available at all (docs/AGENT.md). The workflow SDK's own default is
+# ".workflow-data" resolved against the working directory — /app here, the
+# container's writable layer: writable, so nothing fails loudly, and discarded on
+# the next recreate or image upgrade. docker-compose.yml sets this; a plain
+# `docker run` cannot be given a default from outside the image, so it is set
+# here for every way this image is started. It sits under /app/data, the
+# directory the entrypoint chowns to the app user and the one operators mount a
+# volume on — without that volume the run history still dies with the container,
+# which is the documented trade, not a silent one.
+ENV WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow
+
+# Studio's shutdown handler owns the exit on SIGTERM and SIGINT: it closes the
+# HTTP server, waits for the requests in flight, inserts the queued query events
+# and closes the providers before it exits (docs/DISTRIBUTION.md, "Stopping the
+# server"). Set it to the empty string to leave the exit to Next.js's handler.
+ENV NEXT_MANUAL_SIG_HANDLE=true
+
+COPY --from=builder /usr/src/app/public ./public
+
+# Set the correct permission for prerender cache and storage
+RUN mkdir -p .next data
+
+# Automatically leverage output traces to reduce image size
+# https://nextjs.org/docs/advanced-features/output-file-tracing
+COPY --from=builder /usr/src/app/.next/standalone ./
+COPY --from=builder /usr/src/app/.next/static ./.next/static
+
+# Copy better-sqlite3 native binding for server storage support. Since v13 the
+# package is N-API and self-contained: lib/binding.js resolves
+# ../prebuilds/<platform>-<arch>.node relative to itself, so the former
+# bindings + file-uri-to-path runtime dependencies are gone (they are no longer
+# in the lockfile at all). Keep in sync with scripts/build-standalone-payload.sh.
+COPY --from=builder /usr/src/app/node_modules/better-sqlite3 ./node_modules/better-sqlite3
+# prebuild-install is only needed at build time, not runtime
+
+# The notices of code a provider package's native addon links, which the
+# addon's npm tarball does not carry (keep scripts/build-standalone-payload.sh
+# in sync).
+COPY --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.txt
+# LICENSE and README.md, the MIT notice that travels with every copy, used to
+# arrive inside .next/standalone through file tracing and no longer do, so they
+# are copied by name (keep scripts/build-standalone-payload.sh in sync).
+COPY --from=builder /usr/src/app/LICENSE /usr/src/app/README.md ./
+
+# Studio's bundled providers directory, installed and locked in the bundled-providers
+# stage above; LIBREDB_BUNDLED_PROVIDERS_DIR names it for the server, and the Helm
+# chart and the OpenShift operator inherit this ENV (docs/DISTRIBUTION.md,
+# "Bundled providers directory").
+COPY --from=bundled-providers /usr/src/bundled-providers ./providers
+ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
+# The provider installer module the runner copies below; the server's boot install
+# runs it as a child in provider install store mode (docs/DISTRIBUTION.md,
+# "Provider installer").
+ENV LIBREDB_PROVIDER_INSTALLER=/usr/local/lib/libredb-studio/providers-install.mjs
+
+# Every addon the bundled-providers stage kept for this platform loads under
+# this runtime, with the libraries it links from beside it: the load probe
+# (scripts/lib/probe-native-addons.mjs) reads the packages' manifests and loads
+# each one, so an addon that needs a library this runtime lacks fails the build
+# by name. The probe is bind mounted from the builder for this step alone, so
+# the image gains no file.
+RUN --mount=type=bind,from=builder,source=/usr/src/app/scripts/lib/probe-native-addons.mjs,target=/tmp/probe-native-addons.mjs node /tmp/probe-native-addons.mjs /app/providers
+
+# Create non-root user for security
+#
+# The chgrp/chmod pair lets an arbitrary UID whose only group is 0 write the two
+# paths the app writes at run time, which is how OpenShift's restricted-v2 SCC
+# starts an image ("Support arbitrary user ids" in the OpenShift image creation
+# guidelines): /app/data for storage, /app/.next for the cache Next creates on
+# first use (the image ships no .next/cache). The sticky bit on .next lets that
+# UID create the cache but not unlink or rename what nextjs owns there. Both
+# run after the chown -R, which would otherwise set the group back to nodejs.
+# Nothing changes for a root start or for uid 1001. There is no USER line,
+# because a root-owned bind mount on /app/data needs the root start's chown in
+# docker-entrypoint.sh; the Helm chart remains the supported way to run on
+# OpenShift. Not recursive: the owner's bits on the two directories are enough,
+# and a recursive pass would copy every file under them into a new layer.
+RUN addgroup --system --gid 1001 nodejs && \
+    adduser --system --uid 1001 nextjs && \
+    chown -R nextjs:nodejs /app && \
+    chgrp 0 /app/data /app/.next && \
+    chmod g=u /app/data && \
+    chmod g=u,+t /app/.next
+
+# gosu lets the entrypoint drop from root to the app user after fixing the
+# permissions of a mounted (often root-owned) data volume.
+RUN apt-get update && apt-get install -y --no-install-recommends gosu && \
+    rm -rf /var/lib/apt/lists/*
+
+# Entrypoint makes the data directory writable by `nextjs` then drops privileges.
+# The container starts as root only long enough to chown the volume mount; the
+# app process itself runs as the non-root `nextjs` user.
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# The bind-address resolver the entrypoint runs (issue #432). It lives next to
+# the entrypoint, OUTSIDE /app, so a volume mounted on /app cannot hide it, and
+# outside the standalone payload so the native channels - which bind 127.0.0.1
+# by design (#134) - can never inherit container bind policy.
+COPY docker/bind-address.mjs /usr/local/lib/libredb-studio/bind-address.mjs
+# The CapRover discovery exporter (docker/discover.mjs) sits next to it for the
+# same two reasons. The auto-connect template runs it as a second app, as root
+# and with the Docker socket mounted, so it is copied WITHOUT --chown: the
+# uid 1001 web process must never be able to rewrite a script that holds the
+# socket. No image creates the directory it writes to; Docker creates the named
+# volume's root as root:root 0755, the only shape the exporter accepts.
+COPY docker/discover.mjs /usr/local/lib/libredb-studio/discover.mjs
+# The Kubernetes discovery exporter (docker/discover-kubernetes.mjs) sits next
+# to them. It runs as a Deployment of its own whose token reads the credential
+# Secrets of the opted-in namespaces, so it is copied WITHOUT --chown as well:
+# no uid 1001 process may rewrite it.
+COPY docker/discover-kubernetes.mjs /usr/local/lib/libredb-studio/discover-kubernetes.mjs
+# The providers commands (docs/DISTRIBUTION.md, "Docker"): the modules the
+# builder built, the installer's child admission beside the installer, and the
+# wrapper that runs only `providers lock` and `providers install`, linked onto
+# PATH as `libredb-studio`. Copied WITHOUT --chown: no uid 1001 process may
+# rewrite what an operator runs.
+COPY --from=builder /usr/src/app/dist/providers-lock.mjs /usr/local/lib/libredb-studio/providers-lock.mjs
+COPY --from=builder /usr/src/app/dist/providers-install.mjs /usr/local/lib/libredb-studio/providers-install.mjs
+COPY --from=builder /usr/src/app/dist/providers-admit.mjs /usr/local/lib/libredb-studio/providers-admit.mjs
+COPY docker/libredb-studio.mjs /usr/local/lib/libredb-studio/libredb-studio.mjs
+RUN chmod 755 /usr/local/lib/libredb-studio/libredb-studio.mjs && \
+    ln -s /usr/local/lib/libredb-studio/libredb-studio.mjs /usr/local/bin/libredb-studio
+
+# Render uses PORT env variable, default to 3000
+EXPOSE 3000/tcp
+ENV PORT=3000
+# Empty is the "nobody chose" sentinel: an image-level empty ENV suppresses
+# Docker's HOSTNAME=<container-id> injection (which the resolver would otherwise
+# be unable to tell apart from an operator's own value), while leaving a
+# bypassed entrypoint on Next's own `process.env.HOSTNAME || '0.0.0.0'` default -
+# i.e. exactly this image's pre-#432 behaviour. Anything non-empty an operator
+# passes is honoured verbatim.
+ENV HOSTNAME=""
+
+# server.js is created by next build from the standalone output
+# https://nextjs.org/docs/pages/api-reference/next-config-js/output
+ENTRYPOINT ["docker-entrypoint.sh"]
+CMD ["node", "server.js"]

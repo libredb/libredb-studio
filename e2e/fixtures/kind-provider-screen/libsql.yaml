@@ -1,0 +1,50 @@
+# The libSQL server ci.yml's kind-provider-screen job opens a connection to once the admin screen installed
+# @libredb/provider-libsql: sqld at the version database-compose.yml pins, a single primary with no auth, reached by the
+# Studio pods as http://libsql:8080 inside the cluster and never published outside it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: libsql
+  labels:
+    app: libsql
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: libsql
+  template:
+    metadata:
+      labels:
+        app: libsql
+    spec:
+      containers:
+        - name: sqld
+          image: ghcr.io/tursodatabase/libsql-server:v0.24.33
+          env:
+            # Without it sqld expects a primary to follow and the first write fails.
+            - name: SQLD_NODE
+              value: primary
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 2
+          resources:
+            requests:
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: libsql
+spec:
+  selector:
+    app: libsql
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

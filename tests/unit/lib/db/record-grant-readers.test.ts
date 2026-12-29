@@ -1,0 +1,147 @@
+/**
+ * The db and open readers of a grant read the grant of the connection's engine record (`servedEngineRecord` in
+ * src/lib/db/server-catalog.ts), never a table of Studio's keyed by the connection's type: the masking exemption a
+ * client is handed (`recordCapabilities` reads the record's grant), the provider cache key's posture segment and owner (`providerCacheKey`,
+ * `providerOwner`), the in-memory reading of the file admission (`namesInMemoryDatabase`) and the session capacity
+ * class (`sessionCapacity`); the file and host path admissions (`admittedFile`, `admittedHostPaths`) are handed the
+ * record by their caller. So a package engine's grant reaches
+ * each of them through its register row.
+ *
+ * Every catalog here is composed in memory (tests/helpers/package-catalog.ts) and installed by the case that reads it,
+ * then forgotten in `finally`, so no case leaves a catalog behind for the next.
+ */
+import { describe, expect, test } from "bun:test";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { parseGrantRegister, type RegisterRow } from "@/lib/grant-register";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { ProviderUnavailableError } from "@/lib/db/errors";
+import { providerCacheKey, providerOwner } from "@/lib/db/provider-cache-key";
+import { namesInMemoryDatabase } from "@/lib/db/provider-files";
+import {
+  forgetServerCatalog,
+  installServerCatalog,
+  type ServerCatalog,
+  servedEngineRecord,
+  serverCatalogInstalled,
+} from "@/lib/db/server-catalog";
+import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { sessionCapacity } from "@/lib/db/session-capacity";
+import type { DatabaseConnection } from "@/lib/types";
+import {
+  admittedFor,
+  admittedManifest,
+  packageRow,
+  withEngineRecord,
+  LOOSEST_SERVER_LEVEL,
+} from "../../../helpers/package-catalog";
+import type { GrantChange } from "../../../helpers/grant-change";
+
+/** A connection of `type`, with `fields` beside its identity. */
+function connectionOf(type: string, fields: Partial<DatabaseConnection> = {}): DatabaseConnection {
+  return { id: `grant-${type}`, name: type, type: type, createdAt: new Date(0), ...fields };
+}
+
+/** Studio's own catalog with the grants of each engine `changes` names replaced by its record's grants and the change. */
+function craftedCatalog(changes: Readonly<Record<string, GrantChange>>): ServerCatalog {
+  let catalog = composeServerCatalog([], [], STUDIO_GRANT_REGISTER);
+  for (const [id, change] of Object.entries(changes)) {
+    catalog = withEngineRecord(catalog, id, (engine) => ({
+      ...engine,
+      grants: Object.freeze({ ...engine.grants, ...change }),
+    }));
+  }
+  return catalog;
+}
+
+/** Runs `read` with `catalog` installed, and forgets it whatever `read` does. */
+async function withCatalog<T>(catalog: ServerCatalog, read: () => T | Promise<T>): Promise<T> {
+  installServerCatalog(catalog);
+  try {
+    return await read();
+  } finally {
+    forgetServerCatalog();
+  }
+}
+
+/** What `read` throws, or a failure naming that it threw nothing. */
+async function thrownBy(read: () => unknown): Promise<unknown> {
+  try {
+    await read();
+  } catch (error) {
+    return error;
+  }
+  throw new Error("the read threw nothing");
+}
+
+/** Whether the cache key of `connection` splits on the deny posture. */
+async function keySplitsOnDeny(connection: DatabaseConnection): Promise<boolean> {
+  return (await providerCacheKey(connection, false, "owner")) !== (await providerCacheKey(connection, true, "owner"));
+}
+
+/** Whether the cache key of `connection` frames the owner it is handed. */
+async function keyFramesOwner(connection: DatabaseConnection): Promise<boolean> {
+  return (await providerCacheKey(connection, true, "owner")) !== (await providerCacheKey(connection, true, undefined));
+}
+
+describe("the db and open readers of a grant", () => {
+  test("each db and open reader refuses a refused package's engine as ProviderUnavailableError, and the provider's fields as an unknown type", async () => {
+    const catalog = composeServerCatalog(
+      [],
+      [{ name: "acme-gone", version: "1.0.0", engines: ["acmegone"], code: "PROVIDER_LOAD_FAILED" }],
+      STUDIO_GRANT_REGISTER,
+    );
+    const gone = connectionOf("acmegone", { database: ":memory:" });
+    const reads: Readonly<Record<string, () => unknown>> = {
+      providerCacheKey: () => providerCacheKey(gone, true, "owner"),
+      providerOwner: () => providerOwner(gone, "owner"),
+      namesInMemoryDatabase: () => namesInMemoryDatabase(gone, undefined),
+      sessionCapacity: () => sessionCapacity(gone, undefined),
+    };
+    await withCatalog(catalog, async () => {
+      const errors = await Promise.all(
+        Object.entries(reads).map(async ([reader, read]) => [reader, await thrownBy(read)] as const),
+      );
+      for (const [reader, error] of errors) {
+        expect([reader, error instanceof ProviderUnavailableError]).toEqual([reader, true]);
+        expect((error as ProviderUnavailableError).codes).toEqual(["PROVIDER_LOAD_FAILED"]);
+      }
+    });
+  });
+
+  test("an admitted package's engine is read at its register row's grant on every db and open reader, and at each claim's restrictive value where no row exists", async () => {
+    const { engine: serverLevel, manifest: offersTree } = LOOSEST_SERVER_LEVEL;
+    const rowed = admittedFor("acme-rowed", admittedManifest("acmerowed", serverLevel, [], offersTree));
+    const bare = admittedFor("acme-bare", admittedManifest("acmebare", serverLevel, [], offersTree));
+    const exemption = { column: "^acme_id$", reason: "An opaque id no rule needs to mask." };
+    const row: RegisterRow = packageRow(rowed, "acmerowed", {
+      serverLevelWithoutDatabase: true,
+      maskingExemptColumns: exemption,
+      singleWriterFile: true,
+      readsFileAccessPosture: false,
+      opensLocalFile: false,
+      servesOneSession: "The engine serves its object tree from the editor's session in this test.",
+    });
+    const register = parseGrantRegister([row], []);
+    const catalog = composeServerCatalog([rowed, bare] as readonly AdmittedForCatalog[], [], register);
+    const withRow = connectionOf("acmerowed", { host: "db.internal", port: 5432 });
+    const withoutRow = connectionOf("acmebare", { host: "db.internal", port: 5432 });
+
+    await withCatalog(catalog, async () => {
+      // The register row's grant.
+      expect(servedEngineRecord("acmerowed").grants.maskingExemptColumns).toEqual(exemption);
+      expect(providerOwner(withRow, "owner")).toBeUndefined();
+      expect(await keySplitsOnDeny(withRow)).toBe(false);
+      expect(await keyFramesOwner(withRow)).toBe(false);
+      expect(sessionCapacity(withRow, undefined)).toBe("one");
+
+      // No row: each claim's restrictive value.
+      expect(servedEngineRecord("acmebare").grants.maskingExemptColumns).toBeNull();
+      expect(providerOwner(withoutRow, "owner")).toBe("owner");
+      expect(await keySplitsOnDeny(withoutRow)).toBe(true);
+      expect(await keyFramesOwner(withoutRow)).toBe(true);
+      // No register row names a reason for one session, and the connection names no database, so none is in memory.
+      expect(sessionCapacity(withoutRow, undefined)).toBe("several");
+    });
+  });
+});

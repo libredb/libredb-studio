@@ -1,0 +1,1681 @@
+name: Release Artifacts
+
+# Builds per-platform tarballs of the standalone Next.js server
+# (libredb-studio-standalone-<version>-<os>-<arch>.tar.gz) and attaches them,
+# plus a SHA256SUMS file, to the GitHub release. These tarballs are the
+# canonical artifact consumed by downstream channels (npx, homebrew, deb).
+# The linux-packages job additionally turns the linux tarballs into .deb and
+# .rpm packages (nfpm + bundled Node runtime, issue #112) and attaches them.
+# The publish job also renders the Homebrew formula from SHA256SUMS and pushes
+# it to libredb/homebrew-tap when TAP_GITHUB_TOKEN is configured (issue #111),
+# for a release only: a release candidate is not pushed to the tap.
+# The snap job builds the server snap from the linux tarballs and publishes it
+# to the Snap Store when SNAPCRAFT_STORE_CREDENTIALS is configured (issue #113),
+# to the channels scripts/release-track.mjs names: a release to stable and
+# candidate, a release candidate to candidate only.
+# The windows-package job builds the win32-x64 standalone zip (bundled Node
+# runtime + Go launcher exe, issue #114); after the release is published the
+# chocolatey job pushes the package to the Chocolatey community repository
+# when CHOCO_API_KEY is configured, and the winget job submits an update PR
+# to microsoft/winget-pkgs when WINGETCREATE_GITHUB_TOKEN is configured; both
+# run for a release only.
+# The aur job renders packaging/aur/PKGBUILD for the tag and pushes it to the
+# AUR (issue #971) when AUR_SSH_PRIVATE_KEY is configured and the aur channel
+# is live in distribution/channels.yaml.
+# The desktop-appimage job turns the linux tarballs into the two desktop
+# artifacts (Tauri v2 shell + payload sidecar, issues #232 and #241): the
+# AppImage, which users download straight from the release, and the GUI .deb the
+# FlatPark descriptor in packaging/flatpark/ pins as extra-data. The Flatpak
+# manifest in packaging/flatpak/ repacks the AppImage too, but only in
+# flatpak-smoke.yml now that the Flathub submission was declined - see that
+# directory's README.
+# The sbom job (security programme control 2.2) generates one CycloneDX
+# document from the repository's three lockfiles (bun.lock,
+# packaging/windows/launcher/go.mod, desktop/src-tauri/Cargo.lock) and
+# attaches it as libredb-studio-<version>.cdx.json. It covers the dependency
+# closure of every artifact this workflow builds; it does NOT cover the
+# container image, which docker-build-push.yml has not built yet at this
+# point in the chain - security-scan.yml generates that SBOM separately.
+#
+# DRAFT-FIRST FLOW (issue #154): the repository uses immutable releases, which
+# freeze a release's assets the moment it is published - post-publish uploads
+# fail with HTTP 422 (the 0.9.45 incident). So this workflow triggers on the
+# TAG push (not on release publish), attaches every asset to a DRAFT release,
+# verifies the full asset set, and publishes the release as its LAST step.
+# Because that publish runs under GITHUB_TOKEN it fires no `release:published`
+# triggers; npm-publish and docker-build-push are chained explicitly by the
+# dispatch-downstream job instead. A hand-written draft release for the tag
+# is reused if one exists; otherwise a draft is created with generated notes.
+#
+# RELEASE CANDIDATES: the guard asks scripts/release-track.mjs whether the tag
+# is a release (x.y.z) or a release candidate (x.y.z-rc.N) and refuses any
+# other shape. A candidate is published as a GitHub prerelease that is never
+# Latest, whatever the hand-written draft says, and the image workflow is
+# dispatched without the latest tags.
+
+on:
+  push:
+    tags:
+      # Product tags are bare semver (no v prefix). Chart tags
+      # (libredb-studio-<chart-version>) never match a leading digit.
+      - '[0-9]+.[0-9]+.[0-9]+'
+      - '[0-9]+.[0-9]+.[0-9]+-*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (e.g., 0.9.41 - no v prefix)'
+        required: true
+        type: string
+
+concurrency:
+  group: release-artifacts-${{ github.ref }}
+  # Never cancel an in-flight release publish (a manual dispatch retry must
+  # not kill a half-finished asset upload); non-release runs stay cancelable.
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    # Product tags only: chart tags (libredb-studio-<chart-version>) are
+    # handled by helm-release.yml and cannot match the digit-anchored tag
+    # patterns above; this guard re-checks anyway for workflow_dispatch runs.
+    name: Validate release version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      # scripts/release-track.mjs decides whether the version is a release or
+      # a release candidate, and what each channel does with it.
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      snap_channels: ${{ steps.version.outputs.snap_channels }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Validate version against package.json
+        id: version
+        # Event payload values go through env (never inline ${{ }} in run:) so a
+        # crafted tag name or dispatch input cannot inject into the shell.
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          PUSHED_TAG: ${{ github.ref_name }}
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            VERSION="$INPUT_VERSION"
+          else
+            VERSION="$PUSHED_TAG"
+          fi
+          # The chain publishes a release (x.y.z) or a release candidate
+          # (x.y.z-rc.N) and nothing else: the module refuses any other shape
+          # with its reason, and the step stops here before writing an output.
+          TRACK=$(node scripts/release-track.mjs "$VERSION")
+          # Tarball names always derive from package.json (see the build
+          # script), so a dispatched version must match it too.
+          if [ "$VERSION" != "$PKG_VERSION" ]; then
+            echo "Requested version '$VERSION' does not match package.json version '$PKG_VERSION' - refusing to publish mismatched artifacts" >&2
+            exit 1
+          fi
+          # workflow_dispatch can run from any ref, but the uploads below use
+          # --clobber: artifacts must be built from the exact tagged commit or
+          # a dispatch from a matching-version branch could silently replace a
+          # published release's assets with different code.
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            git fetch --depth 1 origin "refs/tags/${VERSION}"
+            if [ "$(git rev-parse HEAD)" != "$(git rev-parse "FETCH_HEAD^{commit}")" ]; then
+              echo "Checked-out commit $(git rev-parse HEAD) is not release tag '$VERSION' - refusing to overwrite published release assets" >&2
+              exit 1
+            fi
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$TRACK" >> "$GITHUB_OUTPUT"
+          echo "Version: ${VERSION}"
+          echo "$TRACK"
+
+  channels:
+    # Reads update.ci_enabled out of distribution/channels.yaml so the optional
+    # channels below can be switched off in one reviewable place, without
+    # deleting a secret or editing this workflow. A channel that is known to be
+    # unable to publish (a package in community moderation, a listing still
+    # under review) must not paint a good release run red.
+    #
+    # continue-on-error is the fail-safe: if this job cannot run, its outputs
+    # come out empty, every gate below reads "not true" and the optional
+    # channels skip - the release itself is never blocked by the switchboard.
+    # The weekly distribution:check drift table is what notices a channel that
+    # stopped publishing.
+    name: Resolve channel automation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    outputs:
+      docker_hub_mirror: ${{ steps.flags.outputs.docker_hub_mirror }}
+      homebrew: ${{ steps.flags.outputs.homebrew }}
+      snap: ${{ steps.flags.outputs.snap }}
+      winget: ${{ steps.flags.outputs.winget }}
+      chocolatey: ${{ steps.flags.outputs.chocolatey }}
+      aur: ${{ steps.flags.outputs.aur }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Read update.ci_enabled from distribution/channels.yaml
+        id: flags
+        # tee: the resolved switchboard is visible in the log, not just consumed.
+        run: node scripts/distribution-check.mjs --ci-outputs | tee -a "$GITHUB_OUTPUT"
+
+  draft:
+    # Immutable releases (issue #154): assets can only be attached while the
+    # release is a draft. Reuse a hand-written draft when one exists for the
+    # tag; refuse to proceed when the release is already published (uploads
+    # would 422 and the published asset set can never be amended).
+    name: Ensure draft release
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create or reuse the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.guard.outputs.version }}
+          PRERELEASE: ${{ needs.guard.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if IS_DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$IS_DRAFT" != "true" ]; then
+              echo "::error::Release '$TAG' is already published; immutable releases cannot receive assets. Delete it (if policy allows) or bump the version. See #154."
+              exit 1
+            fi
+            # A reused draft keeps its checkboxes: the publish step below sets
+            # the prerelease and Latest fields for both tracks.
+            echo "Reusing existing draft release for '$TAG'."
+          else
+            case "$PRERELEASE" in
+              true) gh release create "$TAG" --draft --prerelease --title "$TAG" --generate-notes ;;
+              false) gh release create "$TAG" --draft --title "$TAG" --generate-notes ;;
+              *)
+                echo "::error::The guard's prerelease output is '$PRERELEASE', neither true nor false - refusing to create the draft release."
+                exit 1
+                ;;
+            esac
+            echo "Created draft release for '$TAG' (prerelease: $PRERELEASE)."
+          fi
+
+  build:
+    name: Build standalone tarball (${{ matrix.platform }})
+    needs: guard
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            platform: linux-x64
+          - runner: ubuntu-24.04-arm
+            platform: linux-arm64
+          # macos-13 (the previous Intel label) was retired from hosted
+          # runners; macos-15-intel is the free x64 image, macos-15 is arm64
+          # (macos-14 was retired on 2026-11-02 after scheduled brownouts).
+          - runner: macos-15-intel
+            platform: darwin-x64
+          - runner: macos-15
+            platform: darwin-arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node.js
+        # Node runs the standalone server (and the smoke test); pin the major
+        # to match the Dockerfile runner image and package.json engines.
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Build payload and run smoke test
+        run: bash scripts/build-standalone-payload.sh dist --smoke
+
+      - name: Upload tarball artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: standalone-${{ matrix.platform }}
+          path: dist/libredb-studio-standalone-*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-package:
+    name: Build win32-x64 standalone zip
+    # Builds the Windows release artifact (issue #114): the standalone
+    # payload (built natively on windows-latest), the pinned Node runtime
+    # (packaging/windows/fetch-node.sh), and the Go launcher
+    # (packaging/windows/launcher) assembled into ONE flat zip - the
+    # artifact winget and Chocolatey install and the npx launcher downloads
+    # on win32. Smoke: the final zip is extracted fresh and booted through
+    # libredb-studio.exe (the exact end-user path).
+    #
+    # DELIBERATELY a hard release gate: publish needs this job, exactly like
+    # the POSIX build matrix - the win32 zip is a core artifact on the
+    # publish-release required-assets list (#114), not an optional channel
+    # like snap. A failure here blocks the whole release train by design;
+    # a release without its Windows artifact would strand winget/Chocolatey
+    # (their manifests point at this exact asset) and npx on win32.
+    needs: guard
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        # Git Bash: keeps the packaging scripts single-source with the POSIX
+        # jobs. Anything needing the System32 bsdtar addresses it absolutely
+        # (Git Bash's own tar is GNU tar, which cannot read zip).
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Setup Go (launcher toolchain)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: packaging/windows/launcher/go.mod
+          # The launcher is dependency-free (no go.sum) - module caching
+          # would only emit restore warnings.
+          cache: false
+
+      - name: Vet and test the launcher
+        run: |
+          cd packaging/windows/launcher
+          gofmt -l . | tee /tmp/gofmt.out
+          test ! -s /tmp/gofmt.out
+          go vet ./...
+          go test ./...
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Build the standalone payload zip
+        run: bash scripts/build-standalone-payload.sh dist
+
+      - name: Bundle the Node runtime and launcher, re-pack the zip
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          ZIP="dist/libredb-studio-standalone-${VERSION}-win32-x64.zip"
+          STAGING="$RUNNER_TEMP/win-payload"
+          mkdir -p "$STAGING"
+          # Env-var casing differs between shells (SystemRoot vs SYSTEMROOT);
+          # cover both before falling back to the canonical location.
+          "${SYSTEMROOT:-${SystemRoot:-C:\\Windows}}/System32/tar.exe" -xf "$ZIP" -C "$STAGING"
+          bash packaging/windows/fetch-node.sh "$STAGING"
+          (cd packaging/windows/launcher && \
+            CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
+            go build -trimpath -ldflags="-s -w" -o "$STAGING/libredb-studio.exe" .)
+          bash scripts/lib/pack-standalone-zip.sh "$STAGING" "$ZIP"
+
+      - name: Smoke test the final zip via libredb-studio.exe
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          SMOKE_DIR="$RUNNER_TEMP/win-smoke"
+          mkdir -p "$SMOKE_DIR"
+          "${SYSTEMROOT:-${SystemRoot:-C:\\Windows}}/System32/tar.exe" -xf "dist/libredb-studio-standalone-${VERSION}-win32-x64.zip" -C "$SMOKE_DIR"
+          test -f "$SMOKE_DIR/libredb-studio.exe"
+          test -f "$SMOKE_DIR/node/node.exe"
+          # Issue #114 constraint: the native files must load on Windows with
+          # the BUNDLED runtime, since a Windows prebuild is the real risk.
+          # Studio's own storage driver loads from the payload root. The load
+          # probe reads each provider package's manifest under providers/,
+          # holds the win32-x64 target to the addon and the libraries the
+          # package declares for it, and loads each addon with the bundled
+          # node.exe, so a missing file or a missing system library fails
+          # here by name. A provider package with no native files bundles
+          # its driver into its dist and loads with the package itself.
+          (cd "$SMOKE_DIR" && ./node/node.exe -e "require('better-sqlite3')(':memory:').close(); console.log('db driver probe ok')")
+          (cd "$SMOKE_DIR" && ./node/node.exe "$(cygpath -w "$GITHUB_WORKSPACE/scripts/lib/probe-native-addons.mjs")" providers --native-target win32-x64)
+          # Zero-config boot through the launcher: storage defaults under
+          # %LOCALAPPDATA%\LibreDB\Studio, bind defaults to loopback, and
+          # the first run must print generated admin credentials.
+          PORT=3900
+          # exec pins $! to the launcher itself (same pattern as the POSIX
+          # smoke in scripts/build-standalone-payload.sh), not a wrapper
+          # subshell.
+          (cd "$SMOKE_DIR" && PORT="$PORT" exec ./libredb-studio.exe) > /tmp/win-smoke.log 2>&1 &
+          LAUNCHER_PID=$!
+          HEALTHY=false
+          for _ in $(seq 1 60); do
+            if ! kill -0 "$LAUNCHER_PID" 2>/dev/null; then break; fi
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/api/db/health" || true)
+            if [ "$CODE" = "200" ]; then HEALTHY=true; break; fi
+            sleep 2
+          done
+          if [ "$HEALTHY" != "true" ]; then
+            echo "Smoke test FAILED: /api/db/health did not return 200" >&2
+            cat /tmp/win-smoke.log >&2 || true
+            exit 1
+          fi
+          grep -q "first run: generated admin credentials" /tmp/win-smoke.log
+          # Both built-in samples are copied asynchronously into the storage
+          # directory (the launcher's %LOCALAPPDATA% default) - an absent one
+          # means the zip shipped without a sample's provider package under providers/.
+          SAMPLE_SEEDED=false
+          for _ in $(seq 1 30); do
+            if [ -f "${LOCALAPPDATA}/LibreDB/Studio/sample-employees.db" ] && [ -f "${LOCALAPPDATA}/LibreDB/Studio/sample.libredb" ]; then SAMPLE_SEEDED=true; break; fi
+            sleep 1
+          done
+          if [ "$SAMPLE_SEEDED" != "true" ]; then
+            echo "Smoke test FAILED: the embedded samples were not both copied within 30s" >&2
+            cat /tmp/win-smoke.log >&2 || true
+            exit 1
+          fi
+          echo "Smoke: launcher booted, /api/db/health returned 200, first-run banner printed, sample seeded"
+          # Tear the whole tree down (launcher exe + its node.exe child) so
+          # nothing holds files open while the artifact uploads; the doubled
+          # slashes stop Git Bash's path mangling of taskkill's /flags.
+          taskkill //F //T //IM libredb-studio.exe 2>/dev/null || true
+          kill "$LAUNCHER_PID" 2>/dev/null || true
+
+      - name: Upload zip artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: standalone-win32-x64
+          path: dist/libredb-studio-standalone-*-win32-x64.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Attach artifacts to release
+    needs: [guard, build, windows-package, draft, channels]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      # SLSA build provenance (issue #123): id-token mints the OIDC identity
+      # the attestation is signed with, attestations writes it to GitHub's
+      # attestation store - deliberately NOT the release, so the signature and
+      # the asset it covers no longer share a trust domain.
+      id-token: write
+      attestations: write
+    steps:
+      # Checkout provides the Homebrew formula template and its render script;
+      # it must run before download-artifact so it cannot clobber dist/.
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Download all standalone archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: standalone-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate SHA256SUMS
+        # Covers the POSIX tarballs AND the win32 zip: winget, Chocolatey,
+        # and the npx launcher all verify against this one checksum file.
+        run: |
+          cd dist
+          sha256sum libredb-studio-standalone-*.tar.gz libredb-studio-standalone-*.zip > SHA256SUMS
+          cat SHA256SUMS
+
+      # Sign before shipping: the action hashes the files itself, so the attested
+      # digest is the artifact's own - not whatever SHA256SUMS claims. Only the
+      # artifacts are subjects; attesting the checksum file would prove nothing
+      # about what it describes.
+      - name: Attest the standalone archives
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/libredb-studio-standalone-*.tar.gz
+            dist/libredb-studio-standalone-*.zip
+
+      - name: Upload artifacts to GitHub release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.guard.outputs.version }}
+        run: |
+          gh release upload "$TAG" dist/libredb-studio-standalone-*.tar.gz \
+            dist/libredb-studio-standalone-*.zip dist/SHA256SUMS \
+            --clobber --repo "$GITHUB_REPOSITORY"
+
+      # The Homebrew tap update is optional: it only runs when TAP_GITHUB_TOKEN
+      # (a token with write access to libredb/homebrew-tap) is configured, so
+      # forks without the secret still publish artifacts cleanly - mirroring
+      # the DOCKER_HUB_TOKEN gate in docker-build-push.yml. A release
+      # candidate is never pushed: the tap has no channel a person opts into,
+      # so every `brew upgrade` would move to it.
+      - name: Check Homebrew tap availability
+        id: tap
+        env:
+          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+          # Both gates must pass: the secret says CI *can* publish, the
+          # inventory flag says it *should*. Secrets cannot be read in a
+          # job-level if, which is why this stays a step gate.
+          CI_ENABLED: ${{ needs.channels.outputs.homebrew }}
+          PRERELEASE: ${{ needs.guard.outputs.prerelease }}
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          case "$PRERELEASE" in
+            true)
+              echo "enabled=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::${VERSION} is a release candidate - the Homebrew tap gets releases only, so it is not pushed"
+              exit 0
+              ;;
+            false) ;;
+            *)
+              echo "::error::The guard's prerelease output is '$PRERELEASE', neither true nor false - refusing to decide the Homebrew tap update."
+              exit 1
+              ;;
+          esac
+          if [ "$CI_ENABLED" != "true" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::homebrew update.ci_enabled is '${CI_ENABLED:-<unresolved>}' in distribution/channels.yaml - skipping the Homebrew tap update"
+          elif [ -n "$TAP_GITHUB_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::TAP_GITHUB_TOKEN is not configured - skipping the Homebrew tap update"
+          fi
+
+      - name: Render Homebrew formula
+        if: steps.tap.outputs.enabled == 'true'
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          node scripts/render-homebrew-formula.mjs \
+            packaging/homebrew/libredb-studio.rb.tmpl \
+            dist/SHA256SUMS \
+            "$VERSION" \
+            dist/libredb-studio.rb
+
+      - name: Push formula to libredb/homebrew-tap
+        if: steps.tap.outputs.enabled == 'true'
+        env:
+          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          TAP_DIR="$RUNNER_TEMP/homebrew-tap"
+          # Header-based auth (the actions/checkout mechanism): a token in the
+          # clone URL would persist in plaintext in the clone's .git/config
+          # for the rest of the job; a per-command http.extraheader does not.
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TAP_GITHUB_TOKEN" | base64 -w0)"
+          git -c http.extraheader="$AUTH_HEADER" clone --depth 1 \
+            "https://github.com/libredb/homebrew-tap.git" "$TAP_DIR"
+          mkdir -p "$TAP_DIR/Formula"
+          cp dist/libredb-studio.rb "$TAP_DIR/Formula/libredb-studio.rb"
+          cd "$TAP_DIR"
+          git add Formula/libredb-studio.rb
+          if git diff --cached --quiet; then
+            echo "::notice::Formula already up to date for ${VERSION} - nothing to push"
+            exit 0
+          fi
+          git -c user.name=cevheri -c user.email=cevheribozoglan@gmail.com \
+            commit -m "libredb-studio ${VERSION}"
+          git -c http.extraheader="$AUTH_HEADER" push origin HEAD
+
+  sbom:
+    name: Generate and attach the SBOM
+    # Its own job rather than a step inside `publish`: the SBOM needs the
+    # dependency tree installed, because Trivy reads licences out of
+    # node_modules/*/package.json and emits a licence-free document without them
+    # (verified: 0 of 755 components carry a licence with node_modules absent,
+    # 330 of 755 with it present). `publish` deliberately does not install
+    # anything. Isolating it also means a reviewer can reject the SBOM without
+    # rejecting the artifact upload.
+    #
+    # One SBOM covers everything this release ships: Trivy finds bun.lock,
+    # packaging/windows/launcher/go.mod and desktop/src-tauri/Cargo.lock, which
+    # between them are the closure of the npm package, the four standalone
+    # tarballs, the win32 zip, the .deb and .rpm packages, the snap, the AppImage
+    # and the desktop .deb - all built from these lockfiles at this commit.
+    #
+    # The container image is NOT covered here and cannot be: this workflow
+    # publishes the release before dispatching docker-build-push.yml, so the
+    # image does not exist while the release can still receive assets, and
+    # immutable releases freeze the set at publish time. security-scan.yml
+    # generates the image SBOM daily instead, and docs/DISTRIBUTION.md documents
+    # the one-command regeneration from the immutable digest.
+    needs: [guard, draft]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        uses: ./.github/actions/bun-install
+
+      - name: Check Docker Hub availability
+        # This job now sits on the release path: `publish-release` needs it.
+        # An anonymous pull of aquasec/trivy is subject to Docker Hub's
+        # per-address rate limit, and hosted runners share addresses - the
+        # same failure mode security-scan.yml documents for its own pulls.
+        # Optional: falls back to an anonymous pull when the repository has
+        # not configured Docker Hub credentials, same guard shape as
+        # docker-build-push.yml's own Docker Hub mirror step.
+        id: dockerhub
+        env:
+          DOCKER_HUB_TOKEN: ${{ secrets.DOCKER_HUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "$DOCKER_HUB_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::DOCKER_HUB_TOKEN is not configured - pulling aquasec/trivy anonymously, subject to Docker Hub's per-address rate limit."
+          fi
+
+      - name: Log in to Docker Hub
+        if: steps.dockerhub.outputs.enabled == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKER_HUB_USERNAME }}
+          password: ${{ secrets.DOCKER_HUB_TOKEN }}
+
+      - name: Generate the CycloneDX SBOM
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p sbom
+          # Trivy 0.73.0, pinned by digest. CycloneDX rather than SPDX: Trivy
+          # emits it natively for both a filesystem and an image, and it is what
+          # Dependency-Track and most procurement questionnaires consume.
+          #
+          # Not byte-reproducible across runs - the document carries a random
+          # serialNumber and a wall-clock timestamp - so it is generated exactly
+          # once, here, before the release is published. What is stable is the
+          # component set.
+          #
+          # Retried rather than run once: this is the most fragile CI surface
+          # in the repository (a failed release retries with a NEW patch
+          # version, never the same tag), so a transient Docker Hub rate limit
+          # or network blip must not be allowed to stall a release before
+          # publish.
+          #
+          # --user "$(id -u):$(id -g)": aquasec/trivy runs as root by default,
+          # so without this the bind-mounted output file lands on the host
+          # owned by root, mode 644. Reproduced 2026-08-09: the very next step
+          # patches this same file in place with Node's `fs.writeFileSync`,
+          # which for an EXISTING file opens it for write - permission this
+          # runner's own non-root user does not have on a root-owned file, so
+          # that step fails EACCES. This scanner needs no vulnerability-DB
+          # cache (`--scanners license` only), so running as the invoking user
+          # has no cache-ownership fallout to work around, unlike the
+          # `/root/.cache/trivy`-mounted scanners elsewhere in this
+          # repository, which stay root and are not touched by a host step
+          # afterward.
+          #
+          # Two other shapes were considered and rejected. `sudo chown` the
+          # file back after generation is reactive rather than preventing the
+          # wrong owner in the first place, and assumes passwordless sudo,
+          # which a self-hosted runner is not guaranteed to grant. Writing a
+          # sibling file and renaming over the original needs no privilege
+          # either (rename only needs write on the directory), but it moves
+          # the fix into the Node patch step where it looks like an
+          # unrelated stylistic choice - exactly the shape a future editor
+          # "simplifies" back into an in-place write without realising a
+          # permission fix depends on it. Fixing it here, on the line that
+          # creates the wrong owner, is the one shape where the fix and the
+          # defect it prevents stay next to each other.
+          attempt=0
+          until docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/repo" \
+            -w /repo \
+            aquasec/trivy@sha256:7cced7cae583819fc7806d4cbc0dbbc7cad18b99f7d3e235192e6da8c091045c fs \
+              --format cyclonedx \
+              --scanners license \
+              --skip-dirs .next \
+              --skip-dirs dist \
+              --skip-dirs coverage \
+              --skip-dirs sbom \
+              --output "/repo/sbom/libredb-studio-${VERSION}.cdx.json" \
+              .
+          do
+            attempt=$((attempt + 1))
+            if [ "$attempt" -ge 3 ]; then
+              echo "::error::Failed to pull or run aquasec/trivy after 3 attempts." >&2
+              exit 1
+            fi
+            echo "Trivy pull/run failed (attempt $attempt/3) - retrying in 10s..."
+            sleep 10
+          done
+          ls -la sbom
+
+      - name: Name and version the SBOM's root component
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Trivy names the root component after its scan target - "." for a
+          # filesystem scan of the repository root - and leaves its version
+          # empty; neither is a flag `trivy fs` has. Leaving version unset
+          # matters beyond cosmetics: a CycloneDX consumer such as
+          # Dependency-Track keys a project by name+version, so successive
+          # releases' unpatched SBOMs would all collapse into one
+          # unversioned "libredb-studio" project, each overwriting the last.
+          node -e '
+            const fs = require("fs");
+            const file = process.argv[1];
+            const version = process.argv[2];
+            const doc = JSON.parse(fs.readFileSync(file, "utf8"));
+            if (doc.metadata && doc.metadata.component) {
+              doc.metadata.component.name = "libredb-studio";
+              doc.metadata.component.version = version;
+            }
+            fs.writeFileSync(file, JSON.stringify(doc, null, 2));
+          ' "sbom/libredb-studio-${VERSION}.cdx.json" "$VERSION"
+
+      - name: Verify the SBOM describes something
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          set -euo pipefail
+          # A malformed or empty document uploads exactly as happily as a good
+          # one, and immutable releases mean the bad one is permanent. Assert the
+          # three properties that make it useful before it becomes unamendable:
+          # it parses, it is CycloneDX, and it found all three lockfiles.
+          node -e '
+            const fs = require("fs");
+            const file = process.argv[1];
+            const doc = JSON.parse(fs.readFileSync(file, "utf8"));
+            if (doc.bomFormat !== "CycloneDX") throw new Error("not a CycloneDX document");
+            const components = doc.components || [];
+            if (components.length < 100) throw new Error("only " + components.length + " components");
+            const apps = components.filter((c) => c.type === "application").map((c) => c.name);
+            for (const lock of ["bun.lock", "packaging/windows/launcher/go.mod", "desktop/src-tauri/Cargo.lock"]) {
+              if (!apps.includes(lock)) throw new Error("missing ecosystem: " + lock);
+            }
+            const licensed = components.filter((c) => (c.licenses || []).length > 0).length;
+            if (licensed === 0) throw new Error("no licence data - were dependencies installed?");
+            console.log("SBOM ok: " + components.length + " components, " + licensed + " with licences");
+          ' "sbom/libredb-studio-${VERSION}.cdx.json"
+
+      - name: Attest the SBOM
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: sbom/libredb-studio-*.cdx.json
+
+      - name: Upload the SBOM and its checksum to the draft release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.guard.outputs.version }}
+        # Same reasoning as the snap's: the SBOM is downloaded on its own, so it carries its
+        # own checksum rather than relying on a SHA256SUMS written before it existed.
+        run: |
+          cd sbom
+          sha256sum libredb-studio-*.cdx.json > "libredb-studio-${TAG}.cdx.json.sha256"
+          cat "libredb-studio-${TAG}.cdx.json.sha256"
+          gh release upload "$TAG" libredb-studio-*.cdx.json libredb-studio-*.cdx.json.sha256 \
+            --clobber --repo "$GITHUB_REPOSITORY"
+
+  linux-packages:
+    name: Build .deb and .rpm (${{ matrix.arch }})
+    # Turns the linux standalone tarballs into native packages (issue #112):
+    # unpack the payload, bundle the pinned Node runtime (fetch-node.sh),
+    # run nfpm (one config -> both formats), smoke test the .deb on the
+    # amd64 runner, and attach the packages to the release.
+    needs: [guard, build, draft]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      # SLSA build provenance (issue #123) - one attestation per matrix arch.
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64 # nfpm/GOARCH label
+            tarball_arch: x64 # release tarball + nodejs.org label
+            rpm_arch: x86_64
+          - arch: arm64
+            tarball_arch: arm64
+            rpm_arch: aarch64
+    env:
+      NFPM_VERSION: 2.47.0
+      # sha256 of nfpm_2.47.0_Linux_x86_64.tar.gz from the release checksums.txt
+      NFPM_SHA256: 0660ca602b2d2d2ae4781a06c692b3eeb9d437ffea05b831d76e41f4a3188783
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Download linux tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: standalone-linux-${{ matrix.tarball_arch }}
+          path: dist
+
+      - name: Install nfpm (pinned, checksum-verified)
+        run: |
+          curl -fsSL --retry 3 -o /tmp/nfpm.tar.gz \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          echo "${NFPM_SHA256}  /tmp/nfpm.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/nfpm-dist
+          tar -xzf /tmp/nfpm.tar.gz -C /tmp/nfpm-dist nfpm
+          sudo install -m 0755 /tmp/nfpm-dist/nfpm /usr/local/bin/nfpm
+          nfpm --version
+
+      - name: Unpack payload and bundle Node runtime
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          TARBALL_ARCH: ${{ matrix.tarball_arch }}
+        run: |
+          PAYLOAD_DIR="$RUNNER_TEMP/payload"
+          mkdir -p "$PAYLOAD_DIR"
+          tar -xzf "dist/libredb-studio-standalone-${VERSION}-linux-${TARBALL_ARCH}.tar.gz" -C "$PAYLOAD_DIR" --strip-components=1
+          bash packaging/linux/fetch-node.sh "$PAYLOAD_DIR" "$TARBALL_ARCH"
+          # The amd64 container smoke below cannot run arm64 binaries, so at
+          # minimum assert the bundled node matches the target architecture.
+          NODE_INFO="$(file -b "$PAYLOAD_DIR/node/bin/node")"
+          case "$TARBALL_ARCH" in
+            x64) echo "$NODE_INFO" | grep -q "x86-64" ;;
+            arm64) echo "$NODE_INFO" | grep -q "aarch64" ;;
+          esac || { echo "Bundled node does not match ${TARBALL_ARCH}: $NODE_INFO" >&2; exit 1; }
+          echo "PAYLOAD_DIR=$PAYLOAD_DIR" >> "$GITHUB_ENV"
+
+      - name: Build .deb and .rpm with nfpm
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          RPM_ARCH: ${{ matrix.rpm_arch }}
+        run: |
+          mkdir -p pkgs
+          nfpm package -f packaging/linux/nfpm.yaml -p deb -t "pkgs/libredb-studio_${VERSION}_${ARCH}.deb"
+          nfpm package -f packaging/linux/nfpm.yaml -p rpm -t "pkgs/libredb-studio-${VERSION}.${RPM_ARCH}.rpm"
+          # Per-file checksum sidecars (SHA256SUMS covers only the tarballs
+          # and is written by a different job, so packages ship their own).
+          (cd pkgs && for f in *.deb *.rpm; do sha256sum "$f" > "$f.sha256"; done)
+          ls -l pkgs
+
+      - name: Smoke test the .deb (native arch only)
+        if: matrix.arch == 'amd64'
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          sudo dpkg -i "pkgs/libredb-studio_${VERSION}_${ARCH}.deb"
+          # No systemd smoke on shared runners: run the packaged wrapper
+          # directly; zero-config bootstrap generates the missing secrets.
+          # HOSTNAME pins the bind address (an inherited HOSTNAME env var
+          # would make the server bind the machine hostname instead).
+          sudo env STORAGE_SQLITE_PATH=/var/lib/libredb-studio-smoke/storage.db \
+            HOSTNAME=127.0.0.1 \
+            libredb-studio > /tmp/studio-smoke.log 2>&1 &
+          HEALTHY=false
+          for _ in $(seq 1 30); do
+            CODE=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/db/health || true)
+            if [ "$CODE" = "200" ]; then HEALTHY=true; break; fi
+            sleep 1
+          done
+          if [ "$HEALTHY" != "true" ]; then
+            echo "Smoke test FAILED: /api/db/health did not return 200 within 30s" >&2
+            cat /tmp/studio-smoke.log >&2 || true
+            exit 1
+          fi
+          grep -q "first run: generated admin credentials" /tmp/studio-smoke.log
+          echo "Smoke: /api/db/health returned 200 and first-run banner printed"
+
+      # Browser E2E of the embedded samples through the packaged launchers
+      # (scripts/channel-embedded-sample-e2e.sh). Kept IN ADDITION to the
+      # zero-config smoke above: the smoke proves first-run credential
+      # generation, the channel E2E proves a user can log in and query the
+      # samples from the installed package. Native arch only - the amd64
+      # runner cannot exec arm64 binaries.
+      - name: Setup Bun (channel E2E)
+        if: matrix.arch == 'amd64'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies (channel E2E)
+        if: matrix.arch == 'amd64'
+        uses: ./.github/actions/bun-install
+
+      - name: Install Playwright browsers (channel E2E)
+        if: matrix.arch == 'amd64'
+        # chromium only, no --with-deps - see docker-build-push.yml's channel
+        # E2E for the reasoning. These channels install a .deb/.rpm/.snap and
+        # need dpkg/rpm/snapd plus sudo on the host, so Playwright's container
+        # image is not an option here; dropping the apt half is.
+        run: bunx playwright install chromium
+
+      - name: Channel E2E - deb (native arch only)
+        if: matrix.arch == 'amd64'
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: bash scripts/channel-embedded-sample-e2e.sh deb "pkgs/libredb-studio_${VERSION}_${ARCH}.deb"
+
+      - name: Channel E2E - rpm (native arch only)
+        if: matrix.arch == 'amd64'
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          RPM_ARCH: ${{ matrix.rpm_arch }}
+        run: bash scripts/channel-embedded-sample-e2e.sh rpm "pkgs/libredb-studio-${VERSION}.${RPM_ARCH}.rpm"
+
+      # The packages only - pkgs/ also holds the .sha256 sidecars, and a
+      # checksum file is not a subject worth a signature.
+      - name: Attest the .deb and .rpm
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            pkgs/*.deb
+            pkgs/*.rpm
+
+      - name: Upload packages to GitHub release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.guard.outputs.version }}
+        run: gh release upload "$TAG" pkgs/* --clobber --repo "$GITHUB_REPOSITORY"
+
+  desktop-appimage:
+    name: Build desktop AppImage and .deb (${{ matrix.arch }})
+    # Turns the linux standalone tarball into the two desktop artifacts (issues
+    # #232, #241): the Tauri v2 shell in desktop/ bundles the payload plus the
+    # pinned Node runtime as a sidecar, and one bundler run emits both the
+    # AppImage and the GUI .deb. Built natively per architecture - the shell is a
+    # Rust binary linking the runner's WebKitGTK, so there is no cross-compile
+    # path.
+    #
+    # A hard release gate (like windows-package, unlike snap): neither artifact
+    # needs credentials, and both are consumed by exact asset name after the
+    # release - the AppImage is the Linux desktop download itself, and the .deb
+    # is what FlatPark's update checker (packaging/flatpark/) resolves on every
+    # release - so a release missing either would strand that path.
+    needs: [guard, build, draft]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      # SLSA build provenance (issue #123). Users run the AppImage directly and
+      # FlatPark repacks the .deb, so a verifiable origin matters more here than
+      # anywhere else in the release: those users never see this repo.
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Pinned to the oldest still-supported LTS, never a floating label: an
+          # AppImage inherits the glibc of its build machine and only degrades
+          # downwards from there. Built on 24.04, the bundled GTK/WebKit stack
+          # requires GLIBC_2.38 and the Tauri binary GLIBC_2.39, so the artifact
+          # cannot load a single shared object on Ubuntu 22.04 (glibc 2.35) -
+          # which is both what enterprise-distribution users still run and what
+          # AppImageHub's review CI executes the submitted AppImage on. Nothing
+          # in the release pipeline can catch that regression, hence the pin and
+          # tests/unit/desktop-appimage-portability.test.ts.
+          - arch: x64
+            runner: ubuntu-22.04
+          # arm64 still builds on 24.04-arm; lowering it (Raspberry Pi OS
+          # bookworm ships glibc 2.36) is tracked in the backlog.
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        # The AppImage writes its own bundled providers directory with the
+        # bundled step (scripts/build-desktop-appimage.sh), which packs the
+        # provider packages from this checkout.
+        uses: ./.github/actions/bun-install
+
+      - name: Setup Rust toolchain
+        # The runner images ship rustup; the Tauri 2.11 dependency tree needs
+        # rustc >= 1.88, which a stale image toolchain may predate.
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc --version
+
+      - name: Install Tauri Linux build dependencies
+        # patchelf is required by linuxdeploy (the AppImage bundler Tauri drives)
+        # and is NOT preinstalled on the runner images. squashfs-tools is what
+        # repacks the image when the bundler leaves a file mode only its builder
+        # can use - see the permission audit in scripts/build-desktop-appimage.sh.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf file squashfs-tools
+
+      - name: Download linux tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: standalone-linux-${{ matrix.arch }}
+          path: dist
+
+      - name: Build the AppImage and GUI .deb, and smoke test the bundled server
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        # dist-desktop, never desktop: the latter is the checked-out Tauri source
+        # tree, and the upload glob below would then hand gh the repo's own
+        # README.md and src/ directories.
+        run: |
+          bash scripts/build-desktop-appimage.sh dist-desktop \
+            --payload "dist/libredb-studio-standalone-${VERSION}-linux-${ARCH}.tar.gz" \
+            --smoke
+
+      - name: Attest the AppImage and GUI .deb
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist-desktop/*.AppImage
+            dist-desktop/*.deb
+
+      - name: Upload the desktop artifacts to the GitHub release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.guard.outputs.version }}
+        # Both artifacts plus their .sha256 sidecars, and nothing else, land in
+        # dist-desktop/ - the script writes only those four files there.
+        run: gh release upload "$TAG" dist-desktop/* --clobber --repo "$GITHUB_REPOSITORY"
+
+  snap:
+    name: Build and publish Snap (${{ matrix.arch }})
+    # Builds the server snap (issue #113): unpack the linux standalone
+    # tarball into snap-payload/ (the directory snap/snapcraft.yaml stages;
+    # the recipe also bundles the pinned Node runtime via fetch-node.sh),
+    # build with snapcraft, publish to the Snap Store channels the guard's
+    # release track names (stable and candidate for a release, candidate only
+    # for a release candidate), and attach the .snap to the GitHub release. The whole job is gated on
+    # SNAPCRAFT_STORE_CREDENTIALS with the same pattern as Docker Hub in
+    # docker-build-push.yml: without the secret every step is skipped and
+    # the job succeeds cleanly (secrets are unavailable in job-level if).
+    needs: [guard, build, draft, channels]
+    permissions:
+      contents: write
+      # SLSA build provenance (issue #123). The .snap is the one release asset
+      # that ships no checksum sidecar at all - a `--dangerous` local install
+      # skips the Snap Store's own signature check, so until now nothing about
+      # the GitHub-release copy was verifiable.
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64 # snap arch label
+            runner: ubuntu-latest
+            tarball_arch: x64 # release tarball + nodejs.org label
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            tarball_arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Check Snap Store availability
+        id: snapstore
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+          CI_ENABLED: ${{ needs.channels.outputs.snap }}
+        run: |
+          if [ "$CI_ENABLED" != "true" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::snap update.ci_enabled is '${CI_ENABLED:-<unresolved>}' in distribution/channels.yaml - skipping the Snap build and publish"
+          elif [ -n "$SNAPCRAFT_STORE_CREDENTIALS" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::SNAPCRAFT_STORE_CREDENTIALS is not configured - skipping the Snap build and publish"
+          fi
+
+      - name: Checkout code
+        if: steps.snapstore.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Download linux tarball
+        if: steps.snapstore.outputs.enabled == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: standalone-linux-${{ matrix.tarball_arch }}
+          path: dist
+
+      - name: Unpack payload for the snapcraft part
+        if: steps.snapstore.outputs.enabled == 'true'
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          TARBALL_ARCH: ${{ matrix.tarball_arch }}
+        run: |
+          mkdir -p snap-payload
+          tar -xzf "dist/libredb-studio-standalone-${VERSION}-linux-${TARBALL_ARCH}.tar.gz" -C snap-payload --strip-components=1
+
+      - name: Build the snap
+        if: steps.snapstore.outputs.enabled == 'true'
+        id: snapcraft
+        uses: snapcore/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
+
+      - name: Verify snap version matches the release
+        if: steps.snapstore.outputs.enabled == 'true'
+        # snapcraft.yaml adopts its version from package.json; the built
+        # filename (libredb-studio_<version>_<arch>.snap) must agree with
+        # the guarded release version before anything is published.
+        env:
+          SNAP_FILE: ${{ steps.snapcraft.outputs.snap }}
+          VERSION: ${{ needs.guard.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          EXPECTED="libredb-studio_${VERSION}_${ARCH}.snap"
+          if [ "$(basename "$SNAP_FILE")" != "$EXPECTED" ]; then
+            echo "Built snap '$SNAP_FILE' does not match expected '$EXPECTED' - refusing to publish" >&2
+            exit 1
+          fi
+
+      # Browser E2E of the embedded samples from the locally installed snap
+      # (scripts/channel-embedded-sample-e2e.sh) - runs strictly BEFORE the
+      # store publish so a broken snap never reaches a store channel.
+      # amd64 only for now: the arm64 leg keeps its existing behaviour and
+      # can adopt the gate once the amd64 one has proven stable.
+      - name: Setup Bun (channel E2E)
+        if: steps.snapstore.outputs.enabled == 'true' && matrix.arch == 'amd64'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies (channel E2E)
+        if: steps.snapstore.outputs.enabled == 'true' && matrix.arch == 'amd64'
+        uses: ./.github/actions/bun-install
+
+      - name: Install Playwright browsers (channel E2E)
+        if: steps.snapstore.outputs.enabled == 'true' && matrix.arch == 'amd64'
+        # chromium only, no --with-deps - see docker-build-push.yml's channel
+        # E2E for the reasoning. These channels install a .deb/.rpm/.snap and
+        # need dpkg/rpm/snapd plus sudo on the host, so Playwright's container
+        # image is not an option here; dropping the apt half is.
+        run: bunx playwright install chromium
+
+      - name: Channel E2E - snap (gates the store publish)
+        if: steps.snapstore.outputs.enabled == 'true' && matrix.arch == 'amd64'
+        env:
+          SNAP_FILE: ${{ steps.snapcraft.outputs.snap }}
+        run: bash scripts/channel-embedded-sample-e2e.sh snap "$SNAP_FILE"
+
+      # The channels come from scripts/release-track.mjs through the guard:
+      # a release goes to stable and candidate, so a person who installed a
+      # candidate with --candidate moves on to the release, and a release
+      # candidate goes to candidate only. The action takes a comma separated
+      # list of channels.
+      - name: Publish to the Snap Store
+        if: steps.snapstore.outputs.enabled == 'true'
+        uses: snapcore/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
+        env:
+          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
+        with:
+          snap: ${{ steps.snapcraft.outputs.snap }}
+          release: ${{ needs.guard.outputs.snap_channels }}
+
+      # Same gate as the upload below: with no store credentials nothing is
+      # built or attached, so there is nothing to attest.
+      - name: Attest the snap
+        if: steps.snapstore.outputs.enabled == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.snapcraft.outputs.snap }}
+
+      - name: Upload snap and its checksum to GitHub release
+        if: steps.snapstore.outputs.enabled == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.guard.outputs.version }}
+          SNAP_FILE: ${{ steps.snapcraft.outputs.snap }}
+        # Hashed from inside its own directory so the sidecar carries the BASENAME:
+        # `sha256sum -c` then works wherever the file is downloaded to, rather than only
+        # under the path it was built at.
+        run: |
+          cd "$(dirname "$SNAP_FILE")"
+          base="$(basename "$SNAP_FILE")"
+          sha256sum "$base" > "$base.sha256"
+          cat "$base.sha256"
+          gh release upload "$TAG" "$base" "$base.sha256" --clobber --repo "$GITHUB_REPOSITORY"
+
+  publish-release:
+    # The LAST step of the draft-first flow (issue #154): verify the complete
+    # asset set on the draft, then flip it to published. Publishing is the
+    # point of no return under immutable releases - after it, the asset set
+    # can never be amended - so the verification runs strictly before it.
+    # `release: published` does fire here, but this runs under GITHUB_TOKEN and
+    # events it creates trigger no other workflow (the 0.9.46 incident) -
+    # npm-publish and docker-build-push are chained explicitly by the
+    # dispatch-downstream job below instead.
+    name: Verify assets and publish release
+    needs: [guard, publish, sbom, linux-packages, desktop-appimage, snap]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Verify the draft carries the full asset set
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.guard.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json assets --jq '.assets[].name' > /tmp/assets.txt
+          echo "Assets on draft '$TAG':"
+          cat /tmp/assets.txt
+          missing=0
+          # Snap assets are intentionally NOT required: the snap job skips
+          # cleanly when SNAPCRAFT_STORE_CREDENTIALS is not configured.
+          for asset in \
+            "libredb-studio-standalone-${TAG}-linux-x64.tar.gz" \
+            "libredb-studio-standalone-${TAG}-linux-arm64.tar.gz" \
+            "libredb-studio-standalone-${TAG}-darwin-x64.tar.gz" \
+            "libredb-studio-standalone-${TAG}-darwin-arm64.tar.gz" \
+            "libredb-studio-standalone-${TAG}-win32-x64.zip" \
+            "SHA256SUMS" \
+            "libredb-studio_${TAG}_amd64.deb" \
+            "libredb-studio_${TAG}_amd64.deb.sha256" \
+            "libredb-studio_${TAG}_arm64.deb" \
+            "libredb-studio_${TAG}_arm64.deb.sha256" \
+            "libredb-studio-${TAG}.x86_64.rpm" \
+            "libredb-studio-${TAG}.x86_64.rpm.sha256" \
+            "libredb-studio-${TAG}.aarch64.rpm" \
+            "libredb-studio-${TAG}.aarch64.rpm.sha256" \
+            "libredb-studio-desktop-${TAG}-linux-x64.AppImage" \
+            "libredb-studio-desktop-${TAG}-linux-x64.AppImage.sha256" \
+            "libredb-studio-desktop-${TAG}-linux-arm64.AppImage" \
+            "libredb-studio-desktop-${TAG}-linux-arm64.AppImage.sha256" \
+            "libredb-studio-desktop_${TAG}_amd64.deb" \
+            "libredb-studio-desktop_${TAG}_amd64.deb.sha256" \
+            "libredb-studio-desktop_${TAG}_arm64.deb" \
+            "libredb-studio-desktop_${TAG}_arm64.deb.sha256" \
+            "libredb-studio-${TAG}.cdx.json" \
+            "libredb-studio-${TAG}.cdx.json.sha256"; do
+            if ! grep -Fqx "$asset" /tmp/assets.txt; then
+              echo "::error::draft release '$TAG' is missing required asset '$asset' - refusing to publish an incomplete immutable release"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.guard.outputs.version }}
+          PRERELEASE: ${{ needs.guard.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          # The draft may be hand-written with either checkbox, so this edit
+          # sets both fields for both tracks: a release candidate is a
+          # prerelease and never Latest, so releases/latest stays on the last
+          # release; a release is not a prerelease and becomes Latest.
+          case "$PRERELEASE" in
+            true) gh release edit "$TAG" --draft=false --prerelease --latest=false ;;
+            false) gh release edit "$TAG" --draft=false --prerelease=false --latest ;;
+            *)
+              echo "::error::The guard's prerelease output is '$PRERELEASE', neither true nor false - refusing to publish the release."
+              exit 1
+              ;;
+          esac
+          echo "Release '$TAG' published with the verified asset set (prerelease: $PRERELEASE)."
+
+      # Building a snapshot consumes DO resources and still needs a tested image
+      # and a Vendor Portal submission. Keep it manual, with a handoff on every
+      # release instead of a release:published trigger (GITHUB_TOKEN suppresses it).
+      - name: DigitalOcean Marketplace release checklist
+        if: ${{ !contains(needs.guard.outputs.version, '-') }}
+        continue-on-error: true
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          echo "::notice::DigitalOcean Marketplace is updated manually. Follow the release checklist in this job summary for ${VERSION}."
+          {
+            echo "### DigitalOcean Marketplace release checklist"
+            echo ""
+            echo "Publishing this release does not update the separately reviewed Marketplace snapshot."
+            echo ""
+            echo "- [ ] Wait for the Docker publish workflow to make \`ghcr.io/libredb/libredb-studio:${VERSION}\` available."
+            echo "- [ ] Run [DO Packer Build](https://github.com/${REPOSITORY}/actions/workflows/do-packer-build.yml) on release tag \`${VERSION}\`, with \`version=${VERSION}\`."
+            echo "- [ ] Test a fresh Droplet, including HTTP sign-in and \`AUTH_COOKIE_SECURE=false\`; follow the [pre-submission checks](https://github.com/${REPOSITORY}/blob/${VERSION}/deploy/digitalocean/README.md#pre-submission-checklist)."
+            echo "- [ ] Submit the new snapshot and matching version through the [Vendor Portal](https://cloud.digitalocean.com/vendorportal); wait for approval."
+            echo "- [ ] While \`digitalocean\` is \`pending\` in \`distribution/channels.yaml\`, set it back to \`live\` once the listing is back, following the [relisting steps](https://github.com/${REPOSITORY}/blob/${VERSION}/deploy/digitalocean/README.md#published-version-check); then run \`bun run distribution:check\` and confirm the [live listing](https://marketplace.digitalocean.com/apps/libredb-studio) reports \`${VERSION}\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  dispatch-downstream:
+    # The publish above runs under GITHUB_TOKEN, and events created by
+    # GITHUB_TOKEN do not trigger other workflows (the 0.9.46 release
+    # published without npm/Docker firing). workflow_dispatch API calls
+    # are NOT subject to that restriction, so chain the downstream
+    # channels explicitly. A SIBLING job (not a publish-release step) on
+    # purpose: the chocolatey and winget jobs below need only "the release
+    # is published", and a transient dispatch failure here must not skip
+    # them. Version safety comes from the guard job (TAG validated against
+    # package.json at the tagged commit) plus the --ref pinning below -
+    # docker trusts its version input and npm derives the version from the
+    # ref's package.json.
+    name: Dispatch npm and Docker publish
+    needs: [guard, publish-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # gh workflow run calls the Actions API, and an explicit permissions
+      # block disables every scope it does not name.
+      actions: write
+    steps:
+      - name: Dispatch npm and Docker publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.guard.outputs.version }}
+          PRERELEASE: ${{ needs.guard.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          # A release candidate never moves the latest image tags; a release
+          # does. npm and the operator are dispatched for both tracks.
+          case "$PRERELEASE" in
+            true) PUBLISH_LATEST=false ;;
+            false) PUBLISH_LATEST=true ;;
+            *)
+              echo "::error::The guard's prerelease output is '$PRERELEASE', neither true nor false - refusing to dispatch the downstream channels."
+              exit 1
+              ;;
+          esac
+          # --ref pins both runs to the tagged commit: a default-branch
+          # dispatch would build whatever main has moved to in the meantime.
+          # npm-publish gets NO version input: its "Set version" step runs
+          # `npm version <input>`, which fails with "Version not changed"
+          # when package.json already carries the tag version - always the
+          # case on a tag ref. Empty input = publish the package.json
+          # version at the tag, which is the released version by definition.
+          gh workflow run npm-publish.yml --ref "refs/tags/$TAG"
+          gh workflow run docker-build-push.yml --ref "refs/tags/$TAG" \
+            -f "version=$TAG" -f "publish_latest=$PUBLISH_LATEST"
+          # The operator image wraps the chart at the tagged commit; its
+          # release trigger never fires for GITHUB_TOKEN-published releases,
+          # so it joins the same explicit chain.
+          gh workflow run operator-release.yml --ref "refs/tags/$TAG" \
+            -f "version=$TAG"
+          echo "Dispatched npm-publish, docker-build-push and operator-release for '$TAG'."
+
+  chocolatey:
+    name: Push Chocolatey package
+    # Renders the Chocolatey package from packaging/chocolatey/ templates and
+    # pushes it to the community repository (issue #114). Runs strictly AFTER
+    # the release is published: chocolateyinstall.ps1 downloads the zip from
+    # the release URL, which only becomes public at publish time (draft
+    # assets are not downloadable). Gated on CHOCO_API_KEY with the same
+    # pattern as the snap job, and on update.ci_enabled - push.chocolatey.org
+    # answers 403 for every version while the first submission sits in human
+    # moderation, which failed the 0.9.60 and 0.9.61 runs after both releases
+    # had published fine. See packaging/windows/README.md ("Chocolatey moderation").
+    # A release only: every version waits in that moderation queue, so a
+    # release candidate there could hold up the release after it.
+    needs: [guard, publish-release, channels]
+    if: needs.guard.outputs.prerelease == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check Chocolatey availability
+        id: choco
+        env:
+          CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
+          CI_ENABLED: ${{ needs.channels.outputs.chocolatey }}
+        run: |
+          if [ "$CI_ENABLED" != "true" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::chocolatey update.ci_enabled is '${CI_ENABLED:-<unresolved>}' in distribution/channels.yaml - skipping the Chocolatey publish. Flip it to true once the package clears moderation."
+          elif [ -n "$CHOCO_API_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CHOCO_API_KEY is not configured - skipping the Chocolatey publish"
+          fi
+
+      - name: Checkout code
+        if: steps.choco.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Download SHA256SUMS from the published release
+        if: steps.choco.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.guard.outputs.version }}
+        run: gh release download "$TAG" --pattern SHA256SUMS --dir dist --repo "$GITHUB_REPOSITORY"
+
+      - name: Render the package from templates
+        if: steps.choco.outputs.enabled == 'true'
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          node scripts/render-windows-packaging.mjs \
+            packaging/chocolatey/libredb-studio.nuspec.tmpl \
+            dist/SHA256SUMS "$VERSION" pkg/choco/libredb-studio.nuspec
+          node scripts/render-windows-packaging.mjs \
+            packaging/chocolatey/tools/chocolateyinstall.ps1.tmpl \
+            dist/SHA256SUMS "$VERSION" pkg/choco/tools/chocolateyinstall.ps1
+
+      - name: Pack with the official choco container
+        # Packing is this repository's own work - a broken template or a
+        # missing file is our bug, so this step stays blocking. It also runs
+        # without CHOCO_API_KEY in its environment: the key is only needed by
+        # the push below, and a container that never sees it cannot leak it.
+        if: steps.choco.outputs.enabled == 'true'
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          # The image's `choco` wrapper already runs the Mono build with
+          # --allow-unofficial; do not pass it again. Pinned by immutable
+          # digest (the tag is readability only): a mutable latest-linux
+          # would hand CHOCO_API_KEY to whatever the tag points at.
+          docker run --rm -v "$PWD/pkg/choco:/wd" -w /wd -e VERSION \
+            chocolatey/choco:v2.7.3-linux@sha256:ae878c6e550ed7bd0adfb958f2f54b3aadab585d6a9386ad9e23a1aae06bee3d sh -c '
+              set -eu
+              choco pack
+            '
+
+      - name: Push to the community repository
+        # Deliberately non-blocking. push.chocolatey.org answers 403 for
+        # reasons that are about ITS queue and not about this release:
+        # "package has a version in moderation and no approved versions" (what
+        # failed the 0.9.60 and 0.9.61 runs) and "package has too many
+        # existing versions in moderation" - and every new version waits for a
+        # human moderator, "a few days to a few weeks", until the package is
+        # granted trusted status. A release that published correctly must not
+        # go red because that queue is deep; the step below reports it instead.
+        id: push
+        continue-on-error: true
+        if: steps.choco.outputs.enabled == 'true'
+        env:
+          CHOCO_API_KEY: ${{ secrets.CHOCO_API_KEY }}
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          docker run --rm -v "$PWD/pkg/choco:/wd" -w /wd -e CHOCO_API_KEY -e VERSION \
+            chocolatey/choco:v2.7.3-linux@sha256:ae878c6e550ed7bd0adfb958f2f54b3aadab585d6a9386ad9e23a1aae06bee3d sh -c '
+              set -eu
+              choco push "libredb-studio.${VERSION}.nupkg" \
+                --source https://push.chocolatey.org/ --api-key="$CHOCO_API_KEY"
+            '
+
+      - name: Report the community feed's moderation status
+        # A successful push means "accepted into moderation", not "published":
+        # the version stays unlisted until a moderator approves it, so the
+        # listed feed keeps serving the previous one (measured: a feed-wide
+        # `$filter=IsApproved eq false` returns nothing, while `eq true`
+        # returns rows). The exact-version entity is the one public read that
+        # can answer for a version the feed does not list, so it is what turns
+        # "pushed" into something a human can check without maintainer access.
+        # Informational only - never fails the run, and skipped when the pack
+        # step did not get far enough to push anything.
+        if: always() && steps.choco.outputs.enabled == 'true' && steps.push.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          PUSH_OUTCOME: ${{ steps.push.outcome }}
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          feed="https://community.chocolatey.org/api/v2/Packages(Id='libredb-studio',Version='${VERSION}')"
+          # `|| true`: the default shell is `bash -e`, and an unreachable feed
+          # or an absent entity must degrade to "not visible yet", not kill the
+          # step before it can print the warning below.
+          status=$(curl -sS --max-time 30 "$feed" | grep -o '<d:PackageStatus>[^<]*' | head -1 | cut -d'>' -f2) || true
+          {
+            echo "### Chocolatey"
+            echo ""
+            echo "- push outcome: \`${PUSH_OUTCOME}\`"
+            echo "- community feed status for ${VERSION}: \`${status:-not visible yet}\`"
+            echo ""
+            echo "\`Approved\` means it is installable now; anything else means it is queued for"
+            echo "human moderation and \`choco install libredb-studio\` still serves the previous"
+            echo "version. See [Chocolatey moderation](https://github.com/libredb/libredb-studio/blob/main/packaging/windows/README.md#chocolatey-moderation)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$PUSH_OUTCOME" != "success" ]; then
+            echo "::warning::choco push for ${VERSION} did not succeed (outcome: ${PUSH_OUTCOME}). A 403 here is normally the moderation queue - too many unapproved versions - and not a fault in this release, which published correctly. Push the back version by hand once the queue drains."
+          fi
+
+  winget:
+    name: Submit winget update PR
+    # Submits a version-update PR to microsoft/winget-pkgs (issue #114) via
+    # wingetcreate, strictly AFTER the release is published - the winget
+    # validation pipeline downloads InstallerUrl, which only becomes public
+    # at publish time. Gated on WINGETCREATE_GITHUB_TOKEN (classic PAT with
+    # public_repo scope; wingetcreate does not support fine-grained PATs).
+    # Skips cleanly when the package has no listing yet (the FIRST
+    # submission is manual, see packaging/windows/README.md) or when this version
+    # is already in the community repo (wingetcreate has no duplicate-PR
+    # detection of its own). A release only: winget has no prerelease
+    # channel, so a release candidate there would be what every user gets.
+    needs: [guard, publish-release, channels]
+    if: needs.guard.outputs.prerelease == 'false'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check winget submission availability
+        id: winget
+        shell: bash
+        env:
+          WINGETCREATE_GITHUB_TOKEN: ${{ secrets.WINGETCREATE_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.guard.outputs.version }}
+          CI_ENABLED: ${{ needs.channels.outputs.winget }}
+        run: |
+          if [ "$CI_ENABLED" != "true" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::winget update.ci_enabled is '${CI_ENABLED:-<unresolved>}' in distribution/channels.yaml - skipping the winget submission. Flip it to true once the first listing merges."
+            exit 0
+          fi
+          if [ -z "$WINGETCREATE_GITHUB_TOKEN" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::WINGETCREATE_GITHUB_TOKEN is not configured - skipping the winget submission"
+            exit 0
+          fi
+          # wingetcreate update cannot create a first listing; it exits with
+          # a generic failure when the id is unknown, so pre-check instead.
+          if ! gh api "repos/microsoft/winget-pkgs/contents/manifests/l/LibreDB/Studio" --jq '.[0].name' >/dev/null 2>&1; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::LibreDB.Studio is not listed in microsoft/winget-pkgs yet - submit the first manifest manually (packaging/windows/README.md, \"First listing and back versions\")"
+            exit 0
+          fi
+          if gh api "repos/microsoft/winget-pkgs/contents/manifests/l/LibreDB/Studio/${VERSION}" --jq '.[0].name' >/dev/null 2>&1; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::winget already carries LibreDB.Studio ${VERSION} - nothing to submit"
+            exit 0
+          fi
+          # The Contents API only reflects MERGED manifests, and wingetcreate
+          # has no duplicate detection of its own - a rerun while this
+          # version's update PR is still open must not submit a second one.
+          OPEN_PRS=$(gh api -X GET search/issues \
+            -f q="repo:microsoft/winget-pkgs is:pr is:open in:title LibreDB.Studio ${VERSION}" \
+            --jq '.total_count' 2>/dev/null || echo 0)
+          if [ "$OPEN_PRS" != "0" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::an open winget-pkgs PR for LibreDB.Studio ${VERSION} already exists - skipping a duplicate submission"
+            exit 0
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - name: Submit the update PR with wingetcreate
+        if: steps.winget.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          # Official CI pattern: wingetcreate reads the token from
+          # WINGET_CREATE_GITHUB_TOKEN, keeping it off the command line.
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGETCREATE_GITHUB_TOKEN }}
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          # Pinned wingetcreate release, checksum-verified before execution:
+          # the aka.ms/latest redirect is mutable, and this process holds the
+          # classic PAT in its environment. Update the version and sha256
+          # together (digest from the GitHub release asset).
+          $wingetcreateVersion = 'v1.12.8.0'
+          $wingetcreateSha256 = '8bd738851b524885410112678e3771b341c5c716de60fbbecb88ab0a363ed85d'
+          Invoke-WebRequest -Uri "https://github.com/microsoft/winget-create/releases/download/$wingetcreateVersion/wingetcreate.exe" -OutFile wingetcreate.exe
+          $actual = (Get-FileHash wingetcreate.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $wingetcreateSha256) {
+            Write-Error "wingetcreate.exe sha256 mismatch: expected $wingetcreateSha256, got $actual"
+            exit 1
+          }
+          $url = "https://github.com/libredb/libredb-studio/releases/download/$env:VERSION/libredb-studio-standalone-$env:VERSION-win32-x64.zip"
+          .\wingetcreate.exe update LibreDB.Studio --version $env:VERSION --urls "$url|x64" --submit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  aur:
+    name: Push AUR package
+    # Renders packaging/aur/PKGBUILD for this tag and pushes it to
+    # ssh://aur@aur.archlinux.org/libredb-studio-bin.git (issue #971). Runs
+    # strictly AFTER the release is published: the PKGBUILD downloads the linux
+    # tarballs from the release URL, and makepkg below checks every digest
+    # against that download. Stable tags only, because pkgver cannot hold a
+    # hyphen. Gated on AUR_SSH_PRIVATE_KEY (the key registered on the project's
+    # AUR account) and on the aur channel, which the switchboard reports as
+    # enabled only once the channel is live - the package was staged before the
+    # account existed, and going live is the switch. See packaging/aur/README.md.
+    needs: [guard, publish-release, channels]
+    if: ${{ !contains(needs.guard.outputs.version, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check AUR availability
+        id: aur
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          CI_ENABLED: ${{ needs.channels.outputs.aur }}
+        run: |
+          if [ "$CI_ENABLED" != "true" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::the aur channel is not live with update.ci_enabled true in distribution/channels.yaml (resolved '${CI_ENABLED:-<unresolved>}') - skipping the AUR push"
+          elif [ -n "$AUR_SSH_PRIVATE_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::AUR_SSH_PRIVATE_KEY is not configured - skipping the AUR push"
+          fi
+
+      - name: Checkout code
+        if: steps.aur.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Download SHA256SUMS from the published release
+        if: steps.aur.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.guard.outputs.version }}
+        run: gh release download "$TAG" --pattern SHA256SUMS --dir dist --repo "$GITHUB_REPOSITORY"
+
+      - name: Render the PKGBUILD
+        # The checkout is the tag (the guard refuses a dispatch from any other
+        # commit), and the PKGBUILD fetches packaging/linux from that tag, so
+        # hashing the checked-out files hashes what makepkg will download.
+        if: steps.aur.outputs.enabled == 'true'
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          node scripts/render-aur-pkgbuild.mjs packaging/aur/PKGBUILD dist/SHA256SUMS \
+            "$VERSION" packaging/linux pkg/aur/PKGBUILD
+          cp packaging/aur/libredb-studio-bin.install packaging/aur/LICENSE packaging/aur/REUSE.toml pkg/aur/
+
+      - name: Build and lint in an Arch container
+        # Our own work, so it stays blocking: makepkg downloads every source and
+        # checks its digest, namcap must report no error on the PKGBUILD or the
+        # package, and .SRCINFO is generated here, from the rendered PKGBUILD.
+        # The SSH key is not in this step's environment: a container that never
+        # sees it cannot leak it. Pinned by digest; pacman -Syu then brings the
+        # rolling base up to date from signed packages.
+        if: steps.aur.outputs.enabled == 'true'
+        run: |
+          docker run --rm -v "$PWD/pkg/aur:/pkg" \
+            archlinux@sha256:b21322c663be387c0ed9cbc7bbbfe18e41633ad4e7b7c77cfad45f128be20040 bash -c '
+              set -euo pipefail
+              # nodejs-lts-krypton too: namcap resolves the glibc, libgcc and
+              # libstdc++ the native addons need through the declared depends,
+              # read from the local pacman database. Without it installed,
+              # every one of them is reported as a missing-dependency error.
+              pacman -Syu --noconfirm --needed base-devel namcap nodejs-lts-krypton >/dev/null
+              useradd -m builder
+              cp -r /pkg /home/builder/aur
+              chown -R builder /home/builder/aur
+              cd /home/builder/aur
+              sudo -u builder makepkg --printsrcinfo > .SRCINFO
+              sudo -u builder makepkg --noconfirm
+              for target in PKGBUILD ./*.pkg.tar.zst; do
+                namcap "$target" | tee namcap.log
+                if grep -q " E: " namcap.log; then
+                  echo "namcap reports an error for $target" >&2
+                  exit 1
+                fi
+              done
+              cp .SRCINFO /pkg/.SRCINFO
+            '
+
+      - name: Push to the AUR
+        if: steps.aur.outputs.enabled == 'true'
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: |
+          set -euo pipefail
+          SSH_DIR="$RUNNER_TEMP/aur-ssh"
+          mkdir -m 700 "$SSH_DIR"
+          trap 'rm -rf "$SSH_DIR"' EXIT
+          (umask 077 && printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > "$SSH_DIR/key")
+          # The host key published on https://aur.archlinux.org, pinned:
+          # learning it on first connect would trust whoever answers.
+          echo "aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN" > "$SSH_DIR/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $SSH_DIR/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$SSH_DIR/known_hosts"
+          AUR_DIR="$RUNNER_TEMP/aur-repo"
+          git -c init.defaultBranch=master clone ssh://aur@aur.archlinux.org/libredb-studio-bin.git "$AUR_DIR"
+          for file in PKGBUILD .SRCINFO libredb-studio-bin.install LICENSE REUSE.toml; do
+            cp "pkg/aur/$file" "$AUR_DIR/$file"
+          done
+          cd "$AUR_DIR"
+          git add PKGBUILD .SRCINFO libredb-studio-bin.install LICENSE REUSE.toml
+          if git diff --cached --quiet; then
+            echo "::notice::the AUR already carries libredb-studio-bin ${VERSION} - nothing to push"
+            exit 0
+          fi
+          git -c user.name=LibreDB -c user.email=channels@libredb.org \
+            commit -m "Update to ${VERSION}"
+          # The AUR accepts pushes to master only.
+          git push origin HEAD:master

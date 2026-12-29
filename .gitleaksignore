@@ -1,0 +1,201 @@
+# Historical secret-scanning suppressions for LibreDB Studio (security
+# programme control 2.1).
+#
+# The full-history sweep found 24 matches across 753 commits (grown to 774 as
+# of 2026-08-09) and classified every one of them as a fabricated value: no
+# credential has ever been committed to this repository and no rotation was
+# required. Each line below is one finding's fingerprint - the exact
+# `commit:file:rule:startline` gitleaks reports for it - not a path or a
+# value, so it suppresses that one already-classified historical occurrence
+# and nothing else: a real secret added later anywhere in these same files, or
+# a real secret matching one of these same fabricated literals in a NEW
+# commit, still produces a new finding with a different fingerprint and is
+# still reported.
+#
+# Verified 2026-08-09 against gitleaks 8.30.1: converting the four
+# `.gitleaks.toml` `paths`-scoped allowlists this file replaces (`tests/`,
+# `src/components/ConnectionModal.tsx`, `database-compose.yml`) to this
+# fingerprint list closed a real gap - a real-shaped secret planted in a new
+# file under `tests/`, or next to the known fixture in the other two files,
+# was silently swallowed by the old path-scoped allowlists and is reported
+# under this one. tests/unit/gitleaksignore.test.ts enforces the shape (every
+# line either a comment or a well-formed, non-wildcard fingerprint) and pins
+# the count so a line silently dropped, or one silently added without review,
+# both show up as a diff.
+
+# jwt.io's published sample token (header/payload `sub: 1234567890`), used to
+# verify a failed OIDC exchange does not leak a real token. Matches both the
+# jwt rule and, in the redaction test, the generic-api-key rule.
+01693036a151eca81b128f03335ae7f8f687ca52:tests/security/auth-audit.test.ts:jwt:255
+01693036a151eca81b128f03335ae7f8f687ca52:tests/security/audit-redaction.test.ts:generic-api-key:103
+
+# 32-char hex filler used as a placeholder JWT secret across three Helm-chart
+# rendering tests, plus a 31-char boundary-length variant in the same file.
+54e6b79d54532105e56eb0b06ca552828c64f874:tests/unit/helm-chart-auth-provider.test.ts:generic-api-key:28
+332ebefa913ca28a494d96edbbfdd2d974d68106:tests/unit/helm-chart-user-password.test.ts:generic-api-key:18
+332ebefa913ca28a494d96edbbfdd2d974d68106:tests/unit/helm-chart-hardening.test.ts:generic-api-key:30
+332ebefa913ca28a494d96edbbfdd2d974d68106:tests/unit/helm-chart-hardening.test.ts:generic-api-key:132
+
+# Self-describing literal strings naming their own role in an auth-bootstrap
+# unit test ("persisted-secret-that-is-32-chars-x", "winner-secret-that-is-at-
+# least-32-chars"), repeated across two commits.
+4d66b72ddd3447b3271732f9a3664269a84280ce:tests/unit/lib/auth-bootstrap.test.ts:generic-api-key:331
+4d66b72ddd3447b3271732f9a3664269a84280ce:tests/unit/lib/auth-bootstrap.test.ts:generic-api-key:353
+4d66b72ddd3447b3271732f9a3664269a84280ce:tests/unit/lib/auth-bootstrap.test.ts:generic-api-key:379
+4d66b72ddd3447b3271732f9a3664269a84280ce:tests/unit/lib/auth-bootstrap.test.ts:generic-api-key:406
+4d66b72ddd3447b3271732f9a3664269a84280ce:tests/unit/lib/auth-bootstrap.test.ts:generic-api-key:442
+095c613f317cc8792d4da1bf8d840cf58f9ed7fe:tests/unit/lib/auth-bootstrap.test.ts:generic-api-key:309
+
+# tests/unit/ssh-tunnel.test.ts's stub private key, whose PEM body is
+# literally the word "fake" - used with a stub SSH client to test tunnel auth
+# wiring, not a real key.
+7b99be66f9a77f007dc62e375ddcae4878d23c54:tests/unit/ssh-tunnel.test.ts:private-key:155
+
+# The example password ("StrongPass123", "StrongPass456") in the documented
+# `helm install --set secrets.adminPassword=...` command, duplicated verbatim
+# across four documentation files.
+b742deda754da77f89b73ea947e8fa45cbc49bc9:operator/helm-charts/libredb-studio/README.md:generic-api-key:122
+b742deda754da77f89b73ea947e8fa45cbc49bc9:operator/helm-charts/libredb-studio/README.md:generic-api-key:123
+421fddcc1e9278a2ea0c94b8c3e07a669d085755:charts/libredb-studio/README.md:generic-api-key:116
+421fddcc1e9278a2ea0c94b8c3e07a669d085755:charts/libredb-studio/README.md:generic-api-key:117
+02f8532c9e85e957297bccc5385a75aafa02263d:docs/HELM_CHART.md:generic-api-key:227
+02f8532c9e85e957297bccc5385a75aafa02263d:docs/HELM_CHART.md:generic-api-key:228
+dfb4a9af0dcf58a7042b138d9d710a011041fb1a:docs/kubernetes-helm-chart-artifacthub-plan.md:generic-api-key:331
+dfb4a9af0dcf58a7042b138d9d710a011041fb1a:docs/kubernetes-helm-chart-artifacthub-plan.md:generic-api-key:332
+
+# The connection form's PEM placeholder ("Optional client key...") in the
+# textarea's `placeholder` attribute. UI copy, not a key; the rule's match is
+# greedy and its capture runs on for thousands of characters of surrounding
+# component code, but the fingerprint pins the exact commit, file and line the
+# addition landed on.
+7f69b8036ebb1dc24f83f18db4174a367121fab0:src/components/ConnectionModal.tsx:private-key:648
+
+# The Couchbase healthcheck in the local development compose file: curl -u
+# "$$COUCHBASE_USER:$$COUCHBASE_PASSWORD" is Compose variable interpolation,
+# resolved at container-run time from the same file's environment block, not a
+# credential in source. Matched twice on the same line, once per half.
+5135a9c606e9e42c1b4ae0bdc31725718758f2b4:database-compose.yml:curl-auth-user:83
+5135a9c606e9e42c1b4ae0bdc31725718758f2b4:database-compose.yml:curl-auth-user:122
+
+# #708's ApiKey-header test: a fabricated apiKeyId/apiKeySecret pair
+# ("EWkMhKACjF5eHMlg6Car" / "y9cTq7AQ4u16CO_sKM0Knp") asserting the transport
+# builds `ApiKey base64(id:secret)`. Neither value has ever authenticated
+# against a real Elasticsearch cluster.
+#
+# HISTORY ONLY. The working tree no longer holds those literals: the fixture was
+# changed to a low-entropy pair the rule does not fire on, so nothing but the
+# commit below needs suppressing. Keep the line anyway - the commit stays in
+# history after the merge, and `--all` on main scans it.
+5d7f7a2a6745dfae0ca58f908303feed4b690839:tests/integration/db/elasticsearch-provider.test.ts:generic-api-key:1239
+
+# A placeholder JWT secret written twice into the release runbook's smoke phase
+# ("verify-jwt-secret-at-least-32-characters-long"), which is the literal naming
+# its own role, not a credential: it was typed to start a throwaway container
+# against a throwaway PostgreSQL and nothing ever read it again. Added in
+# 2ff08e3a and removed in the commit carrying these lines, where the runbook now
+# generates the value with `openssl rand -base64 32` instead, since the phase
+# never needs to know it. History keeps the commit, so the two findings stay.
+2ff08e3ac284bfbd9e3275f6b6c04b5dcf3081f6:.claude/skills/cut-release/SKILL.md:generic-api-key:247
+2ff08e3ac284bfbd9e3275f6b6c04b5dcf3081f6:.claude/skills/cut-release/SKILL.md:generic-api-key:307
+
+# The S3 provider, squash-merged in 11717b7e (#1654). Every value below is
+# either an S3 list cursor or a published test vector, and none authenticates
+# anything. The rule fires on the cursors only after gitleaks decodes the
+# base64 starting token that carries them (`{"ContinuationToken": "..."}`).
+#
+# ListObjectsV2 continuation tokens: opaque, per-listing cursors that MinIO,
+# RustFS and Silo returned for a throwaway fixture bucket, kept in the console
+# captures, plus the same kind of cursor, a toy "abc" one and the AWS CLI's
+# null token in the console tests that check Studio reads the CLI's
+# starting-token format. A cursor names a position in one listing; it grants
+# no access.
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/fixtures/s3/captures/minio-2026-10-10-RELEASE.2025-10-15T17-29-55Z/console-list-objects-v2-token.json:generic-api-key:285
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/fixtures/s3/captures/minio-2026-10-10-RELEASE.2025-10-15T17-29-55Z/console-list-objects-v2-token.json:generic-api-key:306
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/fixtures/s3/captures/minio-region-2026-10-10-RELEASE.2025-10-15T17-29-55Z/console-list-objects-v2-token.json:generic-api-key:305
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/fixtures/s3/captures/minio-region-2026-10-10-RELEASE.2025-10-15T17-29-55Z/console-list-objects-v2-token.json:generic-api-key:326
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/fixtures/s3/captures/rustfs-2026-10-10-1.0.1/console-list-objects-v2-token.json:generic-api-key:285
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/fixtures/s3/captures/rustfs-2026-10-10-1.0.1/console-list-objects-v2-token.json:generic-api-key:306
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/fixtures/s3/captures/silo-2026-10-10-RELEASE.2026-09-16T00-00-00Z/console-list-objects-v2-token.json:generic-api-key:285
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/fixtures/s3/captures/silo-2026-10-10-RELEASE.2026-09-16T00-00-00Z/console-list-objects-v2-token.json:generic-api-key:306
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/unit/db/s3/console-commands.test.ts:generic-api-key:66
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/unit/db/s3/console-commands.test.ts:generic-api-key:848
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/unit/db/s3/console-commands.test.ts:generic-api-key:851
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/unit/db/s3/console-execute.test.ts:generic-api-key:231
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/unit/db/s3/console-token.test.ts:generic-api-key:19
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/unit/db/s3/console-token.test.ts:generic-api-key:24
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/unit/db/s3/console-token.test.ts:generic-api-key:29
+
+# The S3 capture sets re-recorded under the reworded blocked-host sentence,
+# squash-merged in eb6b696a (#1685): the same kind of ListObjectsV2
+# continuation cursor as the block above, returned by the same throwaway
+# fixture buckets.
+eb6b696af19d6b6ac7b53406bbd4201fb0890058:tests/fixtures/s3/captures/minio-2026-10-12-RELEASE.2025-10-15T17-29-55Z/console-list-objects-v2-token.json:generic-api-key:285
+eb6b696af19d6b6ac7b53406bbd4201fb0890058:tests/fixtures/s3/captures/minio-2026-10-12-RELEASE.2025-10-15T17-29-55Z/console-list-objects-v2-token.json:generic-api-key:306
+eb6b696af19d6b6ac7b53406bbd4201fb0890058:tests/fixtures/s3/captures/minio-region-2026-10-12-RELEASE.2025-10-15T17-29-55Z/console-list-objects-v2-token.json:generic-api-key:305
+eb6b696af19d6b6ac7b53406bbd4201fb0890058:tests/fixtures/s3/captures/minio-region-2026-10-12-RELEASE.2025-10-15T17-29-55Z/console-list-objects-v2-token.json:generic-api-key:326
+eb6b696af19d6b6ac7b53406bbd4201fb0890058:tests/fixtures/s3/captures/rustfs-2026-10-12-1.0.1/console-list-objects-v2-token.json:generic-api-key:285
+eb6b696af19d6b6ac7b53406bbd4201fb0890058:tests/fixtures/s3/captures/rustfs-2026-10-12-1.0.1/console-list-objects-v2-token.json:generic-api-key:306
+eb6b696af19d6b6ac7b53406bbd4201fb0890058:tests/fixtures/s3/captures/silo-2026-10-12-RELEASE.2026-09-16T00-00-00Z/console-list-objects-v2-token.json:generic-api-key:285
+eb6b696af19d6b6ac7b53406bbd4201fb0890058:tests/fixtures/s3/captures/silo-2026-10-12-RELEASE.2026-09-16T00-00-00Z/console-list-objects-v2-token.json:generic-api-key:306
+
+# The AWS SigV4 test suite's published `post-sts-header-before` vector: its
+# `x-amz-security-token` and expected signature are the example values AWS
+# ships with the suite (AKIDEXAMPLE), checked by the signer's tests.
+11717b7e56f0dc8d293e834a1327b01aa2a4e342:tests/fixtures/s3/sigv4-suite.json:generic-api-key:252
+
+# The CFRG HPKE test vector of the lsb1 suite, squash-merged in 173d9679
+# (#1785): base mode with DHKEM(X25519, HKDF-SHA256), HKDF-SHA256 and
+# AES-256-GCM, copied unchanged from the test-vectors.json of the
+# draft-irtf-cfrg-hpke repository, whose URL and SHA-256 the fixture's header
+# records. The rule fires on the vector's shared_secret, key_schedule_context,
+# secret, key and exporter_secret: values the CFRG publishes, derived from its
+# published test keys, which open nothing but the vector's own sample
+# ciphertexts.
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/hpke-cfrg-x25519-sha256-aes256gcm.json:generic-api-key:21
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/hpke-cfrg-x25519-sha256-aes256gcm.json:generic-api-key:22
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/hpke-cfrg-x25519-sha256-aes256gcm.json:generic-api-key:23
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/hpke-cfrg-x25519-sha256-aes256gcm.json:generic-api-key:24
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/hpke-cfrg-x25519-sha256-aes256gcm.json:generic-api-key:26
+
+# The lsb1 test vectors, squash-merged in 173d9679 (#1785): the fixed
+# ephemeral private key of each of the 21 vectors in
+# tests/fixtures/governance/lsb1-vectors.json, one per vector. Each is the
+# SHA-256 of a published label ("libredb lsb1 test vectors, test only:
+# ephemeral key of <id>"), so anyone can derive it, and it seals only that
+# vector's sample credential to a recipient key derived the same way.
+# scripts/generate-governance-vectors.ts writes the file, and a published lsb1
+# vector never changes, so these lines never move.
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:37
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:71
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:111
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:155
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:203
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:250
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:293
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:335
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:387
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:433
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:479
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:525
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:571
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:617
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:663
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:709
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:755
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:801
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:847
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:893
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:940
+
+# The two lsb1 vectors of an engine's own credential key, squash-merged in
+# ce77d705 (#3585), derived the same way from the same published label.
+ce77d70597f4dd05fd43dbd474d828d22d705a2a:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:982
+ce77d70597f4dd05fd43dbd474d828d22d705a2a:tests/fixtures/governance/lsb1-vectors.json:generic-api-key:1024
+
+# The placeholder password of the fixture DDL's unit test, squash-merged in
+# 173d9679 (#1785): sequential hex filler, the sixteen digits 0 to f written
+# twice, in the lowercase hex shape buildFixtureDdl requires. The test only
+# compares the DDL text it builds and never opens a database, and the live
+# check that does run the DDL draws a random password instead, so the literal
+# authenticates nothing.
+173d9679af01674d83d53ec9e22b453a88b8a4ab:tests/unit/governance-fixture-ddl.test.ts:generic-api-key:28

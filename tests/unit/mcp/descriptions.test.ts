@@ -1,0 +1,267 @@
+/**
+ * What an MCP client reads before it calls anything (#246): the tool descriptions, which a
+ * client may cut at 2,048 characters, so each says first what the tool does; the instructions,
+ * at most 512 characters, which carry only server-wide facts; and the engine sentence, derived
+ * from the one engine list rather than written out.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { AGENT_MCP_DESCRIPTION_BOUND, compileManifestValidator } from "@libredb/provider-sdk/manifest";
+import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
+import { namedList } from "@/lib/agent/engine-support";
+import { agentLanguageMcpFacets, type AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";
+import { MCP_UNTRUSTED_NOTICE } from "@/lib/mcp/output";
+import { MCP_INSTRUCTIONS } from "@/lib/mcp/server";
+import { INSPECT_SCHEMA_DESCRIPTION, InspectSchemaInputSchema } from "@/lib/mcp/tools/inspect-schema";
+import { LIST_CONNECTIONS_DESCRIPTION } from "@/lib/mcp/tools/list-connections";
+import { MCP_STATEMENT_LIMITS } from "@/lib/mcp/tools/read-query-limits";
+import { servingStatementArms } from "@/lib/mcp/tools/statement-arms";
+import { RUN_READ_QUERY_DESCRIPTION, RUN_READ_QUERY_ENGINES, RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
+import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
+import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness";
+import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
+import { nonEmptySubjects } from "../../helpers/served-subjects";
+import { shippedEngines } from "../../helpers/shipped-engines";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+
+// LibreDB is served from its provider package (#3182), as boot admits it, so a token reaches an engine a statement tool
+// serves and lists every tool the catalog registers: with nothing installed no engine is served since its move.
+beforeAll(() => installServerCatalog(servingCommittedPackages("provider-libredb")));
+afterAll(forgetServerCatalog);
+
+pinMcpTestEnvironment();
+
+afterEach(async () => {
+  await resetMcpTestState();
+});
+
+const seedDir = mkdtempSync(path.join(tmpdir(), "libredb-mcp-descriptions-"));
+
+afterAll(() => {
+  rmSync(seedDir, { recursive: true, force: true });
+});
+
+interface ListedTool {
+  readonly name: string;
+  readonly inputSchema: {
+    readonly properties?: Record<string, { minimum?: number; maximum?: number; default?: number }>;
+  };
+}
+
+/**
+ * What a token that reaches every served engine lists, every registered tool among it. GOVERNANCE_SOURCE is cleared
+ * while it lists, so a developer's environment never decides which connections are available.
+ */
+async function listedTools(): Promise<readonly ListedTool[]> {
+  const governance = process.env.GOVERNANCE_SOURCE;
+  delete process.env.GOVERNANCE_SOURCE;
+  try {
+    writeSeedFile(seedDir, servedEngineSeeds(seedDir));
+    const reply = await readJsonRpc(await handlerServe()(legacyPost({ jsonrpc: "2.0", id: 1, method: "tools/list" })));
+    return reply.result?.tools ?? [];
+  } finally {
+    if (governance === undefined) delete process.env.GOVERNANCE_SOURCE;
+    else process.env.GOVERNANCE_SOURCE = governance;
+  }
+}
+
+/** The sentence inspect_schema's description ends with before the notice. */
+const OPERATIONS_PROFILE_SENTENCE =
+  "It opens the connection under Studio's operations profile, which sends no statement, so on some engines it does not prove the login read-only and may list a connection whose statement tool refuses that login.";
+
+const METADATA_DESCRIPTIONS = [
+  ["list_connections", LIST_CONNECTIONS_DESCRIPTION, "List the database connections"],
+  ["inspect_schema", INSPECT_SCHEMA_DESCRIPTION, "List the tables of one connection"],
+] as const;
+/** Every statement tool this build registers, which a client reads beside the metadata tools. */
+const STATEMENT_ARMS = servingStatementArms().map((arm) => [arm.tool, arm] as const);
+
+describe("the tool descriptions", () => {
+  test.each(METADATA_DESCRIPTIONS)(
+    "%s fits 2,048 characters and says first what it does",
+    (_name, description, opening) => {
+      expect(description.length).toBeLessThanOrEqual(2_048);
+      expect(description.startsWith(opening)).toBe(true);
+    },
+  );
+
+  test.each(STATEMENT_ARMS)(
+    "%s fits 2,048 characters and says first that it runs one read-only statement",
+    (_tool, arm) => {
+      expect(arm.description.length).toBeLessThanOrEqual(2_048);
+      expect(arm.description).toMatch(/^Run one read-only /);
+    },
+  );
+
+  // The labels are read here from the display records, not from the arm's engines, which the description interpolates.
+  test.each(STATEMENT_ARMS)("%s names the engines it serves by their labels", (_tool, arm) => {
+    expect(arm.description).toContain(
+      `Runs on ${namedList(arm.types.map((type) => servedEngineRecord(type).displayName))}`,
+    );
+  });
+
+  test.each(STATEMENT_ARMS)("%s quotes database content, so it ends with the notice", (_tool, arm) => {
+    expect(arm.description.endsWith(MCP_UNTRUSTED_NOTICE)).toBe(true);
+  });
+
+  test("the SDK's MCP description bound, its fills at their longest and the notice fit the 2,048 characters a statement tool's description keeps", () => {
+    const { maxLength, fillLengths } = AGENT_MCP_DESCRIPTION_BOUND;
+    // The description up to the notice, the space before it and the notice.
+    expect(maxLength + 1 + MCP_UNTRUSTED_NOTICE.length).toBeLessThanOrEqual(2_048);
+    // The limits clause Studio fills, at its longest.
+    expect(MCP_STATEMENT_LIMITS.length).toBeLessThanOrEqual(fillLengths.limits);
+    // Every shipped package's declared language's MCP tool passes the SDK's rule; a package's arm is composed from its
+    // served record (`servingStatementArms`).
+    const validator = compileManifestValidator(new TextEncoder().encode(MANIFEST_SCHEMA_TEXT));
+    const stating = nonEmptySubjects(
+      "the shipped package engines stating an MCP tool",
+      shippedEngines()
+        .map(({ declaration }) => declaration)
+        .filter((engine) => engine.statementLanguageData?.agent?.mcp),
+    );
+    for (const engine of stating) {
+      expect(validator.validateEngine(engine), engine.id).toEqual({ admitted: true, engine });
+    }
+  });
+
+  test("inspect_schema ends with the notice, and list_connections carries none", () => {
+    expect(INSPECT_SCHEMA_DESCRIPTION.endsWith(MCP_UNTRUSTED_NOTICE)).toBe(true);
+    expect(LIST_CONNECTIONS_DESCRIPTION).not.toContain(MCP_UNTRUSTED_NOTICE);
+  });
+
+  test("run_read_query names the engines it serves, from the one list its handler gates on", () => {
+    expect(RUN_READ_QUERY_ENGINES).toBe(
+      namedList(RUN_READ_QUERY_TYPES.map((type) => servedEngineRecord(type).displayName)),
+    );
+    expect(RUN_READ_QUERY_DESCRIPTION).toContain(
+      `Runs on ${RUN_READ_QUERY_ENGINES}; other engines refuse it, and list_connections' read_tool names the tool that reads each connection.`,
+    );
+    expect(RUN_READ_QUERY_DESCRIPTION).not.toContain("use inspect_schema there");
+  });
+
+  // A legacy execution engine the records keep out of this tool, and run_libredb_read's description, had LibreDB as
+  // their last subject: its provider package serves it since #3182, its statement tool's words its package's data.
+
+  test("inspect_schema says an engine with no tables refuses it, and where to read it instead", () => {
+    expect(INSPECT_SCHEMA_DESCRIPTION).toContain(
+      "Works on every engine that holds tables. An engine whose objects are not tables refuses it, and the refusal names the tool that reads it, as list_connections' read_tool does.",
+    );
+    expect(INSPECT_SCHEMA_DESCRIPTION).not.toContain("Works on every engine.");
+    // Shared copy names no engine: the refusal names the engine's own tool.
+    const named = shippedEngines()
+      .map(({ declaration }) => declaration.displayName)
+      .filter((name) => INSPECT_SCHEMA_DESCRIPTION.includes(name));
+    expect(named).toEqual([]);
+  });
+
+  test("names no statement form, because the forms differ by engine and the refusal names them", () => {
+    expect(RUN_READ_QUERY_DESCRIPTION).not.toContain("VALUES");
+    expect(RUN_READ_QUERY_DESCRIPTION).not.toContain("TABLE");
+    expect(RUN_READ_QUERY_DESCRIPTION).toContain(
+      "A SELECT runs on every engine it serves; a refused statement's answer names what else that engine takes.",
+    );
+    // Elasticsearch parses a WITH and reads a name it defines as an index, so no WITH is promised for every engine.
+    expect(RUN_READ_QUERY_DESCRIPTION).not.toContain("WITH");
+  });
+
+  test("list_connections says it works on every engine, and inspect_schema on every engine that holds tables", () => {
+    expect(INSPECT_SCHEMA_DESCRIPTION).toContain("Works on every engine that holds tables.");
+    expect(LIST_CONNECTIONS_DESCRIPTION).toContain("Works for every engine.");
+  });
+
+  test("list_connections names the user's own ticked connections beside the seeds (#3632)", () => {
+    expect(LIST_CONNECTIONS_DESCRIPTION).toBe(
+      "List the database connections opted in for MCP that your token may use, without credentials: the seed connections your role may use, and your own connections you ticked Expose to MCP clients on. Works for every engine. Each connection's read_tool names the tool that runs a statement on it, or is null where inspect_schema is the only read. A connection that carries unavailable cannot be read by any tool, and unavailable says why and what to change. An empty list means no connection is opted in: an operator adds mcp: true to a seed connection, or you tick Expose to MCP clients on a connection of your own where the server allows it. Pages with offset; has_more and next_offset say when more connections exist.",
+    );
+  });
+
+  test("inspect_schema says, in static words, that sampled columns are left out", () => {
+    expect(INSPECT_SCHEMA_DESCRIPTION).toContain(
+      "Columns an engine only inferred from sampled data are left out, so a table may hold fields this list does not show.",
+    );
+  });
+});
+
+describe("timeout_ms", () => {
+  test("every listed tool but list_connections takes it, and inspect_schema's bounds are run_read_query's", async () => {
+    const tools = await listedTools();
+    expect(tools.length).toBeGreaterThan(0);
+    expect(
+      tools.filter((tool) => tool.inputSchema.properties?.timeout_ms === undefined).map((tool) => tool.name),
+    ).toEqual(["list_connections"]);
+    const bounds = (name: string) => {
+      const timeout = tools.find((tool) => tool.name === name)?.inputSchema.properties?.timeout_ms;
+      return { minimum: timeout?.minimum, maximum: timeout?.maximum };
+    };
+    // run_read_query's facet raises no least, so its bounds are the shared ones. The tool is listed only while an engine
+    // serves it, and no bundled engine does since PostgreSQL's and DuckDB's moves into their provider packages (#3177),
+    // so its bounds are read as the shared ones below (backlog PP398).
+    expect((agentLanguageMcpFacets().sql as AgentLanguageMcpFacet).leastTimeout).toBeUndefined();
+    expect(tools.map((tool) => tool.name)).not.toContain("run_read_query");
+    expect(bounds("inspect_schema")).toEqual({ minimum: 500, maximum: 30_000 });
+    expect(tools.find((tool) => tool.name === "inspect_schema")?.inputSchema.properties?.timeout_ms?.default).toBe(
+      30_000,
+    );
+  });
+});
+
+describe("inspect_schema's own words", () => {
+  test("describe include_foreign_keys with its cap and its hedge", () => {
+    expect(InspectSchemaInputSchema.shape.include_foreign_keys.description).toBe(
+      "Also return each table's foreign keys, at most 25, each as column, referenced_table and referenced_column, with foreign_keys_omitted counting the rest, or unavailable on an engine Studio reads no foreign keys on. A composite key comes back as one row per column pair, since no constraint name is returned, and an empty list may also mean the connection's login cannot see the keys.",
+    );
+  });
+
+  test("say last, before the notice and within 2,048 characters, that it opens under the operations profile", () => {
+    expect(INSPECT_SCHEMA_DESCRIPTION.endsWith(`${OPERATIONS_PROFILE_SENTENCE} ${MCP_UNTRUSTED_NOTICE}`)).toBe(true);
+    expect(INSPECT_SCHEMA_DESCRIPTION.length).toBeLessThanOrEqual(2_048);
+  });
+
+  test("describe include_schema_names with its bound and its level rule", () => {
+    expect(InspectSchemaInputSchema.shape.include_schema_names.description).toBe(
+      "Also return schema_names, the names schema can take here, in the engine's order: at most 100 names and 4 KiB of JSON, with schema_names_omitted counting the rest, and no name cut. Where the engine has a level above schemas, they are the ones under the container the session is in, or else the first listed; a connection with no schema level answers unavailable.",
+    );
+  });
+});
+
+describe("the instructions", () => {
+  test("fit 512 characters and carry neither the notice nor a read-only claim", () => {
+    expect(MCP_INSTRUCTIONS.length).toBeLessThanOrEqual(512);
+    expect(MCP_INSTRUCTIONS).not.toContain(MCP_UNTRUSTED_NOTICE);
+    expect(MCP_INSTRUCTIONS.toLowerCase()).not.toContain("read-only");
+  });
+
+  test("send a statement to the tool a connection's read_tool names, not to one tool for every engine", () => {
+    expect(MCP_INSTRUCTIONS).toContain("then run a read with the tool its read_tool names");
+    expect(MCP_INSTRUCTIONS).not.toContain("run SQL with run_read_query");
+  });
+
+  test("name the user's own ticked connections beside the opted-in ones, and an empty list as neither (#3632)", () => {
+    expect(MCP_INSTRUCTIONS).toContain(
+      "filtered by the role your token carries, and, where the operator allows it, the connections you keep in Studio and ticked for MCP.",
+    );
+    // True with the operator's switch off too, where a ticked connection of the user's is not listed.
+    expect(MCP_INSTRUCTIONS).toContain(
+      "An empty connection list means no connection is opted in for your role and none of yours is listed.",
+    );
+    expect(MCP_INSTRUCTIONS).not.toContain("none of yours is ticked");
+  });
+
+  test("reach a legacy client in the InitializeResult", async () => {
+    const initialize = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "descriptions-test", version: "1.0.0" },
+      },
+    };
+    const result = (await readJsonRpc(await handlerServe()(legacyPost(initialize, { version: null })))).result;
+    expect(result?.instructions).toBe(MCP_INSTRUCTIONS);
+  });
+});

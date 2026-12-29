@@ -1,0 +1,22 @@
+[
+  {"id": "o1", "language": "English", "question": "Which ten products sold the most units last quarter?", "tables": [["order_item"], ["order_header"], ["product"]]},
+  {"id": "o2", "language": "English", "question": "Which customers returned goods most often this year?", "tables": [["return_header"], ["party", "person", "party_group"]]},
+  {"id": "o3", "language": "English", "question": "Which invoices are overdue, and how much has already been paid on each?", "tables": [["invoice"], ["payment_application"]]},
+  {"id": "o4", "language": "English", "question": "How much stock of each product is on hand in every warehouse?", "tables": [["inventory_item"], ["facility"], ["product"]]},
+  {"id": "o5", "language": "English", "question": "Which shipments left last week, and which carrier took them?", "tables": [["shipment"], ["shipment_route_segment"]]},
+  {"id": "o6", "language": "English", "question": "Who is on leave next week, and for what reason?", "tables": [["empl_leave"], ["empl_leave_reason_type"], ["person"]]},
+  {"id": "o7", "language": "English", "question": "What is the average rating of each product?", "tables": [["product_review", "product_calculated_info"], ["product"]]},
+  {"id": "o8", "language": "English", "question": "Which suppliers offer the lowest price for each product?", "tables": [["supplier_product"], ["party", "party_group"]]},
+  {"id": "o9", "language": "English", "question": "How many hours did each employee log this month?", "tables": [["time_entry"], ["person", "party"]]},
+  {"id": "o10", "language": "English", "question": "Which sales opportunities should close this month, and at which stage are they?", "tables": [["sales_opportunity"], ["sales_opportunity_stage"]]},
+  {"id": "j1", "language": "Japanese", "question": "前四半期に最も多く売れた商品の上位10件はどれですか？", "tables": [["order_item"], ["order_header"], ["product"]]},
+  {"id": "j2", "language": "Japanese", "question": "今年、返品が最も多かった顧客は誰ですか？", "tables": [["return_header"], ["party", "person", "party_group"]]},
+  {"id": "j3", "language": "Japanese", "question": "支払期限を過ぎた請求書はどれですか？それぞれいくら支払済みですか？", "tables": [["invoice"], ["payment_application"]]},
+  {"id": "j4", "language": "Japanese", "question": "倉庫ごとに各商品の在庫数はいくつですか？", "tables": [["inventory_item"], ["facility"], ["product"]]},
+  {"id": "j5", "language": "Japanese", "question": "先週出荷された荷物はどれですか？どの運送会社が運びましたか？", "tables": [["shipment"], ["shipment_route_segment"]]},
+  {"id": "j6", "language": "Japanese", "question": "来週休暇を取るのは誰ですか？その理由は何ですか？", "tables": [["empl_leave"], ["empl_leave_reason_type"], ["person"]]},
+  {"id": "j7", "language": "Japanese", "question": "各商品の平均評価はいくつですか？", "tables": [["product_review", "product_calculated_info"], ["product"]]},
+  {"id": "j8", "language": "Japanese", "question": "各商品を最も安い価格で提供している仕入先はどこですか？", "tables": [["supplier_product"], ["party", "party_group"]]},
+  {"id": "j9", "language": "Japanese", "question": "今月、各従業員は何時間の作業を記録しましたか？", "tables": [["time_entry"], ["person", "party"]]},
+  {"id": "j10", "language": "Japanese", "question": "今月成約が見込まれる商談はどれですか？現在どの段階にありますか？", "tables": [["sales_opportunity"], ["sales_opportunity_stage"]]}
+]

@@ -1,0 +1,14 @@
+== picker
+p#none "Configure your database connection parameters securely."
+button "Paste URL"
+label[for=name] "Connection Name"
+input#name type=none placeholder="My Database" describedby=none
+label[for=none] "Environment"
+button "PROD"
+button "STAGING"
+button "DEV"
+button "LOCAL"
+button "Other"
+p#engine-prompt "Choose the engine this connection is for."
+input#engine-search type="search" placeholder="Search by engine or compatible product" describedby=none
+button "Cancel"

@@ -1,0 +1,926 @@
+"use client";
+
+import { appFetch } from "@/lib/config/base-path";
+import React, { useState, useCallback, useEffect, useRef } from "react";
+import {
+  Zap,
+  Search,
+  ArrowDown,
+  Layers,
+  Database,
+  Clock,
+  LayoutGrid,
+  TriangleAlert,
+  CircleCheck,
+  TrendingUp,
+  HardDrive,
+  Target,
+  ChevronRight,
+  Info,
+  FileBraces,
+  Activity,
+  Sparkles,
+  Play,
+  LoaderCircle,
+  ListTree,
+} from "lucide-react";
+import { AskAgentButton } from "@/components/ask-agent-button";
+import { cn } from "@/lib/utils";
+import { explainRequestEngine } from "@/lib/db/execution-ui/explain-request";
+import {
+  formatPlanNumber as formatNumber,
+  formatPlanTime as formatTime,
+  type Plan,
+  type PlanCosting,
+  type PlanNode,
+  type PlanNodeRole,
+} from "@libredb/provider-sdk/plan";
+
+interface VisualExplainProps {
+  /** The plan to draw: its costing, when it has one, selects the costed view; null or undefined draws the empty state. */
+  plan: Plan | null | undefined;
+  query?: string;
+  schemaContext?: string;
+  databaseType?: string;
+  onLoadQuery?: (query: string) => void;
+}
+
+interface VisualExplainViewProps extends VisualExplainProps {
+  /** Asks the agent for a faster query than the one of this plan (#3892). Absent, nothing is drawn. */
+  onMakeFaster?: () => void;
+}
+
+// ============================================================================
+// Analysis Functions
+// ============================================================================
+
+/** What the plan bars are drawn against: time when the plan ran, cost when it was only planned. */
+function planScale(costing: PlanCosting): number {
+  return (costing.executed ? costing.executionTimeMs : costing.totalCost) || 1;
+}
+
+/** The steps of the plan under `node`, `node` included; none for a plan whose steps could not be read. */
+function countPlanNodes(node: PlanNode | null): number {
+  if (node === null) return 0;
+  return 1 + node.children.reduce((sum, child) => sum + countPlanNodes(child), 0);
+}
+
+// ============================================================================
+// Components
+// ============================================================================
+
+/** A costed step's icon and its tint, by the step's role; a step with none is drawn as a plain database step. */
+const NodeIcon = ({ role }: { role: PlanNodeRole | undefined }) => {
+  switch (role) {
+    case "full-scan":
+      return <Search strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-amber" />;
+    case "index-scan":
+      return <Target strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-emerald" />;
+    case "scan":
+      return <Search strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-blue" />;
+    case "join":
+      return <Layers strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-purple" />;
+    case "sort":
+      return <ArrowDown strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-amber" />;
+    case "limit":
+      return <LayoutGrid strokeWidth={1.5} className="w-3.5 h-3.5 text-fg-tertiary" />;
+    case "aggregate":
+      return <Zap strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-pink" />;
+    case "hash":
+      return <HardDrive strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-cyan" />;
+    case undefined:
+      return <Database strokeWidth={1.5} className="w-3.5 h-3.5 text-fg-muted" />;
+  }
+};
+
+const StatusBadge = ({ status }: { status: "good" | "warning" | "critical" }) => {
+  return (
+    <div
+      className={cn(
+        "w-2 h-2 rounded-full",
+        status === "good" ? "bg-success-tint" : status === "warning" ? "bg-warning-tint" : "bg-danger-tint",
+      )}
+    />
+  );
+};
+
+// A costed plan's step.
+// `scale` is the root's measure the bar is drawn against: its execution time for an
+// executed plan, its total cost for an estimate (see `planScale`). A step reports what
+// really happened when it carries an actual row count, and only what was planned otherwise.
+const CostedNodeView = ({ node, depth = 0, scale }: { node: PlanNode; depth?: number; scale: number }) => {
+  const [expanded, setExpanded] = useState(depth < 2);
+  const metrics = node.metrics;
+  const executed = metrics?.actualRows !== undefined;
+  const measure = executed ? metrics?.actualTimeMs || 0 : metrics?.estCost || 0;
+  const children = node.children;
+
+  const timePercent = scale > 0 ? (measure / scale) * 100 : 0;
+
+  return (
+    <div className="relative">
+      {/* Node */}
+      <button
+        type="button"
+        aria-expanded={expanded}
+        className={cn(
+          // display:flex makes the button block-level with auto width, so the
+          // depth margin is deducted from the available width (w-full would
+          // overflow by depth * 20px)
+          "text-left group flex items-center gap-2 py-1.5 px-2 rounded-lg transition-all cursor-pointer hover:bg-fill",
+          depth === 0 && "bg-fill-subtle",
+        )}
+        onClick={() => setExpanded(!expanded)}
+        style={{ marginLeft: depth * 20 }}
+      >
+        {/* Expand icon */}
+        {children.length > 0 && (
+          <ChevronRight className={cn("w-3 h-3 text-fg-subtle transition-transform", expanded && "rotate-90")} />
+        )}
+        {children.length === 0 && <div className="w-3" />}
+
+        {/* Icon */}
+        <div
+          className={cn(
+            "p-1 rounded",
+            node.role === "full-scan"
+              ? "bg-hue-amber-tint/10"
+              : node.role === "index-scan"
+                ? "bg-hue-emerald-tint/10"
+                : "bg-fill",
+          )}
+        >
+          <NodeIcon role={node.role} />
+        </div>
+
+        {/* Type & Table */}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium text-fg truncate">{node.label}</span>
+            {node.target && <span className="text-xs text-fg-muted font-mono truncate">{node.target}</span>}
+          </div>
+        </div>
+
+        {/* Stats */}
+        <div className="flex items-center gap-4 text-xs font-mono">
+          <span className="text-fg-muted w-16 text-right">
+            {executed ? formatNumber(metrics?.actualRows || 0) : `~${formatNumber(metrics?.estRows || 0)}`} rows
+          </span>
+          <span
+            className={cn(
+              "w-16 text-right",
+              timePercent > 50 ? "text-danger" : timePercent > 20 ? "text-warning" : "text-fg-tertiary",
+            )}
+          >
+            {executed ? formatTime(measure) : `cost ${formatNumber(measure)}`}
+          </span>
+          {/* Time bar */}
+          <div className="w-20 h-1.5 bg-fill rounded-full overflow-hidden">
+            <div
+              className={cn(
+                "h-full rounded-full transition-all",
+                timePercent > 50 ? "bg-danger-tint" : timePercent > 20 ? "bg-warning-tint" : "bg-brand-tint",
+              )}
+              style={{ width: `${Math.min(timePercent, 100)}%` }}
+            />
+          </div>
+        </div>
+      </button>
+
+      {/* Details on expand */}
+      {expanded && (
+        <div className="ml-8 pl-4 border-l border-hairline" style={{ marginLeft: depth * 20 + 32 }}>
+          {/* Filter info */}
+          {node.filter && (
+            <div className="flex items-start gap-2 py-1 text-xs">
+              <span className="text-hue-amber/70 font-medium shrink-0">Filter:</span>
+              <span className="text-fg-muted font-mono break-all">{node.filter}</span>
+            </div>
+          )}
+          {/* Index info */}
+          {node.index && (
+            <div className="flex items-center gap-2 py-1 text-xs">
+              <span className="text-hue-emerald/70 font-medium">Index:</span>
+              <span className="text-hue-emerald font-mono">{node.index}</span>
+            </div>
+          )}
+          {/* Buffer stats */}
+          {((node.cacheHits ?? 0) > 0 || (node.diskReads ?? 0) > 0) && (
+            <div className="flex items-center gap-4 py-1 text-xs text-fg-subtle">
+              {(node.cacheHits ?? 0) > 0 && <span>Cache hits: {node.cacheHits}</span>}
+              {(node.diskReads ?? 0) > 0 && <span>Disk reads: {node.diskReads}</span>}
+            </div>
+          )}
+
+          {/* Children */}
+          {children.map((child, idx) => (
+            <CostedNodeView key={idx} node={child} depth={depth + 1} scale={scale} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// The step of a plan without costing, whichever engine's package drew it. Mirrors
+// CostedNodeView's indent/border/expand conventions but only shows metric badges when
+// the node actually carries them — never fabricates "0 rows" / "0μs" for metric-less plans.
+const TreeNodeView = ({ node, depth = 0 }: { node: PlanNode; depth?: number }) => {
+  const [expanded, setExpanded] = useState(depth < 2);
+  const children = node.children;
+  const hasChildren = children.length > 0;
+  const metrics = node.metrics;
+  const hasMetrics =
+    metrics !== undefined &&
+    (metrics.actualRows !== undefined ||
+      metrics.actualTimeMs !== undefined ||
+      metrics.estRows !== undefined ||
+      metrics.estCost !== undefined);
+
+  const toggle = () => setExpanded((prev) => !prev);
+
+  const rowContent = (
+    <>
+      {/* Expand icon */}
+      {hasChildren ? (
+        <ChevronRight className={cn("w-3 h-3 text-fg-subtle transition-transform", expanded && "rotate-90")} />
+      ) : (
+        <div className="w-3" />
+      )}
+
+      {/* Icon */}
+      <div className="p-1 rounded bg-fill">
+        <ListTree strokeWidth={1.5} className="w-3 h-3 text-fg-tertiary" />
+      </div>
+
+      {/* Label, and under it whatever the engine printed ABOUT this node */}
+      <div className="flex-1 min-w-0">
+        <span className="text-xs font-medium text-fg truncate">{node.label}</span>
+        {/* A step's detail: what the plan says about the step beyond its label, as the
+            engine's package drew it. Without this the tree would show operator names
+            and nothing else, and most of what a plan says would be readable only in
+            the raw tab (#597). */}
+        {node.detail !== undefined && (
+          <span className="block text-[11px] font-mono text-fg-muted truncate">{node.detail}</span>
+        )}
+      </div>
+
+      {/* Metric badges — only when the node actually carries metrics */}
+      {hasMetrics && (
+        <div className="flex items-center gap-4 text-xs font-mono">
+          {metrics!.actualRows !== undefined && (
+            <span className="text-fg-muted w-16 text-right">{formatNumber(metrics!.actualRows)} rows</span>
+          )}
+          {metrics!.estRows !== undefined && (
+            <span className="text-fg-muted w-16 text-right">~{formatNumber(metrics!.estRows)} rows</span>
+          )}
+          {metrics!.actualTimeMs !== undefined && (
+            <span className="text-fg-tertiary w-16 text-right">{formatTime(metrics!.actualTimeMs)}</span>
+          )}
+          {metrics!.estCost !== undefined && (
+            <span className="text-fg-tertiary w-16 text-right">cost {formatNumber(metrics!.estCost)}</span>
+          )}
+        </div>
+      )}
+    </>
+  );
+
+  return (
+    <div className="relative">
+      {/* Expandable rows are native buttons; leaves are plain divs */}
+      {hasChildren ? (
+        <button
+          type="button"
+          className="text-left group flex items-center gap-2 py-1.5 px-2 rounded-lg transition-all cursor-pointer hover:bg-fill"
+          onClick={toggle}
+          aria-expanded={expanded}
+          style={{ marginLeft: depth * 20 }}
+        >
+          {rowContent}
+        </button>
+      ) : (
+        <div
+          className="group flex items-center gap-2 py-1.5 px-2 rounded-lg transition-all"
+          style={{ marginLeft: depth * 20 }}
+        >
+          {rowContent}
+        </div>
+      )}
+
+      {/* Children */}
+      {expanded && hasChildren && (
+        <div className="ml-8 pl-4 border-l border-hairline" style={{ marginLeft: depth * 20 + 32 }}>
+          {children.map((child, idx) => (
+            <TreeNodeView key={idx} node={child} depth={depth + 1} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ============================================================================
+// AI Explain Tab Component
+// ============================================================================
+
+function AIExplainTab({
+  plan,
+  query,
+  schemaContext,
+  databaseType,
+  onLoadQuery,
+}: {
+  plan: unknown;
+  query?: string;
+  schemaContext?: string;
+  databaseType?: string;
+  onLoadQuery?: (query: string) => void;
+}) {
+  const [aiResponse, setAiResponse] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [hasRun, setHasRun] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  // Nothing else observes a superseded stream: the parent remounts this component
+  // (via its key) when the analysed (plan, query) pair changes, and the tab strip
+  // unmounts it when the user leaves the AI tab. Either way the response would land
+  // in a dead component, so cancel it. Reading the ref inside a callback that only
+  // runs after commit — never during render — is the documented safe access.
+  const abortInFlight = useCallback(() => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+  }, []);
+  useEffect(() => abortInFlight, [abortInFlight]);
+
+  const analyzeWithAI = useCallback(async () => {
+    if (!query && !plan) return;
+
+    setIsLoading(true);
+    setAiResponse("");
+    setError(null);
+    setHasRun(true);
+
+    // Abort previous request if any
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+
+    try {
+      const response = await appFetch("/api/ai/explain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          query: query || "Unknown query",
+          explainPlan: plan,
+          schemaContext: schemaContext || "",
+          databaseType: explainRequestEngine(databaseType),
+        }),
+        signal: abortController.signal,
+      });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error || "AI analysis failed");
+      }
+
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("No response body");
+
+      const decoder = new TextDecoder();
+      let accumulated = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        const chunk = decoder.decode(value, { stream: true });
+        accumulated += chunk;
+        setAiResponse(accumulated);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      setError(err instanceof Error ? err.message : "AI analysis failed");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [query, plan, schemaContext, databaseType]);
+
+  // Simple markdown renderer for the AI response
+  const renderMarkdown = (text: string) => {
+    const lines = text.split("\n");
+    const elements: React.ReactNode[] = [];
+    let inCodeBlock = false;
+    let codeBlockLang = "";
+    let codeBlockContent = "";
+
+    lines.forEach((line, idx) => {
+      if (line.startsWith("```")) {
+        if (inCodeBlock) {
+          // End code block
+          const content = codeBlockContent;
+          const isSql = codeBlockLang === "sql";
+          elements.push(
+            <div key={`code-${idx}`} className="my-3 relative group/code">
+              <pre
+                className={cn(
+                  "text-xs font-mono p-3 rounded-lg overflow-x-auto border",
+                  isSql
+                    ? "bg-brand-tint/5 border-brand-tint/10 text-brand-bright"
+                    : "bg-fill-subtle border-hairline text-fg-tertiary",
+                )}
+              >
+                {content}
+              </pre>
+              {isSql && onLoadQuery && (
+                <button
+                  onClick={() => onLoadQuery(content)}
+                  className="absolute top-2 right-2 opacity-0 group-hover/code:opacity-100 transition-opacity px-2 py-1 rounded bg-brand-solid hover:bg-brand-solid-hover text-white text-xs font-medium flex items-center gap-1"
+                >
+                  <Play strokeWidth={1.5} className="w-3 h-3" /> Try This
+                </button>
+              )}
+            </div>,
+          );
+          codeBlockContent = "";
+          inCodeBlock = false;
+        } else {
+          // Start code block
+          inCodeBlock = true;
+          codeBlockLang = line.slice(3).trim();
+          codeBlockContent = "";
+        }
+        return;
+      }
+
+      if (inCodeBlock) {
+        codeBlockContent += (codeBlockContent ? "\n" : "") + line;
+        return;
+      }
+
+      // Headers
+      if (line.startsWith("## ")) {
+        elements.push(
+          <h2 key={idx} className="text-xs font-medium text-fg mt-4 mb-2 flex items-center gap-2">
+            {line.slice(3)}
+          </h2>,
+        );
+      } else if (line.startsWith("### ")) {
+        elements.push(
+          <h3 key={idx} className="text-xs font-medium text-fg-secondary mt-3 mb-1">
+            {line.slice(4)}
+          </h3>,
+        );
+      } else if (line.startsWith("- ")) {
+        elements.push(
+          <div key={idx} className="flex items-start gap-2 text-xs text-fg-tertiary leading-relaxed ml-2 my-0.5">
+            <span className="text-fg-subtle mt-1 shrink-0">•</span>
+            <span>{renderInlineFormatting(line.slice(2))}</span>
+          </div>,
+        );
+      } else if (/^\d+\.\s/.test(line)) {
+        const num = line.match(/^(\d+)\./)?.[1];
+        elements.push(
+          <div key={idx} className="flex items-start gap-2 text-xs text-fg-tertiary leading-relaxed ml-2 my-0.5">
+            <span className="text-brand font-medium mt-0 shrink-0 w-4">{num}.</span>
+            <span>{renderInlineFormatting(line.replace(/^\d+\.\s*/, ""))}</span>
+          </div>,
+        );
+      } else if (line.trim() === "") {
+        elements.push(<div key={idx} className="h-1" />);
+      } else {
+        elements.push(
+          <p key={idx} className="text-xs text-fg-tertiary leading-relaxed my-0.5">
+            {renderInlineFormatting(line)}
+          </p>,
+        );
+      }
+    });
+
+    return elements;
+  };
+
+  const renderInlineFormatting = (text: string): React.ReactNode => {
+    // Bold **text**
+    const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+    return parts.map((part, i) => {
+      if (part.startsWith("**") && part.endsWith("**")) {
+        return (
+          <strong key={i} className="text-fg font-medium">
+            {part.slice(2, -2)}
+          </strong>
+        );
+      }
+      if (part.startsWith("`") && part.endsWith("`")) {
+        return (
+          <code key={i} className="text-brand bg-brand-tint/10 px-1 rounded text-xs font-mono">
+            {part.slice(1, -1)}
+          </code>
+        );
+      }
+      return part;
+    });
+  };
+
+  // Not run yet state
+  if (!hasRun) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center p-8 text-center">
+        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-purple-500/20 to-blue-500/10 flex items-center justify-center mb-4">
+          <Sparkles strokeWidth={1.5} className="w-7 h-7 text-hue-purple" />
+        </div>
+        <h3 className="text-xs font-medium text-fg mb-1">AI Query Analysis</h3>
+        <p className="text-xs text-fg-muted max-w-[280px] leading-relaxed mb-4">
+          Get a plain-language explanation of your query&apos;s execution plan with concrete optimization suggestions.
+        </p>
+        <button
+          onClick={analyzeWithAI}
+          disabled={!query}
+          className={cn(
+            "flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium transition-all",
+            query
+              ? "bg-hue-purple-solid hover:bg-hue-purple-solid-hover text-white shadow-lg shadow-purple-900/20"
+              : "bg-fill text-fg-subtle cursor-not-allowed",
+          )}
+        >
+          <Sparkles strokeWidth={1.5} className="w-3 h-3" />
+          Analyze with AI
+        </button>
+        {!query && <p className="text-xs text-fg-subtle mt-2">Run a query first to enable AI analysis.</p>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-full flex flex-col">
+      {/* Re-analyze button */}
+      <div className="flex items-center justify-between px-4 py-2 border-b border-hairline bg-surface">
+        <div className="flex items-center gap-2">
+          <Sparkles strokeWidth={1.5} className="w-3 h-3 text-hue-purple" />
+          <span className="text-xs font-medium text-hue-purple">AI Analysis</span>
+        </div>
+        <button
+          onClick={analyzeWithAI}
+          disabled={isLoading}
+          className="flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium text-fg-tertiary hover:text-fg-bright hover:bg-fill transition-all"
+        >
+          {isLoading ? (
+            <LoaderCircle strokeWidth={1.5} className="w-3 h-3 animate-spin" />
+          ) : (
+            <Sparkles strokeWidth={1.5} className="w-3 h-3" />
+          )}
+          {isLoading ? "Analyzing..." : "Re-analyze"}
+        </button>
+      </div>
+
+      {/* Content */}
+      <div className="flex-1 overflow-auto p-4">
+        {error && (
+          <div className="flex items-center gap-2 p-3 rounded-lg bg-danger-tint/5 border border-danger-tint/10 text-danger text-xs mb-4">
+            <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 shrink-0" />
+            {error}
+          </div>
+        )}
+
+        {aiResponse && <div className="space-y-0">{renderMarkdown(aiResponse)}</div>}
+
+        {isLoading && !aiResponse && (
+          <div className="flex items-center gap-3 text-fg-muted text-xs">
+            <LoaderCircle strokeWidth={1.5} className="w-3.5 h-3.5 animate-spin text-hue-purple" />
+            <span>Analyzing execution plan...</span>
+          </div>
+        )}
+
+        {isLoading && aiResponse && (
+          <div className="flex items-center gap-2 mt-2 text-fg-subtle text-xs">
+            <LoaderCircle strokeWidth={1.5} className="w-3 h-3 animate-spin" />
+            <span>Still generating...</span>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// Main Component
+// ============================================================================
+
+type ExplainTab = "insights" | "tree" | "raw" | "ai";
+
+/**
+ * The raw tab shows what the engine sent: a plan the package drew as text is shown as
+ * that text, and any other value as indented JSON. Stringifying a text plan would show
+ * one quoted line with escaped newlines instead of the plan.
+ */
+function formatRawPlan(raw: unknown): string {
+  return typeof raw === "string" ? raw : JSON.stringify(raw, null, 2);
+}
+
+// First entry is the kind's default tab. No "insights" for a plan without costing:
+// the insights tab draws the costing's findings and figures, and such a plan has none.
+const TREE_TABS = ["tree", "raw", "ai"] as const;
+const COSTED_TABS = ["insights", "ai", "tree", "raw"] as const;
+
+/** The published plan view: the library has no agent, so it takes no handler that asks one (#3892). */
+export function VisualExplain({ plan, query, schemaContext, databaseType, onLoadQuery }: VisualExplainProps) {
+  return (
+    <VisualExplainView
+      plan={plan}
+      query={query}
+      schemaContext={schemaContext}
+      databaseType={databaseType}
+      onLoadQuery={onLoadQuery}
+    />
+  );
+}
+
+/** The plan view as Studio's own shell mounts it. */
+export function VisualExplainView({
+  plan,
+  query,
+  schemaContext,
+  databaseType,
+  onLoadQuery,
+  onMakeFaster,
+}: VisualExplainViewProps) {
+  // The plan's costing selects the view: the costed view where it reports costs or
+  // measurements, the tree view otherwise. Nothing here reads which engine drew it.
+  const drawn = plan ?? null;
+  const costing = drawn?.costing ?? null;
+  const kind = drawn === null ? null : costing === null ? "tree" : "costed";
+
+  const [activeTab, setActiveTab] = useState<ExplainTab>(kind === "tree" ? "tree" : "insights");
+
+  // The exact value handed to AIExplainTab. Hoisted so the remount trigger below and
+  // the prop at the call site can never key on different objects.
+  const aiPlan = drawn === null ? null : drawn.raw;
+
+  // BottomPanel keeps a single VisualExplain mounted across query-tab/connection
+  // switches, so the plan kind can change without a remount. Resync the active tab
+  // during render ("Adjusting some state when a prop changes") rather than in an
+  // Effect: a stale tab that is unavailable for the new kind ("insights" on a tree
+  // plan) would otherwise leave the content panel blank for a frame. The guard makes
+  // this self-terminating — React retries the render, and syncedKind then matches.
+  const [syncedKind, setSyncedKind] = useState(kind);
+  if (kind !== null && kind !== syncedKind) {
+    setSyncedKind(kind);
+    const available: readonly ExplainTab[] = kind === "tree" ? TREE_TABS : COSTED_TABS;
+    if (!available.includes(activeTab)) {
+      setActiveTab(available[0]);
+    }
+  }
+
+  // A mounted panel can switch plans without remounting, and AIExplainTab holds a whole
+  // analysis for one (plan, query) pair. Bump a generation counter when either changes
+  // and use it as the child's key, so React resets that state on the remount instead of
+  // the child clearing itself one commit later — the old response never paints under the
+  // new plan. A counter is needed because a key must be a primitive and aiPlan is not.
+  const [analysed, setAnalysed] = useState<{ plan: unknown; query?: string; generation: number }>({
+    plan: aiPlan,
+    query,
+    generation: 0,
+  });
+  if (analysed.plan !== aiPlan || analysed.query !== query) {
+    setAnalysed((previous) => ({ plan: aiPlan, query, generation: previous.generation + 1 }));
+  }
+
+  // Empty state
+  if (drawn === null) {
+    return (
+      <div className="h-full flex flex-col items-center justify-center text-fg-muted bg-sunken p-12 text-center">
+        <div className="w-12 h-12 rounded-xl bg-fill flex items-center justify-center mb-4">
+          <Activity strokeWidth={1.5} className="w-6 h-6 text-fg-subtle" />
+        </div>
+        <h3 className="text-xs font-medium text-fg-secondary mb-1">No execution plan</h3>
+        <p className="text-xs text-fg-subtle max-w-[240px]">
+          Run a SELECT query to see its execution plan and performance insights.
+        </p>
+      </div>
+    );
+  }
+
+  const root = drawn.root;
+  const nodeCount = countPlanNodes(root);
+  const tabs = costing === null ? TREE_TABS : COSTED_TABS;
+
+  return (
+    <div className="h-full flex flex-col bg-sunken">
+      {/* Header Stats */}
+      <div className="px-4 py-3 border-b border-hairline bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          {/* Quick stats */}
+          {costing === null ? (
+            <div className="flex items-center gap-2">
+              <Layers strokeWidth={1.5} className="w-3 h-3 text-fg-muted" />
+              <span className="text-xs font-medium text-fg">{nodeCount}</span>
+              <span className="text-xs text-fg-subtle">nodes</span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+              {costing.executed === false ? (
+                // An estimate: nothing ran, so there is no time to show and the rows
+                // are the planner's expectation for the result.
+                <>
+                  <div className="flex items-center gap-2">
+                    <Clock strokeWidth={1.5} className="w-3 h-3 text-brand" />
+                    <span className="text-xs font-medium text-fg">Estimated plan</span>
+                    <span className="text-xs text-fg-subtle">not executed</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <TrendingUp className="w-3 h-3 text-fg-muted" />
+                    <span className="text-xs font-medium text-fg-tertiary">~{formatNumber(costing.plannedRows)}</span>
+                    <span className="text-xs text-fg-subtle">rows</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-2">
+                    <Clock strokeWidth={1.5} className="w-3 h-3 text-brand" />
+                    <span className="text-xs font-medium text-fg">{formatTime(costing.executionTimeMs || 0)}</span>
+                    <span className="text-xs text-fg-subtle">execution</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <TrendingUp className="w-3 h-3 text-fg-muted" />
+                    <span className="text-xs font-medium text-fg-tertiary">{formatNumber(costing.totalRows || 0)}</span>
+                    <span className="text-xs text-fg-subtle">rows</span>
+                  </div>
+                </>
+              )}
+              <div className="flex items-center gap-2">
+                <HardDrive strokeWidth={1.5} className="w-3 h-3 text-fg-muted" />
+                <span className="text-xs font-medium text-fg-tertiary">{formatNumber(costing.totalCost || 0)}</span>
+                <span className="text-xs text-fg-subtle">cost</span>
+              </div>
+            </div>
+          )}
+
+          {onMakeFaster && <AskAgentButton label="Make it faster" onPress={onMakeFaster} className="ml-auto" />}
+
+          {/* Tabs */}
+          <div className="flex shrink-0 items-center gap-1 bg-fill rounded-lg p-0.5">
+            {tabs.map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setActiveTab(tab)}
+                className={cn(
+                  "px-3 py-1 text-xs font-medium rounded-md transition-all",
+                  activeTab === tab
+                    ? tab === "ai"
+                      ? "bg-hue-purple-tint/20 text-hue-purple-alt"
+                      : "bg-fill-strong text-fg"
+                    : "text-fg-muted hover:text-fg-secondary",
+                )}
+              >
+                {tab === "insights" && <Zap strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
+                {tab === "ai" && <Sparkles strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
+                {tab === "tree" && <Layers strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
+                {tab === "raw" && <FileBraces strokeWidth={1.5} className="w-3 h-3 inline mr-1" />}
+                {tab === "ai" ? "AI Explain" : tab}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Content */}
+      <div className="flex-1 overflow-auto">
+        {activeTab === "ai" && (
+          <AIExplainTab
+            key={analysed.generation}
+            plan={aiPlan}
+            query={query}
+            schemaContext={schemaContext}
+            databaseType={databaseType}
+            onLoadQuery={onLoadQuery}
+          />
+        )}
+
+        {activeTab === "insights" && costing !== null && (
+          <div className="p-4 space-y-4">
+            {/* Findings */}
+            {costing.findings.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-xs font-medium text-fg-muted mb-2">Performance Issues</h3>
+                {costing.findings.map((warning, idx) => (
+                  <div
+                    key={idx}
+                    className={cn(
+                      "flex items-start gap-3 p-3 rounded-lg border",
+                      warning.severity === "critical"
+                        ? "bg-danger-tint/5 border-danger-tint/10"
+                        : warning.severity === "warning"
+                          ? "bg-warning-tint/5 border-warning-tint/10"
+                          : "bg-brand-tint/5 border-brand-tint/10",
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "p-1 rounded",
+                        warning.severity === "critical"
+                          ? "bg-danger-tint/10"
+                          : warning.severity === "warning"
+                            ? "bg-warning-tint/10"
+                            : "bg-brand-tint/10",
+                      )}
+                    >
+                      {warning.severity === "critical" ? (
+                        <TriangleAlert strokeWidth={1.5} className="w-3 h-3 text-danger" />
+                      ) : warning.severity === "warning" ? (
+                        <TriangleAlert strokeWidth={1.5} className="w-3 h-3 text-warning" />
+                      ) : (
+                        <Info strokeWidth={1.5} className="w-3 h-3 text-brand" />
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h4
+                        className={cn(
+                          "text-xs font-medium",
+                          warning.severity === "critical"
+                            ? "text-danger-bright"
+                            : warning.severity === "warning"
+                              ? "text-warning-bright"
+                              : "text-brand-bright",
+                        )}
+                      >
+                        {warning.title}
+                      </h4>
+                      <p className="text-xs text-fg-muted mt-0.5 leading-relaxed">{warning.description}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Nothing read is nothing judged (#1389): a plan with no node this view knows used
+                to reach the success card below, which reads as a verdict about the query. */}
+            {nodeCount === 0 && (
+              <div className="flex items-center gap-3 p-3 rounded-lg bg-fill-subtle border border-hairline">
+                <div className="p-1 rounded bg-fill">
+                  <Info strokeWidth={1.5} className="w-3 h-3 text-fg-muted" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-medium text-fg-secondary">Plan could not be read</h4>
+                  <p className="text-xs text-fg-muted">The raw tab shows the plan as the server sent it.</p>
+                </div>
+              </div>
+            )}
+
+            {/* No warnings */}
+            {nodeCount > 0 && costing.findings.length === 0 && (
+              <div className="flex items-center gap-3 p-3 rounded-lg bg-success-tint/5 border border-success-tint/10">
+                <div className="p-1 rounded bg-success-tint/10">
+                  <CircleCheck strokeWidth={1.5} className="w-3 h-3 text-success" />
+                </div>
+                <div>
+                  <h4 className="text-xs font-medium text-success-bright">Query looks good</h4>
+                  <p className="text-xs text-fg-muted">No obvious performance issues detected.</p>
+                </div>
+              </div>
+            )}
+
+            {/* Metrics Grid */}
+            <div className="grid grid-cols-3 gap-2">
+              {costing.insights.map((insight, idx) => (
+                <div key={idx} className="p-3 rounded-lg bg-fill-subtle border border-hairline">
+                  <div className="flex items-center gap-2 mb-1">
+                    <StatusBadge status={insight.status} />
+                    <span className="text-[0.625rem] text-fg-muted font-medium">{insight.label}</span>
+                  </div>
+                  <span className="text-xs font-medium text-fg">{insight.value}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Plan tree preview */}
+            <div>
+              <h3 className="text-xs font-medium text-fg-muted mb-2">Execution Plan</h3>
+              <div className="rounded-lg border border-hairline bg-fill-subtle p-2">
+                {root && <CostedNodeView node={root} scale={planScale(costing)} />}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === "tree" && (
+          <div className="p-4">
+            <div className="rounded-lg border border-hairline bg-fill-subtle p-2">
+              {costing === null && root && <TreeNodeView node={root} />}
+              {costing !== null && root && <CostedNodeView node={root} scale={planScale(costing)} />}
+            </div>
+          </div>
+        )}
+
+        {activeTab === "raw" && (
+          <div className="p-4">
+            <pre className="text-xs font-mono text-fg-tertiary bg-fill-subtle rounded-lg p-4 overflow-auto border border-hairline">
+              {formatRawPlan(drawn.raw)}
+            </pre>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

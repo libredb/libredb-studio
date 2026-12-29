@@ -1,0 +1,545 @@
+/**
+ * The shape of a statement language's pack (#1821). Types only: nothing here is evaluated, so every tier may read it.
+ */
+import type { CuratedOperationKind } from "@/lib/db/operations/descriptors";
+import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
+import type { EngineRecord } from "@/lib/db/server-catalog";
+import type { AgentLanguageCopy, AgentStatementLanguageId, AgentWorkflowVariant } from "../agent-manifest";
+import type { AgentCatalogCapture } from "../catalog-rows";
+import type { AgentCatalogRead, AgentPlanEstimate } from "../composed-sql-primitives";
+import type { AgentGoalShortfall, VerifiableAgentRun } from "../goal-verifier";
+import type { AgentInventoryNoun } from "../inventory-noun";
+import type { PlanStatementIdentifiers } from "../plan-statement";
+import type { AgentStatisticsReading } from "../schema-stats";
+import type { AgentProfileComposition, AgentProfileDepth } from "../table-profile";
+import type {
+  AgentColumnValuesBuilder,
+  AgentColumnValuesComposer,
+  AgentPlanSummary,
+} from "@libredb/provider-sdk/agent";
+import type { ComposedAgentCuratedReading } from "@libredb/provider-sdk/manifest";
+import type { z } from "zod";
+import type {
+  AgentCoreToolName,
+  AgentOperationId,
+  AgentRecommendationOutcome,
+  AgentTableProfileOutcome,
+  AgentToolContext,
+  AgentRecommendChangeDefinition,
+  AgentToolDefinition,
+  AgentToolName,
+  AgentToolOutcome,
+} from "../tools";
+import type {
+  AgentArtifactReference,
+  AgentContextSnapshot,
+  AgentEvidenceReference,
+  AgentInventory,
+  AgentRunEvent,
+  AgentRunRecord,
+  AgentRunWorkflowType,
+  AgentToolRefusal,
+} from "../types";
+
+/** SQL's operations. `sql.explain.analyze` is a member for the reason `AgentOperationId` in `tools.ts` gives. */
+type SqlOperationId =
+  | "sql.query.read"
+  | "sql.explain.estimate"
+  | "sql.explain.analyze"
+  /** Bounded per-table profiling; #330 T3 reopened the three-descriptor decision. */
+  | "sql.table.profile";
+
+/**
+ * The canonical operations each family's tools drive, by family: SQL's, the one module language. `AgentOperationId` in `tools.ts` is the core's two curated ids and every row here, so a family's ids are written
+ * once, beside the family's other types.
+ */
+export type AgentFamilyOperationIds = { readonly sql: SqlOperationId };
+
+/**
+ * The goal verifiers each family's rules judge under, by family. `AgentGoalVerifierId` in `goal-verifier.ts` is the
+ * core's ids and every row here. SQL has none of its own: its runs are judged by the core's rules.
+ */
+export type AgentFamilyVerifierIds = { readonly sql: never };
+
+/** The operation a family's model-written reads are evaluated under: its row's `<family>.query.read`. */
+type AgentFamilyReadOperation = {
+  [F in keyof AgentFamilyOperationIds]: Extract<AgentFamilyOperationIds[F], `${F}.query.read`>;
+}[keyof AgentFamilyOperationIds];
+
+declare const declaredRead: unique symbol;
+
+/**
+ * The read of a statement language an engine declares as data, `<language>.query.read`, branded so only the composer
+ * of its server facet (`composeDeclaredServerPack` in `declared-server.ts`) builds one.
+ */
+export type AgentDeclaredReadOperation = `${string}.query.read` & { readonly [declaredRead]: true };
+
+/** A mistake the run's inventory shows in an admitted statement: the sentence the model is told, and who wrote it. */
+export interface AgentInventoryProblem {
+  readonly author: "studio" | "package";
+  readonly sentence: string;
+}
+
+export interface AgentLanguageServerAdapter {
+  /** The descriptor this language's model-written reads are evaluated under. */
+  readonly readOperation: AgentFamilyReadOperation | AgentDeclaredReadOperation;
+  /**
+   * The model's argument as the one statement text every server layer reads: the fence, the provider, the ledger
+   * and the repair identity. Null for any value that carries no statement, which the caller refuses rather than
+   * sending.
+   */
+  readonly canonicalize: (raw: unknown) => string | null;
+  /** Total over any text: the repair ledger's identity of one call. */
+  readonly fingerprint: (text: string) => string;
+  /** The sentence for a read refused past the row budget. */
+  readonly rowCapAdvice: (statement: string, allowed: string) => string;
+  /**
+   * The admission pre-check: the reader's own refusal, or null when admitted. Null for SQL, whose shape advice stays (D6).
+   * A plan draft is read by it too where the engine's statement language row has no editor reader
+   * (`planDraftRequestReader` in ../plan-draft-request-check.ts).
+   */
+  readonly admit: ((text: string) => { readonly code: string; readonly message: string } | null) | null;
+  /** The sentence a shape denial carries, in this language's words. Absent for SQL, whose sentence stays (D6). */
+  readonly shapeAdvice?: string;
+  /**
+   * The check of an admitted statement against the run's captured inventory, for a language whose engine answers a
+   * mistake the inventory already shows with an empty result instead of an error: the sentence the model is told and
+   * who wrote it, or null when the inventory sees nothing wrong or cannot tell. A declared language whose text request
+   * form states an inventory check (`statementLanguageData.agent.request.inventoryCheck`) has one, composed by
+   * `./declared-inventory-check.ts`: its package's sentence (`package`), which the caller fences as the provider's
+   * text, or Studio's own where the check failed (`studio`). Absent for SQL, whose engines refuse such a statement
+   * themselves, and for every declared language whose form states no check.
+   */
+  readonly inventoryProblem?: (text: string, inventory: AgentInventory | null) => AgentInventoryProblem | null;
+  /**
+   * The names a plan-mode draft in this language uses, read against the inventory, for a language whose drafts this
+   * server can read for names although the SQL guard cannot read them: a declared language whose form states an
+   * inventory check, whose package reads them. Absent for SQL, whose drafts the SQL reader in `plan-statement.ts`
+   * checks, and for every declared language whose form states no check.
+   */
+  readonly planDraftIdentifiers?: (text: string, inventory: AgentInventory | null) => PlanStatementIdentifiers;
+}
+
+/**
+ * A `recommend_change` card: the schema a call is parsed with, and how a parsed call is recorded. SQL's statement card
+ * (`sql/recommendation.ts`) is the reference one, a change stated as a statement an editor runs; a language whose change
+ * is no such statement offers its own card, a change stated as data, which a language declared as data states in its
+ * data (`declared-card.ts` composes it). `recommendChangeTool` in `tools.ts` reads a call
+ * with the card that owns the offered definition's schema, and checks every evidence reference against the run's
+ * ledger and refuses an unverifiable one before `record` is called, so `record` only ever sees verified evidence.
+ */
+export interface AgentRecommendationCard<
+  Card extends { readonly evidence: readonly AgentEvidenceReference[] } = {
+    readonly evidence: readonly AgentEvidenceReference[];
+  },
+> {
+  readonly inputSchema: z.ZodType<Card>;
+  /** The call as models send it, read back into the call the schema accepts before it is parsed. Absent: as sent. */
+  readonly prepare?: (input: unknown) => unknown;
+  /**
+   * What a call that did not parse is told on top of the failing paths: a worked call and the card's own shape
+   * sentence, each where the card has one. `input` is the call as sent, before `prepare`. Absent: the paths alone.
+   */
+  refuseParse?(
+    input: unknown,
+    problems: string,
+    events: readonly AgentRunEvent[],
+    modelId: string,
+  ): { readonly example: string | undefined; readonly shape: string | undefined };
+  /** A refusal of a parsed card, made before the core checks its evidence, or undefined when there is none. */
+  refuseBeforeEvidence?(
+    card: Card,
+    events: readonly AgentRunEvent[],
+    modelId: string,
+  ): AgentRecommendationOutcome | undefined;
+  /**
+   * Called after the core verified the card's evidence; returns the outcome verbatim. `relayedBy` names the provider
+   * of the run's connection (`engineAuthor`), for a card whose answer fences a name that provider relayed, and
+   * `engine` is the run's engine, whose provider package checks a card its statement language declares
+   * (`declared-card.ts`).
+   */
+  record(
+    events: readonly AgentRunEvent[],
+    card: Card,
+    relayedBy: string,
+    engine: EngineRecord,
+  ): AgentRecommendationOutcome;
+}
+
+/**
+ * How an agent-mode run of a language is grounded in words its own tools can act on.
+ *
+ * `omissionAdvice` is what a language adds about the objects the schema block does not describe, after the block's own
+ * sentence, which names `search_schema` and `describe_tables`; SQL adds nothing. `relations` says whether the run is
+ * told what is known about foreign keys: a cluster declares none.
+ * `ungrounded` replaces the capture's own advice, which tells a run to read the engine's catalog with a statement;
+ * absent, the capture's text is forwarded as it always was. The diagnosis is
+ * passed through as-is, joined with a newline, for the reasons `operationsUngroundedNote` records.
+ */
+export interface AgentLanguageGrounding {
+  readonly omissionAdvice?: string;
+  readonly relations: boolean;
+  readonly ungrounded?: (detail: string, noun: AgentInventoryNoun) => string;
+  /**
+   * The language's engine declares no fields, so its inventory's are inferred from sampled documents and a field
+   * every sample held is no constraint: the schema block says so (`schemaNotes`).
+   */
+  readonly sampledFields?: boolean;
+  /** What a plan-mode draft in this language is told on top of the shared contract (`planningStatementContract`). */
+  readonly planningRules?: readonly string[];
+  /**
+   * Where the language's engine is never listed, so no inventory ever grounds a plan, what an ungrounded plan-mode draft
+   * is told in place of the no-inventory refusal: it is given the statement contract without its inventory sentences,
+   * and these rules say where its names come from instead. Absent, an ungrounded plan refuses as it always has.
+   */
+  readonly ungroundedPlanning?: readonly string[];
+}
+
+/** What a run is told about a shortfall, and whether it is narrowed to its verdict's tools while it acts on it. */
+export interface ShortfallAdvice {
+  readonly said: string;
+  /**
+   * Whether narrowing the run to its verdict's tools would HELP this shortfall.
+   *
+   * False wherever the fix lies outside that set, and an eval caught the case immediately:
+   * the answer to `no-plan-evidence` is to call `inspect_plan`, which is a READING tool and
+   * so not among the tools the optimization verdict accepts. Narrowing there would have
+   * removed the very tool this notice asks for — telling a run to do something and taking
+   * away its means of doing it, which is the shape of mistake this file has already paid
+   * for twice.
+   */
+  readonly narrow: boolean;
+}
+
+/**
+ * What the run holds and calls things, as a shortfall notice needs it: the plans it inspected, oldest first, and what its
+ * language calls one unit it sends.
+ */
+export interface ShortfallContext {
+  readonly plans: readonly string[];
+  readonly readingsHeld: number;
+  /** The curated readings the run's engine offers agent mode, which the `no-reading` notice names. */
+  readonly readings: readonly CuratedOperationKind[];
+  readonly holdsPresentable: boolean;
+  readonly noun: string;
+}
+
+/**
+ * One shortfall's notice: the advice for a report about to be refused, from the table it spoke of and what the run
+ * holds, or null where this shortfall cannot honestly be asked about on this run.
+ */
+export type ShortfallNotice = (table: string | undefined, context: ShortfallContext) => ShortfallAdvice | null;
+
+/**
+ * The definitions one workflow of a language replaces, by tool name; its `recommend_change`, where it replaces it,
+ * carries the card that reads a call of it.
+ */
+export type AgentToolOverrides = Readonly<
+  Partial<Record<Exclude<AgentCoreToolName, "recommend_change">, AgentToolDefinition>> & {
+    readonly recommend_change?: AgentRecommendChangeDefinition;
+  }
+>;
+
+/** The tool of a curated reading a declared language offers, carried as its definition, with the reading it reads. */
+export interface AgentOfferedReading {
+  readonly reading: ComposedAgentCuratedReading;
+  readonly definition: AgentToolDefinition;
+}
+
+/**
+ * One tool a workflow offers: Studio's own by its name, resolved through the workflow's overrides and Studio's record
+ * (`agentToolDefinition` in `tools.ts`), or a declared reading's, carried as its definition, so no offer looks a
+ * declared name up.
+ */
+export type AgentOfferedTool = AgentCoreToolName | AgentOfferedReading;
+
+/** What a language does on the server, below `tools.ts`. Reached through `languageServerPack` in `server.ts`. */
+export interface AgentLanguageServerPack {
+  readonly adapter: AgentLanguageServerAdapter;
+  /**
+   * The tool definitions a workflow on this language replaces, keyed by workflow, because a language's tools are not
+   * uniform across its workflows: one workflow of a command-line language may be offered a schema another is not.
+   * Keyed rather than compared, so a later language or workflow registers its own row and no call site changes. Read
+   * by `agentToolDefinition` in `tools.ts`; a tool no row names is the core's own definition. A row's
+   * `recommend_change` carries the card that reads a call of it, the card this language offers in that workflow.
+   */
+  readonly toolOverrides: Readonly<Partial<Record<AgentRunWorkflowType, AgentToolOverrides>>>;
+  /**
+   * The tools each workflow this language has a variant of offers, in the order they are sent, and no other workflow:
+   * the names its client variant's `tools` holds, built from the same rule, with a declared reading's tool carried as
+   * its definition. Read by `selectAgentTools` in `tools.ts`, which refuses a workflow the record does not hold; held
+   * equal to the client variants by `tests/unit/lib/agent/offered-tool-lists.test.ts`.
+   */
+  readonly workflowTools: Readonly<Partial<Record<AgentRunWorkflowType, readonly AgentOfferedTool[]>>>;
+  /**
+   * Tools only this language's workflows offer, which have no core definition to override. Merged into
+   * `AGENT_TOOL_DEFINITIONS` through `LANGUAGE_BASE_DEFINITIONS` in `server.ts`, so a tool name is still defined once.
+   */
+  readonly baseDefinitions: Readonly<Partial<Record<AgentToolName, AgentToolDefinition>>>;
+  /**
+   * `ANSWER_NOT_A_DATA_READ` in the words of this language, the refusal a run meets when it presents a plan or a
+   * profile.
+   */
+  readonly answerNotADataRead: string;
+  /**
+   * The advice for a statement that read another engine's catalog, from the engine's message and the engine this
+   * connection is, or undefined when the message names no foreign catalog. Absent for a language with no such mistake.
+   */
+  readonly catalogAdvice?: (message: string, engine: string) => string | undefined;
+  /** How an agent-mode run of this language is grounded in words its own tools can act on. */
+  readonly grounding: AgentLanguageGrounding;
+  /**
+   * The tool rules by workflow, for the workflows this language has a variant of and no more. Read through
+   * `workflowToolRules` in `investigation.ts`, which throws for a workflow the record does not hold.
+   */
+  readonly workflowToolRules: Readonly<Partial<Record<AgentRunWorkflowType, string>>>;
+  /**
+   * The shortfall notices only this language's verdicts call for. Global by shortfall: merged into
+   * `LANGUAGE_SHORTFALL_NOTICES` in `server.ts`, and with the core's in `investigation.ts`, where a shortfall two
+   * owners both speak for fails at load.
+   */
+  readonly shortfallNotices: Readonly<Partial<Record<AgentGoalShortfall, ShortfallNotice>>>;
+  /**
+   * The words a declared language's statements are written in, its data's `agent.text.writtenIn`, said by
+   * `planningEngine` in `investigation.ts` for a run in that language; absent on every module language and on a
+   * declared one whose text states none.
+   */
+  readonly writtenIn?: string;
+}
+
+/**
+ * A module language's server facet as its module states it: every member but `workflowTools`, which the registry
+ * (`server.ts`) takes from the module's client variants, whose tools are all Studio's own and named.
+ */
+export type AgentModuleServerPack = Omit<AgentLanguageServerPack, "workflowTools">;
+
+/** A module language's pack as its module states it, its server facet an `AgentModuleServerPack`. */
+export interface AgentModuleLanguagePack extends Omit<AgentLanguagePack, "server"> {
+  readonly server: AgentModuleServerPack;
+}
+
+/** A plan arm: the statement it parses, and the estimating plan of it. */
+export interface InspectPlanArm {
+  readonly inputSchema: z.ZodType<unknown>;
+  run(context: AgentToolContext, input: unknown, snapshot?: AgentContextSnapshot | null): Promise<AgentToolOutcome>;
+}
+
+/**
+ * What every language's planned profile carries for the step it settles as: the target the spelling RESOLVED to, the
+ * depth, and where in the object's columns the batch starts. Two requests naming one object at one depth and one
+ * batch are one step, whatever spelling reached it.
+ */
+export interface ProfileArmPlan {
+  readonly target: { readonly schema?: string; readonly table: string };
+  readonly depth: AgentProfileDepth;
+  readonly from: number;
+}
+
+/**
+ * A profile arm: the selector its planning step parses, the planning step that resolves a name in the run's inventory
+ * and composes and reaches nothing, and the read of what it planned. `run` is only ever handed the plan its own `plan`
+ * produced, which is what lets each language's plan carry what that language's read needs.
+ */
+export interface ProfileArm<Plan extends ProfileArmPlan = ProfileArmPlan> {
+  readonly inputSchema: z.ZodType<unknown>;
+  plan(
+    context: AgentToolContext,
+    inventory: AgentContextSnapshot | null,
+    input: unknown,
+  ): { readonly kind: "planned"; readonly plan: Plan } | (AgentToolOutcome & { readonly kind: "unavailable" });
+  run(context: AgentToolContext, plan: Plan): Promise<AgentTableProfileOutcome>;
+}
+
+/**
+ * What a statement language does when a run calls one of the tools whose execution differs by language:
+ * `inspect_plan` and `profile_table`.
+ *
+ * The execution half of what a pack's `toolOverrides` is for the offer, keyed the same way, by language: a run is
+ * offered a language's definition of a tool and executed by that language's arm of it, so the two cannot come to
+ * disagree, and nothing anywhere tests a language id to choose between them. Each arm declares as its input the
+ * exported schema its tool parses with, and `tests/unit/lib/agent/tool-offer-census.test.ts` holds that declaration
+ * equal to the schema the definition offers, so what a run is offered is what it is held to. The operation a step is
+ * recorded under is the definition's own (`agentToolDefinition`), as it is for every database tool, so an arm does not
+ * declare a second one.
+ *
+ * A language that offers none of these tools has none (a command-line language whose variants offer reads and curated
+ * readings only);
+ * the run loop treats a tool it is asked to execute with no arm as its own fault, never as a reason to fall back to
+ * SQL's.
+ */
+export interface LanguageToolArms {
+  readonly inspect_plan?: InspectPlanArm;
+  readonly profile_table?: ProfileArm;
+}
+
+/** The reading refusal codes only one family's readings raise, by family; the core's own are in `types.ts`. */
+export type AgentFamilyReadingDenyCodes = { readonly sql: never };
+
+/** Every pack's reading refusal code: a member of the core's `AgentReadingDenyCode`, declared by its pack. */
+export type AgentPackReadingDenyCode = AgentFamilyReadingDenyCodes[keyof AgentFamilyReadingDenyCodes];
+
+/** The verdict shortfalls only one family's verifiers report, by family; the core's own are in `goal-verifier.ts`. */
+export type AgentFamilyShortfalls = { readonly sql: never };
+
+/** Every pack's verdict shortfall: a member of the core's `AgentGoalShortfall`, declared by its pack. */
+export type AgentPackShortfall = AgentFamilyShortfalls[keyof AgentFamilyShortfalls];
+
+/**
+ * One verifier id's rule. A language's rules live in `<id>/verifiers.ts` and reach `goal-verifier.ts` only through
+ * `LANGUAGE_GOAL_RULES` in `verifiers.ts`, keyed by the persisted id, so a resumed run is judged by its own id whatever
+ * its language.
+ */
+export type AgentGoalRule = (run: VerifiableAgentRun) => readonly AgentGoalShortfall[];
+
+/** What a language executes, above `tools.ts`. Reached through `agentLanguagePack` in `index.ts`. */
+export interface AgentLanguageExecutionPack {
+  readonly arms: LanguageToolArms;
+}
+
+/** The per-statement bounds a posture or a consent sentence names: rows and seconds, from one policy row. */
+export type StatementBudgets = { readonly maxResultRows: number; readonly statementTimeoutMs: number };
+
+/**
+ * What a language says of the agent on its engines: the words, and nothing that ranks them.
+ *
+ * A pack cannot set a tone or a headline: the two `never` members make writing one a compile error in every form a pack declares its facet in,
+ * which the excess-property check alone does not (it passes an arrow checked by `satisfies` and a named function with
+ * no return annotation). `agentRailOf` in `posture.ts` then reads the three members by name, so a value cast past the
+ * compiler carries nothing else into the engine's catalog entry.
+ */
+export type AgentPostureCopy = {
+  /** One line: what bounds the agent here. */
+  readonly qualifier: string;
+  /** The heading of the claim. */
+  readonly title: string;
+  /** The whole claim. */
+  readonly body: string;
+  readonly tone?: never;
+  readonly headline?: never;
+};
+
+/**
+ * What a language contributes to the browser: data a client bundle may hold, with no server code behind it. A module
+ * language's is reached in the browser through `MODULE_CLIENT_PACKS` in `client.ts`, and its plan operation through
+ * `AGENT_PLAN_ESTIMATE_OPERATION` in `agent-manifest.ts`; a language declared as data reaches the browser only as the
+ * agent rail words its engine's catalog entry carries. The server reaches every one in its registry composed from the installed
+ * catalog (`servedClientPacks` and `serverLanguageClientPack` in `server.ts`).
+ */
+export interface AgentLanguageClientPack {
+  /** The words the run's sentences use. */
+  readonly copy: AgentLanguageCopy;
+  /** The language's workflow variants. */
+  readonly variants: Readonly<Partial<Record<AgentRunWorkflowType, AgentWorkflowVariant>>>;
+  /** The operation the language's `inspect_plan` drives, or null with no plan to read: `AGENT_PLAN_ESTIMATE_OPERATION`. */
+  readonly planEstimateOperation: AgentOperationId | null;
+  /**
+   * What the timeline says of each shortfall only this language's verifiers report: `AGENT_PACK_SHORTFALL_SENTENCES` in
+   * `client.ts` merges every language's, total over `AgentPackShortfall`.
+   */
+  readonly shortfallSentences: Readonly<Record<string, string>>;
+  /**
+   * What the timeline calls each reading refusal only this language raises: `AGENT_PACK_READING_REFUSAL_HEADLINES` in
+   * `client.ts` merges every language's, total over `AgentPackReadingDenyCode`.
+   */
+  readonly readingRefusalHeadlines: Readonly<Record<string, string>>;
+  /**
+   * The words of the curated readings a language declared as data states and of its recommendation card
+   * (`composeDeclaredClientPack` in `declared-client.ts`), present exactly where it states a reading: the server carries
+   * them in its engines' catalog entries (`agentRailOf` in `posture.ts`), and the timeline shows a run's declared events,
+   * refusals, shortfalls and recorded cards in them. A module language states none: its words are the members above.
+   */
+  readonly readingWords?: ClientAgentReadingWords;
+  /**
+   * The language's words for a run that reads the database, and for one that only suggests queries where the language
+   * states its own. `agentRailOf` in `posture.ts` puts a declared language's into its engines' catalog entries.
+   */
+  readonly posture: {
+    /**
+     * Agent mode, executing on its own path and nowhere else, under the boundary its language declares. Keyed by
+     * language rather than compared.
+     */
+    readonly reads: (bounds: StatementBudgets) => AgentPostureCopy;
+    /**
+     * What plan mode says in this language, where the shared plan posture is not true of it. Absent on every language
+     * whose grounding is a schema read of the engine; an engine grounded on configuration the connection keeps sends the
+     * engine nothing while opening the connection dials it, so "nothing else reaches the database" would be false there.
+     */
+    readonly plan?: () => AgentPostureCopy;
+  };
+}
+
+/**
+ * One statement language, whole. Each facet is reachable alone through its tier's accessor, which returns the very
+ * object the pack holds: `MODULE_CLIENT_PACKS` in `client.ts` for a module language's client facet, which the browser modules read (the
+ * server reads it through `serverLanguageClientPack` in `server.ts`),
+ * `languageServerPack` in `server.ts` for the server facet, which `tools.ts` reads below the execution tier, and
+ * `agentLanguagePack` in `index.ts` for the whole pack, which only the run loop reads.
+ */
+export interface AgentLanguagePack {
+  readonly id: AgentStatementLanguageId;
+  readonly client: AgentLanguageClientPack;
+  readonly server: AgentLanguageServerPack;
+  readonly execution: AgentLanguageExecutionPack;
+}
+
+/** What an engine's dialect says of a dialect-bound member it has no verified composition for. */
+export type Unsupported = "unsupported";
+
+/**
+ * The reading of an engine's estimating plan: the structural summary a plan comparison reads (`summarisePlan` in
+ * ../plan-summary.ts), and whether that summary carries a cost.
+ */
+export interface AgentPlanReading {
+  /**
+   * Whether the summary carries a numeric cost for the whole plan.
+   */
+  readonly costed: boolean;
+  /** Reads the rows the estimating plan answered into the summary. */
+  summarise(rows: readonly Record<string, unknown>[]): AgentPlanSummary;
+}
+
+/** A profile composition as the server dialect holds it: the declared one, and its engine's identifier writer. */
+export interface AgentServerProfileComposition extends AgentProfileComposition {
+  readonly quoteIdentifier: (name: string) => string;
+}
+
+/**
+ * The members of a SQL engine's server facet that are bound to its dialect: each one a verified composition, or
+ * `"unsupported"`, which the core refuses in its own words; the plan reading is a reading or `"unverified"`. Every SQL engine's dialect says one or the other for every
+ * member, so an engine that composes nothing has to say so.
+ */
+export interface SqlServerDialect {
+  /** The catalog read (`composeCatalogRead` in `composed-sql.ts`, `readCatalogForGrounding` in `tools.ts`). */
+  readonly catalogRead: AgentCatalogRead | Unsupported;
+  /** The estimating plan request (`composeEstimatingExplain` in `composed-sql.ts`). */
+  readonly planEstimate: AgentPlanEstimate | Unsupported;
+  /**
+   * The `profile_table` composition (`composeTableProfile` in `table-profile.ts`), with the identifier writer of the
+   * engine's SQL writing it quotes the table and its columns with.
+   */
+  readonly profileComposition: AgentServerProfileComposition | Unsupported;
+  /** The statistics reading (`composeStatisticsAvailabilityProbe` in `composed-sql.ts`, `schema-stats.ts`). */
+  readonly statistics: AgentStatisticsReading | Unsupported;
+  /** The grounding capture's composed catalog read (`readInventory` in `context-snapshot.ts`). */
+  readonly catalogCapture: AgentCatalogCapture | Unsupported;
+  /** The values of the text columns that hold few (`readColumnValues` in `column-values.ts`). */
+  readonly columnValues: AgentColumnValuesReading | Unsupported;
+  /**
+   * The reading of the engine's plan (`agentPlanReading` in `plan-summary.ts`), read only on a connection that states
+   * the engine's declared explain format; `"unverified"` reads every such plan as `unknown`.
+   */
+  readonly planReading: AgentPlanReading | "unverified";
+}
+
+/** The two functions of a package's `agent.overlay.dialect.columnValues`, each called through Studio's one entry. */
+export interface AgentColumnValuesReading {
+  readonly compose: AgentColumnValuesComposer;
+  readonly build: AgentColumnValuesBuilder;
+}
+
+/**
+ * The core's view of an engine's server dialect: SQL's dialect-bound members, the only family with any. An engine whose
+ * record states no dialect answers `"unsupported"` for every member, and `"unverified"` for its plan reading
+ * (`engineServerDialect` in ../package-dialect.ts).
+ */
+export type AgentEngineServerDialect = SqlServerDialect;

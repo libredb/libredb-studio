@@ -1,0 +1,889 @@
+import { describe, test, expect } from "bun:test";
+import {
+  generateTableQuery,
+  generateSelectQuery,
+  shouldRefreshSchema,
+  quoteIdentifier,
+  quoteObjectPath,
+  quoteTypedName,
+} from "@/lib/query-generators";
+// The whole module, for the one assertion that is about what it does NOT export.
+import * as generators from "@/lib/query-generators";
+import type { ProviderCapabilities } from "@/lib/db/types";
+import type { ColumnSchema } from "@/lib/types";
+import { GeneratorRefusedError, LANGUAGE_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
+import { generatorEngine, plantedSqlEngines } from "../../helpers/generator-engine";
+import { plantedSqlEngine, withBacktickSqlWriting } from "../../helpers/planted-sql-engine";
+import { committedPackageEngine } from "../../helpers/committed-package-catalog";
+import { withSqlStatements } from "../../helpers/package-catalog";
+import type { SqlStatements } from "@libredb/provider-sdk/manifest";
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+/** Every SQL statement fact at its none value, which a case changes one fact of. */
+const NO_STATEMENT_FACTS: SqlStatements = {
+  identifierQuoting: null,
+  terminator: "semicolon",
+  previewTimeWindow: null,
+  selectRowBound: "limit",
+  constantPredicate: true,
+  multiRowInsert: true,
+  countExpression: "COUNT(*)",
+  requestFunctions: null,
+};
+
+function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
+  return {
+    queryLanguage: "sql",
+    supportsExplain: true,
+    supportsExternalQueryLimiting: true,
+    supportsInlineRowEdit: true,
+    supportsMaintenance: true,
+    maintenanceOperations: [],
+    supportsConnectionString: true,
+    defaultPort: 5432,
+    schemaRefreshPattern: "CREATE|ALTER|DROP|TRUNCATE",
+    ...overrides,
+  };
+}
+
+const sampleColumns: ColumnSchema[] = [
+  { name: "id", type: "integer", nullable: false, isPrimary: true },
+  { name: "name", type: "varchar(255)", nullable: false, isPrimary: false },
+];
+
+// ============================================================================
+// generateTableQuery
+// ============================================================================
+
+describe("generateTableQuery", () => {
+  test("SQL (postgres/mysql/sqlite) carries no row bound of its own", () => {
+    // #816: the preview cap travels as the `limit` EXECUTION OPTION, not as text. A
+    // bound in the statement is indistinguishable from one the user typed, and the
+    // limiter returns a self-bounded statement untouched - dropping the offset with
+    // it, so page two would be page one. See the module docblock.
+    const result = generateTableQuery(["users"], generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }));
+    expect(result).toBe("SELECT * FROM users;");
+  });
+
+  test("a JSON engine with no dialect is refused Generate Query in the language's sentence, and a JSON dialect engine keeps JSON's naming", () => {
+    // A planted engine whose entry states no dialect, speaking JSON: Studio holds JSON's naming and writes no JSON
+    // document of any engine's, so every generator refuses it with the language's sentence and never writes SQL.
+    const planted = plantedSqlEngines().shared.engine;
+    expect(planted.client.editor.dialect).toBeNull();
+    const jsonCaps = makeCaps({
+      queryLanguage: "json",
+      defaultPort: null,
+      containerLevels: [{ id: "schema", label: "Database", labelPlural: "Databases" }],
+    });
+    expect(generators.generatorRefusalFor(planted, jsonCaps)).toBe(LANGUAGE_GENERATORS_REFUSED_SENTENCE);
+    const calls: readonly (readonly [string, () => unknown])[] = [
+      ["generateTableQuery", () => generateTableQuery(["shop", "users"], planted, jsonCaps)],
+      ["generateSelectQuery", () => generateSelectQuery(["shop", "users"], sampleColumns, planted, jsonCaps)],
+      ["generateCountQuery", () => generators.generateCountQuery(["shop", "users"], planted, jsonCaps)],
+      ["generateTableQuery with no engine", () => generateTableQuery(["shop", "users"], undefined, jsonCaps)],
+    ];
+    for (const [name, call] of calls) {
+      let raised: unknown;
+      try {
+        call();
+      } catch (error) {
+        raised = error;
+      }
+      expect([name, raised instanceof GeneratorRefusedError]).toEqual([name, true]);
+      expect([name, (raised as Error).message]).toEqual([name, LANGUAGE_GENERATORS_REFUSED_SENTENCE]);
+    }
+    // A JSON dialect engine keeps JSON's naming, read before any SQL rule: a name as it is. LibreDB's dialect, the last
+    // bundled one, was this subject beside the planted engine until its move into its provider package (#3182).
+    expect(quoteIdentifier("Customer", planted, jsonCaps)).toBe("Customer");
+  });
+
+  // #424 Phase 1, measured 2026-08-19 against Elasticsearch 9.1.4 and OpenSearch
+  // 3.8.0. Elasticsearch SQL has no statement terminator in its grammar: the
+  // generator's own `SELECT * FROM orders LIMIT 50;` answered
+  // `line 1:30: extraneous input ';' expecting <EOF>`, so the FIRST click on an
+  // index in the schema tree failed. OpenSearch tolerates the `;`, and omitting it
+  // runs on both, so one answer serves both products. Both moved into their provider package, so the rule is held on a
+  // planted engine that writes Studio's shared forms.
+  test("a dialect that declares no terminator gets no trailing semicolon", () => {
+    const caps = makeCaps({ defaultPort: 9200, statementTerminator: "none" });
+    expect(generateTableQuery(["orders"], plantedSqlEngines().shared.engine, caps)).toBe("SELECT * FROM orders");
+  });
+
+  // The LibreDB dialect's tree click and Scan Keys are its provider package's request functions since its move (#3182):
+  // @libredb/provider-libredb's generators test holds them.
+});
+
+// ============================================================================
+
+describe("generateSelectQuery — no statement terminator", () => {
+  // The twin of the generateTableQuery case above: "Generate Query" emits the
+  // multi-column shape, and on Elasticsearch its `LIMIT 100;` answered
+  // `line 6:10: extraneous input ';' expecting <EOF>` (measured 2026-08-19). Held on a planted engine that writes
+  // Studio's shared forms, as the case above.
+  test("omits the trailing semicolon the other dialects carry", () => {
+    const caps = makeCaps({ defaultPort: 9200, statementTerminator: "none" });
+    const out = generateSelectQuery(["orders"], sampleColumns, plantedSqlEngines().shared.engine, caps);
+    expect(out.endsWith("LIMIT 100")).toBe(true);
+    expect(out).not.toContain(";");
+  });
+});
+
+// ============================================================================
+// generateSelectQuery: a grammar with no constant predicate (#1410)
+// ============================================================================
+
+describe("generateSelectQuery: no constant predicate (#1410)", () => {
+  // CQL has no constant predicate: measured on Cassandra 5.0.9 and ScyllaDB 2026.3.2,
+  // `SELECT ... FROM shop.customers WHERE 1=1 LIMIT 100;` answered "line 24:6 no viable
+  // alternative at input '1'". The declaration is the capability alone, so the case restates it on PostgreSQL's
+  // generator since Cassandra moved into its provider package.
+  test("writes no WHERE clause and keeps the bound and the terminator", () => {
+    const caps = makeCaps({ supportsConstantPredicate: false });
+    expect(generateSelectQuery(["shop", "customers"], sampleColumns, generatorEngine("postgres"), caps)).toBe(
+      "SELECT\n  id,\n  name\nFROM shop.customers\nLIMIT 100;",
+    );
+  });
+
+  test("an explicit true and an absent declaration both keep WHERE 1=1", () => {
+    for (const caps of [makeCaps({ supportsConstantPredicate: true }), makeCaps()]) {
+      expect(generateSelectQuery(["users"], sampleColumns, generatorEngine("postgres"), caps)).toContain("WHERE 1=1");
+    }
+  });
+});
+
+// The LibreDB dialect's Generate Command cheatsheet is its provider package's request function since its move (#3182):
+// @libredb/provider-libredb's generators test holds it.
+
+// ============================================================================
+
+describe("generateSelectQuery", () => {
+  test("SQL with columns generates column list and LIMIT 100", () => {
+    const result = generateSelectQuery(
+      ["users"],
+      sampleColumns,
+      generatorEngine("postgres"),
+      makeCaps({ defaultPort: 5432 }),
+    );
+    expect(result).toContain("id");
+    expect(result).toContain("name");
+    expect(result).toContain("LIMIT 100");
+    expect(result).toContain("WHERE 1=1");
+  });
+
+  // Issue #1459: Elasticsearch / OpenSearch unprojectable types, held on a planted engine that writes Studio's shared
+  // forms since both moved into their provider package.
+  const SHARED_FORMS = plantedSqlEngines().shared.engine;
+
+  test("SQL leaves out columns with projectable: false (e.g. search flattened / flat_object, #1459)", () => {
+    const searchCaps = makeCaps({ defaultPort: 9200, statementTerminator: "none" });
+    const colsWithFlattened: ColumnSchema[] = [
+      { name: "id", type: "keyword", nullable: false, isPrimary: false },
+      { name: "blob", type: "flattened", nullable: true, isPrimary: false, projectable: false },
+      { name: "name", type: "text", nullable: true, isPrimary: false },
+    ];
+    const result = generateSelectQuery(["orders"], colsWithFlattened, SHARED_FORMS, searchCaps);
+    expect(result).toBe("SELECT\n  id,\n  name\nFROM orders\nWHERE 1=1\nLIMIT 100");
+    expect(result).not.toContain("blob");
+  });
+
+  test("SQL leaves out OpenSearch unprojectable types (flat_object, unsigned_long, version, #1459)", () => {
+    const searchCaps = makeCaps({ defaultPort: 9200, statementTerminator: "none", identifierQuoting: "backtick" });
+    const colsWithOpenSearchTypes: ColumnSchema[] = [
+      { name: "id", type: "keyword", nullable: false, isPrimary: false },
+      { name: "meta", type: "flat_object", nullable: true, isPrimary: false, projectable: false },
+      { name: "counter", type: "unsigned_long", nullable: true, isPrimary: false, projectable: false },
+      { name: "ver", type: "version", nullable: true, isPrimary: false, projectable: false },
+      { name: "title", type: "text", nullable: true, isPrimary: false },
+    ];
+    const result = generateSelectQuery(["orders"], colsWithOpenSearchTypes, SHARED_FORMS, searchCaps);
+    expect(result).toBe("SELECT\n  id,\n  title\nFROM orders\nWHERE 1=1\nLIMIT 100");
+    expect(result).not.toContain("meta");
+    expect(result).not.toContain("counter");
+    expect(result).not.toContain("ver");
+  });
+
+  test("SQL with all unprojectable columns falls back to SELECT * (#1459)", () => {
+    const searchCaps = makeCaps({ defaultPort: 9200, statementTerminator: "none" });
+    const allUnprojectable: ColumnSchema[] = [
+      { name: "blob", type: "flattened", nullable: true, isPrimary: false, projectable: false },
+    ];
+    const result = generateSelectQuery(["orders"], allUnprojectable, SHARED_FORMS, searchCaps);
+    expect(result).toBe("SELECT\n  *\nFROM orders\nWHERE 1=1\nLIMIT 100");
+  });
+
+  test("SQL an index without unprojectable fields is unchanged (#1459)", () => {
+    const searchCaps = makeCaps({ defaultPort: 9200, statementTerminator: "none" });
+    const regularCols: ColumnSchema[] = [
+      { name: "id", type: "keyword", nullable: false, isPrimary: false },
+      { name: "title", type: "text", nullable: true, isPrimary: false },
+    ];
+    const result = generateSelectQuery(["orders"], regularCols, SHARED_FORMS, searchCaps);
+    expect(result).toBe("SELECT\n  id,\n  title\nFROM orders\nWHERE 1=1\nLIMIT 100");
+  });
+});
+
+// ============================================================================
+// The "double-always" declaration: the "double" arm leaves a plain lowercase
+// name bare and lets a `$` through bare, and a read policy that refuses a bare `$`
+// refused Studio's own Count of a table named `a$b`; this arm quotes every name.
+// The engine is a planted SQL package engine with no dialect, so
+// Studio's shared forms write its statements and the quoting reads the capabilities.
+// ============================================================================
+
+describe('identifierQuoting "double-always"', () => {
+  const planted = plantedSqlEngines().shared.engine;
+  const alwaysCaps = makeCaps({ defaultPort: 9000, identifierQuoting: "double-always", statementTerminator: "none" });
+
+  test("quoteIdentifier quotes every name, the plain lowercase ones the double arm leaves bare included", () => {
+    expect(quoteIdentifier("home", planted, alwaysCaps)).toBe('"home"');
+    expect(quoteIdentifier("time", planted, alwaysCaps)).toBe('"time"');
+    expect(quoteIdentifier("a$b", planted, alwaysCaps)).toBe('"a$b"');
+    expect(quoteIdentifier("Home", planted, alwaysCaps)).toBe('"Home"');
+  });
+
+  test("quoteIdentifier doubles an embedded double quote so it cannot terminate its quoting", () => {
+    expect(quoteIdentifier('a"b', planted, alwaysCaps)).toBe('"a""b"');
+  });
+
+  test("the object path and the Count text name each segment quoted", () => {
+    expect(quoteObjectPath(["home"], planted, alwaysCaps)).toBe('"home"');
+    expect(generators.generateCountQuery(["a$b"], planted, alwaysCaps)).toBe(
+      'SELECT COUNT(*) AS row_count\nFROM "a$b"',
+    );
+  });
+});
+
+// ============================================================================
+// The "backtick-always" declaration: an engine that folds a bare name to lower case
+// reads a bare `MyTable` as `mytable`, and the "backtick" arm above leaves a mixed-case
+// name bare. This arm backticks every name. The engine is a planted SQL package engine
+// with no dialect, so Studio's shared forms write its statements and
+// the quoting reads the capabilities.
+// ============================================================================
+
+describe('identifierQuoting "backtick-always"', () => {
+  const planted = plantedSqlEngines().shared.engine;
+  const alwaysCaps = makeCaps({ defaultPort: 8000, identifierQuoting: "backtick-always" });
+
+  test("quoteIdentifier backticks every name, the mixed-case ones the backtick arm leaves bare included", () => {
+    expect(quoteIdentifier("MyTable", planted, alwaysCaps)).toBe("`MyTable`");
+    expect(quoteIdentifier("orders", planted, alwaysCaps)).toBe("`orders`");
+    expect(quoteIdentifier("a b", planted, alwaysCaps)).toBe("`a b`");
+    // The control: the "backtick" arm leaves the same name bare.
+    expect(quoteIdentifier("MyTable", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }))).toBe(
+      "MyTable",
+    );
+  });
+
+  test("quoteIdentifier doubles an embedded backtick so it cannot terminate its quoting", () => {
+    expect(quoteIdentifier("a`b", planted, alwaysCaps)).toBe("`a``b`");
+  });
+
+  test("the object path and the Count text name each segment quoted", () => {
+    expect(quoteObjectPath(["default", "MyTable"], planted, alwaysCaps)).toBe("`default`.`MyTable`");
+    expect(generators.generateCountQuery(["MyTable"], planted, alwaysCaps)).toBe(
+      "SELECT COUNT(*) AS row_count\nFROM `MyTable`;",
+    );
+  });
+});
+
+// `containerNameSpelling: "engine"` (Apache Spark's package states it): the schema-level segment is the engine's own
+// spelling of a possibly multi-part name, already quoted where it needs quoting, so it is quoted part by part; the last
+// segment is always the object's own name. The engine is a planted one that quotes names in backticks, since no legacy
+// engine does after MySQL's move into its provider package, and the capabilities are crafted.
+describe('containerNameSpelling "engine"', () => {
+  const BACKTICK = plantedSqlEngine({ edit: withBacktickSqlWriting }).engine;
+  const LEVELS = [
+    { id: "catalog", label: "Catalog", labelPlural: "Catalogs" },
+    { id: "schema", label: "Namespace", labelPlural: "Namespaces" },
+  ] as const;
+  const spelled = makeCaps({
+    defaultPort: 15002,
+    identifierQuoting: "backtick-always",
+    containerNameSpelling: "engine",
+    containerLevels: LEVELS,
+  });
+
+  test("a multi-part spelling is quoted part by part, and a one-part spelling as itself", () => {
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, spelled)).toBe("`lake`.`a`.`b`.`t`");
+    expect(quoteObjectPath(["lake", "c1", "t"], BACKTICK, spelled)).toBe("`lake`.`c1`.`t`");
+  });
+
+  // The probe of `engines[].objects.containerNameSpelling` in the stamped members of the contract ratchet (libredb/libredb-studio-plugins#21 item 2): its none, null,
+  // is itself a reading (every segment a raw name), so Studio writes another address under it.
+  test("a container the engine spells itself is written as its parts, and one with no spelling is quoted whole", () => {
+    const unspelled = makeCaps({ identifierQuoting: "backtick-always", containerLevels: LEVELS });
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, spelled)).toBe("`lake`.`a`.`b`.`t`");
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, unspelled)).toBe("`lake`.`a.b`.`t`");
+  });
+
+  test("a quoted part keeps its dots, and a doubled backtick stays one character of the name", () => {
+    expect(quoteObjectPath(["lake", "`x.y`", "t"], BACKTICK, spelled)).toBe("`lake`.`x.y`.`t`");
+    expect(quoteObjectPath(["lake", "a.`b``c`", "t"], BACKTICK, spelled)).toBe("`lake`.`a`.`b``c`.`t`");
+  });
+
+  test.each(["a b", "a.", ".a", "`a", "`a``", "a..b", "``", "1a", "a.`b`c"])(
+    "%j does not read completely as a spelling, so it is quoted as one name",
+    (segment) => {
+      expect(quoteObjectPath(["lake", segment, "t"], BACKTICK, spelled)).toBe(
+        `\`lake\`.${quoteIdentifier(segment, BACKTICK, spelled)}.\`t\``,
+      );
+    },
+  );
+
+  test("the last segment is always the object's own name, even where the schema level is last", () => {
+    expect(quoteObjectPath(["lake", "a.b"], BACKTICK, spelled)).toBe("`lake`.`a.b`");
+    expect(quoteObjectPath(["lake", "a", "x.y"], BACKTICK, spelled)).toBe("`lake`.`a`.`x.y`");
+  });
+
+  test("a one-level engine spells its first segment", () => {
+    const oneLevel = makeCaps({
+      identifierQuoting: "backtick-always",
+      containerNameSpelling: "engine",
+      containerLevels: [{ id: "schema", label: "Namespace", labelPlural: "Namespaces" }],
+    });
+    expect(quoteObjectPath(["a.b", "t"], BACKTICK, oneLevel)).toBe("`a`.`b`.`t`");
+  });
+
+  test("with no schema level, or with the capability absent, every segment is a raw name, as before", () => {
+    const noSchema = makeCaps({
+      identifierQuoting: "backtick-always",
+      containerNameSpelling: "engine",
+      containerLevels: [{ id: "catalog", label: "Catalog", labelPlural: "Catalogs" }],
+    });
+    expect(quoteObjectPath(["a.b", "t"], BACKTICK, noSchema)).toBe("`a.b`.`t`");
+    const absent = makeCaps({ identifierQuoting: "backtick-always", containerLevels: LEVELS });
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, absent)).toBe("`lake`.`a.b`.`t`");
+  });
+
+  test("a double-quoting engine reads its own quote character", () => {
+    const double = makeCaps({
+      identifierQuoting: "double-always",
+      containerNameSpelling: "engine",
+      containerLevels: LEVELS,
+    });
+    expect(quoteObjectPath(["lake", 'a."b.c"', "t"], BACKTICK, double)).toBe('"lake"."a"."b.c"."t"');
+  });
+
+  test("a declaration without identifierQuoting is refused: the spelling has no quote character to read", () => {
+    const noQuote = makeCaps({ containerNameSpelling: "engine", containerLevels: LEVELS });
+    expect(() => quoteObjectPath(["lake", "a.b", "t"], BACKTICK, noQuote)).toThrow(RangeError);
+  });
+
+  test("the generated Count names the spelled parts", () => {
+    expect(generators.generateCountQuery(["lake", "a.b", "t"], BACKTICK, spelled)).toBe(
+      "SELECT COUNT(*) AS row_count\nFROM `lake`.`a`.`b`.`t`;",
+    );
+  });
+
+  // A conditional quoting, where `always` changes the output, so a part that lost the option would show.
+  const conditional = makeCaps({
+    identifierQuoting: "backtick",
+    containerNameSpelling: "engine",
+    containerLevels: LEVELS,
+  });
+
+  test("options.always reaches every spelled part", () => {
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, conditional, { always: true })).toBe("`lake`.`a`.`b`.`t`");
+    expect(quoteObjectPath(["lake", "a.b", "t"], BACKTICK, conditional)).toBe("lake.a.b.t");
+  });
+
+  test("a quoted part followed by a bare one is two names, the quoted one keeping its dot", () => {
+    expect(quoteObjectPath(["lake", "`x.y`.c", "t"], BACKTICK, conditional, { always: true })).toBe(
+      "`lake`.`x.y`.`c`.`t`",
+    );
+    expect(quoteObjectPath(["lake", "`x.y`.c", "t"], BACKTICK, conditional)).toBe("lake.`x.y`.c.t");
+  });
+
+  test("completion writes an address as quoteObjectPath does and reads the names each segment holds", () => {
+    const spelling = generators.containerSpellingOf(BACKTICK, spelled)!;
+    expect(spelling.quote).toBe("`");
+    expect(spelling.quotePath(["lake", "a.b", "t"])).toBe("`lake`.`a`.`b`.`t`");
+    expect(spelling.pathNames(["lake", "a.b", "t"])).toStrictEqual([["lake"], ["a", "b"], ["t"]]);
+    expect(spelling.pathNames(["lake", "`x.y`.c", "t"])).toStrictEqual([["lake"], ["x.y", "c"], ["t"]]);
+    // A segment that does not read as a spelling is one name, as quoteObjectPath quotes it.
+    expect(spelling.pathNames(["lake", "a b", "t"])).toStrictEqual([["lake"], ["a b"], ["t"]]);
+    // Read only where a segment follows the schema level, as quoteObjectPath reads it.
+    expect(spelling.pathNames(["lake", "a.b"])).toStrictEqual([["lake"], ["a.b"]]);
+  });
+
+  test("completion reads a double-quoting engine's spelling with its own quote character", () => {
+    const double = makeCaps({
+      identifierQuoting: "double-always",
+      containerNameSpelling: "engine",
+      containerLevels: LEVELS,
+    });
+    expect(generators.containerSpellingOf(BACKTICK, double)!.quote).toBe('"');
+  });
+
+  test("an engine without the declaration gives completion no spelling, and one without a quote is refused", () => {
+    expect(
+      generators.containerSpellingOf(
+        BACKTICK,
+        makeCaps({ identifierQuoting: "backtick-always", containerLevels: LEVELS }),
+      ),
+    ).toBeUndefined();
+    const noQuote = makeCaps({ containerNameSpelling: "engine", containerLevels: LEVELS });
+    expect(() => generators.containerSpellingOf(BACKTICK, noQuote)).toThrow(RangeError);
+  });
+});
+
+// ============================================================================
+// previewTimeWindow: a preview that reads a recent window, newest first, driven by
+// the capability and never by the type-id. The window here is written out so the
+// generator's rule is pinned on its own; the engine that declares one pins its
+// declaration against the same text in its own tests. The engine is a planted SQL
+// package engine with no dialect, so Studio's shared forms write it.
+// ============================================================================
+
+describe("previewTimeWindow", () => {
+  const planted = plantedSqlEngines().shared.engine;
+  const windowed = makeCaps({
+    defaultPort: 9000,
+    identifierQuoting: "double-always",
+    statementTerminator: "none",
+    previewTimeWindow: {
+      column: "time",
+      since: "now() - INTERVAL '1 hour'",
+      note: "Newest rows of the last hour. No row means no row is newer: widen INTERVAL '1 hour' below.",
+      examples: [
+        "A wider window: WHERE \"time\" >= now() - INTERVAL '1 day'",
+        "One row per minute: SELECT date_bin(INTERVAL '1 minute', \"time\") AS minute, avg({column}) FROM {table} WHERE \"time\" >= now() - INTERVAL '1 hour' GROUP BY 1 ORDER BY 1",
+        "Timestamps are UTC with no zone suffix; time AT TIME ZONE 'UTC' shows a Z.",
+      ],
+    },
+  });
+  const homeColumns: ColumnSchema[] = [
+    { name: "time", type: "time", nullable: false, isPrimary: false },
+    { name: "room", type: "tag", nullable: true, isPrimary: false },
+    { name: "co", type: "integer", nullable: true, isPrimary: false },
+    { name: "temp", type: "float", nullable: true, isPrimary: false },
+  ];
+  const PREVIEW =
+    "-- Newest rows of the last hour. No row means no row is newer: widen INTERVAL '1 hour' below.\n" +
+    'SELECT * FROM "home" WHERE "time" >= now() - INTERVAL \'1 hour\' ORDER BY "time" DESC';
+
+  test("the table query is the spec 6.6 preview, with no LIMIT in the text", () => {
+    expect(generateTableQuery(["home"], planted, windowed)).toBe(PREVIEW);
+    expect(generateTableQuery(["home"], planted, windowed, homeColumns)).toBe(PREVIEW);
+    expect(generateTableQuery(["home"], planted, windowed)).not.toContain("LIMIT");
+  });
+
+  test("the select query adds the example lines, naming the first float or integer column", () => {
+    const temp: ColumnSchema[] = [homeColumns[0], homeColumns[1], homeColumns[3], homeColumns[2]];
+    expect(generateSelectQuery(["home"], temp, planted, windowed)).toBe(
+      `${PREVIEW}\n` +
+        "-- A wider window: WHERE \"time\" >= now() - INTERVAL '1 day'\n" +
+        '-- One row per minute: SELECT date_bin(INTERVAL \'1 minute\', "time") AS minute, avg("temp") FROM "home" WHERE "time" >= now() - INTERVAL \'1 hour\' GROUP BY 1 ORDER BY 1\n' +
+        "-- Timestamps are UTC with no zone suffix; time AT TIME ZONE 'UTC' shows a Z.",
+    );
+    expect(generateSelectQuery(["home"], homeColumns, planted, windowed)).toContain('avg("co")');
+    expect(generateSelectQuery(["home"], homeColumns, planted, windowed)).not.toContain("LIMIT");
+  });
+
+  test('with no numeric column the example names "value"', () => {
+    expect(generateSelectQuery(["home"], [homeColumns[0], homeColumns[1]], planted, windowed)).toContain(
+      'avg("value")',
+    );
+    expect(generateSelectQuery(["home"], [], planted, windowed)).toContain('avg("value")');
+  });
+
+  test("a table name that needs quotes is quoted with its quote doubled, in the statement and the example", () => {
+    const text = generateSelectQuery(['we"ird name;x'], [], planted, windowed);
+    expect(text.split("\n")[1]).toBe(
+      'SELECT * FROM "we""ird name;x" WHERE "time" >= now() - INTERVAL \'1 hour\' ORDER BY "time" DESC',
+    );
+    expect(text).toContain('FROM "we""ird name;x" WHERE');
+  });
+
+  test("a name holding a line break cannot end an example's comment line early", () => {
+    const text = generateSelectQuery(
+      ["a\nb"],
+      [{ name: "x\ry", type: "float", nullable: true, isPrimary: false }],
+      planted,
+      windowed,
+    );
+    const lines = text.split("\n");
+    // The statement keeps the name as written, inside its quotes; every example line stays one comment line.
+    expect(lines[1]).toBe('SELECT * FROM "a');
+    expect(lines.slice(3).every((line) => line.startsWith("-- "))).toBe(true);
+    expect(lines.slice(3)).toHaveLength(3);
+    expect(text).toContain('avg("x y") FROM "a b"');
+  });
+
+  test("a replacement pattern in a name is the name, never the matched placeholder", () => {
+    const text = generateSelectQuery(
+      ["a$&b"],
+      [{ name: "$'", type: "integer", nullable: true, isPrimary: false }],
+      planted,
+      windowed,
+    );
+    expect(text).toContain('avg("$\'") FROM "a$&b" WHERE');
+  });
+
+  test("the window column goes through quoteIdentifier", () => {
+    const declared = makeCaps({
+      identifierQuoting: "double-always",
+      statementTerminator: "none",
+      previewTimeWindow: { column: "ts", since: "now() - INTERVAL '1 hour'", note: "n", examples: [] },
+    });
+    expect(generateTableQuery(["t"], planted, declared)).toBe(
+      '-- n\nSELECT * FROM "t" WHERE "ts" >= now() - INTERVAL \'1 hour\' ORDER BY "ts" DESC',
+    );
+    expect(generateSelectQuery(["t"], [], planted, declared)).toBe(generateTableQuery(["t"], planted, declared));
+  });
+
+  test("a capability set without previewTimeWindow is unchanged", () => {
+    expect(generateTableQuery(["users"], generatorEngine("postgres"), makeCaps())).toBe("SELECT * FROM users;");
+    expect(generateSelectQuery(["users"], sampleColumns, generatorEngine("postgres"), makeCaps())).toBe(
+      "SELECT\n  id,\n  name\nFROM users\nWHERE 1=1\nLIMIT 100;",
+    );
+  });
+});
+
+// ============================================================================
+// quoteIdentifier (dialect-aware, quote-only-when-needed)
+// ============================================================================
+
+describe("quoteTypedName (#1435)", () => {
+  /** A name the user typed is written the way the SQL editor would read the same text. */
+  test("a regular ASCII name stays bare in every dialect, so the engine folds it as it would in the editor", () => {
+    for (const [type, caps] of [
+      ["postgres", makeCaps({ defaultPort: 5432 })],
+      ["postgres", makeCaps({ identifierQuoting: "backtick" })],
+      ["postgres", makeCaps({ identifierQuoting: "double" })],
+      ["postgres", makeCaps({ identifierQuoting: "double-always" })],
+    ] as const) {
+      expect(quoteTypedName("orders", generatorEngine(type), caps)).toBe("orders");
+      expect(quoteTypedName("MyTable_2", generatorEngine(type), caps)).toBe("MyTable_2");
+      expect(quoteTypedName("_x", generatorEngine(type), caps)).toBe("_x");
+    }
+  });
+
+  test("any other name is quoted exactly, in the dialect's own style", () => {
+    expect(quoteTypedName("Ürün Tablo", generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe(
+      '"Ürün Tablo"',
+    );
+    expect(quoteTypedName("başlık", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }))).toBe(
+      "`başlık`",
+    );
+    expect(quoteTypedName("2fast", generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe('"2fast"');
+    expect(quoteTypedName('A"B', generatorEngine("postgres"), makeCaps({ identifierQuoting: "double" }))).toBe(
+      '"A""B"',
+    );
+  });
+});
+
+describe("quoteIdentifier", () => {
+  /** A lowercase reserved word passes every bare test, so only `always` quotes it (#1396). */
+  test("always quotes a name that would round-trip bare, in each dialect's own style", () => {
+    const always = { always: true };
+    expect(quoteIdentifier("when", generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }), always)).toBe(
+      '"when"',
+    );
+    expect(
+      quoteIdentifier("when", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }), always),
+    ).toBe("`when`");
+    expect(
+      quoteIdentifier("when", generatorEngine("postgres"), makeCaps({ identifierQuoting: "double" }), always),
+    ).toBe('"when"');
+    expect(
+      quoteIdentifier("when", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }), always),
+    ).toBe("`when`");
+    expect(
+      quoteObjectPath(["sales", "when"], generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }), always),
+    ).toBe('"sales"."when"');
+    // The control: without it the same names stay bare.
+    expect(quoteIdentifier("when", generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe("when");
+    expect(quoteIdentifier("when", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }))).toBe(
+      "when",
+    );
+  });
+
+  test("PostgreSQL: leaves plain lowercase names unquoted", () => {
+    expect(quoteIdentifier("users", generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe("users");
+  });
+
+  test("PostgreSQL: double-quotes mixed-case names (the reported bug)", () => {
+    expect(quoteIdentifier("Customer", generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe(
+      '"Customer"',
+    );
+    expect(
+      quoteIdentifier("ContractExtractionPromptTemplate", generatorEngine("postgres"), makeCaps({ defaultPort: 5432 })),
+    ).toBe('"ContractExtractionPromptTemplate"');
+  });
+
+  test('the "backtick" declaration preserves case unquoted, backticks only special names', () => {
+    expect(quoteIdentifier("Customer", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }))).toBe(
+      "Customer",
+    );
+    expect(
+      quoteIdentifier("weird-name", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" })),
+    ).toBe("`weird-name`");
+  });
+
+  test("escapes embedded quote characters per dialect", () => {
+    // Postgres/SQLite: embedded double-quote is doubled
+    expect(quoteIdentifier('we"ird', generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe('"we""ird"');
+    // A "backtick" declaration: embedded backtick is doubled
+    expect(quoteIdentifier("we`ird", generatorEngine("postgres"), makeCaps({ identifierQuoting: "backtick" }))).toBe(
+      "`we``ird`",
+    );
+  });
+
+  test("generateTableQuery quotes a mixed-case Postgres table", () => {
+    expect(generateTableQuery(["Customer"], generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe(
+      'SELECT * FROM "Customer";',
+    );
+  });
+
+  test("schema-qualified names are quoted per-segment, not as one identifier", () => {
+    // lowercase schema.table → no quotes (Postgres)
+    expect(
+      quoteObjectPath(["employees", "department"], generatorEngine("postgres"), makeCaps({ defaultPort: 5432 })),
+    ).toBe("employees.department");
+    // mixed-case table in a schema → only the table segment is quoted
+    expect(quoteObjectPath(["public", "Order"], generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe(
+      'public."Order"',
+    );
+    // a one-segment address is unchanged
+    expect(quoteObjectPath(["Customer"], generatorEngine("postgres"), makeCaps({ defaultPort: 5432 }))).toBe(
+      '"Customer"',
+    );
+  });
+
+  test("generateTableQuery on a schema-qualified table does NOT wrap the dot (regression)", () => {
+    // Was producing the broken `"employees.department"`; must be `employees.department`.
+    expect(
+      generateTableQuery(["employees", "department"], generatorEngine("postgres"), makeCaps({ defaultPort: 5432 })),
+    ).toBe("SELECT * FROM employees.department;");
+  });
+
+  test("generateSelectQuery quotes mixed-case table and columns (Postgres)", () => {
+    const cols: ColumnSchema[] = [
+      { name: "Id", type: "integer", nullable: false, isPrimary: true },
+      { name: "full_name", type: "text", nullable: true, isPrimary: false },
+    ];
+    const result = generateSelectQuery(
+      ["Customer"],
+      cols,
+      generatorEngine("postgres"),
+      makeCaps({ defaultPort: 5432 }),
+    );
+    expect(result).toContain('FROM "Customer"');
+    expect(result).toContain('"Id"');
+    expect(result).toContain("full_name"); // lowercase stays unquoted
+  });
+});
+
+// ============================================================================
+// Generate Count Query's count expression, an SQL engine's statement fact
+// ============================================================================
+
+describe("generateCountQuery: the count expression", () => {
+  test("Generate Count Query writes the count expression the engine's statement facts state, COUNT_BIG(*) for SQL Server", () => {
+    // SQL Server's COUNT(*) is an int, which overflows past 2,147,483,647 rows; COUNT_BIG(*) is a bigint.
+    const mssql = committedPackageEngine("provider-mssql", "mssql");
+    expect(mssql.record.sqlStatements?.countExpression).toBe("COUNT_BIG(*)");
+    expect(generators.generateCountQuery(["dbo", "orders"], mssql.engine, mssql.capabilities)).toBe(
+      "SELECT COUNT_BIG(*) AS row_count\nFROM dbo.orders;",
+    );
+    // Any count the facts state is written as stated, and COUNT(*), the none value, composes no member.
+    const stating = plantedSqlEngine({
+      edit: withSqlStatements({ ...NO_STATEMENT_FACTS, countExpression: "ACME_COUNT(*)" }),
+    });
+    expect(stating.capabilities.countExpression).toBe("ACME_COUNT(*)");
+    expect(generators.generateCountQuery(["orders"], stating.engine, stating.capabilities)).toBe(
+      "SELECT ACME_COUNT(*) AS row_count\nFROM orders;",
+    );
+    const shared = plantedSqlEngine({ edit: withSqlStatements({ ...NO_STATEMENT_FACTS, multiRowInsert: false }) });
+    expect(Object.hasOwn(shared.capabilities, "countExpression")).toBe(false);
+    expect(generators.generateCountQuery(["orders"], shared.engine, shared.capabilities)).toBe(
+      "SELECT COUNT(*) AS row_count\nFROM orders;",
+    );
+  });
+});
+
+// ============================================================================
+// The SQL statement facts an engine states, and their none
+// ============================================================================
+
+describe("the SQL statement facts an engine states, and their none", () => {
+  // Statement facts that state one other fact, since facts at their none in every member are refused as
+  // `sql-statements-empty`: the member a case reads is at its none inside them.
+  const STATING_ANOTHER_FACT: SqlStatements = { ...NO_STATEMENT_FACTS, multiRowInsert: false };
+  const columns: ColumnSchema[] = [
+    { name: "Order Id", type: "integer", nullable: false, isPrimary: true },
+    { name: "name", type: "text", nullable: true, isPrimary: false },
+  ];
+
+  test("a SELECT quotes a name in the quoting the engine's statement facts state, and in double quotes where they state none", () => {
+    // Both readings of `sqlStatements.identifierQuoting` on one Generate Query: stated, a name is written in the
+    // engine's backticks; at its none, null, in Studio's double quotes, which an engine quoting in backticks reads in a
+    // select list as a string, with no error.
+    const backtick = plantedSqlEngine({
+      edit: withSqlStatements({ ...NO_STATEMENT_FACTS, identifierQuoting: "backtick" }),
+    });
+    const none = plantedSqlEngine({ edit: withSqlStatements(STATING_ANOTHER_FACT) });
+    expect(generateSelectQuery(["My Table"], columns, backtick.engine, backtick.capabilities)).toBe(
+      "SELECT\n  `Order Id`,\n  name\nFROM `My Table`\nWHERE 1=1\nLIMIT 100;",
+    );
+    expect(generateSelectQuery(["My Table"], columns, none.engine, none.capabilities)).toBe(
+      'SELECT\n  "Order Id",\n  name\nFROM "My Table"\nWHERE 1=1\nLIMIT 100;',
+    );
+  });
+
+  test("a tree click writes Studio's shared SELECT where the engine's statement facts name no request functions, and is refused in the browser where they name its package's", () => {
+    // Both readings of `sqlStatements.requestFunctions`: named, the request is written by the package on Studio's server,
+    // so the browser refuses to write it; at its none, null, Studio writes and runs its shared SELECT, which an engine
+    // needing its own request answers with every column and no error.
+    const named = plantedSqlEngine({
+      edit: withSqlStatements({
+        ...NO_STATEMENT_FACTS,
+        requestFunctions: { table: "acmeTreeClick", select: "acmeGenerateQuery" },
+      }),
+      functions: {
+        acmeTreeClick: (path: readonly string[]) => `SELECT 1 FROM ${path.join(".")};`,
+        acmeGenerateQuery: (path: readonly string[]) => `SELECT 2 FROM ${path.join(".")};`,
+      },
+    });
+    const none = plantedSqlEngine({ edit: withSqlStatements(STATING_ANOTHER_FACT) });
+    expect(() => generateTableQuery(["APP", "ALLTYPES"], named.engine, named.capabilities, columns)).toThrow(
+      `The SQL engine ${named.engine.id} has this request written by its provider package on Studio's server: ask requestWrittenOnServer first.`,
+    );
+    expect(generateTableQuery(["APP", "ALLTYPES"], none.engine, none.capabilities, columns)).toBe(
+      'SELECT * FROM "APP"."ALLTYPES";',
+    );
+  });
+});
+
+// ============================================================================
+// shouldRefreshSchema
+// ============================================================================
+
+describe("shouldRefreshSchema", () => {
+  const pattern = "CREATE|ALTER|DROP|TRUNCATE";
+
+  test("CREATE TABLE triggers refresh", () => {
+    expect(shouldRefreshSchema("CREATE TABLE users (id INT)", pattern)).toBe(true);
+  });
+
+  test("ALTER TABLE triggers refresh", () => {
+    expect(shouldRefreshSchema("ALTER TABLE users ADD COLUMN email TEXT", pattern)).toBe(true);
+  });
+
+  test("DROP TABLE triggers refresh", () => {
+    expect(shouldRefreshSchema("DROP TABLE users", pattern)).toBe(true);
+  });
+
+  test("TRUNCATE triggers refresh", () => {
+    expect(shouldRefreshSchema("TRUNCATE TABLE users", pattern)).toBe(true);
+  });
+
+  test("SELECT does NOT trigger refresh", () => {
+    expect(shouldRefreshSchema("SELECT * FROM users", pattern)).toBe(false);
+  });
+
+  test("INSERT does NOT trigger refresh", () => {
+    expect(shouldRefreshSchema("INSERT INTO users VALUES (1)", pattern)).toBe(false);
+  });
+});
+
+// ============================================================================
+// The click path: an object is addressed by its PATH (#789, Task 30)
+//
+// Three defects the user hit by clicking a table in the object browser, each
+// reproduced in a real browser against a live engine before any of this was
+// written, and each pinned here with the address and the engine that produced it.
+// ============================================================================
+
+describe("the generated statement addresses an object by its path", () => {
+  // A planted SQL package engine with no dialect, so Studio's shared forms write its statements, as
+  // they wrote the ones the live cases below were measured with; and the fixture capabilities those cases were written
+  // against.
+  const shared = plantedSqlEngines().shared.engine;
+  const sharedCaps = makeCaps({ defaultPort: 8123 });
+  // The shared forms under a declaration with no statement terminator, as Oracle's declared before its move into its
+  // provider package: the generator reads the DECLARATION, so a fixture without it would pin nothing.
+  const terminatorlessCaps = makeCaps({ defaultPort: 8123, statementTerminator: "none" });
+
+  // --- A. an object outside the session default container ------------------
+
+  test("a table in a non-default schema is qualified", () => {
+    // Reproduced in the browser on SQL Server 2022 against `libredb_objects`:
+    // clicking `app.customers` generated `SELECT TOP 50 * FROM customers;` and the
+    // server answered `Invalid object name 'customers'.` Read here on the shared forms, since the address is Studio's.
+    expect(generateTableQuery(["libredb_objects", "app", "customers"], shared, sharedCaps)).toBe(
+      "SELECT * FROM libredb_objects.app.customers;",
+    );
+  });
+
+  test("qualification is emitted INSIDE the default container too", () => {
+    // Deliberate, and the reason the fix is here rather than at the call site: no
+    // capability declares which container a connection defaulted to, and the qualified
+    // form is valid wherever the bare one is.
+    expect(generateTableQuery(["demo", "orders"], shared, sharedCaps)).toBe("SELECT * FROM demo.orders;");
+  });
+
+  test("Generate Query qualifies the same way Select Top N does", () => {
+    const cols: ColumnSchema[] = [{ name: "id", type: "Int64", nullable: false, isPrimary: true }];
+    expect(generateSelectQuery(["reporting", "regions"], cols, shared, sharedCaps)).toBe(
+      "SELECT\n  id\nFROM reporting.regions\nWHERE 1=1\nLIMIT 100;",
+    );
+  });
+
+  // --- B. a name that contains a dot ---------------------------------------
+
+  test("a dot inside a NAME is not read as a qualifier", () => {
+    // The live case, measured on ClickHouse, which holds `.inner_id.fake` in `demo`. Splitting
+    // the name generated `SELECT * FROM "".inner_id.fake LIMIT 50;`, a syntax error at position 15.
+    expect(generateTableQuery(["demo", ".inner_id.fake"], shared, sharedCaps)).toBe(
+      'SELECT * FROM demo.".inner_id.fake";',
+    );
+  });
+
+  test("a one-segment path whose name holds dots stays ONE identifier", () => {
+    expect(generateTableQuery([".inner_id.fake"], shared, sharedCaps)).toBe('SELECT * FROM ".inner_id.fake";');
+  });
+
+  test("no string-splitting spelling of a name survives anywhere in the module", () => {
+    // `quoteQualifiedName` was kept alive in Task 30 for ONE caller, `POST /api/db/profile`,
+    // whose body carried a dotted name and no segments. Task 35 gave that route segments, so
+    // the wrapper had no caller and was deleted: a name helper that splits on `.`, left in
+    // the module with nobody calling it, is how this defect comes back (#789).
+    expect(Object.keys(generators)).not.toContain("quoteQualifiedName");
+  });
+
+  // --- C. a declaration with no statement terminator (pre-existing, not a PR regression) ---
+
+  test("an engine that declares no statement terminator gets no trailing semicolon", () => {
+    // node-oracledb answers ORA-00933 for a trailing `;`, so clicking a table on Oracle
+    // never worked. Reproduced in the browser on Oracle 26ai Free. #816 removed the
+    // generated row bound from this statement; the terminator rule is untouched and this
+    // assertion keeps its polarity, because the `;` is what the engine rejects.
+    const out = generateTableQuery(["app", "app_customers"], shared, terminatorlessCaps);
+    expect(out.endsWith(";")).toBe(false);
+    expect(out).toBe("SELECT * FROM app.app_customers");
+    // The control: the same forms under a declaration with a terminator end with one.
+    expect(generateTableQuery(["app", "app_customers"], shared, sharedCaps)).toBe("SELECT * FROM app.app_customers;");
+  });
+
+  test("Generate Query on an engine that declares no statement terminator gets no trailing semicolon either", () => {
+    const out = generateSelectQuery(["app", "app_customers"], sampleColumns, shared, terminatorlessCaps);
+    expect(out.endsWith(";")).toBe(false);
+    expect(out).toBe("SELECT\n  id,\n  name\nFROM app.app_customers\nWHERE 1=1\nLIMIT 100");
+  });
+
+  // --- an address with no segments is refused rather than spelled ----------
+
+  test("an empty address is refused by both generators", () => {
+    expect(() => generateTableQuery([], shared, sharedCaps)).toThrow("the object address has no segments");
+    expect(() => generateSelectQuery([], [], shared, sharedCaps)).toThrow("the object address has no segments");
+  });
+});
+
+// The dialects that address one key or collection, not a qualified name (#789), are each written by their provider
+// package's request function since LibreDB's move (#3182), so no case of them is held here.

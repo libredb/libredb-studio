@@ -1,0 +1,55 @@
+{
+  "entrySource": "src/index.ts",
+  "connection": {
+    "name": "Out-of-tree fixture"
+  },
+  "statements": [
+    {
+      "statement": "list",
+      "columns": ["name", "value"],
+      "columnTypes": ["text", "text"],
+      "rows": [
+        ["alpha", "first"],
+        ["beta", "second"]
+      ]
+    },
+    {
+      "statement": "get beta",
+      "columns": ["name", "value"],
+      "columnTypes": ["text", "text"],
+      "rows": [["beta", "second"]]
+    }
+  ],
+  "refused": {
+    "statement": "count",
+    "packageWords": "This engine runs two statements: list, and get followed by a name.",
+    "code": "QUERY_ERROR",
+    "sentence": "The provider package's execute failed (QUERY_ERROR); the server's log holds its words."
+  },
+  "textBound": {
+    "atBound": {
+      "statement": "list\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000",
+      "columns": ["name", "value"],
+      "columnTypes": ["text", "text"],
+      "rows": [
+        ["alpha", "first"],
+        ["beta", "second"]
+      ]
+    },
+    "overBound": {
+      "statement": "list \u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000\u3000",
+      "sentence": "The statement is 65 bytes in UTF-8, over the 64-byte limit for this connection type. Shorten it to run it."
+    }
+  },
+  "agent": {
+    "objective": "Which names does the store hold?",
+    "prose": "A list read answers every name the store holds; run it in the editor:\n\n```\nlist\n```",
+    "notReviewed": "The agent runs queries only on the engines whose read-only path Studio has reviewed, and In-memory key-value fixture is not one of them, so a question that reads data is not taken on it. Use \"Only suggests queries\" here."
+  },
+  "mcp": {
+    "notOffered": "This connection is not available to MCP: LibreDB Studio does not offer its engine to MCP clients, so an operator removes mcp from this seed."
+  },
+  "tree": {
+    "names": ["alpha", "beta"]
+  }
+}

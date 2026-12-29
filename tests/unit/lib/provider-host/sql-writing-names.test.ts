@@ -1,0 +1,116 @@
+/**
+ * The SQL writing names a package's engine may state (src/lib/provider-host/sql-writing-names.ts):
+ * only the vocabulary of Studio's shared SQL writing functions, the SDK's `SHARED_SQL_WRITING_FUNCTIONS`, each at its
+ * own slot, but at the slots a package's engine may name a function of its own at (`PACKAGE_SQL_WRITING_SLOTS`), which
+ * this check leaves to the function table. The check is pure, so these cases hand it the SQL writing facts the SDK's
+ * fixture states, Studio's standard SQL writing stated whole, with one slot changed at a time.
+ */
+import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
+import { SHARED_SQL_WRITING_FUNCTIONS } from "@libredb/provider-sdk/sql";
+import { type SqlWritingNaming, unsharedSqlWritingPointers } from "@/lib/provider-host/sql-writing-names";
+import { sdkFixtureFile } from "../../../helpers/sdk-files";
+
+type SqlWriting = NonNullable<EngineDeclaration["sqlWriting"]>;
+
+/** A copy of an SQL writing segment a case edits, its members loosely typed and writable. */
+type Draft = Record<string, unknown> & { inlineEdit: Record<string, unknown>; export: Record<string, unknown> };
+
+const SQL_WRITING_FACTS = sdkFixtureFile("sql-writing-facts.json");
+
+/** An engine stating the SQL writing facts fixture's record, with `change` applied to a fresh copy of it. */
+function engine(change: (writing: Draft) => void = () => {}): SqlWritingNaming {
+  const writing = JSON.parse(readFileSync(SQL_WRITING_FACTS, "utf8")) as Draft;
+  change(writing);
+  return { sqlWriting: writing as unknown as SqlWriting };
+}
+
+/** Every slot of the SQL writing, its pointer relative to the engine, and how a case sets a name there. */
+const SLOTS: readonly (readonly [string, (writing: Draft, name: string) => void])[] = [
+  ["/sqlWriting/escapeLiteral", (w, name) => (w.escapeLiteral = name)],
+  ["/sqlWriting/unescapeLiteral", (w, name) => (w.unescapeLiteral = name)],
+  ["/sqlWriting/quoteIdentifier", (w, name) => (w.quoteIdentifier = name)],
+  ["/sqlWriting/placeholder", (w, name) => (w.placeholder = name)],
+  ["/sqlWriting/inlineEdit/boundEdit", (w, name) => (w.inlineEdit.boundEdit = name)],
+  ["/sqlWriting/export/binaryLiteral", (w, name) => (w.export.binaryLiteral = name)],
+  ["/sqlWriting/export/declareFromSample", (w, name) => (w.export.declareFromSample = name)],
+  ["/sqlWriting/export/typedLiteral", (w, name) => (w.export.typedLiteral = name)],
+  [
+    "/sqlWriting/export/createTableKey/clause",
+    (w, name) => (w.export.createTableKey = { note: "-- One key.\n", clause: name }),
+  ],
+];
+
+/** The pointers of the slots a package's engine may name a function of its own at, the SDK's `PACKAGE_SQL_WRITING_SLOTS`. */
+const PACKAGE_OWN: readonly string[] = [
+  "/sqlWriting/inlineEdit/boundEdit",
+  "/sqlWriting/export/declareFromSample",
+  "/sqlWriting/export/typedLiteral",
+  "/sqlWriting/export/createTableKey/clause",
+];
+
+describe("unsharedSqlWritingPointers", () => {
+  test("an SQL writing name outside Studio's shared functions is answered by its slot's pointer, in member order, and a shared name or null by none", () => {
+    // The fixture names shared functions and null only, and an engine leaving its SQL writing out names nothing.
+    expect(unsharedSqlWritingPointers(engine())).toEqual([]);
+    expect(unsharedSqlWritingPointers({})).toEqual([]);
+    // Every vocabulary name at its own slot is admitted.
+    let shared = 0;
+    for (const [slot, names] of Object.entries(SHARED_SQL_WRITING_FUNCTIONS) as [string, readonly string[]][]) {
+      // The vocabulary keys the create table key's clause as one word.
+      const suffix = slot === "createTableKeyClause" ? "/createTableKey/clause" : `/${slot}`;
+      const at = SLOTS.find(([pointer]) => pointer.endsWith(suffix))?.[1];
+      if (at === undefined) throw new Error(`no case sets the slot ${slot}`);
+      for (const name of names) {
+        expect({ slot, name, pointers: unsharedSqlWritingPointers(engine((w) => at(w, name))) }).toEqual({
+          slot,
+          name,
+          pointers: [],
+        });
+        shared += 1;
+      }
+    }
+    expect(shared).toBe(23);
+    // Each slot alone naming what no vocabulary list holds there is its one pointer: a slot's own name, another
+    // slot's vocabulary name, a name of the package's own and an inherited member of an object; but at a slot a
+    // package may name its own function at, whose name its function table holds (`checkProviderModule`) and whose
+    // collision with another slot's shared name the manifest validator refuses (`function-name-shared`).
+    const outside = [
+      "escapeLiteral",
+      "typedLiteral",
+      "binaryStandardHex",
+      `own${randomUUID().slice(0, 8)}`,
+      "toString",
+    ];
+    for (const [pointer, at] of SLOTS) {
+      for (const name of outside) {
+        if (pointer.endsWith("/binaryLiteral") && name === "binaryStandardHex") continue;
+        expect({ name, pointers: unsharedSqlWritingPointers(engine((w) => at(w, name))) }).toEqual({
+          name,
+          pointers: PACKAGE_OWN.includes(pointer) ? [] : [pointer],
+        });
+      }
+    }
+    expect(unsharedSqlWritingPointers(engine((w) => (w.placeholder = "constructor")))).toEqual([
+      "/sqlWriting/placeholder",
+    ]);
+    // Every offending slot is one pointer, in the manifest's member order whatever order the case set them in.
+    const all = engine((w) => {
+      for (const [, at] of [...SLOTS].reverse()) at(w, "escapeLiteral");
+    });
+    expect(unsharedSqlWritingPointers(all)).toEqual(
+      SLOTS.map(([pointer]) => pointer).filter((pointer) => !PACKAGE_OWN.includes(pointer)),
+    );
+  });
+
+  test("the standard word names no function, so no pointer is unshared", () => {
+    expect(unsharedSqlWritingPointers({ sqlWriting: "standard" })).toEqual([]);
+  });
+
+  test("a temporal literal stated as data names no function", () => {
+    const templated = engine((w) => (w.temporalLiteral = { date: "D('{text}')", timestamp: null }));
+    expect(unsharedSqlWritingPointers(templated)).toEqual([]);
+  });
+});

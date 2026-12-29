@@ -1,0 +1,214 @@
+/**
+ * The set a plan proposes (src/lib/provider-install/plan-set.ts): the request body read strictly, then the desired set
+ * changed by one install, upgrade, removal or revert, sorted by name and pinned to the newest verified catalog, with a
+ * lower version than the desired one only when the admin confirmed the downgrade, which the set then states. Every
+ * refusal carries its status and reason code.
+ */
+import { describe, expect, test } from "bun:test";
+import { candidateSet, readPlanRequest } from "@/lib/provider-install/plan-set";
+import type { CatalogReport } from "@/lib/provider-install/report";
+import {
+  providerSetDigest,
+  type ProviderSet,
+  type ProviderSetPackage,
+  readProviderSet,
+} from "@/lib/provider-install/set";
+
+const INT = (c: string) => `sha512-${c.repeat(85)}A==`;
+const REDIS = "@libredb/provider-redis";
+const ACME = "@libredb/provider-acme";
+const KAFKA = "@libredb/provider-kafka";
+
+const CATALOG_PIN = { version: "1.3.1", sequence: 15, integrity: INT("C") };
+
+function row(name: string, version: string, integrity: string, reasons: { rule: string; sentence: string }[] = []) {
+  return {
+    name,
+    version,
+    row: {
+      integrity,
+      contract: "0.1",
+      engines: [name.slice("@libredb/provider-".length)],
+      native: false,
+      stateDirectory: false,
+      unpackedSize: 1,
+      withdrawn: null,
+      review: null,
+    },
+    installable: reasons.length === 0,
+    reasons,
+  };
+}
+
+const CATALOG = {
+  schema: "libredb.provider-catalog-report/1",
+  outcome: "read",
+  catalog: CATALOG_PIN,
+  rows: [
+    row(REDIS, "0.1.4", INT("R")),
+    row(REDIS, "0.1.1", INT("Q")),
+    row(ACME, "2.0.0", INT("A")),
+    row(KAFKA, "1.0.0", INT("K"), [{ rule: "install-native", sentence: "it carries a native addon" }]),
+  ],
+  refusals: [],
+  timing: { startedAt: "2026-12-15T00:00:00.000Z", durationMs: 1 },
+} as unknown as CatalogReport & { readonly catalog: typeof CATALOG_PIN };
+
+/** A desired set holding `packages`, pinned to an older catalog. */
+function desired(packages: readonly ProviderSetPackage[]): { version: number; set: ProviderSet } {
+  return { version: 4, set: { catalog: { version: "1.3.0", integrity: INT("O") }, packages } };
+}
+
+const REDIS_014 = { name: REDIS, version: "0.1.4", integrity: INT("R"), downgrade: false };
+
+function input(request: unknown, current: ReturnType<typeof desired> | null = desired([REDIS_014])) {
+  const read = readPlanRequest(request);
+  if (read === null) throw new Error("the request is refused");
+  return { request: read, desired: current, catalog: CATALOG, bundledNames: new Set(["@libredb/provider-postgres"]) };
+}
+
+describe("readPlanRequest", () => {
+  test("reads each action's closed form, and confirmDowngrade as false when left out", () => {
+    expect(readPlanRequest({ action: "install", name: ACME, version: "2.0.0" })).toEqual({
+      action: "install",
+      name: ACME,
+      version: "2.0.0",
+      confirmDowngrade: false,
+    });
+    expect(readPlanRequest({ action: "remove", name: REDIS })).toEqual({ action: "remove", name: REDIS });
+    expect(readPlanRequest({ action: "revert", toVersion: 2, confirmDowngrade: true })).toEqual({
+      action: "revert",
+      toVersion: 2,
+      confirmDowngrade: true,
+    });
+  });
+
+  test("refuses anything else: another action, a name outside the scope, a range, an extra key, a version that is no positive integer", () => {
+    for (const body of [
+      null,
+      [],
+      { action: "upgrade", name: ACME, version: "2.0.0" },
+      { action: "install", name: "left-pad", version: "1.0.0" },
+      { action: "install", name: ACME, version: "^2.0.0" },
+      { action: "install", name: ACME, version: "2.0.0", extra: 1 },
+      { action: "install", name: ACME, version: "2.0.0", confirmDowngrade: "yes" },
+      { action: "remove", name: REDIS, version: "0.1.4" },
+      { action: "revert", toVersion: 0 },
+      { action: "revert", toVersion: 1.5 },
+    ]) {
+      expect(readPlanRequest(body)).toBeNull();
+    }
+  });
+});
+
+describe("candidateSet", () => {
+  test("an install adds the catalog row's version and integrity, sorted by name, pinned to the newest catalog", () => {
+    const candidate = candidateSet(input({ action: "install", name: ACME, version: "2.0.0" }));
+    if ("status" in candidate) throw new Error(candidate.reason);
+    const set = readProviderSet(new TextEncoder().encode(candidate.document)) as ProviderSet;
+    expect(set.catalog).toEqual({ version: "1.3.1", integrity: INT("C") });
+    expect(set.packages.map((pkg) => [pkg.name, pkg.version, pkg.integrity, pkg.downgrade])).toEqual([
+      [ACME, "2.0.0", INT("A"), false],
+      [REDIS, "0.1.4", INT("R"), false],
+    ]);
+    expect(candidate).toMatchObject({
+      action: "install",
+      subject: `${ACME}@2.0.0`,
+      packageCount: 2,
+      packagesAdded: 1,
+      removed: null,
+      digest: providerSetDigest(JSON.parse(candidate.document)),
+    });
+    expect(JSON.parse(candidate.document).packages[0]).not.toHaveProperty("downgrade");
+  });
+
+  test("an install over no set starts one", () => {
+    const candidate = candidateSet(input({ action: "install", name: ACME, version: "2.0.0" }, null));
+    expect(candidate).toMatchObject({ action: "install", packageCount: 1, packagesAdded: 1 });
+  });
+
+  test("an install of a name the set holds at another version is an upgrade, which adds no package", () => {
+    const current = desired([{ ...REDIS_014, version: "0.1.1", integrity: INT("Q") }]);
+    expect(candidateSet(input({ action: "install", name: REDIS, version: "0.1.4" }, current))).toMatchObject({
+      action: "upgrade",
+      subject: `${REDIS}@0.1.4`,
+      packagesAdded: 0,
+    });
+  });
+
+  test("a lower version needs the admin's confirmation, and the set then states the downgrade", () => {
+    expect(candidateSet(input({ action: "install", name: REDIS, version: "0.1.1" }))).toEqual({
+      status: 409,
+      reason: "downgrade-unconfirmed",
+      error: `The plan installs a lower version than the desired set holds of ${REDIS}; confirm the downgrade to plan it.`,
+      packages: [REDIS],
+    });
+    const confirmed = candidateSet(input({ action: "install", name: REDIS, version: "0.1.1", confirmDowngrade: true }));
+    if ("status" in confirmed) throw new Error(confirmed.reason);
+    expect(JSON.parse(confirmed.document).packages).toEqual([
+      { name: REDIS, version: "0.1.1", integrity: INT("Q"), downgrade: true },
+    ]);
+  });
+
+  test("a version that is no catalog row is 400 and a row with reasons is 409 with the installer's reasons", () => {
+    expect(candidateSet(input({ action: "install", name: ACME, version: "9.9.9" }))).toMatchObject({
+      status: 400,
+      reason: "not-in-catalog",
+    });
+    expect(candidateSet(input({ action: "install", name: KAFKA, version: "1.0.0" }))).toEqual({
+      status: 409,
+      reason: "not-installable",
+      error: `${KAFKA}@1.0.0 cannot be installed here.`,
+      reasons: [{ rule: "install-native", sentence: "it carries a native addon" }],
+    });
+  });
+
+  test("the packages the set already holds are no change", () => {
+    expect(candidateSet(input({ action: "install", name: REDIS, version: "0.1.4" }))).toMatchObject({
+      status: 409,
+      reason: "no-change",
+    });
+  });
+
+  test("a removal drops the package and names it; a bundled name is 409 and a name the set does not hold 404", () => {
+    const candidate = candidateSet(input({ action: "remove", name: REDIS }));
+    if ("status" in candidate) throw new Error(candidate.reason);
+    expect(JSON.parse(candidate.document).packages).toEqual([]);
+    expect(candidate).toMatchObject({
+      action: "remove",
+      subject: `${REDIS}@0.1.4`,
+      packageCount: 0,
+      packagesAdded: 0,
+      removed: { name: REDIS, version: "0.1.4" },
+    });
+    expect(candidateSet(input({ action: "remove", name: "@libredb/provider-postgres" }))).toMatchObject({
+      status: 409,
+      reason: "bundled",
+    });
+    expect(candidateSet(input({ action: "remove", name: ACME }))).toMatchObject({ status: 404, reason: "not-in-set" });
+    expect(candidateSet(input({ action: "remove", name: ACME }, null))).toMatchObject({
+      status: 404,
+      reason: "not-in-set",
+    });
+  });
+
+  test("a revert takes an older version's packages, re-pinned to the newest catalog, its downgrades confirmed", () => {
+    const older: ProviderSet = {
+      catalog: { version: "1.2.0", integrity: INT("P") },
+      packages: [{ name: REDIS, version: "0.1.1", integrity: INT("Q"), downgrade: false }],
+    };
+    const request = { action: "revert", toVersion: 2 };
+    expect(candidateSet({ ...input(request), revertTo: older })).toMatchObject({
+      status: 409,
+      reason: "downgrade-unconfirmed",
+    });
+    const candidate = candidateSet({ ...input({ ...request, confirmDowngrade: true }), revertTo: older });
+    if ("status" in candidate) throw new Error(candidate.reason);
+    expect(JSON.parse(candidate.document)).toEqual({
+      schema: "libredb.provider-set/1",
+      catalog: { version: "1.3.1", integrity: INT("C") },
+      packages: [{ name: REDIS, version: "0.1.1", integrity: INT("Q"), downgrade: true }],
+    });
+    expect(candidate).toMatchObject({ action: "revert", subject: "version 2", packagesAdded: 0 });
+  });
+});

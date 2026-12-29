@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: One database's provider package
+    url: https://github.com/libredb/libredb-studio-plugins/issues/new
+    about: A bug or a feature of one database's provider package goes to libredb-studio-plugins, where its code and tests live.
+  - name: Questions and support
+    url: https://github.com/libredb/libredb-studio/discussions
+    about: Ask configuration and usage questions in GitHub Discussions.
+  - name: Report a security vulnerability privately
+    url: https://github.com/libredb/libredb-studio/blob/main/SECURITY.md#reporting-a-vulnerability
+    about: Follow the security policy for private reporting. Do not open a public issue.
