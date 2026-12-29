@@ -11,7 +11,7 @@
  * page makes of it, and in a turn the other pages come by their batches too. As it is, the values of one batch stand in
  * memory at a time, however many pages are read at once, wherever a package makes them as they are asked for. The
  * longest a page holds the event loop is one batch's pull, its measure and its text, which the host page benchmark
- * holds under T4.
+ * holds under T4. The turn of a page that needs one batch only comes before its call (`consoleCalls`).
  *
  * The turn is the host's policy and lives here, not in the SDK's `pumpPage`: the pump is also the kit's, and runs where
  * fake timers may hold `setImmediate`. `columns`, `rowCount`, `sparseRows` and `close` are the source's own.

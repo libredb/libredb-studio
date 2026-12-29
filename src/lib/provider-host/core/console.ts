@@ -81,6 +81,10 @@
  * call it stopped waiting for has settled either way, so a caller can tell when that call can no longer change the
  * session.
  *
+ * Every execute begins with a turn of the event loop (`consoleCalls`). A package that runs its engine in this process may
+ * answer a whole statement without one, and a script runs its statements one after the other: the server's other
+ * requests, and the end of this one, come in between two of them.
+ *
  * Core answers plain records and passes a provider's errors by reference; it constructs no class a caller in another
  * bundle would test with `instanceof`, so the caller's accessor builds its own classes from the records. It imports only
  * the SDK's public subpaths other than `testing`, Node built-ins and its own files, and keeps no module state
@@ -88,6 +92,7 @@
  * (src/lib/provider-host/core/objects.ts) read the same machinery, `refusedBefore`, `stoppedBy`, `lateFailure`,
  * `settledOf` and `startCall`, exported from here.
  */
+import { setImmediate as nextTurn } from "node:timers/promises";
 import {
   awaitWithin,
   type CallContext,
@@ -845,11 +850,15 @@ export interface ConsoleCalls {
   readonly transactionCall: typeof transactionCall;
 }
 
-/** The console calls with every execute's page run under `budget`. */
+/** The console calls with every execute's page run under `budget`, after a turn of the event loop. */
 export function consoleCalls(budget: PageBudget): ConsoleCalls {
   return {
-    executeCall: (session, request, ctx, pumpLimits, ports) =>
-      executeCall(budget, session, request, ctx, pumpLimits, ports),
+    async executeCall(session, request, ctx, pumpLimits, ports) {
+      // Before the call and not after it: its record may hold the page's rows as values, and no turn passes over those
+      // of a batch (`withTurns`).
+      await nextTurn();
+      return executeCall(budget, session, request, ctx, pumpLimits, ports);
+    },
     cancelCall,
     endScopeCall,
     transactionCall,
