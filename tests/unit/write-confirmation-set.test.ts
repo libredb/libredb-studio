@@ -84,6 +84,12 @@ type Outcome = "refused" | "asks" | "runs";
 const PACKAGE_FUNCTION_CORPUS: Readonly<
   Record<string, { readonly write: string; readonly outcome: "refused" | "asks"; readonly read: string }>
 > = {
+  couchdb: {
+    write: '{"delete": {"db": "shop", "id": "order-1", "rev": "1-0123"}}',
+    outcome: "asks",
+    read: '{"find": {"db": "shop", "selector": {}}}',
+  },
+  dynamodb: { write: "DELETE FROM orders WHERE id = '1'", outcome: "asks", read: '{"Scan": {"TableName": "orders"}}' },
   etcd: { write: "del /a", outcome: "asks", read: "get /a" },
   firestore: {
     write: "db.collection('users').doc('a').delete()",
@@ -107,6 +113,11 @@ const PACKAGE_FUNCTION_CORPUS: Readonly<
   },
   redis: { write: "FLUSHALL", outcome: "asks", read: "DBSIZE" },
   s3: { write: "aws s3 rm s3://sales/2026.csv", outcome: "asks", read: "aws s3api list-buckets" },
+  solr: {
+    write: '{"delete": {"collection": "orders", "ids": ["1"], "commit": true}}',
+    outcome: "asks",
+    read: '{"query": {"collection": "orders", "limit": 10}}',
+  },
 };
 
 /**
@@ -445,7 +456,7 @@ describe("each engine whose package reads its confirmation", () => {
       expect([id, write, corpusOutcome(record, write)]).toEqual([id, write, outcome]);
       expect([id, read, corpusOutcome(record, read)]).toEqual([id, read, "runs"]);
     }
-  }, 30_000); // Ten packages' code imported once.
+  }, 30_000); // Each package's code imported once.
 
   test("a reader that stops refusing a write is told from one that refuses it", async () => {
     const { catalog } = await packageFunctionEngines();
@@ -455,7 +466,7 @@ describe("each engine whose package reads its confirmation", () => {
     if (row === null) throw new Error("firestore's record holds no statement language row");
     const planted: EngineRecord = { ...record, statementLanguageRow: { ...row, refuse: () => undefined } };
     expect([corpusOutcome(record, write), corpusOutcome(planted, write)]).toEqual(["refused", "asks"]);
-  }, 30_000); // Ten packages' code imported once.
+  }, 30_000); // Each package's code imported once.
 });
 
 describe("the write confirmation set", () => {
