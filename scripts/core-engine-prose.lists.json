@@ -168,6 +168,13 @@
         "pgsql"
       ],
       "reason": "the ids of third-party VS Code extensions Studio's extension coexists with"
+    },
+    {
+      "paths": "^src/lib/charts/palette\\.ts$",
+      "words": [
+        "chroma"
+      ],
+      "reason": "chroma as a colour's saturation, one of the palette validator's checks, not the engine"
     }
   ],
   "markers": [
