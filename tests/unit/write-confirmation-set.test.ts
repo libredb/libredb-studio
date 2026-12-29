@@ -104,6 +104,11 @@ const PACKAGE_FUNCTION_CORPUS: Readonly<
   influxdb: { write: "DROP MEASUREMENT cpu", outcome: "refused", read: "SHOW DATABASES" },
   kubernetes: { write: "delete pod web -n shop", outcome: "refused", read: "get pods -n shop" },
   libredb: { write: "delete users:1", outcome: "asks", read: "get users:1" },
+  meilisearch: {
+    write: '{"delete": {"index": "movies", "ids": [1]}}',
+    outcome: "asks",
+    read: '{"documents": {"index": "movies", "limit": 50}}',
+  },
   mongodb: {
     write: '{"collection": "orders", "operation": "deleteMany", "filter": {}}',
     outcome: "asks",
