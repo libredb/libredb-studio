@@ -183,6 +183,7 @@ const QUERY_RESULT_FIELDS: Record<keyof QueryResult, ResultFieldClass> = {
   columnTypes: "summary",
   vectorColumns: "summary",
   rolledBack: "summary",
+  stats: "summary",
 };
 
 /**

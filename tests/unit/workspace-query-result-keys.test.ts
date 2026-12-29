@@ -24,6 +24,7 @@ const QUERY_RESULT_KEYS: Readonly<Record<keyof QueryResult, true>> = {
   jsonTexts: true,
   resultSets: true,
   rolledBack: true,
+  stats: true,
 };
 
 const WORKSPACE_RESULT_KEYS: Readonly<Record<keyof WorkspaceQueryResult, true>> = {
@@ -47,6 +48,8 @@ const NOT_CARRIED: Readonly<Partial<Record<keyof QueryResult, string>>> = {
     "carried under another name: a host declares WorkspaceQueryResult.columns[].type and the adapter builds columnTypes from it",
   jsonTexts:
     "the library's providers answer none (src/lib/provider-host/session-backed-provider.ts): a host may mask, drop or reorder the rows it is answered, and a text is the cell as the engine sent it",
+  stats:
+    "the embedded shell's WorkspaceQueryResult has no statement-figure channel; only the standalone app shows them",
 };
 
 describe("QueryResult and WorkspaceQueryResult", () => {

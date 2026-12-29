@@ -64,6 +64,63 @@ describe("results-grid/StatsBar", () => {
     expect(onClearFilters).toHaveBeenCalledTimes(1);
   });
 
+  test("shows the read figures in one block and the memory with the duration in a second, full breakdown on the hover title", () => {
+    const { queryByTestId } = render(
+      <StatsBar
+        result={{
+          ...makeResult(),
+          stats: [
+            { key: "rowsRead", label: "Rows read", value: 3, unit: "rows", inline: true },
+            { key: "bytesRead", label: "Bytes read", value: "27 B", inline: true },
+            { key: "memoryUsage", label: "Memory usage", value: "1.06 MB", inline: true },
+            { key: "rowsBeforeLimit", label: "Rows before limit", value: 1000, hint: "An estimate before LIMIT" },
+          ],
+        }}
+        filteredRowCount={2}
+        activeFilterCount={0}
+        onClearFilters={mock(() => {})}
+        viewMode="card"
+        onSetViewMode={mock(() => {})}
+        wrapText={false}
+        onToggleWrapText={mock(() => {})}
+        hasSensitive={false}
+        effectiveMaskingEnabled={false}
+        userCanToggle={false}
+      />,
+    );
+
+    const stats = queryByTestId("query-stats")!;
+    expect(stats.textContent).toContain("3 rows · 27 B");
+    expect(stats.getAttribute("title")).toContain("Rows read: 3");
+    expect(stats.getAttribute("title")).toContain("Bytes read: 27 B");
+    expect(stats.getAttribute("title")).toContain("Rows before limit: 1,000 (An estimate before LIMIT)");
+
+    const usage = queryByTestId("query-stats-usage")!;
+    expect(usage.textContent).toContain("1.06 MB · 14ms");
+    expect(usage.getAttribute("title")).toContain("Memory usage: 1.06 MB");
+    expect(usage.getAttribute("title")).toContain("Execution time");
+  });
+
+  test("draws no figure for an engine that reported none", () => {
+    const { queryByTestId } = render(
+      <StatsBar
+        result={makeResult()}
+        filteredRowCount={2}
+        activeFilterCount={0}
+        onClearFilters={mock(() => {})}
+        viewMode="card"
+        onSetViewMode={mock(() => {})}
+        wrapText={false}
+        onToggleWrapText={mock(() => {})}
+        hasSensitive={false}
+        effectiveMaskingEnabled={false}
+        userCanToggle={false}
+      />,
+    );
+
+    expect(queryByTestId("query-stats")).toBeNull();
+  });
+
   test("both rows wrap, so a narrow panel shows every control of the strip (#3892)", () => {
     const { getByRole } = render(
       <StatsBar

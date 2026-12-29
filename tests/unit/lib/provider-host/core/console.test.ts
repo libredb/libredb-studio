@@ -460,6 +460,32 @@ describe("executeCall", () => {
     expect(stated.seen).toEqual({ pulls: 0, closes: 1 });
   });
 
+  test("a page record carries the statement figures the answer stated, frozen, and none where it stated none", async () => {
+    const { ports } = portsOf();
+    const stats = [{ key: "rowsRead", label: "Rows read", value: 3, unit: "rows", inline: true as const }];
+    const run = (over: Partial<ExecuteAnswer>) =>
+      executeCall(
+        sessionOf(async () => answerOf([rowsSource([{ name: "v" }], [[1]])], over)).session,
+        requestOf(),
+        contextOf(),
+        () => LIMITS,
+        ports,
+      );
+
+    const record = await run({ stats });
+    if (record.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(record)}`);
+    expect(record.stats).toEqual(stats);
+    expect(record.stats).not.toBe(stats);
+    expect(Object.isFrozen(record.stats)).toBe(true);
+    expect(Object.isFrozen(record.stats?.[0])).toBe(true);
+    record.release();
+
+    const plain = await run({});
+    if (plain.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(plain)}`);
+    expect("stats" in plain).toBe(false);
+    plain.release();
+  });
+
   test("a page record and the taker of its rows are told the columns the rows bring", async () => {
     const { ports } = portsOf();
     const growing = (): ResultSource => {

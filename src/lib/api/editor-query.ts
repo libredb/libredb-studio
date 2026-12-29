@@ -595,6 +595,8 @@ export function packagePage<Rows>(
       // statement or in the package's own page, so the count behind a cut page is not the statement's.
       rowCount: cut && page.ranWhole !== true ? held.rows : (stated ?? record.rowsRead ?? held.rows),
       executionTime: record.executionTimeMs,
+      // The engine's own figures for the statement, each described by its provider, present only where it reported some.
+      ...(record.stats === undefined ? {} : { stats: record.stats }),
       ...(said.length > 0 && { warnings: said }),
       pagination: {
         limit: page.limit,

@@ -451,6 +451,7 @@ const RESULT_CENSUS = {
     note: "the first result's only; the host core drops an entry that is no text of a cell",
   },
   resultSets: { where: "execute-answer", member: "results", note: "one result source per result set, in order" },
+  stats: { where: "execute-answer", member: "stats", note: "the engine's own figures, each described by its provider" },
 } as const satisfies { readonly [K in keyof Required<QueryResult>]: ConsolePlacement };
 
 const RESULT_SET_CENSUS = {
