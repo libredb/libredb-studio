@@ -36,6 +36,7 @@ import { resolve } from "node:path";
 import { API, type Diagnostic, type RawCompilerOptions } from "typescript/async";
 import * as ts from "typescript/ast";
 import { type FileSystemCallbacks, serverFS } from "typescript/fs";
+import { withCompilerProcess } from "./typescript-process.mjs";
 
 /** The repository root, which a relative path is resolved against. */
 const ROOT = resolve(import.meta.dirname, "..");
@@ -159,11 +160,7 @@ export async function withSyntaxParser<T>(work: (parser: SyntaxParser) => Promis
       }
     },
   };
-  try {
-    return await work(parser);
-  } finally {
-    await api.close();
-  }
+  return withCompilerProcess(api, () => work(parser));
 }
 
 /** The trees of `sources`, in their order, from one parser. */

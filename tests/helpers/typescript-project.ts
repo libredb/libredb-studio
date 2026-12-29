@@ -18,6 +18,7 @@ import {
   type RawCompilerOptions,
   type ResolvedModule,
 } from "typescript/async";
+import { withCompilerProcess } from "../../scripts/typescript-process.mjs";
 
 /** A program over root files, and the checker of its project. */
 export interface TypeScriptProgram {
@@ -49,7 +50,7 @@ export async function withTypeScriptProject<T>(
   work: (project: TypeScriptProject) => Promise<T>,
 ): Promise<T> {
   const api = new API({ cwd: dirname(configFile) });
-  try {
+  return withCompilerProcess(api, async () => {
     const parsed = await api.parseConfigFile(configFile);
     if (parsed.errors.length > 0) {
       throw new Error(`${configFile} cannot be read: ${parsed.errors.map((error) => error.text).join("; ")}`);
@@ -66,8 +67,6 @@ export async function withTypeScriptProject<T>(
         return { program, checker: program.getProject().checker };
       },
     };
-    return await work(project);
-  } finally {
-    await api.close();
-  }
+    return work(project);
+  });
 }

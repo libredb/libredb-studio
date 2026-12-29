@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import * as ts from "typescript/ast";
+import { API } from "typescript/async";
 import { importedModuleNames, parseSources, withSyntaxParser } from "../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.join(import.meta.dir, "../../..");
@@ -130,6 +131,20 @@ describe("withSyntaxParser", () => {
       }),
     ).rejects.toThrow("the callback failed");
     await expect(escaped?.parse("src/a.ts", "const a = 1;\n")).rejects.toThrow();
+  });
+});
+
+describe("compiler keepalive protocol", () => {
+  test("the real compiler answers a ping with pong", async () => {
+    const api = new API();
+    const { client } = api as unknown as {
+      client: { apiRequest(method: string, params: undefined): Promise<unknown> };
+    };
+    try {
+      expect(await client.apiRequest("ping", undefined)).toBe("pong");
+    } finally {
+      await api.close();
+    }
   });
 });
 
