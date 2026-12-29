@@ -77,6 +77,8 @@ describe("the login showcase", () => {
       // Right after SQL Server (#786): a mainstream relational engine, read beside Oracle and
       // SQL Server rather than among the search and analytical engines.
       "db2",
+      // Behind Db2: the other database of the large enterprise systems, read beside it.
+      "saphana",
       // After Db2: a relational engine of the same group, less known than the four before it.
       "firebird",
       "elasticsearch",
@@ -95,6 +97,8 @@ describe("the login showcase", () => {
       "clickhouse",
       "druid",
       "trino",
+      // Directly behind Trino: the project it was forked from, read as one pair.
+      "presto",
       // Behind Trino: the two SQL engines of a Hadoop cluster, the better known of them first.
       "hive",
       "impala",
@@ -105,6 +109,9 @@ describe("the login showcase", () => {
       // connection type per query language.
       "influxdb",
       "influxdb3",
+      // Behind InfluxDB: the two time-series databases that are read in SQL.
+      "questdb",
+      "tdengine",
       // Behind the time-series stores and ahead of etcd: the event streaming platform a team runs beside its databases.
       // Its place is the one it held before its move into a provider package.
       "kafka",
@@ -116,6 +123,8 @@ describe("the login showcase", () => {
       // the one of the two an evaluator is more likely to have met.
       "milvus",
       "qdrant",
+      // Behind Qdrant: the third vector database of the group, the one a prototype most often starts on.
+      "chromadb",
       // Behind Qdrant and ahead of libSQL (SB3-1.2 R19): the store an Apache Pulsar cluster keeps its metadata
       // in, met beside the databases rather than as one of them.
       "oxia",
@@ -135,6 +144,9 @@ describe("the login showcase", () => {
       // Behind Kubernetes and ahead of libSQL: the cloud data warehouse a team runs beside its databases, so only libSQL
       // and the embedded store move, as they did for Databend.
       "bigquery",
+      // Behind BigQuery: the warehouse and the query service of a team on AWS, the better known of them first.
+      "redshift",
+      "athena",
       // Behind BigQuery and ahead of libSQL: the document database a Google Cloud team runs beside its databases,
       // so only libSQL and the embedded store move, as they did for BigQuery.
       "firestore",
