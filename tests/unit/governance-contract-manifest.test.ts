@@ -848,7 +848,7 @@ describe("contract-v1.json", () => {
       "codes",
     ]);
     const ids = manifest.engines.map((engine) => engine.id);
-    expect(ids).toHaveLength(48);
+    expect(ids).toHaveLength(53);
     expect(ids).toEqual([...ids].sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)));
     const engineOf = (id: string): ManifestEngine => {
       const found = manifest.engines.find((engine) => engine.id === id);

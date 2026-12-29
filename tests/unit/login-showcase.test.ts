@@ -81,14 +81,23 @@ describe("the login showcase", () => {
       "firebird",
       "elasticsearch",
       "opensearch",
+      // Behind OpenSearch: the third search engine built on Lucene, read beside the two before it.
+      "solr",
       "cassandra",
+      // Behind Cassandra: the other store of partitioned keys, and the name every team on AWS knows.
+      "dynamodb",
       // Behind Cassandra and ahead of the analytical stores: the best-known graph database, and the
       // only one on this page.
       "neo4j",
       "couchbase",
+      // Behind Couchbase: the document database whose name it is read with.
+      "couchdb",
       "clickhouse",
       "druid",
       "trino",
+      // Behind Trino: the two SQL engines of a Hadoop cluster, the better known of them first.
+      "hive",
+      "impala",
       // Behind Trino and ahead of libSQL (#1085): a name every cloud-native evaluator knows,
       // met as the metrics store beside their databases rather than as one of them.
       "prometheus",
