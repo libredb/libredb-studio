@@ -72,14 +72,15 @@ describe("docs/GOVERNANCE.md", () => {
   test("it describes the engine catalog: every member of an entry and of a key, every control kind and every reason an engine is not governable", () => {
     expect(DOC).toContain("- [Engine catalog](#engine-catalog)");
     expect(DOC).toContain("\n## Engine catalog\n");
-    const definitionKey = (MANIFEST.engines.find((engine) => engine.governable === true)?.definition ?? []) as Record<
-      string,
-      unknown
-    >[];
+    // A key without rules, whichever engine is listed first: the test below reads the member `rules`.
+    const definitionKey =
+      MANIFEST.engines
+        .flatMap((engine) => engine.definition as Record<string, unknown>[])
+        .find((key) => !("rules" in key)) ?? {};
     const members = [
       "engines",
       ...Object.keys(MANIFEST.engines[0]),
-      ...Object.keys(definitionKey[0] ?? {}),
+      ...Object.keys(definitionKey),
       "key",
       "kind",
       "label",
@@ -95,7 +96,7 @@ describe("docs/GOVERNANCE.md", () => {
     expect(missing).toEqual([]);
     // Non-vacuity: eight entry members, three of a definition key.
     expect(Object.keys(MANIFEST.engines[0])).toHaveLength(8);
-    expect(Object.keys(definitionKey[0] ?? {})).toEqual(["path", "domain", "control"]);
+    expect(Object.keys(definitionKey)).toEqual(["path", "domain", "control"]);
   });
 
   test("it describes every member and value of a key's rules the manifest publishes, and says a seed check is never published", () => {
