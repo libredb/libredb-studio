@@ -79,7 +79,7 @@ describe("the login showcase", () => {
       "db2",
       // Behind Db2: the other database of the large enterprise systems, read beside it.
       "saphana",
-      // Behind SAP HANA: the database many hospitals run their records on.
+      // Behind SAP HANA: the relational database of InterSystems.
       "iris",
       // After Db2: a relational engine of the same group, less known than the four before it.
       "firebird",
@@ -110,6 +110,8 @@ describe("the login showcase", () => {
       "surrealdb",
       "clickhouse",
       "druid",
+      // Behind ClickHouse and Druid: the third analytical database.
+      "exasol",
       "trino",
       // Directly behind Trino: the project it was forked from, read as one pair.
       "presto",
@@ -186,7 +188,7 @@ describe("the login showcase", () => {
       // Behind RabbitMQ and ahead of libSQL: the third cloud data warehouse, so only libSQL and the embedded store
       // move, as they did for RabbitMQ.
       "snowflake",
-      // Behind Snowflake: the warehouse it is compared with most often.
+      // Behind Snowflake: the cloud data warehouse read beside it.
       "databricks",
       // Behind Snowflake and ahead of libSQL: the open-source engine a data team runs its lakehouse SQL on, so only
       // libSQL, the embedded store and OPC UA move.

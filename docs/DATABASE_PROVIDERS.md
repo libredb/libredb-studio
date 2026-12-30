@@ -4,7 +4,7 @@
 
 Every engine of the provider packages Studio bundles, as each package's `libredb-provider.json` declares it.
 The packages are the ones `distribution/bundled/package.json` lists.
-This list holds 79 engines from 73 packages.
+This list holds 80 engines from 74 packages.
 A member a manifest leaves out is shown at the value Studio reads its absence as.
 Write reach, the two MCP rows and the agent credential form are the manifest's claims: Studio grants each only as far as the engine's grant allows.
 Write reach `none` means no code of the provider can send a write, `guarded` that every write path is refused while a connection's read-only mode holds, and `open` that at least one path sends a write no Studio gate refuses.
@@ -793,6 +793,33 @@ Notes on Elasticsearch:
 | Product | Versions | Tested |
 | :--- | :--- | :--- |
 | etcd | 3.7.2 | 3.7.2 (`gcr.io/etcd-development/etcd`) |
+
+## Exasol
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `exasol` |
+| Package | [`@libredb/provider-exasol`](https://www.npmjs.com/package/@libredb/provider-exasol) |
+| Document | [`providers/exasol/docs/exasol.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-exasol@0.1.0/providers/exasol/docs/exasol.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `database`, `user`, `password`, `tlsServerName` |
+| Default host | none |
+| Default port | 8563 |
+| TLS modes | `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `guarded` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Exasol | 2026.2.0 | 2026.2.0 |
+
+Notes on Exasol:
+
+- Tested with Exasol's free single-node edition. TLS only, port 8563.
+- Sign-in with a user and a password; OpenID and tokens are not offered.
 
 ## Firebird
 

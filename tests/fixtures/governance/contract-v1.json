@@ -4707,6 +4707,164 @@
       ]
     },
     {
+      "id": "exasol",
+      "displayName": "Exasol",
+      "governable": true,
+      "notGovernable": [],
+      "serverLevelField": null,
+      "tlsModes": [
+        "verify-system",
+        "verify-ca",
+        "verify-full"
+      ],
+      "definition": [
+        {
+          "path": "host",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Host"
+          },
+          "rules": {
+            "required": "nonEmpty",
+            "host": {
+              "form": "bare"
+            }
+          }
+        },
+        {
+          "path": "port",
+          "domain": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "control": {
+            "kind": "integer",
+            "label": "Port",
+            "default": 8563
+          }
+        },
+        {
+          "path": "database",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Schema"
+          },
+          "rules": {
+            "format": {
+              "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]{1,128}$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "path": "tlsServerName",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "TLS server name"
+          }
+        },
+        {
+          "path": "skipObjectScan",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Skip object scan"
+          }
+        },
+        {
+          "path": "ssl.mode",
+          "domain": {
+            "type": "string",
+            "enum": [
+              "verify-system",
+              "verify-ca",
+              "verify-full"
+            ]
+          },
+          "control": {
+            "kind": "select",
+            "label": "SSL Mode",
+            "choices": [
+              {
+                "value": "verify-system",
+                "label": "verify-system"
+              },
+              {
+                "value": "verify-ca",
+                "label": "verify-ca"
+              },
+              {
+                "value": "verify-full",
+                "label": "verify-full"
+              }
+            ]
+          }
+        },
+        {
+          "path": "ssl.rejectUnauthorized",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Reject unauthorized certificates"
+          }
+        },
+        {
+          "path": "ssl.caCert",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "pem",
+            "label": "CA Certificate (PEM)"
+          }
+        }
+      ],
+      "credentials": [
+        {
+          "key": "user",
+          "control": {
+            "kind": "text",
+            "label": "User"
+          }
+        },
+        {
+          "key": "password",
+          "control": {
+            "kind": "secret",
+            "label": "Password"
+          }
+        },
+        {
+          "key": "sslClientKey",
+          "control": {
+            "kind": "pem",
+            "label": "Client Private Key (PEM)"
+          }
+        },
+        {
+          "key": "sslClientCert",
+          "control": {
+            "kind": "pem",
+            "label": "Client Certificate (PEM)"
+          }
+        }
+      ]
+    },
+    {
       "id": "firebird",
       "displayName": "Firebird",
       "governable": true,

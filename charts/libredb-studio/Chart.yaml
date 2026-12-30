@@ -184,6 +184,7 @@ keywords:
   - manticore
   - dremio
   - salesforce
+  - exasol
   - web-ide
 maintainers:
   - name: cevheri
@@ -510,7 +511,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "SurrealDB, Databricks, Apache ZooKeeper, Google Cloud Spanner, Consul, Microsoft Access, Apache Pulsar, rqlite, Apache HBase, Apache IoTDB, InterSystems IRIS, Apache Ignite, Manticore Search, Dremio and Salesforce, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
+    - "SurrealDB, Databricks, Apache ZooKeeper, Google Cloud Spanner, Consul, Microsoft Access, Apache Pulsar, rqlite, Apache HBase, Apache IoTDB, InterSystems IRIS, Apache Ignite, Manticore Search, Dremio, Salesforce and Exasol, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
 dependencies:
   - name: postgresql
     version: "16.x.x"

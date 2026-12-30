@@ -28,6 +28,7 @@
     "surrealdb",
     "clickhouse",
     "druid",
+    "exasol",
     "trino",
     "presto",
     "hive",
