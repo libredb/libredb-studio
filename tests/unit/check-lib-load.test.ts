@@ -1205,6 +1205,40 @@ describe("the packed library's admission and opens", () => {
     });
   });
 
+  test("an engine whose packed manifest lists no port field, and whose open the library answers as Studio's, fails the open step naming the engine, unbundled and by a bundled host", () => {
+    // The planted open answers the open check's refusal, as of a blank required field, where its connection names no
+    // port, and the package's own refusal where it names one.
+    const refusedWithoutAPort = [
+      'if (connection.host === "127.0.0.1" && !("port" in connection)) {',
+      `  throw ${CONFIG_ERROR};`,
+      "}",
+      `throw ${REFUSED_CONNECT};`,
+    ].join("\n");
+    const files = {
+      esm: providersEntry("esm", MATCHING, refusedWithoutAPort),
+      cjs: providersEntry("cjs", MATCHING, refusedWithoutAPort),
+    };
+    const refused = plantedLibrary([LISTED], files, false, undefined, undefined, ["host", "user"]);
+    expect(admissionFailures(refused.packageDir, { env: refused.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
+      packages: 0,
+      failures: ["esm", "cjs"].map((format) =>
+        answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
+      ),
+    });
+    expect(
+      bundledHostFailures(refused.packageDir, refused.root, { env: refused.env, timeoutMs: CHILD_TIMEOUT_MS }),
+    ).toEqual({
+      packages: 0,
+      failures: ["esm/host.mjs", "cjs/host.cjs"].map((file) =>
+        answeredAsStudios(
+          `the ${file.slice(0, 3)} bundled host of the packed library (bundled-host/${file})`,
+          "DatabaseConfigError",
+          "CONFIG_ERROR",
+        ),
+      ),
+    });
+  });
+
   test("an engine whose packed manifest lists no host field is opened with no host, so its connect reaches the package's own refusal", () => {
     // The planted open answers the open check's refusal of a stored host, as an engine reached at one fixed address
     // states it, unless its connection names neither a host nor a port.
@@ -1236,6 +1270,40 @@ describe("the packed library's admission and opens", () => {
       packages: 0,
       failures: ["esm", "cjs"].map((format) =>
         answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
+      ),
+    });
+  });
+
+  test("an engine whose packed manifest lists no host field, and whose open the library answers as Studio's, fails the open step naming the engine, unbundled and by a bundled host", () => {
+    // The planted open answers the open check's refusal, as of a blank required field, where its connection names no
+    // host, and the package's own refusal where it names one.
+    const refusedWithoutAHost = [
+      'if (!("host" in connection) && !("port" in connection)) {',
+      `  throw ${CONFIG_ERROR};`,
+      "}",
+      `throw ${REFUSED_CONNECT};`,
+    ].join("\n");
+    const files = {
+      esm: providersEntry("esm", MATCHING, refusedWithoutAHost),
+      cjs: providersEntry("cjs", MATCHING, refusedWithoutAHost),
+    };
+    const refused = plantedLibrary([LISTED], files, false, undefined, undefined, ["database", "password"]);
+    expect(admissionFailures(refused.packageDir, { env: refused.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
+      packages: 0,
+      failures: ["esm", "cjs"].map((format) =>
+        answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
+      ),
+    });
+    expect(
+      bundledHostFailures(refused.packageDir, refused.root, { env: refused.env, timeoutMs: CHILD_TIMEOUT_MS }),
+    ).toEqual({
+      packages: 0,
+      failures: ["esm/host.mjs", "cjs/host.cjs"].map((file) =>
+        answeredAsStudios(
+          `the ${file.slice(0, 3)} bundled host of the packed library (bundled-host/${file})`,
+          "DatabaseConfigError",
+          "CONFIG_ERROR",
+        ),
       ),
     });
   });
