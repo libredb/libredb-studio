@@ -4,7 +4,7 @@
 
 Every engine of the provider packages Studio bundles, as each package's `libredb-provider.json` declares it.
 The packages are the ones `distribution/bundled/package.json` lists.
-This list holds 82 engines from 76 packages.
+This list holds 85 engines from 79 packages.
 A member a manifest leaves out is shown at the value Studio reads its absence as.
 Write reach, the two MCP rows and the agent credential form are the manifest's claims: Studio grants each only as far as the engine's grant allows.
 Write reach `none` means no code of the provider can send a write, `guarded` that every write path is refused while a connection's read-only mode holds, and `open` that at least one path sends a write no Studio gate refuses.
@@ -618,6 +618,32 @@ Notes on Couchbase:
 
 - Reached over the cluster management REST API (port 8091, 18091 for TLS) and the query service it advertises; the binary key-value protocol is not used.
 
+## CUBRID
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `cubrid` |
+| Package | [`@libredb/provider-cubrid`](https://www.npmjs.com/package/@libredb/provider-cubrid) |
+| Document | [`providers/cubrid/docs/cubrid.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-cubrid@0.1.1/providers/cubrid/docs/cubrid.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `database`, `user`, `password`, `textEncoding`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 33000 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `guarded` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| CUBRID | 11.4.7, 11.2.9 | 11.4.7 (`cubrid/cubrid`), 11.2.9 (`cubrid/cubrid`) |
+
+Notes on CUBRID:
+
+- 11.3 and brokers on Windows are not measured.
+
 ## Databend
 
 | Fact | Value |
@@ -981,6 +1007,32 @@ Notes on Google Sheets:
 
 - This package has not been measured on Google Sheets. API-v4 is the version of the Google Sheets API it is written to; its tests run against a server scripted from Google's documentation.
 - Reads alone, one spreadsheet for each connection, which has to be shared with the service account.
+
+## GreptimeDB
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `greptimedb` |
+| Package | [`@libredb/provider-greptimedb`](https://www.npmjs.com/package/@libredb/provider-greptimedb) |
+| Document | [`providers/greptimedb/docs/greptimedb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-greptimedb@0.1.1/providers/greptimedb/docs/greptimedb.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 4000 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `guarded` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| GreptimeDB | 1.3.0, 1.3.3 | 1.3.0 (`greptime/greptimedb`), 1.3.3 (`greptime/greptimedb`) |
+
+Notes on GreptimeDB:
+
+- Reached over the HTTP interface, port 4000; the PostgreSQL, MySQL and gRPC ports are not used.
 
 ## Harper
 
@@ -2290,6 +2342,33 @@ Notes on TDengine:
 | Product | Versions | Tested |
 | :--- | :--- | :--- |
 | The Things Stack | 3.37.0 | 3.37.0 (`thethingsnetwork/lorawan-stack`) |
+
+## Timeplus Proton
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `timeplus` |
+| Package | [`@libredb/provider-timeplus`](https://www.npmjs.com/package/@libredb/provider-timeplus) |
+| Document | [`providers/timeplus/docs/timeplus.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-timeplus@0.1.1/providers/timeplus/docs/timeplus.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 8123 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `guarded` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Timeplus Proton | 3.0.19, 3.0.33 | 3.0.19 (`timeplus/proton`), 3.0.33 (`timeplus/proton`) |
+
+Notes on Timeplus Proton:
+
+- The open source edition. Timeplus Enterprise has not been tried.
+- Reached over HTTP, port 8123 or 3218; the native port is not used.
 
 ## Trino
 

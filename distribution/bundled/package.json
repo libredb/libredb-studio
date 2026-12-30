@@ -10,6 +10,7 @@
     "@libredb/provider-consul": "0.1.3",
     "@libredb/provider-couchbase": "0.1.21",
     "@libredb/provider-couchdb": "0.1.6",
+    "@libredb/provider-cubrid": "0.1.1",
     "@libredb/provider-d1": "0.1.8",
     "@libredb/provider-databend": "0.1.21",
     "@libredb/provider-databricks": "0.1.4",
@@ -25,6 +26,7 @@
     "@libredb/provider-firestore": "0.1.22",
     "@libredb/provider-gnmi": "0.1.7",
     "@libredb/provider-googlesheets": "0.1.2",
+    "@libredb/provider-greptimedb": "0.1.1",
     "@libredb/provider-harper": "0.1.0",
     "@libredb/provider-hbase": "0.1.3",
     "@libredb/provider-hive": "0.1.6",
@@ -74,6 +76,7 @@
     "@libredb/provider-surrealdb": "0.1.5",
     "@libredb/provider-tdengine": "0.1.5",
     "@libredb/provider-thethingsstack": "0.1.7",
+    "@libredb/provider-timeplus": "0.1.1",
     "@libredb/provider-trino": "0.3.4",
     "@libredb/provider-weaviate": "0.1.22",
     "@libredb/provider-zookeeper": "0.1.3"
