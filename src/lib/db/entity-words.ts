@@ -37,3 +37,6 @@ export function entityWords(
     rows: rowNamePlural.toLowerCase(),
   };
 }
+
+/** The noun after a count of what an object holds: "document" after one, "documents" after any other count. */
+export const rowNoun = (count: number, words: EntityWords): string => (count === 1 ? words.row : words.rows);

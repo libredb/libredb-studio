@@ -30,7 +30,7 @@ import { DatabaseConnection, SavedQuery, QueryHistoryItem } from "@/lib/types";
 import { relationObjects, type DetailedObject } from "@/lib/db/detailed-object";
 import { pathKey } from "@/lib/db/object-path";
 import { offersSchemaDiagram, type ProviderCapabilities, type ProviderLabels } from "@/lib/db/types";
-import { entityWords } from "@/lib/db/entity-words";
+import { entityWords, rowNoun } from "@/lib/db/entity-words";
 import { storage } from "@/lib/storage";
 import { engineOf, engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { enginePresentation, UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
@@ -244,8 +244,7 @@ export function CommandPalette({
                 <span>{table.name}</span>
                 <span className="ml-auto text-xs text-fg-subtle">
                   {table.columns.length} cols
-                  {table.rowCount !== undefined &&
-                    ` / ${table.rowCount} ${table.rowCount === 1 ? words.row : words.rows}`}
+                  {table.rowCount !== undefined && ` / ${table.rowCount} ${rowNoun(table.rowCount, words)}`}
                 </span>
               </CommandItem>
             ))}

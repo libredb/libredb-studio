@@ -27,7 +27,7 @@ import {
   type ProviderCapabilities,
   type ProviderLabels,
 } from "@/lib/db/types";
-import { type EntityWords, entityWords } from "@/lib/db/entity-words";
+import { type EntityWords, entityWords, rowNoun } from "@/lib/db/entity-words";
 import { formatBytes } from "@libredb/provider-sdk/values";
 import {
   MaintenanceEntityDialog,
@@ -394,7 +394,7 @@ export function TablesTab({
             </div>
             {!rowsAbsent && (
               <p className="text-xs sm:text-xs text-muted-foreground mt-1">
-                {formatNumber(totalRows)} {totalRows === 1 ? words.row : words.rows}
+                {formatNumber(totalRows)} {rowNoun(totalRows, words)}
               </p>
             )}
           </CardContent>

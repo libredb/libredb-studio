@@ -6,7 +6,7 @@
  */
 
 import type * as Monaco from "monaco-editor";
-import { entityWords } from "@/lib/db/entity-words";
+import { entityWords, rowNoun } from "@/lib/db/entity-words";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import type { ProviderLabels } from "@/lib/db/types";
 import { extractAliases, resolveAlias } from "@/lib/sql";
@@ -486,7 +486,7 @@ export function registerSQLCompletionProvider(
         detail:
           table.rowCount === undefined
             ? words.entityTitle
-            : `${words.entityTitle} (${table.rowCount} ${table.rowCount === 1 ? words.row : words.rows})`,
+            : `${words.entityTitle} (${table.rowCount} ${rowNoun(table.rowCount, words)})`,
         documentation: table.columnNames,
         sortText: "2" + table.label,
       });

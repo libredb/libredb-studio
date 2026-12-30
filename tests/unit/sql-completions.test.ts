@@ -41,7 +41,7 @@ function registerSQLCompletionProvider(
   labels?: Partial<Pick<ProviderLabels, "entityName" | "entityNamePlural" | "rowName" | "rowNamePlural">>,
 ): ReturnType<typeof registerWithRow> {
   const row = typeof type === "object" ? type : type === undefined ? sqlGrammarFor() : servedSqlText(type);
-  return labels === undefined ? registerWithRow(monaco, cache, row) : registerWithRow(monaco, cache, row, labels);
+  return registerWithRow(monaco, cache, row, labels);
 }
 
 /** The SQL text the published catalog's entry of `type` composes. */

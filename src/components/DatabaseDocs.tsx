@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { knownRowCountText, relationCountLabel, relationObjects, type DetailedObject } from "@/lib/db/detailed-object";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
-import { entityWords } from "@/lib/db/entity-words";
+import { entityWords, rowNoun } from "@/lib/db/entity-words";
 import { renderProse } from "@/components/rich-text";
 import { SchemaReadFailure } from "@/components/SchemaReadFailure";
 import { downloadText } from "@/lib/export/download";
@@ -271,7 +271,7 @@ export function DatabaseDocs({
                 <span className="text-xs font-medium text-fg">{objectPathLabel(table.path)}</span>
                 {table.rowCount !== undefined && (
                   <span className="text-xs text-fg-muted font-mono">
-                    {table.rowCount.toLocaleString()} {table.rowCount === 1 ? words.row : words.rows}
+                    {table.rowCount.toLocaleString()} {rowNoun(table.rowCount, words)}
                   </span>
                 )}
               </div>

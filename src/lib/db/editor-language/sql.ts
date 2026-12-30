@@ -48,7 +48,5 @@ export const SQL_EDITOR_LANGUAGE = Object.freeze<EditorLanguageCode>({
   completions: (monaco, context) =>
     context.sqlText === null
       ? undefined
-      : context.labels === undefined
-        ? registerSQLCompletionProvider(monaco, context.schemaCache, context.sqlText)
-        : registerSQLCompletionProvider(monaco, context.schemaCache, context.sqlText, context.labels),
+      : registerSQLCompletionProvider(monaco, context.schemaCache, context.sqlText, context.labels),
 });

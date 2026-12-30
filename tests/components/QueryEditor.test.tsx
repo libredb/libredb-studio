@@ -3278,6 +3278,7 @@ describe("QueryEditor completion dialect", () => {
         expect.anything(),
         expect.anything(),
         rowOf("postgres"),
+        undefined,
       );
       const postgresRegistration = mockRegisterSQLCompletionProvider.mock.results[0].value as ReturnType<
         typeof mockRegisterSQLCompletionProvider
@@ -3288,6 +3289,7 @@ describe("QueryEditor completion dialect", () => {
         expect.anything(),
         expect.anything(),
         rowOf(dialect),
+        undefined,
       );
       const otherRegistration = mockRegisterSQLCompletionProvider.mock.results[1].value as ReturnType<
         typeof mockRegisterSQLCompletionProvider
@@ -3298,6 +3300,7 @@ describe("QueryEditor completion dialect", () => {
         expect.anything(),
         expect.anything(),
         rowOf("postgres"),
+        undefined,
       );
       expect(mockRegisterSQLCompletionProvider).toHaveBeenCalledTimes(3);
       const finalRegistration = mockRegisterSQLCompletionProvider.mock.results[2].value as ReturnType<
@@ -3721,6 +3724,7 @@ describe("QueryEditor and a databaseType no served engine has (FND-1)", () => {
       expect.anything(),
       expect.anything(),
       sqlTextOf(servedEngine(catalog, "postgres")),
+      undefined,
     );
   });
 

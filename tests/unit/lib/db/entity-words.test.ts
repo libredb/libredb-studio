@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { entityWords } from "@/lib/db/entity-words";
+import { entityWords, rowNoun } from "@/lib/db/entity-words";
 import type { ProviderLabels } from "@/lib/db/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 
@@ -78,5 +78,14 @@ describe("entityWords", () => {
       row: "row",
       rows: "documents",
     });
+  });
+});
+
+describe("rowNoun", () => {
+  test("is the singular for one and the plural for any other count", () => {
+    const words = entityWords(DOCUMENT_LABELS);
+    expect(rowNoun(1, words)).toBe("document");
+    expect(rowNoun(0, words)).toBe("documents");
+    expect(rowNoun(1200, words)).toBe("documents");
   });
 });
