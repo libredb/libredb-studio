@@ -114,6 +114,8 @@ describe("the login showcase", () => {
       "druid",
       // Behind ClickHouse and Druid: the third analytical database.
       "exasol",
+      // Behind Exasol: the database whose queries go on over a stream as its rows arrive.
+      "timeplus",
       "trino",
       // Directly behind Trino: the project it was forked from, read as one pair.
       "presto",

@@ -30,6 +30,7 @@
     "clickhouse",
     "druid",
     "exasol",
+    "timeplus",
     "trino",
     "presto",
     "hive",

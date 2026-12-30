@@ -190,6 +190,7 @@ keywords:
   - google-sheets
   - harper
   - greptimedb
+  - timeplus
   - web-ide
 maintainers:
   - name: cevheri
@@ -516,7 +517,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "GreptimeDB, an engine of the next image, is a search word of the chart; no template, value or default moves, and the default image stays 2.8.0"
+    - "GreptimeDB and Timeplus Proton, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
 dependencies:
   - name: postgresql
     version: "16.x.x"

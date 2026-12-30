@@ -75,6 +75,7 @@
     "@libredb/provider-surrealdb": "0.1.5",
     "@libredb/provider-tdengine": "0.1.5",
     "@libredb/provider-thethingsstack": "0.1.7",
+    "@libredb/provider-timeplus": "0.1.0",
     "@libredb/provider-trino": "0.3.4",
     "@libredb/provider-weaviate": "0.1.22",
     "@libredb/provider-zookeeper": "0.1.3"

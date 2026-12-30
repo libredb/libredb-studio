@@ -132,7 +132,7 @@ Abaixo do nome de um motor, uma linha menor lista os produtos compatíveis aos q
 <tr><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td><td>rqlite</td><td>S3-compatible object storage</td><td>Salesforce</td></tr>
 <tr><td>SAP HANA</td><td>SNMP</td><td>Snowflake</td><td>Sparkplug B</td></tr>
 <tr><td>SQL Server</td><td>SQLite</td><td>SurrealDB</td><td>TDengine</td></tr>
-<tr><td>The Things Stack</td><td>Trino</td><td>Weaviate</td><td></td></tr>
+<tr><td>The Things Stack</td><td>Timeplus Proton</td><td>Trino</td><td>Weaviate</td></tr>
 </table>
 
 Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).

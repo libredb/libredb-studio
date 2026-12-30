@@ -4,7 +4,7 @@
 
 Every engine of the provider packages Studio bundles, as each package's `libredb-provider.json` declares it.
 The packages are the ones `distribution/bundled/package.json` lists.
-This list holds 83 engines from 77 packages.
+This list holds 84 engines from 78 packages.
 A member a manifest leaves out is shown at the value Studio reads its absence as.
 Write reach, the two MCP rows and the agent credential form are the manifest's claims: Studio grants each only as far as the engine's grant allows.
 Write reach `none` means no code of the provider can send a write, `guarded` that every write path is refused while a connection's read-only mode holds, and `open` that at least one path sends a write no Studio gate refuses.
@@ -2316,6 +2316,33 @@ Notes on TDengine:
 | Product | Versions | Tested |
 | :--- | :--- | :--- |
 | The Things Stack | 3.37.0 | 3.37.0 (`thethingsnetwork/lorawan-stack`) |
+
+## Timeplus Proton
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `timeplus` |
+| Package | [`@libredb/provider-timeplus`](https://www.npmjs.com/package/@libredb/provider-timeplus) |
+| Document | [`providers/timeplus/docs/timeplus.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-timeplus@0.1.0/providers/timeplus/docs/timeplus.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 8123 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `guarded` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Timeplus Proton | 3.0.19, 3.0.33 | 3.0.19 (`timeplus/proton`), 3.0.33 (`timeplus/proton`) |
+
+Notes on Timeplus Proton:
+
+- The open source edition. Timeplus Enterprise has not been tried.
+- Reached over HTTP, port 8123 or 3218; the native port is not used.
 
 ## Trino
 
