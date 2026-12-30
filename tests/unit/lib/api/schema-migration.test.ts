@@ -324,6 +324,7 @@ describe("validateAndUnwrapMigration in dry-run mode", () => {
     ["mssql missing columns in CREATE TABLE", "mssql", "CREATE TABLE [a]"],
     ["mssql missing column list in CREATE INDEX", "mssql", "CREATE INDEX [ix] ON [a]"],
     ["mssql unknown clause after ALTER TABLE ADD", "mssql", "ALTER TABLE [a] ADD [b] INT UNKNOWN_CLAUSE"],
+    ["mssql unexpected cast after a default", "mssql", "ALTER TABLE [a] ADD [b] INT DEFAULT 0::int"],
     ["mssql bare word default", "mssql", "ALTER TABLE [a] ADD DEFAULT dbo.some_proc FOR [b]"],
     ["mssql extra trailing identifier after DROP TABLE", "mssql", "DROP TABLE [a] [b]"],
     ["postgres CREATE TABLE AS SELECT", "postgres", 'CREATE TABLE "a" AS SELECT * FROM "secret"'],
@@ -332,7 +333,13 @@ describe("validateAndUnwrapMigration in dry-run mode", () => {
     ["postgres transaction control", "postgres", 'CREATE TABLE "a" ("id" int); COMMIT;'],
     ["postgres invalid ALTER TABLE action", "postgres", 'ALTER TABLE "a" OWNER TO "nobody"'],
     ["postgres malformed DROP INDEX", "postgres", 'DROP INDEX "ix" "extra"'],
-    ["postgres trailing EXEC after SET DEFAULT", "postgres", 'ALTER TABLE "a" ALTER COLUMN "b" SET DEFAULT 0 EXEC foo'],
+    ["postgres missing default", "postgres", "ALTER TABLE a ALTER COLUMN b SET DEFAULT /* empty */;"],
+    ["postgres separate operation after a default", "postgres", "ALTER TABLE a ADD b text DEFAULT 'a;b'; CALL p();"],
+    [
+      "mssql trailing operation after a function default",
+      "mssql",
+      "ALTER TABLE [a] ADD [b] datetime DEFAULT GETDATE() EXEC dbo.p",
+    ],
     ["mssql DROP VIEW rejected", "mssql", "DROP VIEW [v]"],
     ["mssql unsupported ALTER TABLE DROP action", "mssql", "ALTER TABLE [a] DROP INDEX [ix]"],
   ])("rejects %s on %s", (_label, engineId, sql) => {
@@ -356,6 +363,8 @@ describe("validateAndUnwrapMigration in dry-run mode", () => {
       "mssql",
       [
         "BEGIN TRANSACTION;",
+        "ALTER TABLE [shop].[dbo].[a] ADD [created] datetime DEFAULT CURRENT_TIMESTAMP;",
+        "ALTER TABLE [shop].[dbo].[a] ADD [stamp] datetime DEFAULT GETDATE();",
         "ALTER TABLE [shop].[dbo].[a] ADD [age] INT NOT NULL DEFAULT ((0));",
         "ALTER TABLE [shop].[dbo].[a] ADD [flag] BIT NULL DEFAULT 0;",
         "ALTER TABLE [shop].[dbo].[a] ADD [delta] INT NULL DEFAULT -1;",
@@ -405,6 +414,26 @@ describe("validateAndUnwrapMigration in dry-run mode", () => {
   ])("accepts %s on %s", (_label, engineId, sql) => {
     const engine = servedEngineRecord(engineId);
     expect(() => validateAndUnwrapMigration(sql, engine, true)).not.toThrow();
+  });
+
+  test.each([
+    ["text[]", "ARRAY['a'::text]"],
+    ["text[]", "ARRAY[]::text[]"],
+    ["timestamp", "LOCALTIMESTAMP"],
+    ["name", "CURRENT_SCHEMA"],
+    ["text", "('a;b'::text || CURRENT_USER::text)"],
+    ["timestamp", "now() AT TIME ZONE 'UTC'"],
+    ["numeric(10,2)", "(-1.5)::numeric(10,2) + 2"],
+  ])("Dry Run and Apply read the same PostgreSQL %s default %s", (type, expression) => {
+    const engine = servedEngineRecord("postgres");
+    const sql = [
+      `ALTER TABLE a ADD COLUMN b ${type} DEFAULT ${expression};`,
+      `ALTER TABLE a ALTER COLUMN b SET DEFAULT ${expression};`,
+      "CREATE INDEX ix ON a (b);",
+    ].join("\n");
+    const applied = validateAndUnwrapMigration(sql, engine);
+    expect(applied.units).toHaveLength(3);
+    expect(validateAndUnwrapMigration(sql, engine, true)).toEqual(applied);
   });
 
   test("still accepts non-dry-run Apply migrations with the existing contract", () => {

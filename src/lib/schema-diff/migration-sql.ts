@@ -87,7 +87,7 @@ interface DryRunToken {
   readonly end: number;
 }
 
-const DRY_RUN_PUNCTUATION = new Set(["(", ")", ",", ".", "+", "-", ":"]);
+const DRY_RUN_PUNCTUATION = new Set(["(", ")", ",", ".", "+", "-"]);
 const MULTI_WORD_TYPE_CONTINUATIONS = new Set([
   "PRECISION",
   "VARYING",
@@ -158,9 +158,8 @@ function tokenizeDryRunStatement(sql: string, grammar: SqlGrammar): DryRunToken[
 }
 
 /**
- * Validates that a statement matches one complete top-level generated table or index DDL shape with no trailing
- * tokens, using the grammar's span and word readers. Batch dialects need no semicolon between statements, so checking
- * only leading words allows appended operations to slip through.
+ * Checks one generated table or index statement. The splitter bounds default expressions in statement dialects.
+ * Batch dialects need no semicolon between statements, so there the expression must end before any trailing operation.
  *
  * This is a top-level structural check, not a full SQL parser: parenthesised bodies (`CREATE TABLE (...)`,
  * `DEFAULT (...)`, and function-call defaults) are checked only for balanced parentheses over grammar-aware spans, so
@@ -228,6 +227,12 @@ function isAllowedDryRunStatement(sql: string, grammar: SqlGrammar): boolean {
   const readDefaultValue = (): boolean => {
     const first = peek();
     if (first === undefined) return false;
+    // The splitter already bounded this statement. Only a batch can start another
+    // statement without a delimiter, so only there must we find the end of the expression.
+    if (grammar.script.unit !== "batch") {
+      pos = tokens.length;
+      return true;
+    }
     if (takePunct("+") || takePunct("-")) {
       if (peek()?.kind !== "number") return false;
       pos += 1;
@@ -248,16 +253,6 @@ function isAllowedDryRunStatement(sql: string, grammar: SqlGrammar): boolean {
     } else {
       if (!readQualifiedName()) return false;
       if (peek()?.kind !== "punct" || peek()?.text !== "(" || !readBalancedParens()) return false;
-    }
-    while (
-      peek()?.kind === "punct" &&
-      peek()?.text === ":" &&
-      peek(1)?.kind === "punct" &&
-      peek(1)?.text === ":" &&
-      peek()!.end === peek(1)!.start
-    ) {
-      pos += 2;
-      if (!readDataType()) return false;
     }
     return true;
   };
