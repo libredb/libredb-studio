@@ -2,7 +2,7 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.148
+version: 0.1.149
 appVersion: "2.8.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
@@ -163,6 +163,27 @@ keywords:
   - athena
   - meilisearch
   - nats
+  - surrealdb
+  - databricks
+  - zookeeper
+  # One package and two type-ids, one for each SQL dialect of the service.
+  - spanner
+  - spannerpg
+  - consul
+  # The type-id `msaccess`, and `microsoft-access`, the product's own name.
+  - msaccess
+  - microsoft-access
+  - pulsar
+  - rqlite
+  - hbase
+  # One package and two type-ids, one for each data model of the server.
+  - iotdb
+  - iotdbtable
+  - iris
+  - ignite
+  - manticore
+  - dremio
+  - salesforce
   - web-ide
 maintainers:
   - name: cevheri
@@ -489,7 +510,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "SAP HANA, Chroma, QuestDB, TDengine, Presto, Amazon Redshift, Amazon Athena, Meilisearch and NATS, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
+    - "SurrealDB, Databricks, Apache ZooKeeper, Google Cloud Spanner, Consul, Microsoft Access, Apache Pulsar, rqlite, Apache HBase, Apache IoTDB, InterSystems IRIS, Apache Ignite, Manticore Search, Dremio and Salesforce, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
 dependencies:
   - name: postgresql
     version: "16.x.x"
