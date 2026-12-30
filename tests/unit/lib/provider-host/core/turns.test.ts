@@ -1,8 +1,8 @@
 /**
- * A turn of the event loop before and after every pull (src/lib/provider-host/core/turns.ts):
+ * A turn of the event loop between two batches (src/lib/provider-host/core/turns.ts):
  * a page pumped over a source already in memory never leaves the microtask queue on its own, so the host awaits
- * one `setImmediate` turn before each pull, and refuses the pull when the call's signal aborted or its deadline passed
- * during that turn, and another before what it pulled is taken.
+ * one `setImmediate` turn before each pull after the first, and refuses the pull when the call's signal aborted or its
+ * deadline passed during that turn. What a pull answered is taken in the turn that answered it.
  *
  * A ticker counts `setImmediate` turns; no timer is awaited and no assertion follows one.
  */
@@ -50,7 +50,7 @@ function ticker() {
 }
 
 describe("withTurns", () => {
-  test("the host yields one turn of the event loop before every pull", async () => {
+  test("the host yields one turn of the event loop before every pull after the first", async () => {
     const inner = rowsSource([{ name: "v" }], rows, rows.length);
     const atPull: number[] = [];
     const clock = ticker();
@@ -70,7 +70,8 @@ describe("withTurns", () => {
 
     expect(page.rows).toEqual(rows);
     expect(atPull).toHaveLength(3);
-    expect(atPull[0]).toBeGreaterThanOrEqual(1);
+    // An answer's first rows wait for nothing: they may be values in memory already.
+    expect(atPull[0]).toBe(0);
     expect(atPull[1]).toBeGreaterThan(atPull[0] as number);
     expect(atPull[2]).toBeGreaterThan(atPull[1] as number);
     expect(turned.columns).toBe(inner.columns);
@@ -78,26 +79,32 @@ describe("withTurns", () => {
     expect(Object.hasOwn(withTurns(rowsSource([{ name: "v" }], rows), contextOf()), "rowCount")).toBe(false);
   });
 
-  test("the host yields one more turn before what a pull answered is taken", async () => {
-    const inner = rowsSource([{ name: "v" }], rows, rows.length);
-    const answered: number[] = [];
-    const taken: number[] = [];
-    const clock = ticker();
-    const counting: ResultSource = {
-      columns: inner.columns,
-      next: async (limit: BatchLimit) => {
-        const batch = await inner.next(limit);
-        answered.push(clock.read());
-        return batch;
-      },
-      close: () => inner.close(),
+  test("no other page reads a batch before the one that was read is taken, however many are read at once", async () => {
+    const steps: string[] = [];
+    const page = (name: string): Promise<unknown> => {
+      const inner = rowsSource([{ name: "v" }], rows, rows.length);
+      let batches = 0;
+      const reading: ResultSource = {
+        columns: inner.columns,
+        // As a package that reads from a connection: the rows are there in a turn of their own.
+        next: async (limit: BatchLimit) => {
+          await new Promise((resolve) => setImmediate(resolve));
+          steps.push(`${name} read ${(batches += 1)}`);
+          return inner.next(limit);
+        },
+        close: () => inner.close(),
+      };
+      return pumpRows(withTurns(reading, contextOf()), LIMITS, contextOf(), () =>
+        steps.push(`${name} took ${batches}`),
+      );
     };
 
-    await pumpRows(withTurns(counting, contextOf()), LIMITS, contextOf(), () => taken.push(clock.read()));
-    clock.stop();
+    await Promise.all(["a", "b", "c"].map(page));
 
-    expect(taken).toHaveLength(3);
-    for (const [index, at] of taken.entries()) expect(at).toBeGreaterThan(answered[index] as number);
+    expect(steps).toHaveLength(18);
+    const read = steps.filter((_, index) => index % 2 === 0);
+    const took = steps.filter((_, index) => index % 2 === 1);
+    expect(took).toEqual(read.map((step) => step.replace("read", "took")));
   });
 
   test("the wrapped source states sparseRows exactly where its source does", async () => {
@@ -145,9 +152,13 @@ describe("withTurns", () => {
     expect(closes).toBe(1);
 
     const past: CallContext = { ...contextOf(), deadline: Date.now() - 1 };
+    const limit: BatchLimit = { maxRows: 1, maxBytes: 100, measure: encodedRowBytes };
+    const late = withTurns(rowsSource([{ name: "v" }], rows), past);
+    // The first pull follows no turn, and the pump checked the call before it.
+    expect((await late.next(limit)).rows).toHaveLength(1);
     let deadlineCaught: unknown;
     try {
-      await withTurns(inner, past).next({ maxRows: 1, maxBytes: 100, measure: encodedRowBytes });
+      await late.next(limit);
     } catch (error) {
       deadlineCaught = error;
     }

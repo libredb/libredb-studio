@@ -7,7 +7,7 @@
  * fake provider package's session. The case runs the production code: `runEditorQuery` (src/lib/api/editor-query.ts)
  * on the console target of a provider package's session (`entryConsoleTarget` in src/lib/api/session-target.ts), a
  * fake whose execute applies the page it is sent and answers its rows as a rows source, so the host core's execute
- * call, the SDK's pump with a turn of the event loop before and after every pull, and the facade's answer, whose rows are held as
+ * call, the SDK's pump with a turn of the event loop between two pulls, and the facade's answer, whose rows are held as
  * text as the query route holds them, then the pieces that route sends (`rowAnswer` in src/lib/api/row-answer.ts).
  *
  * Every run asks for the case's whole page (`limit` set to its row count), as the UI asks for its largest page, and the
