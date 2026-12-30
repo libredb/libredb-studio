@@ -2108,6 +2108,7 @@ describe("POST /api/db/query: the request's abort", () => {
 
   test("an abort during the call cancels the bound id once", async () => {
     let release: (() => void) | undefined;
+    const running = Promise.withResolvers<void>();
     const cancelQuery = mock(async (_id: string) => {
       release?.();
       return true;
@@ -2116,6 +2117,7 @@ describe("POST /api/db/query: the request's abort", () => {
     (provider.query as ReturnType<typeof mock>).mockImplementation(async () => {
       await new Promise<void>((resolve) => {
         release = resolve;
+        running.resolve();
       });
       throw new QueryCancelledError("The query was cancelled.");
     });
@@ -2127,7 +2129,7 @@ describe("POST /api/db/query: the request's abort", () => {
         controller.signal,
       ) as never,
     );
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await running.promise;
     controller.abort();
     await answer;
     expect(cancelQuery).toHaveBeenCalledTimes(1);
