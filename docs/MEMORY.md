@@ -41,7 +41,8 @@ A page that finds no room there waits until another answer was sent, within the 
 Large rows are also read in turn: while they are on their way they share 32 MiB, so a row of 30 MB comes alone, and several of a few megabytes come together.
 
 All of this was measured on engines whose package reads a result as Studio asks for its rows, which the package's document says ([DATABASE_PROVIDERS.md](DATABASE_PROVIDERS.md) links it).
-Any other package reads the whole result first and needs room for it: ask such an engine for fewer rows, or give the server more memory.
+Any other package reads an answer whole, which for most of them is at most 32 MiB: ask such an engine for fewer rows, or give the server more memory.
+Ten people who each ask one for a page of 30 MB at the same time end a server with 512 MiB; with 1 GiB and the chart's heap it answered all of them, at 750 MiB.
 An engine that runs inside the server takes its memory from the same limit.
 
 ## Beside its database

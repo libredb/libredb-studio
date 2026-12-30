@@ -2,8 +2,8 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.149
-appVersion: "2.8.0"
+version: 0.1.152
+appVersion: "2.9.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
 icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
@@ -188,6 +188,10 @@ keywords:
   # The type-id `googlesheets`, and `google-sheets`, the product's own name.
   - googlesheets
   - google-sheets
+  - harper
+  - greptimedb
+  - timeplus
+  - cubrid
   - web-ide
 maintainers:
   - name: cevheri
@@ -494,10 +498,16 @@ annotations:
   # upgrade. The render now fails for a heap that is not below the limit, so an install that sets only
   # a limit of 640Mi or less sets the heap with it. One that sets both from the table in
   # docs/HELM_CHART.md renders as before.
-  artifacthub.io/containsSecurityUpdates: "false"
+  # True: 0.1.152 tracks app release 2.9.0, whose image hardens how a large result is read. A provider
+  # read a whole result into memory before its first page, so a single large statement could take the
+  # server to its memory limit and end it, ending every request in flight; a result is now read from the
+  # database as it is asked for and held outside the heap within one budget, for the engines docs name.
+  # The server's heap follows the container's memory (docs/MEMORY.md), and no chart template or value
+  # moves beyond the default image and the heap defaults already shipped in 0.1.146.
+  artifacthub.io/containsSecurityUpdates: "true"
   artifacthub.io/images: |
     - name: libredb-studio
-      image: ghcr.io/libredb/libredb-studio:2.8.0
+      image: ghcr.io/libredb/libredb-studio:2.9.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -514,7 +524,10 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "SurrealDB, Databricks, Apache ZooKeeper, Google Cloud Spanner, Consul, Microsoft Access, Apache Pulsar, rqlite, Apache HBase, Apache IoTDB, InterSystems IRIS, Apache Ignite, Manticore Search, Dremio, Salesforce, Exasol and Google Sheets, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
+    - "The default image is 2.9.0, which reads a large result from the database as it is asked for and holds answers outside the JavaScript heap within one budget, so the server keeps to its memory under a large result or many reads at once"
+    - "The server's heap follows the container's memory; docs/MEMORY.md advises 1 GiB for a server many people use, and 512 MiB stays enough for a light one"
+    - "The image adds new connection types, each named in its pull request; no chart template, value or default moves beyond the image tag"
+    - "Track app release 2.9.0 (appVersion bump; default image tag follows)"
 dependencies:
   - name: postgresql
     version: "16.x.x"
