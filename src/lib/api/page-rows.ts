@@ -9,7 +9,7 @@
  */
 import type { Column, ResultSource } from "@libredb/provider-sdk/calls";
 import { packageRowBytes, packageRows } from "@/lib/api/package-rows";
-import { rowsWithNonFiniteWords } from "@/lib/non-finite";
+import { rowsWithNonFiniteWords } from "@/lib/api/non-finite-rows";
 import type { PageRecord } from "@/lib/provider-host/core/console";
 import type { PageTaker } from "@/lib/provider-host/core/page-budget";
 import type { QueryResult } from "@/lib/types";

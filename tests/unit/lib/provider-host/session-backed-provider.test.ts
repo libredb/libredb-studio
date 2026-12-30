@@ -83,7 +83,7 @@ import { PACKAGE_SENTENCE_WITHHELD } from "@/lib/db/operations/provider-text";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import type { QueryCancelProvider } from "@/lib/db/query-cancel";
-import { rowsWithNonFiniteWords } from "@/lib/non-finite";
+import { rowsWithNonFiniteWords } from "@/lib/api/non-finite-rows";
 import type { DatabaseConnection } from "@/lib/types";
 import { bundledPackages } from "../../../../scripts/bundled-set.mjs";
 import {

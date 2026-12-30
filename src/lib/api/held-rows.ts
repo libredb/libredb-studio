@@ -16,7 +16,7 @@ import type { Column, ResultSource } from "@libredb/provider-sdk/calls";
 import { MAX_VALUE_DEPTH } from "@libredb/provider-sdk/values";
 import { HeldJson } from "@/lib/api/json-answer";
 import { isDataObject, packageCell } from "@/lib/api/package-rows";
-import { withNonFiniteWords } from "@/lib/non-finite";
+import { withNonFiniteWords } from "@/lib/api/non-finite-rows";
 
 const CELL = 1;
 const ROW = 2;
