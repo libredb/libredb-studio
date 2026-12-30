@@ -113,21 +113,25 @@ Under an engine's name, a smaller line lists the compatible products the same pr
 
 <table>
 <tr><td>Amazon Athena</td><td>Amazon DynamoDB<br><sub>DynamoDB Local, ScyllaDB Alternator</sub></td><td>Amazon Redshift</td><td>Apache Cassandra<br><sub>ScyllaDB</sub></td></tr>
-<tr><td>Apache CouchDB</td><td>Apache Druid</td><td>Apache Hive<br><sub>Apache Kyuubi</sub></td><td>Apache Impala</td></tr>
-<tr><td>Apache Kafka<br><sub>Redpanda</sub></td><td>Apache Solr</td><td>Apache Spark</td><td>BigQuery</td></tr>
-<tr><td>ChirpStack</td><td>Chroma</td><td>ClickHouse</td><td>Cloudflare D1</td></tr>
-<tr><td>Couchbase</td><td>Databend</td><td>Db2 LUW</td><td>DuckDB</td></tr>
-<tr><td>Elasticsearch</td><td>etcd</td><td>Firebird</td><td>Firestore</td></tr>
-<tr><td>gNMI</td><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td><td>Kubernetes</td></tr>
-<tr><td>LibreDB</td><td>libSQL</td><td>Meilisearch</td><td>Milvus</td></tr>
-<tr><td>Modbus</td><td>MongoDB<br><sub>FerretDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX</sub></td><td>MTConnect</td></tr>
-<tr><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore, Dolt, GreatSQL</sub></td><td>NATS</td><td>Neo4j</td><td>NETCONF</td></tr>
-<tr><td>OPC UA</td><td>OpenSearch</td><td>Oracle</td><td>Oxia</td></tr>
-<tr><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL</sub></td><td>Presto</td><td>Prometheus<br><sub>VictoriaMetrics</sub></td><td>Qdrant</td></tr>
-<tr><td>QuestDB</td><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td><td>S3-compatible object storage</td></tr>
+<tr><td>Apache CouchDB</td><td>Apache Druid</td><td>Apache HBase</td><td>Apache Hive<br><sub>Apache Kyuubi</sub></td></tr>
+<tr><td>Apache Ignite</td><td>Apache Impala</td><td>Apache IoTDB</td><td>Apache IoTDB (table model)<br><sub>Apache IoTDB</sub></td></tr>
+<tr><td>Apache Kafka<br><sub>Redpanda</sub></td><td>Apache Pulsar</td><td>Apache Solr</td><td>Apache Spark</td></tr>
+<tr><td>Apache ZooKeeper</td><td>BigQuery</td><td>ChirpStack</td><td>Chroma</td></tr>
+<tr><td>ClickHouse</td><td>Cloudflare D1</td><td>Consul</td><td>Couchbase</td></tr>
+<tr><td>Databend</td><td>Databricks</td><td>Db2 LUW</td><td>Dremio</td></tr>
+<tr><td>DuckDB</td><td>Elasticsearch</td><td>etcd</td><td>Firebird</td></tr>
+<tr><td>Firestore</td><td>gNMI</td><td>Google Cloud Spanner</td><td>Google Cloud Spanner (PostgreSQL)</td></tr>
+<tr><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td><td>InterSystems IRIS</td><td>Kubernetes</td></tr>
+<tr><td>LibreDB</td><td>libSQL</td><td>Manticore Search</td><td>Meilisearch</td></tr>
+<tr><td>Microsoft Access</td><td>Milvus</td><td>Modbus</td><td>MongoDB<br><sub>FerretDB</sub></td></tr>
+<tr><td>MQTT<br><sub>Eclipse Mosquitto, EMQX</sub></td><td>MTConnect</td><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore, Dolt, GreatSQL</sub></td><td>NATS</td></tr>
+<tr><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td><td>OpenSearch</td></tr>
+<tr><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL</sub></td><td>Presto</td></tr>
+<tr><td>Prometheus<br><sub>VictoriaMetrics</sub></td><td>Qdrant</td><td>QuestDB</td><td>RabbitMQ</td></tr>
+<tr><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td><td>rqlite</td><td>S3-compatible object storage</td><td>Salesforce</td></tr>
 <tr><td>SAP HANA</td><td>SNMP</td><td>Snowflake</td><td>Sparkplug B</td></tr>
-<tr><td>SQL Server</td><td>SQLite</td><td>TDengine</td><td>The Things Stack</td></tr>
-<tr><td>Trino</td><td>Weaviate</td><td></td><td></td></tr>
+<tr><td>SQL Server</td><td>SQLite</td><td>SurrealDB</td><td>TDengine</td></tr>
+<tr><td>The Things Stack</td><td>Trino</td><td>Weaviate</td><td></td></tr>
 </table>
 
 Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure and tested versions are in [the provider list](docs/DATABASE_PROVIDERS.md).
