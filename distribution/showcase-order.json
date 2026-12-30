@@ -79,6 +79,7 @@
     "gnmi",
     "thethingsstack",
     "chirpstack",
-    "salesforce"
+    "salesforce",
+    "googlesheets"
   ]
 }

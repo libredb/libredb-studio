@@ -121,17 +121,18 @@ Abaixo do nome de um motor, uma linha menor lista os produtos compatíveis aos q
 <tr><td>Databend</td><td>Databricks</td><td>Db2 LUW</td><td>Dremio</td></tr>
 <tr><td>DuckDB</td><td>Elasticsearch</td><td>etcd</td><td>Exasol</td></tr>
 <tr><td>Firebird</td><td>Firestore</td><td>gNMI</td><td>Google Cloud Spanner</td></tr>
-<tr><td>Google Cloud Spanner (PostgreSQL)</td><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td><td>InterSystems IRIS</td></tr>
-<tr><td>Kubernetes</td><td>LibreDB</td><td>libSQL</td><td>Manticore Search</td></tr>
-<tr><td>Meilisearch</td><td>Microsoft Access</td><td>Milvus</td><td>Modbus</td></tr>
-<tr><td>MongoDB<br><sub>FerretDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX</sub></td><td>MTConnect</td><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore, Dolt, GreatSQL</sub></td></tr>
-<tr><td>NATS</td><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td></tr>
-<tr><td>OpenSearch</td><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL</sub></td></tr>
-<tr><td>Presto</td><td>Prometheus<br><sub>VictoriaMetrics</sub></td><td>Qdrant</td><td>QuestDB</td></tr>
-<tr><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td><td>rqlite</td><td>S3-compatible object storage</td></tr>
-<tr><td>Salesforce</td><td>SAP HANA</td><td>SNMP</td><td>Snowflake</td></tr>
-<tr><td>Sparkplug B</td><td>SQL Server</td><td>SQLite</td><td>SurrealDB</td></tr>
-<tr><td>TDengine</td><td>The Things Stack</td><td>Trino</td><td>Weaviate</td></tr>
+<tr><td>Google Cloud Spanner (PostgreSQL)</td><td>Google Sheets</td><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td></tr>
+<tr><td>InterSystems IRIS</td><td>Kubernetes</td><td>LibreDB</td><td>libSQL</td></tr>
+<tr><td>Manticore Search</td><td>Meilisearch</td><td>Microsoft Access</td><td>Milvus</td></tr>
+<tr><td>Modbus</td><td>MongoDB<br><sub>FerretDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX</sub></td><td>MTConnect</td></tr>
+<tr><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore, Dolt, GreatSQL</sub></td><td>NATS</td><td>Neo4j</td><td>NETCONF</td></tr>
+<tr><td>OPC UA</td><td>OpenSearch</td><td>Oracle</td><td>Oxia</td></tr>
+<tr><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL</sub></td><td>Presto</td><td>Prometheus<br><sub>VictoriaMetrics</sub></td><td>Qdrant</td></tr>
+<tr><td>QuestDB</td><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td><td>rqlite</td></tr>
+<tr><td>S3-compatible object storage</td><td>Salesforce</td><td>SAP HANA</td><td>SNMP</td></tr>
+<tr><td>Snowflake</td><td>Sparkplug B</td><td>SQL Server</td><td>SQLite</td></tr>
+<tr><td>SurrealDB</td><td>TDengine</td><td>The Things Stack</td><td>Trino</td></tr>
+<tr><td>Weaviate</td><td></td><td></td><td></td></tr>
 </table>
 
 Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).

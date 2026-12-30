@@ -220,9 +220,10 @@ describe("the login showcase", () => {
       "gnmi",
       "thethingsstack",
       "chirpstack",
-      // Last: a customer platform whose objects are read as tables, the one name on the page that is no database,
-      // broker or device.
+      // Last: a customer platform and a spreadsheet, whose objects and sheets are read as tables, the two names on the
+      // page that are no database, broker or device.
       "salesforce",
+      "googlesheets",
     ]);
     expect([...order].sort()).toEqual(
       shippedEngines()

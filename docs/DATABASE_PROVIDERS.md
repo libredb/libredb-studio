@@ -4,7 +4,7 @@
 
 Every engine of the provider packages Studio bundles, as each package's `libredb-provider.json` declares it.
 The packages are the ones `distribution/bundled/package.json` lists.
-This list holds 80 engines from 74 packages.
+This list holds 81 engines from 75 packages.
 A member a manifest leaves out is shown at the value Studio reads its absence as.
 Write reach, the two MCP rows and the agent credential form are the manifest's claims: Studio grants each only as far as the engine's grant allows.
 Write reach `none` means no code of the provider can send a write, `guarded` that every write path is refused while a connection's read-only mode holds, and `open` that at least one path sends a write no Studio gate refuses.
@@ -954,6 +954,33 @@ Notes on Google Cloud Spanner (PostgreSQL):
 
 - Google Cloud Spanner itself has not been measured yet: its behaviour is taken from Google's documentation.
 - The version is the one of Spanner's API, and the image is Google's emulator 1.5.63, with which the package's calls were measured.
+
+## Google Sheets
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `googlesheets` |
+| Package | [`@libredb/provider-googlesheets`](https://www.npmjs.com/package/@libredb/provider-googlesheets) |
+| Document | [`providers/googlesheets/docs/googlesheets.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-googlesheets@0.1.0/providers/googlesheets/docs/googlesheets.md) |
+| Location | `external` |
+| Connection fields | `database`, `password` |
+| Default host | none |
+| Default port | none |
+| TLS modes | none |
+| SSH tunnel | not offered: Google Sheets is a public service that is reached by its own name. Turn the tunnel off: edit the connection and save it again. |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Google Sheets | API-v4 | API-v4 |
+
+Notes on Google Sheets:
+
+- This package has not been measured on Google Sheets. API-v4 is the version of the Google Sheets API it is written to; its tests run against a server scripted from Google's documentation.
+- Reads alone, one spreadsheet for each connection, which has to be shared with the service account.
 
 ## InfluxDB (InfluxQL)
 

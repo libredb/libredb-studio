@@ -24,6 +24,7 @@
     "@libredb/provider-firebird": "0.2.18",
     "@libredb/provider-firestore": "0.1.20",
     "@libredb/provider-gnmi": "0.1.5",
+    "@libredb/provider-googlesheets": "0.1.0",
     "@libredb/provider-hbase": "0.1.1",
     "@libredb/provider-hive": "0.1.4",
     "@libredb/provider-ignite": "0.1.0",

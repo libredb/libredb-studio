@@ -5183,6 +5183,55 @@
       ]
     },
     {
+      "id": "googlesheets",
+      "displayName": "Google Sheets",
+      "governable": true,
+      "notGovernable": [],
+      "serverLevelField": null,
+      "tlsModes": [],
+      "definition": [
+        {
+          "path": "database",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Spreadsheet"
+          },
+          "rules": {
+            "required": "nonEmpty",
+            "format": {
+              "pattern": "^(?:https:\\/\\/docs\\.google\\.com\\/spreadsheets\\/(?:u\\/\\d{1,2}\\/)?d\\/(?!e\\/))?([A-Za-z0-9_-]{20,128})(?:\\/[^\\s]{0,1000}|[?#][^\\s]{0,1000})?$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "path": "skipObjectScan",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Skip object scan"
+          }
+        }
+      ],
+      "credentials": [
+        {
+          "key": "password",
+          "control": {
+            "kind": "secret",
+            "label": "Service account key"
+          },
+          "rules": {
+            "required": "nonBlank"
+          }
+        }
+      ]
+    },
+    {
       "id": "hbase",
       "displayName": "Apache HBase",
       "governable": true,
