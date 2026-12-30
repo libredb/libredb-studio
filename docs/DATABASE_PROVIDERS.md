@@ -4,7 +4,7 @@
 
 Every engine of the provider packages Studio bundles, as each package's `libredb-provider.json` declares it.
 The packages are the ones `distribution/bundled/package.json` lists.
-This list holds 84 engines from 78 packages.
+This list holds 85 engines from 79 packages.
 A member a manifest leaves out is shown at the value Studio reads its absence as.
 Write reach, the two MCP rows and the agent credential form are the manifest's claims: Studio grants each only as far as the engine's grant allows.
 Write reach `none` means no code of the provider can send a write, `guarded` that every write path is refused while a connection's read-only mode holds, and `open` that at least one path sends a write no Studio gate refuses.
@@ -617,6 +617,32 @@ Notes on Cloudflare D1:
 Notes on Couchbase:
 
 - Reached over the cluster management REST API (port 8091, 18091 for TLS) and the query service it advertises; the binary key-value protocol is not used.
+
+## CUBRID
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `cubrid` |
+| Package | [`@libredb/provider-cubrid`](https://www.npmjs.com/package/@libredb/provider-cubrid) |
+| Document | [`providers/cubrid/docs/cubrid.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-cubrid@0.1.0/providers/cubrid/docs/cubrid.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `database`, `user`, `password`, `textEncoding`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 33000 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `guarded` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| CUBRID | 11.4.7, 11.2.9 | 11.4.7 (`cubrid/cubrid`), 11.2.9 (`cubrid/cubrid`) |
+
+Notes on CUBRID:
+
+- 11.3 and brokers on Windows are not measured.
 
 ## Databend
 

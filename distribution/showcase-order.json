@@ -12,6 +12,7 @@
     "saphana",
     "iris",
     "firebird",
+    "cubrid",
     "msaccess",
     "elasticsearch",
     "opensearch",

@@ -191,6 +191,7 @@ keywords:
   - harper
   - greptimedb
   - timeplus
+  - cubrid
   - web-ide
 maintainers:
   - name: cevheri
@@ -517,7 +518,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "GreptimeDB and Timeplus Proton, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
+    - "GreptimeDB, Timeplus Proton and CUBRID, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.8.0"
 dependencies:
   - name: postgresql
     version: "16.x.x"

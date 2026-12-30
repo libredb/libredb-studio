@@ -83,6 +83,8 @@ describe("the login showcase", () => {
       "iris",
       // After Db2: a relational engine of the same group, less known than the four before it.
       "firebird",
+      // Behind Firebird: one more relational engine, read beside it.
+      "cubrid",
       // Behind Firebird: the file many offices keep their tables in, opened from the Studio server's disk.
       "msaccess",
       "elasticsearch",
