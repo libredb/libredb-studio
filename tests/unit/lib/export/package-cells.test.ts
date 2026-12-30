@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { buildResultExport, type ResultExportFormat } from "@/lib/export/result-export";
-import { rowsWithNonFiniteWords } from "@/lib/non-finite";
+import { rowsWithNonFiniteWords } from "@/lib/api/non-finite-rows";
 import {
   CELL_BIG_DIGITS,
   CELL_BYTES_HEX,

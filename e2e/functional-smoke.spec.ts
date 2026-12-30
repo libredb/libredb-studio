@@ -110,7 +110,7 @@ test.describe("Functional smoke: connect to PostgreSQL and run a query", () => {
     await expect(dialog).toBeVisible({ timeout: 5000 });
 
     // Fill the real form: PostgreSQL type, host/port/user/password/database.
-    await dialog.locator("text=PostgreSQL").first().click();
+    await dialog.getByRole("button", { name: "PostgreSQL", exact: true }).click();
     await dialog.locator("#name").fill("Smoke PG");
     await dialog.locator("#host").fill("127.0.0.1");
     await dialog.locator("#port").fill(String(pgPort));

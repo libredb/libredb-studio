@@ -1,5 +1,5 @@
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
-import { rowsWithNonFiniteWords } from "@/lib/non-finite";
+import { rowsWithNonFiniteWords } from "@/lib/api/non-finite-rows";
 import type { QueryResult } from "@/lib/types";
 
 /**

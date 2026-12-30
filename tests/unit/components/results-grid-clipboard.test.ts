@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { clipboardField, selectionClipboardText } from "@/components/results-grid/clipboard";
 import { formatCellCopy } from "@/components/results-grid/utils";
 import { binaryCellsAsHex, jsonText } from "@/lib/export/json";
-import { rowsWithNonFiniteWords } from "@/lib/non-finite";
+import { rowsWithNonFiniteWords } from "@/lib/api/non-finite-rows";
 import { CELL_BYTES_HEX, legacyRow, packageBodyRows, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
 
 describe("clipboardField", () => {

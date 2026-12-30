@@ -3,7 +3,7 @@
 import React from "react";
 import type { DatabaseConnection } from "@/lib/types";
 import type { DetailedObject } from "@/lib/db/detailed-object";
-import type { ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { MobileNav } from "@/components/MobileNav";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ShortcutsDialog, type ShortcutsDialogRef } from "@/components/ShortcutsDialog";
@@ -49,6 +49,8 @@ interface StudioOverlaysProps {
   activeConnection: DatabaseConnection | null;
   schema: readonly DetailedObject[];
   capabilities?: ProviderCapabilities;
+  /** Forwarded to `CommandPalette` so it names objects and rows in the provider's own words. */
+  labels?: ProviderLabels;
   connectionModalOpen: boolean;
   editingConnection: DatabaseConnection | null;
   onCloseConnectionModal: () => void;
@@ -95,6 +97,7 @@ export function StudioOverlays({
   activeConnection,
   schema,
   capabilities,
+  labels,
   connectionModalOpen,
   editingConnection,
   onCloseConnectionModal,
@@ -219,6 +222,7 @@ export function StudioOverlays({
         activeConnection={activeConnection}
         schema={schema}
         capabilities={capabilities}
+        labels={labels}
         onSelectConnection={onSelectConnection}
         onTableClick={onTableClick}
         onAddConnection={onAddConnection}

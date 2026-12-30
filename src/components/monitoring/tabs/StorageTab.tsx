@@ -8,7 +8,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { MonitoringPanelOffer } from "@/lib/db/engine-facets/types";
-import type { MonitoringData } from "@/lib/db/types";
+import type { MonitoringData, ProviderLabels } from "@/lib/db/types";
+import { entityWords } from "@/lib/db/entity-words";
 // The formatter is shared with `TablesTab` and every provider rather than local to this
 // tab: both tabs used to keep a byte-identical threshold cascade that stopped at GB and
 // guarded nothing, so a negative rendered as "-1 B", a non-finite as "NaN B" and an
@@ -26,13 +27,20 @@ interface StorageTabProps {
   offer: MonitoringPanelOffer;
   data: MonitoringData | null;
   loading: boolean;
+  /**
+   * The connected provider's own labels, read for what the engine calls the objects its table statistics list
+   * (`entityWords`). Absent while /api/db/provider-meta is in flight or after it failed, and then the tab speaks of
+   * tables.
+   */
+  labels?: ProviderLabels;
 }
 
-export function StorageTab({ offer, data, loading }: StorageTabProps) {
+export function StorageTab({ offer, data, loading, labels }: StorageTabProps) {
   if (loading && !data) {
     return <StorageSkeleton />;
   }
 
+  const words = entityWords(labels);
   const overview = data?.overview;
   const storage = data?.storage ?? [];
   const tables = data?.tables ?? [];
@@ -146,7 +154,7 @@ export function StorageTab({ offer, data, loading }: StorageTabProps) {
           <>
             <Card className="p-0">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 p-2 sm:p-4 pb-1 sm:pb-2">
-                <CardTitle className="text-xs sm:text-xs font-medium text-muted-foreground">Tables</CardTitle>
+                <CardTitle className="text-xs sm:text-xs font-medium text-muted-foreground">{words.title}</CardTitle>
                 <HardDrive strokeWidth={1.5} className="h-3 w-3 sm:h-4 sm:w-4 text-hue-green" />
               </CardHeader>
               <CardContent className="p-2 sm:p-4 pt-0">
@@ -217,7 +225,7 @@ export function StorageTab({ offer, data, loading }: StorageTabProps) {
                   <div className="flex items-center justify-between text-xs sm:text-xs mb-1">
                     <span className="flex items-center gap-1 sm:gap-2">
                       <div className="w-2 h-2 sm:w-3 sm:h-3 rounded-sm bg-hue-green-tint" />
-                      Tables
+                      {words.title}
                     </span>
                     <span className="font-medium" data-testid="storage-breakdown-tables">
                       {tableSizeKnown ? formatBytes(totalTableSize) : "N/A"}
@@ -361,7 +369,7 @@ export function StorageTab({ offer, data, loading }: StorageTabProps) {
           <CardHeader className="p-3 sm:p-4 pb-2">
             <CardTitle className="text-xs sm:text-xs font-medium flex items-center gap-2">
               <Database strokeWidth={1.5} className="h-3 w-3 sm:h-4 sm:w-4" />
-              Largest Tables
+              Largest {words.title}
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0 sm:p-4 sm:pt-0">
@@ -370,14 +378,14 @@ export function StorageTab({ offer, data, loading }: StorageTabProps) {
             ) : tables.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground">
                 <Database strokeWidth={1.5} className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                <p className="text-xs">No table information available.</p>
+                <p className="text-xs">No {words.entity} information available.</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="text-xs">Table</TableHead>
+                      <TableHead className="text-xs">{words.entityTitle}</TableHead>
                       <TableHead className="text-right text-xs">Size</TableHead>
                       <TableHead className="text-right text-xs hidden sm:table-cell">% of DB</TableHead>
                     </TableRow>

@@ -30,13 +30,14 @@
  * A JSON boundary then writes the text Studio's row form is written as: a blob as `Buffer`'s JSON
  * (`{"type":"Buffer","data":[...]}`), an instant as what `toISOString` writes, a 64-bit integer as its digits, and a
  * non-finite number as its word where the boundary writes rows through `rowsWithNonFiniteWords`
- * (src/lib/non-finite.ts).
+ * (./non-finite-rows.ts).
  * That is the form rows hold where a driver answers a blob as a `Buffer` and a 64-bit integer as
  * its digits; the value codec's own tags are written only where a reader encodes the rows itself, as MCP does, once.
  *
  * The bytes are the package's own, as the contract's pump clause already states for the rows it hands on; arrays and
- * objects are rebuilt, so no reader of an answer writes into a package's object. Objects are built through
- * `Object.fromEntries`, so a `__proto__` key stays a key. The module uses `Buffer`, so it is the server's only.
+ * objects are rebuilt, so no reader of an answer writes into a package's object. Objects are built through the SDK's
+ * `compactRecord`, so a `__proto__` key stays a key and one that is a number takes no more memory than in the parsed
+ * document. The module uses `Buffer`, so it is the server's only.
  *
  * A value outside the domain, an `undefined` cell of a page not stated sparse included, or nested inside
  * `MAX_VALUE_DEPTH` arrays and objects, is one the pump refuses, so meeting one here is a defect of the host, or of a
@@ -46,7 +47,7 @@
  * hole stays a hole and a `bigint` past 64 bits becomes its digits.
  */
 import { encodedRowBytes } from "@libredb/provider-sdk/calls";
-import { MAX_VALUE_DEPTH } from "@libredb/provider-sdk/values";
+import { compactRecord, MAX_VALUE_DEPTH } from "@libredb/provider-sdk/values";
 
 /** Whether `value`'s prototype is `Object.prototype` or `null`, the objects the value codec reads as data. */
 export function isDataObject(value: object): value is Record<string, unknown> {
@@ -94,10 +95,10 @@ export function packageCell(value: unknown, depth = 0): unknown {
   if (depth >= MAX_VALUE_DEPTH) refuse(`a value nested deeper than ${MAX_VALUE_DEPTH} arrays and objects`);
   if (Array.isArray(value)) return value.map((item: unknown) => packageCell(item, depth + 1));
   if (!isDataObject(value)) return refuse(kindOf(value));
-  return Object.fromEntries(
+  return compactRecord(
     Object.entries(value)
       .filter(([, member]) => member !== undefined)
-      .map(([key, member]) => [key, packageCell(member, depth + 1)]),
+      .map(([key, member]) => [key, packageCell(member, depth + 1)] as const),
   );
 }
 
@@ -116,8 +117,10 @@ export function packageRows(
 ): Record<string, unknown>[] {
   const sparse = options.sparseRows === true;
   return rows.map((row) =>
-    Object.fromEntries(
-      fields.flatMap((field, index) => (sparse && row[index] === undefined ? [] : [[field, packageCell(row[index])]])),
+    compactRecord(
+      fields.flatMap((field, index) =>
+        sparse && row[index] === undefined ? [] : [[field, packageCell(row[index])] as const],
+      ),
     ),
   );
 }

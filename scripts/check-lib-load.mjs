@@ -44,7 +44,10 @@
  *    directory; and each field an engine's packed manifest refuses blank (`connection.fieldRules[].required`) holds a
  *    value the child generates, so the open reaches the dial rather than the refusal of a blank field; an engine whose
  *    packed manifest states that its host is an endpoint URL (`connection.hostEndpoint`) names as its host the endpoint
- *    URL of the first scheme it lists at 127.0.0.1 and that port, and no port, since it takes no port field. The
+ *    URL of the first scheme it lists at 127.0.0.1 and that port, and no port, since it takes no port field; and any
+ *    other engine whose packed manifest lists no `host` or no `port` among its connection's fields
+ *    (`connection.fields`, where Studio itself reads whether a form has one) is opened without it, since it may refuse
+ *    a stored one. The
  *    step fails unless the packages admitted are exactly the lock's entries, by name, version, digest and engines, none
  *    is refused, and each open's `connect()` rejects not-sent with an error the library records as the package's own:
  *    one the providers entry's `isProviderPackageOpenFailure` answers true for
@@ -577,8 +580,10 @@ function comparablePackages(entries) {
  * `<entry>` its packed manifest's `runtime.entry`, the ids of its manifest's engines whose grants open a local file
  * (`grants.grants.opensLocalFile`), each engine's fields its field rules refuse blank, as `<engine>:<field>`
  * (`connection.fieldRules[]` that states its `required` sentence; an engine that leaves its field rules out, and a rule
- * that leaves the sentence out, refuse no field blank), and each engine whose host is an endpoint URL
- * with the first scheme it lists, as `<engine>:<scheme>` (`connection.hostEndpoint.schemes[0].scheme`).
+ * that leaves the sentence out, refuse no field blank), each engine whose host is an endpoint URL
+ * with the first scheme it lists, as `<engine>:<scheme>` (`connection.hostEndpoint.schemes[0].scheme`), and the ids of
+ * the engines whose connection takes no `host`, and of the other engines whose connection takes no `port`
+ * (`connection.fields`).
  * @param {string} distDir
  */
 function lockedPackages(distDir) {
@@ -602,20 +607,29 @@ function lockedPackages(distDir) {
       hostEndpoints: manifest.engines
         .filter((engine) => engine.connection.hostEndpoint !== undefined)
         .map((engine) => `${engine.id}:${engine.connection.hostEndpoint.schemes[0].scheme}`),
+      noHostEngines: manifest.engines
+        .filter(({ connection }) => !connection.fields.includes("host"))
+        .map((engine) => engine.id),
+      noPortEngines: manifest.engines
+        .filter(({ connection }) => connection.hostEndpoint === undefined && !connection.fields.includes("port"))
+        .map((engine) => engine.id),
     };
   });
 }
 
 /**
  * The admission child's arguments after its entry file: `--local-file <engine>` for each engine granted a local file,
- * `--required-field <engine>:<field>` for each field an engine's field rules refuse blank, and
- * `--host-endpoint <engine>:<scheme>` for each engine whose host is an endpoint URL.
+ * `--required-field <engine>:<field>` for each field an engine's field rules refuse blank,
+ * `--host-endpoint <engine>:<scheme>` for each engine whose host is an endpoint URL, `--no-host <engine>` for each
+ * engine whose connection takes no host, and `--no-port <engine>` for each other engine whose connection takes no port.
  */
 function openArguments(packages) {
-  return packages.flatMap(({ localFileEngines, requiredFields, hostEndpoints }) => [
+  return packages.flatMap(({ localFileEngines, requiredFields, hostEndpoints, noHostEngines, noPortEngines }) => [
     ...localFileEngines.flatMap((engine) => ["--local-file", engine]),
     ...requiredFields.flatMap((field) => ["--required-field", field]),
     ...hostEndpoints.flatMap((endpoint) => ["--host-endpoint", endpoint]),
+    ...noHostEngines.flatMap((engine) => ["--no-host", engine]),
+    ...noPortEngines.flatMap((engine) => ["--no-port", engine]),
   ]);
 }
 

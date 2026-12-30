@@ -6,7 +6,9 @@
  */
 
 import type * as Monaco from "monaco-editor";
+import { entityWords, rowNoun } from "@/lib/db/entity-words";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
+import type { ProviderLabels } from "@/lib/db/types";
 import { extractAliases, resolveAlias } from "@/lib/sql";
 import { type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readSqlSpan, type SqlSpanKind } from "@/lib/sql/spans";
@@ -415,14 +417,18 @@ function blankSpans(sql: string, grammar: SqlGrammar, kinds: ReadonlySet<SqlSpan
  * @param sqlText - The grammar row of the connected engine, the one its catalog entry composes (`sqlTextOf` in
  *   src/lib/db/sql-grammar), or Studio's no-connection row: its grammar decides where code is and the dialect's own
  *   words, and its completion readers how a name segment is quoted and a quoted qualifier read.
+ * @param labels - The connected provider's own labels, read for what the engine calls the completed objects and rows
+ *   (`entityWords`). Absent, the relational words are used.
  * @returns An `IDisposable` that should be called on cleanup.
  */
 export function registerSQLCompletionProvider(
   monaco: typeof Monaco,
   schemaCompletionCache: SchemaCompletionCache,
   sqlText: SqlGrammarSpec,
+  labels?: Partial<Pick<ProviderLabels, "entityName" | "entityNamePlural" | "rowName" | "rowNamePlural">>,
 ): Monaco.IDisposable {
   const { grammar, completion } = sqlText;
+  const words = entityWords(labels);
   // The shared lists, then the dialect's own words (SF-042); the same lists on every dialect that declares none.
   const dialect = dialectItems(grammar);
   const keywordItems = [...KEYWORD_ITEMS, ...dialect.keywords];
@@ -477,7 +483,10 @@ export function registerSQLCompletionProvider(
         range: tableRange,
         // The count only where the engine measured one: "(0 rows)" for a count nobody
         // took read as an empty table (#1397).
-        detail: table.rowCount === undefined ? "Table" : `Table (${table.rowCount} rows)`,
+        detail:
+          table.rowCount === undefined
+            ? words.entityTitle
+            : `${words.entityTitle} (${table.rowCount} ${rowNoun(table.rowCount, words)})`,
         documentation: table.columnNames,
         sortText: "2" + table.label,
       });
