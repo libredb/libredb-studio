@@ -1337,6 +1337,61 @@ describe("Sidebar", () => {
     expect(queryByTestId("key-browser")?.getAttribute("data-request")).toBe("none");
   });
 
+  test("returning to a connection does not replay a previously consumed Browse Keys request", () => {
+    const connA = createDefaultProps({ activeConnection: mockPostgresConnection, metadata: walkMetadata() });
+    const connB = createDefaultProps({ activeConnection: mockMySQLConnection, metadata: walkMetadata() });
+    const { rerender, queryByTestId } = render(<Sidebar {...connA} />);
+
+    act(() => {
+      capturedBrowseKeys?.({ name: "sales:*", path: ["0", "sales:*"] } as never);
+    });
+    expect(queryByTestId("key-browser")?.getAttribute("data-request")).toBe("sales:*");
+
+    // Switch to connection B, then return to connection A.
+    rerender(<Sidebar {...connB} />);
+    expect(queryByTestId("key-browser")?.getAttribute("data-request")).toBe("none");
+
+    rerender(<Sidebar {...connA} />);
+    expect(selectedTab()).toBe("Keys");
+    expect(queryByTestId("key-browser")?.getAttribute("data-request")).toBe("none");
+  });
+
+  test("reloading metadata on the same connection does not replay a stale Browse Keys request", () => {
+    const connA = createDefaultProps({ activeConnection: mockPostgresConnection, metadata: walkMetadata() });
+    const { rerender, queryByTestId } = render(<Sidebar {...connA} />);
+
+    act(() => {
+      capturedBrowseKeys?.({ name: "sales:*", path: ["0", "sales:*"] } as never);
+    });
+    expect(queryByTestId("key-browser")?.getAttribute("data-request")).toBe("sales:*");
+
+    // Metadata resets while refreshing schema, unmounting KeyBrowser, then returns.
+    rerender(<Sidebar {...createDefaultProps({ activeConnection: mockPostgresConnection, metadata: null })} />);
+    expect(queryByTestId("key-browser")).toBeNull();
+
+    rerender(<Sidebar {...connA} />);
+    expect(queryByTestId("key-browser")?.getAttribute("data-request")).toBe("none");
+  });
+
+  test("switching directly between two key-scan connections remounts KeyBrowser", () => {
+    const { rerender, getByTestId } = render(
+      <Sidebar
+        {...createDefaultProps({ activeConnection: mockPostgresConnection, metadata: enumeratesNothingMetadata() })}
+      />,
+    );
+    const firstInstance = getByTestId("key-browser");
+
+    rerender(
+      <Sidebar
+        {...createDefaultProps({ activeConnection: mockMySQLConnection, metadata: enumeratesNothingMetadata() })}
+      />,
+    );
+    const secondInstance = getByTestId("key-browser");
+
+    expect(secondInstance).not.toBe(firstInstance);
+    expect(secondInstance.getAttribute("data-connection")).toBe(mockMySQLConnection.id);
+  });
+
   /*
    * AND IT TRAVELS TO THE NEXT SERVER OF THE SAME KIND. A reader who presses Objects on an OPC UA
    * server has read what that tab says and asked for it anyway; switching to a second OPC UA server

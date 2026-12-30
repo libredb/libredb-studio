@@ -376,10 +376,12 @@ export const Sidebar = React.memo(function Sidebar({
    * AND IT BELONGS TO THE CONNECTION IT WAS MADE ON. The request used to be held for the whole
    * sidebar, so the Keys panel of the NEXT connection opened on the previous one's pattern -
    * backlog U108, measured on a glob `bulk:*` carried onto two prefix-walk engines, where it read
-   * `Scanned 0`. It was deferred because a reader had to press Keys to meet it; the default above
-   * makes it the FIRST screen after connecting on an engine that enumerates nothing, where a glob matches
-   * nothing in a `prefix` walk, so it is scoped here rather than left for later.
+   * `Scanned 0`. Clear it when leaving that connection (or when the key scan disappears and the
+   * panel unmounts) so returning to the original connection does not replay a stale request (#4002).
    */
+  if (keyPatternRequest !== undefined && (keyPatternRequest.connectionId !== connectionId || keyScan === undefined)) {
+    setKeyPatternRequest(undefined);
+  }
   const patternForThisConnection =
     keyPatternRequest !== undefined && keyPatternRequest.connectionId === connectionId
       ? keyPatternRequest.request
@@ -652,6 +654,7 @@ export const Sidebar = React.memo(function Sidebar({
               {keyScan !== undefined && (showingKeys || keysPanelFor === connectionId) && (
                 <div className={cn("flex-1 min-h-0", !showingKeys && "hidden")} data-testid="key-browser-panel">
                   <KeyBrowser
+                    key={activeConnection.id}
                     connection={activeConnection}
                     capability={keyScan}
                     databaseLevel={databaseLevel}
