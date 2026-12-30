@@ -1205,6 +1205,41 @@ describe("the packed library's admission and opens", () => {
     });
   });
 
+  test("an engine whose packed manifest lists no host field is opened with no host, so its connect reaches the package's own refusal", () => {
+    // The planted open answers the open check's refusal of a stored host, as an engine reached at one fixed address
+    // states it, unless its connection names neither a host nor a port.
+    const withoutAHost = [
+      'if (!("host" in connection) && !("port" in connection)) {',
+      `  throw ${REFUSED_CONNECT};`,
+      "}",
+      `throw ${CONFIG_ERROR};`,
+    ].join("\n");
+    const files = {
+      esm: providersEntry("esm", MATCHING, withoutAHost),
+      cjs: providersEntry("cjs", MATCHING, withoutAHost),
+    };
+    const hostless = plantedLibrary([LISTED], files, false, undefined, undefined, ["database", "password"]);
+    expect(admissionFailures(hostless.packageDir, { env: hostless.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+    expect(
+      bundledHostFailures(hostless.packageDir, hostless.root, { env: hostless.env, timeoutMs: CHILD_TIMEOUT_MS }),
+    ).toEqual({
+      packages: 1,
+      failures: [],
+    });
+
+    // An engine whose form has a host is still opened with one, and the open check's refusal is not the package's.
+    const hosted = plantedLibrary([LISTED], files, false, undefined, undefined, ["host"]);
+    expect(admissionFailures(hosted.packageDir, { env: hosted.env, timeoutMs: CHILD_TIMEOUT_MS })).toEqual({
+      packages: 0,
+      failures: ["esm", "cjs"].map((format) =>
+        answeredAsStudios(admissionLabel(format), "DatabaseConfigError", "CONFIG_ERROR"),
+      ),
+    });
+  });
+
   test("an engine whose open the library records as its package's own refusal of its configuration before any dial passes the open step, unbundled and by a bundled host", () => {
     // A package that refuses a connection with no account and no pin before it dials: the library answers its
     // configuration error in the open check's class, and records it as the package's own.
