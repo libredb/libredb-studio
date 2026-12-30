@@ -69,6 +69,49 @@ const STALL_TIMEOUT_MS = 30_000;
 /** The subset of `typescript/async`'s `API` that `withSyntaxParser` calls. */
 type SyntaxParserApi = Pick<API, "getCanonicalFileName" | "createSourceFile" | "createProgram" | "close">;
 
+/** Minimal shape of the spawned `tsc --api` child process on `typescript/async`'s internal `RpcClient`. */
+interface CompilerProcess {
+  once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): unknown;
+}
+
+/** Observed exit status of the `tsc --api` child process. */
+interface ProcessExit {
+  readonly code: number | null;
+  readonly signal: NodeJS.Signals | null;
+}
+
+function formatProcessExit(exit: ProcessExit): string {
+  return `code=${exit.code ?? "null"}, signal=${exit.signal ?? "null"}`;
+}
+
+/**
+ * Watches `api.client.process` (when `api` is `typescript/async`'s `API` or a compatible fake) and invokes `onExit`
+ * the first time the spawned `tsc --api` child process exits.
+ */
+function observeCompilerProcess(api: SyntaxParserApi, onExit: (exit: ProcessExit) => void): void {
+  const client = (api as { client?: { process?: CompilerProcess } }).client;
+  if (!client || typeof client !== "object" || !("process" in client)) return;
+  let observed: CompilerProcess | undefined;
+  const attach = (proc: CompilerProcess | undefined): void => {
+    if (!proc || proc === observed || typeof proc.once !== "function") return;
+    observed = proc;
+    proc.once("exit", (code, signal) => onExit({ code, signal }));
+  };
+  attach(client.process);
+  if (Object.getOwnPropertyDescriptor(client, "process")?.configurable) {
+    let current = client.process;
+    Object.defineProperty(client, "process", {
+      configurable: true,
+      enumerable: true,
+      get: () => current,
+      set: (value: CompilerProcess | undefined) => {
+        current = value;
+        attach(value);
+      },
+    });
+  }
+}
+
 /** Options for `withSyntaxParser`, used by tests to exercise stall reporting. */
 interface SyntaxParserOptions {
   readonly stallTimeoutMs?: number;
@@ -142,6 +185,7 @@ export async function withSyntaxParser<T>(
   let stallTimer: ReturnType<typeof setTimeout> | undefined;
   let stalledError: Error | undefined;
   let rejectStall: ((error: Error) => void) | undefined;
+  let processExit: ProcessExit | undefined;
 
   const isStarted = (): boolean => {
     if (answered > 0) return true;
@@ -153,18 +197,24 @@ export async function withSyntaxParser<T>(
     }
   };
 
-  const stallMessage = (elapsedMs: number): string => {
+  const pendingSummary = (): { counts: string; detail: string; exitDetail: string } => {
     const counts = `${answered}/${sent} answered, ${inFlight} in flight, ${waiting.length} queued`;
-    if (closing) {
-      return `SyntaxParser stalled after ${elapsedMs}ms waiting for the end (api.close(); ${counts})`;
-    }
     const pending = [...active.values()].slice(0, 5).join(", ");
     const more = active.size > 5 ? `, +${active.size - 5} more` : "";
     const detail = pending ? `; pending: ${pending}${more}` : "";
-    if (!isStarted()) {
-      return `SyntaxParser stalled after ${elapsedMs}ms waiting for the start (${counts}${detail})`;
+    const exitDetail = processExit ? `; compiler exited (${formatProcessExit(processExit)})` : "";
+    return { counts, detail, exitDetail };
+  };
+
+  const stallMessage = (elapsedMs: number): string => {
+    const { counts, detail, exitDetail } = pendingSummary();
+    if (closing) {
+      return `SyntaxParser stalled after ${elapsedMs}ms waiting for the end (api.close(); ${counts}${exitDetail})`;
     }
-    return `SyntaxParser stalled after ${elapsedMs}ms waiting for ${inFlight} answers (${counts}${detail})`;
+    if (!isStarted()) {
+      return `SyntaxParser stalled after ${elapsedMs}ms waiting for the start (${counts}${detail}${exitDetail})`;
+    }
+    return `SyntaxParser stalled after ${elapsedMs}ms waiting for ${inFlight} answers (${counts}${detail}${exitDetail})`;
   };
 
   const disarm = (): void => {
@@ -173,6 +223,18 @@ export async function withSyntaxParser<T>(
       stallTimer = undefined;
     }
   };
+
+  observeCompilerProcess(api, (exit) => {
+    processExit = exit;
+    if (closed || closing || stalledError !== undefined) return;
+    disarm();
+    const { counts, detail } = pendingSummary();
+    const error = new Error(
+      `SyntaxParser compiler process exited unexpectedly (${formatProcessExit(exit)}; ${counts}${detail})`,
+    );
+    stalledError = error;
+    rejectStall?.(error);
+  });
 
   const arm = (): void => {
     disarm();

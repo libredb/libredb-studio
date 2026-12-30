@@ -5,6 +5,7 @@
  * specifiers its code names, in source order.
  */
 import { describe, expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
 import path from "node:path";
 import * as ts from "typescript/ast";
 import { importedModuleNames, parseSources, withSyntaxParser } from "../../../scripts/typescript-syntax.mjs";
@@ -216,7 +217,56 @@ describe("withSyntaxParser", () => {
       },
       { stallTimeoutMs: 25, api: slowApi as never },
     );
-    expect(files).toEqual(["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts", "src/e.ts"]);
+    expect(files).toEqual(
+      ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts", "src/e.ts"].map((name) =>
+        path.join(ROOT, name).replaceAll("\\", "/"),
+      ),
+    );
+  });
+
+  test("a parser whose compiler process exits unexpectedly fails immediately with exit code and signal", async () => {
+    const never = (): Promise<never> => new Promise(() => {});
+    const emitter = new EventEmitter();
+    const client: { process: EventEmitter | undefined } = { process: undefined };
+    const crashingApi = {
+      client,
+      getCanonicalFileName: (file: string) => file,
+      createSourceFile: async () => {
+        client.process = emitter;
+        queueMicrotask(() => emitter.emit("exit", null, "SIGKILL"));
+        return never();
+      },
+      createProgram: async () => never(),
+      close: async () => {},
+    };
+
+    await expect(
+      withSyntaxParser((parser) => parser.parse("src/a.ts", "const a = 1;\n"), {
+        stallTimeoutMs: 5_000,
+        api: crashingApi as never,
+      }),
+    ).rejects.toThrow(/exited unexpectedly.*code=null, signal=SIGKILL.*0\/1 answered.*1 in flight.*src\/a\.ts/);
+
+    const cleanEmitter = new EventEmitter();
+    const cleanClient = { process: cleanEmitter };
+    const cleanApi = {
+      client: cleanClient,
+      getCanonicalFileName: (file: string) => file,
+      createSourceFile: async (fileName: string) => ({
+        sourceFile: { fileName } as unknown as ts.SourceFile,
+        dispose: async () => {},
+      }),
+      createProgram: async () => never(),
+      close: async () => {
+        cleanEmitter.emit("exit", 0, null);
+      },
+    };
+
+    const tree = await withSyntaxParser((parser) => parser.parse("src/b.ts", "const b = 2;\n"), {
+      stallTimeoutMs: 5_000,
+      api: cleanApi as never,
+    });
+    expect(tree.fileName).toBe(path.join(ROOT, "src/b.ts").replaceAll("\\", "/"));
   });
 });
 
