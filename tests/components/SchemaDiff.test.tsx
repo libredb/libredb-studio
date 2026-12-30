@@ -5862,6 +5862,16 @@ describe("SchemaDiff: Apply Migration (#3595)", () => {
     );
   });
 
+  test("Dry Run drops the confirmation when the same connection is pointed at a different host", async () => {
+    const migration = control();
+    const { view, rerender } = await openMigration({ migration, connection: mockPostgresConnection });
+    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
+    expect(view.getByTestId("migration-confirmation-details")).toBeTruthy();
+    await rerender({ connection: { ...mockPostgresConnection, host: "elsewhere.example" } });
+    expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
+    expect(migration.apply).not.toHaveBeenCalled();
+  });
+
   test("Dry Run needs the current source and drops the confirmation when the connection changes", async () => {
     const { view, rerender } = await openMigration();
     const button = () => view.getByTestId("schema-diff-migration-dry-run");

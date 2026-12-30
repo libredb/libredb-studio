@@ -404,8 +404,87 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
     }
   });
 
-  test("Dry Run closes its confirmation when a refresh changes the executable migration or target", async () => {
-    let extraTables: string[] = [];
+  test("a failed read and a changed comparison keep the typed Dry Run and its original SQL", async () => {
+    const { view } = await open({
+      engine: "postgres",
+      connection: { database: "appdb", environment: "production" },
+      root: ["public"],
+      snapshotRoot: ["public"],
+      snapshot: ["widgets"],
+    });
+    const baseFetch = globalThis.fetch;
+    let fail = true;
+    globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) !== "/api/db/objects/inventory") return baseFetch(url, init);
+      if (fail) return Response.json({ error: "Refresh failed" }, { status: 500 });
+      const objects = [table(["public", "legacy"])];
+      return Response.json({ objects, details: objects });
+    }) as unknown as typeof fetch;
+
+    const original = view.container.querySelector("pre")!.textContent;
+    const refresh = view.getByRole("button", { name: "Refresh" });
+    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
+    const input = view.getByLabelText("Type Lab to confirm") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Lab" } });
+    fireEvent.click(refresh);
+    await waitFor(() => expect(view.container.textContent).toContain("Refresh failed"));
+    expect(view.getByLabelText("Type Lab to confirm")).toBe(input);
+    expect(input.value).toBe("Lab");
+
+    fail = false;
+    fireEvent.click(refresh);
+    await waitFor(() => expect(view.container.querySelector("pre")?.textContent).toContain("legacy"));
+    expect(view.getByLabelText("Type Lab to confirm")).toBe(input);
+    expect(input.value).toBe("Lab");
+    fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
+    await view.findByText("Dismiss");
+    expect(requests.map((body) => body.sql)).toEqual([original, original]);
+    expect(requests[1].confirmation).toMatchObject({ typed: "Lab" });
+    expect(original).not.toContain("legacy");
+    expect(view.getByTestId("schema-diff-migration-result").textContent).toContain("Rollback confirmed");
+    expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
+  });
+
+  test("SQL Server keeps the typed Dry Run while the server rewrites the migration and after it answers", async () => {
+    const root = ["shop", "dbo"];
+    const { view } = await open({
+      engine: "mssql",
+      connection: { database: "master", environment: "production" },
+      root,
+      current: ["customers"],
+      snapshotRoot: root,
+      snapshot: ["customers", "widgets"],
+    });
+    const baseFetch = globalThis.fetch;
+    const writing = Promise.withResolvers<void>();
+    globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) === "/api/db/sql-writing") await writing.promise;
+      return baseFetch(url, init);
+    }) as unknown as typeof fetch;
+    const original = view.container.querySelector("pre")!.textContent;
+    const refresh = view.getByRole("button", { name: "Refresh" });
+    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
+    const input = view.getByLabelText("Type Lab to confirm") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Lab" } });
+    fireEvent.click(refresh);
+    try {
+      await waitFor(() => expect(view.container.querySelector("pre")?.textContent).toContain("server is writing"));
+      expect(view.getByLabelText("Type Lab to confirm")).toBe(input);
+    } finally {
+      writing.resolve();
+    }
+    await waitFor(() => expect(view.container.querySelector("pre")?.textContent).toContain("widgets"));
+    expect(view.getByLabelText("Type Lab to confirm")).toBe(input);
+    expect(input.value).toBe("Lab");
+    fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
+    await view.findByText("Dismiss");
+    expect(requests.map((body) => body.sql)).toEqual([original, original]);
+    expect(original).toContain("[shop].[dbo].[widgets]");
+    expect(view.getByTestId("schema-diff-migration-result").textContent).toContain("Rollback confirmed");
+    expect(database.ran).toEqual([]);
+  });
+
+  test("cancelling Dry Run or moving to another catalog sends nothing", async () => {
     const { view } = await open({
       engine: "postgres",
       connection: { database: "" },
@@ -414,34 +493,16 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
       snapshotRoot: ["analytics", "public"],
       snapshot: ["widgets"],
     });
-    const baseFetch = globalThis.fetch;
-    let inventoryCompleted = 0;
-    globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
-      if (String(url) === "/api/db/objects/inventory") {
-        const objects = extraTables.map((name) => table(["analytics", "public", name]));
-        inventoryCompleted += 1;
-        return Response.json({ objects, details: objects });
-      }
-      return baseFetch(url, init);
-    }) as unknown as typeof fetch;
-
-    const refresh = view.getByRole("button", { name: "Refresh" });
     const switchCatalog = view.getByRole("button", { name: "Switch catalog" });
-    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
-    expect(await view.findByTestId("migration-confirmation-details")).toBeTruthy();
-
-    // An executable change (a new table to drop) invalidates the open confirmation.
-    extraTables = ["legacy"];
-    const beforeRefresh = inventoryCompleted;
-    fireEvent.click(refresh);
-    await waitFor(() => expect(inventoryCompleted).toBeGreaterThan(beforeRefresh));
-    await waitFor(() => expect(view.queryByTestId("migration-confirmation-details")).toBeNull());
-
-    // Reopen and verify a genuine catalog change closes the confirmation too.
-    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
-    expect(await view.findByTestId("migration-confirmation-details")).toBeTruthy();
+    const start = view.getByTestId("schema-diff-migration-dry-run");
+    fireEvent.click(start);
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
+    fireEvent.click(start);
+    expect(view.getByTestId("migration-confirmation-details")).toBeTruthy();
     fireEvent.click(switchCatalog);
-    await waitFor(() => expect(view.queryByTestId("migration-confirmation-details")).toBeNull());
+    expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
+    expect(requests).toHaveLength(0);
   });
 
   test("Apply keeps its confirmation open when an equivalent schema refresh lands with a new timestamp", async () => {

@@ -64,26 +64,6 @@ interface StandaloneSchemaDiffProps extends SchemaDiffProps {
   activeCatalog?: string;
 }
 
-/**
- * Whether two dry-run plans still describe the same target and executable units.
- * Generated SQL carries a fresh timestamp in its leading header comment, outside the unwrapped units.
- */
-function sameDryRunPlan(next: MigrationPlan, asked: MigrationPlan): boolean {
-  return (
-    next.catalog === asked.catalog &&
-    next.unit === asked.unit &&
-    next.units.length === asked.units.length &&
-    next.units.every((unit, index) => unit === asked.units[index]) &&
-    next.places.length === asked.places.length &&
-    next.places.every(
-      (place, index) =>
-        place.label === asked.places[index].label &&
-        place.names.length === asked.places[index].names.length &&
-        place.names.every((name, nameIndex) => name === asked.places[index].names[nameIndex]),
-    )
-  );
-}
-
 /** A diffed object's identity in the list: two schemas' `t1` are two rows (SF-047). */
 function diffKey(table: TableDiff): string {
   return table.key ?? table.tableName;
@@ -1140,7 +1120,7 @@ export function SchemaDiffPanel({
               : null;
   /**
    * What the person is asked to confirm, and the database it was asked about. The plan as it was when they pressed
-   * Apply is what the dialog shows and what is sent, whatever a read that lands meanwhile makes of the comparison.
+   * Apply or Dry Run is what the dialog shows and what is sent, whatever a read that lands meanwhile makes of the comparison.
    */
   const [asked, setAsked] = useState<{
     readonly target: string;
@@ -1798,25 +1778,22 @@ export function SchemaDiffPanel({
         )}
       </div>
 
-      {migration &&
-        connection &&
-        asked?.target === readTarget &&
-        (!asked.plan.dryRun || (dryRun !== null && sameDryRunPlan(dryRun.plan, asked.plan))) && (
-          <QuerySafetyDialog
-            isOpen
-            query={asked.plan.sql}
-            schemaContext=""
-            databaseType={connection.type}
-            connectionName={connection.name}
-            typedConfirmation={typedConfirmation}
-            migrationConfirmation={asked}
-            onClose={() => setAsked(null)}
-            onProceed={(typed) => {
-              setAsked(null);
-              migration.apply(asked.plan, typed);
-            }}
-          />
-        )}
+      {migration && connection && asked?.target === readTarget && (
+        <QuerySafetyDialog
+          isOpen
+          query={asked.plan.sql}
+          schemaContext=""
+          databaseType={connection.type}
+          connectionName={connection.name}
+          typedConfirmation={typedConfirmation}
+          migrationConfirmation={asked}
+          onClose={() => setAsked(null)}
+          onProceed={(typed) => {
+            setAsked(null);
+            migration.apply(asked.plan, typed);
+          }}
+        />
+      )}
     </div>
   );
 }
