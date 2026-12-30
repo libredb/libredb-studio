@@ -1014,7 +1014,7 @@ Notes on Google Sheets:
 | :--- | :--- |
 | Type id | `greptimedb` |
 | Package | [`@libredb/provider-greptimedb`](https://www.npmjs.com/package/@libredb/provider-greptimedb) |
-| Document | [`providers/greptimedb/docs/greptimedb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-greptimedb@0.1.0/providers/greptimedb/docs/greptimedb.md) |
+| Document | [`providers/greptimedb/docs/greptimedb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-greptimedb@0.1.1/providers/greptimedb/docs/greptimedb.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `allowInsecureAuth` |
 | Default host | none |
@@ -2349,7 +2349,7 @@ Notes on TDengine:
 | :--- | :--- |
 | Type id | `timeplus` |
 | Package | [`@libredb/provider-timeplus`](https://www.npmjs.com/package/@libredb/provider-timeplus) |
-| Document | [`providers/timeplus/docs/timeplus.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-timeplus@0.1.0/providers/timeplus/docs/timeplus.md) |
+| Document | [`providers/timeplus/docs/timeplus.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-timeplus@0.1.1/providers/timeplus/docs/timeplus.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `allowInsecureAuth` |
 | Default host | none |
