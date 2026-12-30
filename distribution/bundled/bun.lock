@@ -28,6 +28,7 @@
         "@libredb/provider-firestore": "0.1.22",
         "@libredb/provider-gnmi": "0.1.7",
         "@libredb/provider-googlesheets": "0.1.2",
+        "@libredb/provider-greptimedb": "0.1.0",
         "@libredb/provider-harper": "0.1.0",
         "@libredb/provider-hbase": "0.1.3",
         "@libredb/provider-hive": "0.1.6",
@@ -147,6 +148,8 @@
     "@libredb/provider-gnmi": ["@libredb/provider-gnmi@0.1.7", "", {}, "sha512-IBCF4vWV35935TBL7EK+MmGRk74pQ+syZWFJBIul8LWezgMTOO5mUTafULyTISTDLeF821nwco5RJtkEIAcR6w=="],
 
     "@libredb/provider-googlesheets": ["@libredb/provider-googlesheets@0.1.2", "", {}, "sha512-xuoTX+GvlM+7LO3j//98+RVmX1uasP6bB/wXg5mbhc7vgwElwRk3KrM47xV5iNLRLtsRkWkR/NHAofEve+Gnpw=="],
+
+    "@libredb/provider-greptimedb": ["@libredb/provider-greptimedb@0.1.0", "", {}, "sha512-0mDKppgYEffaFY4nJPThe27IisL7AxLPR2WN3Av2uTQ4Ucr55pSiv8PKF36xkuuVxfqr75vFrzNA8YwDZ6KDig=="],
 
     "@libredb/provider-harper": ["@libredb/provider-harper@0.1.0", "", {}, "sha512-0RziJ8J1d4LIItLhlLdRT/QngIQr3JArCKb1rjhtHF/D+2KPPkdhH0O6b9x+KM21iNFOHcYXbCm4kQFJSgRlLA=="],
 

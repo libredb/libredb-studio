@@ -2878,6 +2878,246 @@
       }
     }
   },
+  "@libredb/provider-greptimedb": {
+    "greptimedb": {
+      "confirmation": null,
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "subscript",
+        "completionWords": {
+          "functions": [],
+          "keywords": [
+            "ALIGN",
+            "RANGE",
+            "FILL PREV",
+            "FILL LINEAR",
+            "TQL EVAL",
+            "TIME INDEX",
+            "PARTITION ON COLUMNS",
+            "SHOW CREATE FLOW",
+            "CREATE FLOW",
+            "SINK TO",
+            "EXPIRE AFTER",
+            "ADMIN"
+          ]
+        },
+        "confirmCodeForms": [
+          [
+            "FLUSH_TABLE"
+          ],
+          [
+            "COMPACT_TABLE"
+          ],
+          [
+            "BUILD_INDEX"
+          ],
+          [
+            "BUILD_SERIES_INDEX"
+          ],
+          [
+            "FLUSH_REGION"
+          ],
+          [
+            "COMPACT_REGION"
+          ],
+          [
+            "GC_REGIONS"
+          ],
+          [
+            "GC_TABLE"
+          ],
+          [
+            "FLUSH_FLOW"
+          ],
+          [
+            "MIGRATE_REGION"
+          ],
+          [
+            "RECONCILE_CATALOG"
+          ],
+          [
+            "RECONCILE_DATABASE"
+          ],
+          [
+            "RECONCILE_TABLE"
+          ],
+          [
+            "DISCARD_UNFLUSHED_DATA"
+          ],
+          [
+            "PURGE_TABLE"
+          ],
+          [
+            "AI_MATCH"
+          ],
+          [
+            "AI_CHOOSE"
+          ],
+          [
+            "AI_SCORE"
+          ],
+          {
+            "quotedCall": "FLUSH_TABLE"
+          },
+          {
+            "quotedCall": "COMPACT_TABLE"
+          },
+          {
+            "quotedCall": "BUILD_INDEX"
+          },
+          {
+            "quotedCall": "BUILD_SERIES_INDEX"
+          },
+          {
+            "quotedCall": "FLUSH_REGION"
+          },
+          {
+            "quotedCall": "COMPACT_REGION"
+          },
+          {
+            "quotedCall": "GC_REGIONS"
+          },
+          {
+            "quotedCall": "GC_TABLE"
+          },
+          {
+            "quotedCall": "FLUSH_FLOW"
+          },
+          {
+            "quotedCall": "MIGRATE_REGION"
+          },
+          {
+            "quotedCall": "RECONCILE_CATALOG"
+          },
+          {
+            "quotedCall": "RECONCILE_DATABASE"
+          },
+          {
+            "quotedCall": "RECONCILE_TABLE"
+          },
+          {
+            "quotedCall": "DISCARD_UNFLUSHED_DATA"
+          },
+          {
+            "quotedCall": "PURGE_TABLE"
+          },
+          {
+            "quotedCall": "AI_MATCH"
+          },
+          {
+            "quotedCall": "AI_CHOOSE"
+          },
+          {
+            "quotedCall": "AI_SCORE"
+          }
+        ],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [
+          [
+            "ADMIN"
+          ],
+          [
+            "COPY"
+          ],
+          [
+            "KILL"
+          ],
+          [
+            "REPLACE"
+          ],
+          [
+            "UNDROP"
+          ],
+          [
+            "PURGE"
+          ],
+          [
+            "CREATE",
+            "OR",
+            "REPLACE"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "dollarTags": true,
+        "doubleQuoteBackslashEscapes": false,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": true,
+        "formatterLanguage": "postgresql",
+        "hash": "code",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [
+          "ALL",
+          "NULL"
+        ],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": false,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [],
+        "decidesAlone": false,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "16c90867a59db8a241e957edac468274d10bc53d393c6583b0bb84ee363a9b66",
+        "hostPathFields": [],
+        "languageSha256": null,
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": true,
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
   "@libredb/provider-harper": {
     "harper": {
       "confirmation": null,

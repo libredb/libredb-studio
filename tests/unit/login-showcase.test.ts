@@ -129,10 +129,11 @@ describe("the login showcase", () => {
       // connection type per query language.
       "influxdb",
       "influxdb3",
-      // Behind InfluxDB: the two time-series databases that are read in SQL.
+      // Behind InfluxDB: the three time-series databases that are read in SQL.
       "questdb",
       "tdengine",
-      // Behind TDengine: the time-series database of industrial devices, one connection type for each of its two
+      "greptimedb",
+      // Behind GreptimeDB: the time-series database of industrial devices, one connection type for each of its two
       // models.
       "iotdb",
       "iotdbtable",

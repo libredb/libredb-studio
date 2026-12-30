@@ -40,6 +40,7 @@
     "influxdb3",
     "questdb",
     "tdengine",
+    "greptimedb",
     "iotdb",
     "iotdbtable",
     "kafka",

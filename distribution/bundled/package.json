@@ -25,6 +25,7 @@
     "@libredb/provider-firestore": "0.1.22",
     "@libredb/provider-gnmi": "0.1.7",
     "@libredb/provider-googlesheets": "0.1.2",
+    "@libredb/provider-greptimedb": "0.1.0",
     "@libredb/provider-harper": "0.1.0",
     "@libredb/provider-hbase": "0.1.3",
     "@libredb/provider-hive": "0.1.6",
