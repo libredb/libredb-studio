@@ -28,6 +28,7 @@ import {
 import {
   PROVIDER_ERROR_KEY,
   PROVIDER_ERROR_KINDS,
+  PROVIDER_ERROR_POSITION_KEY,
   PROVIDER_PROFILE_DENY_CODES,
   type ProviderErrorKind,
   providerError,
@@ -571,6 +572,8 @@ describe("control 3.43: a provider package's raised kind", () => {
   };
   /** The kinds whose record may claim not-sent. */
   const NOT_SENT = new Set<ProviderErrorKind>(["transaction-lost", "refused-before-send"]);
+  /** The kinds answered not-sent whatever the call: those, and an offset refusal, whose class says it. */
+  const ANSWERED_NOT_SENT = new Set<ProviderErrorKind>([...NOT_SENT, "offset-unsupported"]);
   const sentence = (call: string, code: string) =>
     `The provider package's ${call} failed (${code}); the server's log holds its words.`;
 
@@ -670,6 +673,28 @@ describe("control 3.43: a provider package's raised kind", () => {
     expect(answerOf(GRANTED, notePackageBound(again, "SELECT 1", "SELECT 2")).position).toBeUndefined();
   });
 
+  test("the position a package states on a statement it refused before sending is answered as a query error's is, with not-sent", async () => {
+    const written = "\nSELECT nocol FROM t";
+    const sent = "SELECT nocol FROM t LIMIT 501";
+    const refused = providerError("refused-before-send", { message: "the package's words", outcome: "not-sent" });
+    // Set by hand: SDK 0.11.0's `providerError` takes a position on a query error alone.
+    Object.defineProperty(refused, PROVIDER_ERROR_POSITION_KEY, { value: sent.indexOf("nocol") + 1 });
+    notePackageBound(refused, written, sent);
+
+    const granted = answered(GRANTED, "execute", refused).answer;
+    expect(granted).toBeInstanceOf(RefusedBeforeSendError);
+    const response = createErrorResponse(granted, { route: ROUTE, scrub, logged: true });
+    const body = await parseResponseJSON<Record<string, unknown>>(response as Response);
+    expect([response.status, body.code, body.kind, body.outcome, body.details]).toEqual([
+      400,
+      "QUERY_ERROR",
+      "refused-before-send",
+      "not-sent",
+      { position: written.indexOf("nocol") + 1 },
+    ]);
+    expect((answered(CODE_ONLY, "execute", refused).answer as QueryError).position).toBeUndefined();
+  });
+
   test("a fault a package places at a word of the request's own is not blamed on the clause Studio added, though the clause holds that word", () => {
     const written = "SELECT id, LIMIT FROM t";
     const sent = `${written} LIMIT 501`;
@@ -706,7 +731,7 @@ describe("control 3.43: a provider package's raised kind", () => {
         const granted = engine === GRANTED;
         for (const call of ["open", "execute"] as const) {
           const { answer, lines } = answered(engine, call, thrown);
-          const outcome = call === "open" || NOT_SENT.has(kind) ? "not-sent" : "unknown";
+          const outcome = call === "open" || ANSWERED_NOT_SENT.has(kind) ? "not-sent" : "unknown";
           const database = answer instanceof DatabaseError;
           expect({
             kind,

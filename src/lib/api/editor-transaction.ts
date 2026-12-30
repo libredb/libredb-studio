@@ -11,6 +11,7 @@ import {
   hostPorts,
 } from "@/lib/api/editor-query";
 import { notePackageBound, type RequestPosition } from "@/lib/api/package-errors";
+import type { RowForm, ValueRows } from "@/lib/api/page-rows";
 import { type ConsoleTarget, markedCall, type StatementForm } from "@/lib/api/session-target";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { DatabaseError, markNotSent, StudioOffsetRefusal, waitedSeconds } from "@/lib/db/errors";
@@ -101,16 +102,18 @@ export type BeginOutcome =
 export type EndOutcome = AnsweredCall | FailedCall | UnansweredCall | NotSentCall;
 
 /** What a statement inside the transaction answers: its page's body when it answered. */
-export type StatementOutcome =
-  (AnsweredCall & { readonly body: EditorQueryBody }) | FailedCall | UnansweredCall | NotSentCall;
+export type StatementOutcome<Rows = ValueRows> =
+  (AnsweredCall & { readonly body: EditorQueryBody<Rows> }) | FailedCall | UnansweredCall | NotSentCall;
 
 /** One statement inside the transaction: its text, its bound params, its page options and the connection's scrub. */
-export interface TransactionStatement {
+export interface TransactionStatement<Rows = ValueRows> {
   readonly statement: string;
   /** Where `statement` is a part of the request's own text: the place there a failure's position is answered as. */
   readonly inRequest?: RequestPosition;
   readonly params?: readonly unknown[];
   readonly options: QueryPrepareOptions;
+  /** The form the answer holds its rows in (./page-rows). */
+  readonly rows: RowForm<Rows>;
   readonly scrub: ProviderTextScrub;
 }
 
@@ -313,8 +316,8 @@ export async function endTransaction(
 
 /**
  * Runs one statement inside the transaction on `target`'s session and answers its first result set's page, as
- * `runEditorQuery` answers it: on the statement form the target states, within the host's page budget and its
- * large-page slot, the body the form builds, with the session state the statement answered, the call counted on the
+ * `runEditorQuery` answers it: on the statement form the target states, within the host's budgets of large pages, the
+ * body the form builds, with the session state the statement answered, the call counted on the
  * target's entry from its start until its body was built, or until the call a stop answered has settled. The statement
  * sent is the form's: on a provider package's engine whose record states `paging`, the one Studio wrote its page into,
  * whose failure that points into the bound says so (`notePackageBound`); a non-zero offset on a statement Studio did not
@@ -324,17 +327,18 @@ export async function endTransaction(
  * session state read after it. A host defect
  * there stays a rejection.
  */
-export async function runInTransaction(
+export async function runInTransaction<Rows>(
   target: ConsoleTarget,
-  run: TransactionStatement,
+  run: TransactionStatement<Rows>,
   caller: TransactionCaller,
   now: number = Date.now(),
-): Promise<StatementOutcome> {
+): Promise<StatementOutcome<Rows>> {
   const core = hostCore();
   const views = executeViewsFor(target.timeout(), caller.signal);
-  let form: StatementForm;
+  let form: StatementForm<Rows>;
   try {
-    form = target.statement({ statement: run.statement, options: run.options, scrub: run.scrub, route: caller.route });
+    const { statement, options, rows, scrub } = run;
+    form = target.statement({ statement, options, rows, scrub, route: caller.route });
   } catch (error) {
     // Refused before anything was sent: a non-zero offset on a statement Studio did not write a page into.
     if (error instanceof StudioOffsetRefusal) return { kind: "not-sent", error };
@@ -369,11 +373,11 @@ export async function runInTransaction(
 }
 
 /** The outcome of a statement inside the transaction whose execute answered `record`, its page's body by `body`. */
-function answeredStatement(
+function answeredStatement<Rows>(
   record: ExecuteRecord,
-  body: (record: PageRecord) => { readonly body: EditorQueryBody },
+  body: (record: PageRecord) => { readonly body: EditorQueryBody<Rows> },
   views: ExecuteViews,
-): StatementOutcome {
+): StatementOutcome<Rows> {
   if (record.kind === "refused") return refusedOutcome(record, views.view);
   if (record.kind === "stopped") {
     return { kind: "unanswered", error: stopError(record.reason, views.stopView(record)), settled: record.settled };

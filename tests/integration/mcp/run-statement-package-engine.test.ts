@@ -844,6 +844,13 @@ describe("a provider package's engine on its own language's MCP statement tool",
     expect(hint).not.toContain(CUT_WAYS.rows);
   });
 
+  test("a statement that answers no row is a result of none", async () => {
+    hooksFor(COUNT, { execute: () => Promise.resolve(answerOf([])) });
+    const none = await call(COUNT, listedOf(COUNT), '{"read":"topics"}', { max_rows: 100 });
+    expect(none.isError).toBeFalsy();
+    expect(none.structuredContent).toMatchObject({ row_count: 0, rows: [], truncated: false });
+  });
+
   test("a package arm's hint reads the declared text for one row and for more where its language states the way past by count", async () => {
     hooksFor(COUNT, { execute: () => Promise.resolve(answerOf(["a", "b", "c"])) });
     const byRows = await call(COUNT, listedOf(COUNT), '{"read":"topics"}', { max_rows: 2 });
@@ -870,6 +877,16 @@ describe("a provider package's engine on its own language's MCP statement tool",
     const oneBySize = await call(COUNT, listedOf(COUNT), '{"read":"topics"}', { max_rows: 100 });
     expect(oneBySize.structuredContent).toMatchObject({ row_count: 1, truncated_by: "result_bytes" });
     expect(oneBySize.structuredContent?.hint as string).toEndWith(`read past the 1 row returned, ${COUNT_WAY}.`);
+
+    // A row of 40 KiB fits no result: the one before it is answered alone, and where it is the first nothing is.
+    const over = ["small", "x".repeat(40 * 1024), "small"];
+    hooksFor(COUNT, { execute: () => Promise.resolve(answerOf(over)) });
+    const before = await call(COUNT, listedOf(COUNT), '{"read":"topics"}', { max_rows: 100 });
+    expect(before.structuredContent).toMatchObject({ row_count: 1, truncated_by: "result_bytes" });
+    hooksFor(COUNT, { execute: () => Promise.resolve(answerOf(over.slice(1))) });
+    const first = await call(COUNT, listedOf(COUNT), '{"read":"topics"}', { max_rows: 100 });
+    expect(first.isError).toBe(true);
+    expect(auditEvents().at(-1)).toMatchObject({ reason: "mcp_result_too_large" });
   });
 
   test("a package's open or execute failure is answered by its grant and logged once", async () => {
@@ -1616,6 +1633,21 @@ describe("a provider package's SQL engine on run_read_query", () => {
     expect(answered.isError).toBeUndefined();
     expect(answered.structuredContent?.rows).toEqual([{ n: label, m: null }]);
     expect(answered.content.map((block) => block.text).join("\n")).toContain(`[{"n":"${label}","m":null}]`);
+  });
+
+  test("a column whose type nobody stated has none, whatever it is called", async () => {
+    hooksFor(SQL, {
+      execute: () =>
+        Promise.resolve({
+          results: [rowsSource([{ name: "id", type: "int4" }, { name: "constructor" }], [[1, "Lotus"]])],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+    });
+    const answered = await call(SQL, listedOf(SQL), "VALUES (1)", {}, { arm: SQL_ARM() });
+
+    expect(answered.structuredContent?.columns).toEqual([{ name: "id", type: "int4" }, { name: "constructor" }]);
   });
 
   test("a package SQL engine's cell nested as deep as the host's pump admits reaches an MCP client whole", async () => {

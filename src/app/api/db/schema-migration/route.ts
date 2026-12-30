@@ -55,6 +55,7 @@ import { admitQueryExecution } from "@/lib/query-events/admission";
 import { queryEventStart } from "@/lib/query-events/build";
 import {
   queryEventRequest,
+  recordGateRefusal,
   recordRefusedRequest,
   requestedConnectionId,
   resolvedConnection,
@@ -195,6 +196,7 @@ export async function POST(req: NextRequest) {
       alwaysConfirm: true,
     });
     if (gate.kind === "answer") {
+      recordGateRefusal(events, { connection, statement: submitted, started, body: gate.body });
       return NextResponse.json(dryRun ? { ...gate.body, mode: "dry-run" } : gate.body, { status: gate.status });
     }
 

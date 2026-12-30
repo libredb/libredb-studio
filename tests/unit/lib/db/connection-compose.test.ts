@@ -58,11 +58,11 @@ function connectionWithout(member: string): EngineDeclaration["connection"] {
   return connection as unknown as EngineDeclaration["connection"];
 }
 
-/** The smallest engine's connection form entry with `list`, one of the dialog's lists, left out. */
-function formEntryWithoutDialogList(list: string): ConnectionFormEntry {
+/** The smallest engine's connection form entry with `member`, one of the dialog's, left out. */
+function formEntryWithoutDialogMember(member: string): ConnectionFormEntry {
   const entry = formEntryOf(smallestEngine());
   const dialog: Partial<Record<string, unknown>> = { ...entry.dialog };
-  delete dialog[list];
+  delete dialog[member];
   return { ...entry, dialog: dialog as unknown as ConnectionFormEntry["dialog"] };
 }
 
@@ -129,11 +129,13 @@ const LEFT_OUT: readonly (readonly [AbsentReadingMember, () => unknown])[] = [
   ],
   [`${CONNECTION}.fieldRules[].required`, () => composeFormEntry(formEntryWithRangedRule()).fieldRules[0]?.required],
   [`${CONNECTION}.fieldRules[].format`, () => composeFormEntry(formEntryWithRangedRule()).fieldRules[0]?.format],
-  ...(["labels", "hints", "placeholders", "options", "order", "absentValues"] as const).map(
-    (list) =>
+  ...(
+    ["labels", "hints", "placeholders", "options", "order", "absentValues", "containerField", "loginContainer"] as const
+  ).map(
+    (member) =>
       [
-        `${CONNECTION}.dialog.${list}` as AbsentReadingMember,
-        () => composeFormEntry(formEntryWithoutDialogList(list)).dialog[list],
+        `${CONNECTION}.dialog.${member}` as AbsentReadingMember,
+        () => composeFormEntry(formEntryWithoutDialogMember(member)).dialog[member],
       ] as const,
   ),
   [

@@ -2,8 +2,8 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.142
-appVersion: "2.7.0"
+version: 0.1.150
+appVersion: "2.8.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
 icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
@@ -129,6 +129,66 @@ keywords:
   # evaluator searches for. Its transport is MQTT, whose keyword is already above, so a search
   # for the transport finds Studio either way; this is the keyword that finds the payload.
   - sparkplug
+  # One keyword, like netconf above: `gnmi` is the type-id and the protocol an evaluator looking for a
+  # network device's configuration browser types.
+  - gnmi
+  # Two network servers of one protocol: `chirpstack` and `thethingsstack` are the type-ids and the products, and
+  # `lorawan` is what an evaluator looking for a LoRaWAN client types.
+  - chirpstack
+  - thethingsstack
+  - lorawan
+  # Two keywords, like the db2 pair above: `d1` is the type-id, and `cloudflare-d1` is what an evaluator who searches
+  # by vendor types, since the product is Cloudflare D1.
+  - d1
+  - cloudflare-d1
+  # One keyword each, like milvus and qdrant above: `dynamodb`, `solr` and `couchdb` are the type-ids and the words an
+  # evaluator looking for a client of them types.
+  - dynamodb
+  - solr
+  - couchdb
+  # One package and two type-ids, `hive` and `impala`, each the word an evaluator types.
+  - hive
+  - impala
+  # The type-id `saphana`, and `hana`, the name the product is searched by.
+  - saphana
+  - hana
+  # One keyword each, like dynamodb above: the type-ids, each the word an evaluator types. `chroma` is ChromaDB's product
+  # name, which its type-id does not equal.
+  - chromadb
+  - chroma
+  - questdb
+  - tdengine
+  - presto
+  - redshift
+  - athena
+  - meilisearch
+  - nats
+  - surrealdb
+  - databricks
+  - zookeeper
+  # One package and two type-ids, one for each SQL dialect of the service.
+  - spanner
+  - spannerpg
+  - consul
+  # The type-id `msaccess`, and `microsoft-access`, the product's own name.
+  - msaccess
+  - microsoft-access
+  - pulsar
+  - rqlite
+  - hbase
+  # One package and two type-ids, one for each data model of the server.
+  - iotdb
+  - iotdbtable
+  - iris
+  - ignite
+  - manticore
+  - dremio
+  - salesforce
+  - exasol
+  # The type-id `googlesheets`, and `google-sheets`, the product's own name.
+  - googlesheets
+  - google-sheets
+  - harper
   - web-ide
 maintainers:
   - name: cevheri
@@ -416,10 +476,29 @@ annotations:
   # With more than one replica, set agent.enabled=false: a model saved on that page turns the agent on,
   # and its ledger is each pod's own. The chart's own edits are comments, schema descriptions and the
   # README, and what it renders does not move.
-  artifacthub.io/containsSecurityUpdates: "true"
+  # False: 0.1.143 adds the libredb value of config.storageProvider and config.storageLibredbPath,
+  # which writes STORAGE_LIBREDB_PATH only with that provider, so an install that does not choose it
+  # renders as before. It takes effect with an application image that knows the value: appVersion
+  # 2.7.0 does not, and keeps the data in the browser.
+  # True: 0.1.144 tracks app release 2.8.0, whose image hardens how the MongoDB and Oracle packages
+  # read a typed database or service name. An operator checks two things before the upgrade. A MongoDB
+  # or Oracle connection, saved or in a seed file, with options after that name, such as
+  # shop?authSource=admin, is refused until only the name stands there: MongoDB's options go into its
+  # connection string or its own fields, Oracle's into SSL / TLS or a connectionString in a seed file.
+  # An administrator's SQL on a SQLite or DuckDB connection now reaches that connection's own database
+  # file and no other file of the pod; LIBREDB_ADMIN_FILE_ACCESS=full in extraEnv keeps the reach of 2.7.0.
+  # config.storageProvider=libredb and config.storageLibredbPath (0.1.143) take effect with this image.
+  # Beyond the default image, no template, value or default moves.
+  # False: 0.1.146 raises two defaults, resources.limits.memory from 512Mi to 1Gi and
+  # maxOldSpaceSizeMiB from 384 to 640. The memory request stays 384Mi, so the pods are scheduled as
+  # before; a namespace with a quota on limits.memory needs 512 MiB more for each replica before the
+  # upgrade. The render now fails for a heap that is not below the limit, so an install that sets only
+  # a limit of 640Mi or less sets the heap with it. One that sets both from the table in
+  # docs/HELM_CHART.md renders as before.
+  artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: libredb-studio
-      image: ghcr.io/libredb/libredb-studio:2.7.0
+      image: ghcr.io/libredb/libredb-studio:2.8.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -436,15 +515,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "The default image is 2.7.0: with server storage (config.storageProvider sqlite or postgres, or postgresql.enabled), an administrator changes the AI model, the agent, MCP, the rate limits and the file limits in Studio, on Admin, Settings, without an upgrade of the release"
-    - "A value this chart writes wins over that page and locks its field; LIBREDB_STORED_SETTINGS=false in extraEnv leaves the environment alone in charge"
-    - "mcp.enabled=false and config.aiOnUserConnections=false write nothing, so with server storage an administrator can turn either on in Studio; LIBREDB_MCP_ENABLED=false and LIBREDB_AI_ON_USER_CONNECTIONS=false in extraEnv keep them off"
-    - "With more than one replica, set agent.enabled=false: a model an administrator saves on that page turns the agent on, and its ledger is each pod's own"
-    - "Check STORAGE_POSTGRES_URL before the upgrade: Studio refuses to start with a URL that sets connectionTimeoutMillis (docs/STORAGE.md)"
-    - "Set config.llmApiUrl to the address of the model server itself: a redirect to another scheme, host or port is followed without the key"
-    - "With server storage, Studio opens the store at every start and adds two tables, on PostgreSQL with up to five more connections per pod; until the store has answered once, AI, the agent, MCP, downloads and uploads work only where their settings are in the environment"
-    - "The image hardens sessions, the redirects of a model server and the error texts of the AI routes"
-    - "Track app release 2.7.0 (appVersion bump; default image tag follows)"
+    - "Harper, an engine of the next image, is a search word of the chart; no template, value or default moves, and the default image stays 2.8.0"
 dependencies:
   - name: postgresql
     version: "16.x.x"

@@ -5,7 +5,8 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 
 ## Connections
 
-- **Connection dialog:** every field comes from the engine's declared connection form, with SSL/TLS and an SSH tunnel where the engine declares them.
+- **Connection dialog:** the engine is found by typing its name or a product it also serves, and every field comes from the engine's declared connection form, with SSL/TLS and an SSH tunnel where the engine declares them.
+- **Pick a database:** on an engine that declares it, List reads the server's own databases for the address and login typed so far, and an empty Database field opens what the account can read.
 - **Paste a URL:** the Paste URL box fills the form from a connection string in the forms the engine declares.
 - **Import:** an engine that declares a connection import (a kubeconfig, for example) fills the form from the pasted text, read on the server by its provider package.
 - **Test before saving:** the dialog tests the connection before it is saved.
@@ -21,6 +22,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Completion:** keywords, functions, tables and columns from the connected schema, with table aliases resolved; an engine that is not SQL completes from its own declared table.
 - **Run target:** Run sends the selection, else the statement under the caret.
 - **Multi-tab workspace:** each tab keeps its own connection, text, results and run state; tabs can be renamed.
+  What you write before a connection is open goes along to the connection that opens next.
 - **Format:** the query is formatted in the engine's language.
 - **Confirmations:** a statement that changes or removes data asks before it runs, and on a production connection asks for the connection's name to be typed.
 - **Query safety analysis:** with a model configured, the confirmation can ask the model to assess the statement's risk first.
@@ -36,7 +38,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 
 ## Results
 
-- **Data grid:** virtualized, so a large result scrolls smoothly; columns resize and sort, numbers sort as numbers.
+- **Data grid:** virtualized, so a large result scrolls smoothly; columns resize and sort, numbers as numbers, text without regard to case and with `item2` before `item10`, and NULL always last.
 - **Row bounds and paging:** a read is bounded to a page, and the next page is offered only when the engine can fetch it and one exists.
 - **More than a page:** on engines that allow it, a statement that sets its own row limit can bring more than one page in one result.
 - **Cell selection and copy:** ranges, rows and columns are selected with mouse or keyboard and copied as text a spreadsheet pastes.
@@ -115,6 +117,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **What the agent may do:** under the box you choose whether it reads data with read-only queries or only suggests queries that you run yourself.
   Where the only reading an engine allows is what its server reports about itself, the choice is that one.
   None of them lets it change anything.
+- **Which schemas a question covers:** beside it you choose the schemas or databases your questions are about, and your browser remembers them ([how](./AGENT_GUIDE.md#which-schemas-a-question-covers)).
 - **Column values for the agent:** a tick in a connection's AI access, off by default, sends the model the values of columns with few different values with the schema, where the engine's provider package declares how to read them.
   A value that repeats can be sent whatever it is, a person's name among them.
   It counts only for a question that may read data, and before the first question the panel says that such values are sent where a question would send them.
@@ -125,7 +128,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Ask from where you are:** a selection, a failed query, a plan, a result or a table goes to the agent with one press, and its query can replace the text you asked about as one undoable edit.
   What is attached is a copy of the text and, with a selection, of the tab around it, the failed query with its error, the query behind the plan or the result, or the table's name, and never the rows.
   Your text is replaced only when you press the button for it, and nothing runs then.
-- **Agent conversations:** History lists yours, and you can read an earlier one or go on with it.
+- **Agent conversations:** the panel goes with the database that is open, and History lists yours and opens an earlier one together with its database.
 - **Explain a plan:** an EXPLAIN plan described in plain language.
 - **Describe the schema:** AI Describe in the database documentation asks the model for a written account of the schema, and the Markdown export includes it.
 - **Unfinished setup:** with `LLM_PROVIDER` set and the key it needs missing, the risk analysis shows that configuration error instead of being left out as it is with no model configured.
@@ -141,6 +144,6 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 ## Running Studio
 
 - **Install channels:** container image, Helm chart, operator, npx, Homebrew, deb and rpm, Snap, Windows packages and a desktop app ([distribution](DISTRIBUTION.md)).
-- **Storage:** connections and settings in the browser, or in SQLite or PostgreSQL on the server ([storage](STORAGE.md)).
+- **Storage:** connections and settings in the browser, or in SQLite, LibreDB or PostgreSQL on the server ([storage](STORAGE.md)).
 - **Embedding:** the `@libredb/studio` npm package renders the editor inside your own application ([embedding](EMBEDDING.md)).
 - **Themes:** light and dark ([theming](ui/theming.md)).

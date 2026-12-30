@@ -174,8 +174,8 @@
         },
         "storageProvider": {
           "type": "string",
-          "enum": ["local", "sqlite", "postgres"],
-          "description": "Storage provider"
+          "enum": ["local", "sqlite", "libredb", "postgres"],
+          "description": "Storage provider. libredb runs one replica only and needs an application image after 2.7.0; 2.7.0 does not know it"
         },
         "authBootstrap": {
           "type": "string",
@@ -188,11 +188,15 @@
         },
         "passkeyOrigin": {
           "type": "string",
-          "description": "PASSKEY_ORIGIN for the app: the public origin people open Studio at (scheme, host and optional port, no path), such as https://studio.example.com. Empty (default) writes nothing and passkeys stay off. Needs storageProvider sqlite or postgres, local auth, and an application image that includes passkey sign-in (#785); appVersion 0.17.0 does not read it. The app validates the value"
+          "description": "PASSKEY_ORIGIN for the app: the public origin people open Studio at (scheme, host and optional port, no path), such as https://studio.example.com. Empty (default) writes nothing and passkeys stay off. Needs storageProvider sqlite, libredb or postgres, local auth, and an application image that includes passkey sign-in (#785); appVersion 0.17.0 does not read it. The app validates the value"
         },
         "storageSqlitePath": {
           "type": "string",
           "description": "SQLite database file path"
+        },
+        "storageLibredbPath": {
+          "type": "string",
+          "description": "LibreDB database file path, written to STORAGE_LIBREDB_PATH only with storageProvider libredb"
         },
         "llmProvider": {
           "type": "string",

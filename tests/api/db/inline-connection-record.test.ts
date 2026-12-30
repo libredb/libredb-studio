@@ -48,8 +48,9 @@ afterAll(forgetServerCatalog);
  * The routes are the connection route inventory, `CONNECTION_ROUTES` in tests/security/helpers/provider-routes.ts,
  * which tests/security/governance-grants.test.ts holds equal to every provider route that passes its request body to
  * `resolveServedConnection`, so a route added there is sent these records too. `POST /api/db/disconnect`, which
- * resolves a record of the caller's own only to name the cache entries it removes, and `POST /api/admin/fleet-health`,
- * which resolves each item of its list and reports a refusal as that item's error, are sent them beside the inventory.
+ * resolves a record of the caller's own only to name the cache entries it removes, `POST /api/db/connection-containers`,
+ * which takes no stored connection, and `POST /api/admin/fleet-health`, which resolves each item of its list and reports
+ * a refusal as that item's error, are sent them beside the inventory.
  *
  * Only the session reader is replaced, with an admin session, so the admin-only routes reach their connection handling
  * too. `resolveServedConnection` and the factory are the real ones. A provider is counted where it is built, by the
@@ -106,9 +107,10 @@ const MALFORMED: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
 /** The two routes that also read a bare connection object as the whole body. */
 const ACCEPTS_A_BARE_CONNECTION = new Set(["db/provider-meta", "db/test-connection"]);
 
-/** The inventory, and the disconnect route, which resolves a record of the caller's own without being in it. */
+/** The inventory, and the two routes that resolve a record of the caller's own without being in it. */
 const ROUTES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   ...CONNECTION_ROUTES,
+  "db/connection-containers": {},
   "db/disconnect": {},
 };
 
@@ -170,8 +172,8 @@ beforeEach(() => {
 
 describe("the routes this file sends a record to", () => {
   // A listing bug that found nothing would make every route test below pass vacuously.
-  test("are at least today's 23 connection routes and the disconnect route", () => {
-    expect(Object.keys(ROUTES).length).toBeGreaterThanOrEqual(24);
+  test("are at least today's 23 connection routes and the two routes beside them", () => {
+    expect(Object.keys(ROUTES).length).toBeGreaterThanOrEqual(25);
     for (const route of Object.keys(ROUTES)) expect(ROUTE_MODULES.has(route)).toBe(true);
   });
 });

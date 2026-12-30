@@ -326,6 +326,54 @@ describe("AgentRunStore — the history index", () => {
     expect(await store.indexedConversation("grace", first.runId)).toBeNull();
   });
 
+  test("the database of a run is in both of its lines, and with its question", async () => {
+    const { store } = storeAt();
+    const { runId, createdAtMs } = await store.openRun({ ...OPENED, catalog: "sales" });
+    const steps = async () => (await store.listIndexedConversations("ada", {})).conversations[0]?.steps;
+    expect(await steps()).toEqual([expect.objectContaining({ runId, status: null, catalog: "sales" })]);
+    await store.recordHistoryFinish(finish({ runId, threadId: runId, atMs: createdAtMs + 5, catalog: "sales" }));
+    expect(await steps()).toEqual([expect.objectContaining({ status: "succeeded", catalog: "sales" })]);
+    expect((await store.listConversations("ada")).conversations[0]?.steps[0]?.catalog).toBe("sales");
+  });
+
+  test("the conversations of one database are found behind any number of newer ones about another", async () => {
+    const { store } = storeAt();
+    const kept = (n: number, over: Partial<AgentHistoryEntry>) =>
+      store.recordHistoryFinish(finish({ runId: `arun_${n}`, threadId: `arun_${n}`, atMs: n, ...over }));
+    await kept(1, { catalog: "sales" });
+    await kept(2, { catalog: "sales" });
+    await kept(3, {});
+    await kept(4, { connectionId: "seed:crm", catalog: "sales" });
+    for (let n = 5; n < 65; n += 1) await kept(n, { catalog: "eu" });
+
+    const sales = { connectionId: "seed:sales", catalog: "sales" };
+    const of = async (options: Parameters<typeof store.listIndexedConversations>[1]) => {
+      const { conversations, nextCursor } = await store.listIndexedConversations("ada", options);
+      return { ids: conversations.map(({ threadId }) => threadId), nextCursor };
+    };
+    expect(await of({ of: { ...sales, others: false } })).toEqual({ ids: ["arun_2", "arun_1"], nextCursor: null });
+    // One that names no database is about none of a server's, and only a connection that names none has it.
+    expect((await of({ of: { connectionId: "seed:sales", others: false } })).ids).toEqual(["arun_3"]);
+
+    const others = await of({ limit: 100, of: { ...sales, others: true } });
+    expect(others.ids).toHaveLength(50);
+    expect(others.ids[0]).toBe("arun_64");
+    expect((await of({ limit: 100, of: { connectionId: "seed:sales", catalog: "eu", others: true } })).ids).toEqual([
+      "arun_4",
+      "arun_3",
+      "arun_2",
+      "arun_1",
+    ]);
+
+    const first = await of({ limit: 1, of: { ...sales, others: false } });
+    expect(first.ids).toEqual(["arun_2"]);
+    const cursor = decodeHistoryCursor(first.nextCursor as string) ?? undefined;
+    expect(await of({ limit: 1, cursor, of: { ...sales, others: false } })).toEqual({
+      ids: ["arun_1"],
+      nextCursor: null,
+    });
+  });
+
   test("a run whose index entry cannot be written is not opened", async () => {
     const world = localWorldAt(freshDataDir());
     const failing = {

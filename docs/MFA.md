@@ -112,7 +112,7 @@ password alone if that is what you need.
 
 ### When accounts live in the server store
 
-`STORAGE_PROVIDER=sqlite` or `postgres` copies `ADMIN_TOTP_SECRET` and `USER_TOTP_SECRET` onto the account row once, while the table is empty.
+`STORAGE_PROVIDER=sqlite`, `libredb` or `postgres` copies `ADMIN_TOTP_SECRET` and `USER_TOTP_SECRET` onto the account row once, while the table is empty.
 After that the row is the secret: changing the environment variable does not change an account that already exists, and blanking it does not turn the factor off.
 `ADMIN_PASSWORD_RESET=true` is the exception for the env admin, and applies `ADMIN_TOTP_SECRET` (or no factor) along with the password; see [STORAGE.md](./STORAGE.md#accounts).
 
@@ -143,7 +143,7 @@ Require the second factor at the identity provider.
 ## Deploying with Docker
 
 ```bash
-docker run -d -p 3000:3000 \
+docker run -d -p 3000:3000 --memory 1g \
   -e JWT_SECRET="$(openssl rand -base64 32)" \
   -e ADMIN_TOTP_SECRET="$ADMIN_TOTP_SECRET" \
   ghcr.io/libredb/libredb-studio:latest

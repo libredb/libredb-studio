@@ -121,6 +121,12 @@ describe("parseJSON", () => {
     expect(result.rows[1]).toEqual(["Bob", ""]);
   });
 
+  test("a key an object lacks is empty when it is called constructor", () => {
+    const result = parseJSON('[{"name":"Elan","constructor":"Lotus"},{"name":"Bob"}]');
+    expect(result.headers).toEqual(["name", "constructor"]);
+    expect(result.rows[1]).toEqual(["Bob", ""]);
+  });
+
   test("stringifies nested objects", () => {
     const result = parseJSON('[{"name":"Alice","meta":{"role":"admin"}}]');
     expect(result.headers).toEqual(["name", "meta"]);

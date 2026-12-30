@@ -164,6 +164,14 @@ describe("the read-only control in the app's dialog, on a grant of no write path
       label: document.getElementById("readOnly-label")?.textContent,
       hint: hint(),
     }).toEqual({ box: true, label: "Read-only", hint: FIXED_HINT });
+    // In the box's place: under the chosen engine, after the no-scan choice.
+    const label = document.getElementById("readOnly-label")!;
+    for (const earlier of [
+      screen.getByTestId("connection-engine-picker"),
+      document.getElementById("skipObjectScan")!,
+    ]) {
+      expect(earlier.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    }
   });
 
   test("a seed copy keeps the fixed label where Studio has no write path", () => {

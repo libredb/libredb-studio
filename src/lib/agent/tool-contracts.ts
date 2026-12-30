@@ -260,6 +260,8 @@ export const UNAVAILABLE_TEXT: Readonly<Record<AgentToolUnavailableCode, string>
     "That name is in this run's inventory, and not as something with rows to count, so nothing was profiled. Profile one of the objects the inventory lists under a kind that holds rows.",
   TABLE_QUALIFIER_UNKNOWN:
     "The table is in this run's inventory, but not under the schema you named — this run's inventory has no such schema, so nothing was profiled. Call profile_table again with the same table and NO schema field at all: the inventory's own name for it is what this tool matches. The schema field takes a database schema name, never an artifact id or a snapshot fingerprint.",
+  TABLE_COLUMNS_UNREAD:
+    "The columns of that table were not read, so there is nothing to compose a profile from. A query for one row of it shows them.",
   NO_COLUMNS_AT_OFFSET:
     "That column offset is past the end of the table, so there is nothing there to profile. Start from an earlier column, or profile a different table.",
   PROFILE_UNREADABLE:
@@ -298,6 +300,8 @@ export const UNAVAILABLE_TEXT: Readonly<Record<AgentToolUnavailableCode, string>
     "That chart type does not fit the columns named: a pie takes exactly one y column, and a scatter needs a numeric x as well as a numeric y. Choose a type that fits the columns, or present the answer as a table.",
   STATEMENT_NOT_ADMITTED:
     "This statement was refused before anything was sent, for the reason in parentheses; write a read inside the read-only subset.",
+  STATEMENT_OUTSIDE_CHOSEN:
+    "Nothing was sent, because of a name in this query, for the reason in parentheses. Read only what this question covers and write every name in full, or say in your answer which other part of the database it needs.",
   INVENTORY_CHECK_REFUSED:
     "This request was refused before anything was sent: the engine's check of it against the inventory this run read found the mistake its provider describes below. Correct the request and send it again.",
   /*
@@ -396,18 +400,4 @@ export function describeFindings(
     findings.map((finding) => `${finding.column}: ${finding.code} — ${finding.detail}`).join("\n"),
     { label: `${findings.length} profile finding(s)`, operationId, reference: "server-derived", relayedBy },
   );
-}
-
-/**
- * The most recent inventory this run captured, read off its own ledger.
- *
- * The LAST one, because a run may capture more than once and the newest is the one
- * its later statements were drafted against.
- */
-export function capturedSnapshot(events: readonly AgentRunEvent[]): AgentContextSnapshot | null {
-  let snapshot: AgentContextSnapshot | null = null;
-  for (const event of events) {
-    if (event.kind === "context-captured" && event.snapshot !== undefined) snapshot = event.snapshot;
-  }
-  return snapshot;
 }

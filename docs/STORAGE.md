@@ -1,9 +1,10 @@
 # Storage
 
-Studio keeps each person's connections, saved queries, history and settings in one of three places, chosen with `STORAGE_PROVIDER`:
+Studio keeps each person's connections, saved queries, history and settings in one of these places, chosen with `STORAGE_PROVIDER`:
 
 - `local` (the default): the browser's `localStorage`, with nothing on the server.
 - `sqlite`: a database file on the server.
+- `libredb`: a [LibreDB](https://github.com/libredb/libredb-database) database file on the server.
 - `postgres`: a PostgreSQL database.
 
 The server's own default is `local`; the npx, Homebrew, Linux package, snap, Windows and desktop launchers and the compose files use `sqlite` when you set nothing.
@@ -16,6 +17,7 @@ Every storage variable is documented with an example in [.env.example](../.env.e
 - [Which mode to use](#which-mode-to-use)
 - [Local mode](#local-mode)
 - [SQLite](#sqlite)
+- [LibreDB](#libredb)
 - [PostgreSQL](#postgresql)
 - [Manual Table Creation](#manual-table-creation)
 - [Moving from local to server storage](#moving-from-local-to-server-storage)
@@ -33,6 +35,7 @@ Every storage variable is documented with an example in [.env.example](../.env.e
 |------|-----|---------|-------------------------------|
 | `local` | One person, a quick start | The browser profile | No |
 | `sqlite` | One server, a small team | A file on the server | Yes |
+| `libredb` | One server, a small team | A file on the server, and all of it in memory | Yes |
 | `postgres` | Several replicas, production | A PostgreSQL database | Yes |
 
 In `local` mode everyone who signs in on the same browser profile sees, and can open, the connections saved there.
@@ -63,6 +66,7 @@ services:
     image: ghcr.io/libredb/libredb-studio:latest
     ports:
       - "3000:3000"
+    mem_limit: 1g
     environment:
       - STORAGE_PROVIDER=sqlite
       - STORAGE_SQLITE_PATH=/app/data/libredb-storage.db
@@ -74,6 +78,51 @@ volumes:
 ```
 
 The same directory holds `auth-bootstrap.json` when Studio generates `JWT_SECRET` itself, which matters for backups ([What this does not protect](#what-this-does-not-protect)).
+
+## LibreDB
+
+```bash
+STORAGE_PROVIDER=libredb
+STORAGE_LIBREDB_PATH=/var/lib/libredb/storage.libredb   # optional, default libredb-storage.libredb in the directory of STORAGE_SQLITE_PATH
+```
+
+When it opens the store, Studio creates the directory and the file; there are no tables to create.
+It opens the store at every start to read the stored settings, and at the first storage request where those are not used ([The settings tables](#the-settings-tables)).
+The directory must be writable by the Studio process.
+In a container, put it on a volume as for [SQLite](#sqlite).
+The generated `auth-bootstrap.json` and the sample databases stay in the directory of `STORAGE_SQLITE_PATH`, wherever the store is.
+
+LibreDB keeps the whole store in memory and its file is a log, which decides what to expect:
+
+- **One process at a time has the store open.**
+  Studio holds the lock file `<store file>.lock` until it stops, so a second Studio on the same file answers every request that needs the store with an error, and uses the store from the first request after the other one stopped.
+  For more than one replica use `postgres`; the Helm chart refuses to render more than one with `libredb`.
+- **A Studio that was killed leaves its lock file.**
+  The next start takes it over on the same machine, and so does a container that is started again, by Docker or in its pod, also after the machine or the node went down.
+  Where it cannot tell whether the killed one still runs, the store stays closed until you make sure that it does not and delete the lock file ([Troubleshooting](#libredb-the-store-is-open-in-another-process)): in a container or pod that replaced the killed one, on a machine whose host name has changed since, and on macOS or Windows when another program has got the process number of the killed one.
+- **A value that was replaced or deleted stays in the file until Studio rewrites it.**
+  That happens within the save that finds the file larger than twice what it held after the last rewrite and 4 MiB more, and at the end of a re-seal.
+  It writes `<store file>.libredb-compact` beside the store and puts it in its place, so the volume needs room for both.
+  When that fails, the log says so, the store keeps its old file and no save is lost.
+- **The server needs memory for the whole store.**
+  A store of 100 MB took 86 MiB more than the same data in SQLite, and 186 MiB more for a moment while it was opened (measured on 2026-12-26 on Linux), so give a container with a large store a higher memory limit.
+
+To back up the store, copy the file; Studio may keep running, and a copy taken during a save opens as the store was before that save.
+Leave the lock file out of the backup.
+To restore it, stop Studio and put the copy in the place of the store file.
+
+Each table under [Manual Table Creation](#manual-table-creation) is a collection of documents here, one for each row, with the columns as its members.
+A document's key is the table's name, a colon and the row's primary key, which is written as a JSON list where the key has two columns.
+LibreDB's command line tool reads them, also while Studio runs, and changes one only while no Studio has the store open:
+
+```bash
+npx @libredb/libredb inspect /var/lib/libredb/storage.libredb
+npx @libredb/libredb get /var/lib/libredb/storage.libredb 'user_storage:["ada@example.com","connections"]'
+npx @libredb/libredb delete /var/lib/libredb/storage.libredb storage_meta:credential_envelope
+```
+
+Where this guide gives a `DELETE` statement for one row of a table, the last command is its equivalent.
+A Studio that is older than this storage does not know the value `libredb` and keeps the data in the browser, as with `local`; it leaves the store file as it is.
 
 ## PostgreSQL
 
@@ -127,6 +176,7 @@ services:
     image: ghcr.io/libredb/libredb-studio:latest
     ports:
       - "3000:3000"
+    mem_limit: 1g
     environment:
       - STORAGE_PROVIDER=postgres
       - STORAGE_POSTGRES_URL=postgresql://libredb:${STORAGE_POSTGRES_PASSWORD}@db:5432/libredb?sslmode=disable
@@ -217,6 +267,7 @@ The manual DDL below works in the schema once every table name in it, including 
 ## Manual Table Creation
 
 Studio creates every table it needs.
+A [LibreDB](#libredb) store has collections in their place, under the same names, and needs none of this section's DDL.
 An operator who keeps the schema under their own control, or runs Studio as a role that owns none of the tables, creates them first with the DDL below, which is exactly what Studio creates (`tests/unit/lib/storage/documented-schema.test.ts` holds this).
 A store created this way holds no `credential_envelope` row, so run one re-sealing start on it ([Re-sealing the store](#re-sealing-the-store)) before setting `STORAGE_ENCRYPTION_REQUIRE_V2`.
 
@@ -527,6 +578,8 @@ Delete it, with the table name schema-qualified when `STORAGE_POSTGRES_SCHEMA` i
 DELETE FROM settings_versions WHERE version >= 2147483647;
 ```
 
+In a `libredb` store the row is `settings_versions:2147483647`, which [LibreDB's command line tool](#libredb) deletes while Studio is stopped.
+
 An older Studio does not read these tables, so a downgrade leaves the rows in place and the next upgrade finds them again.
 
 ### The owner claims table
@@ -546,6 +599,7 @@ A connection copied from a seed the account dismissed is not added again.
 
 Only the first account to sign in on that browser profile takes its local data.
 Switching back to `local` does not bring the server data into the browser; the rows stay in the server store until you switch again.
+No server store is copied into another either: after a change between `sqlite`, `libredb` and `postgres` the new store starts empty, with the accounts of the environment, and the old one keeps its rows.
 
 ### An upgrade that switched to SQLite
 
@@ -563,7 +617,7 @@ An installation of theirs that kept its data in the browser moves as described a
 
 ## Accounts
 
-With `STORAGE_PROVIDER=sqlite` or `postgres`, local email and password accounts live in the `accounts` table.
+With a server store, every `STORAGE_PROVIDER` but `local`, local email and password accounts live in the `accounts` table.
 With `local` there is no server database, so `ADMIN_PASSWORD` and the optional `USER_PASSWORD` are read at every sign-in.
 With `NEXT_PUBLIC_AUTH_PROVIDER=oidc` the table is neither read nor written: the identity provider is the only source of identities and roles.
 
@@ -575,8 +629,8 @@ Further accounts are created under **Admin, Accounts**.
 
 - Disabling an account stops its sign-in and keeps its rows, so enabling it again restores its connections.
 - Deleting an account deletes its `user_storage` rows in the same transaction, so a later account with the same email starts empty.
-  Its passkeys go with it through the foreign keys; a delete made outside Studio in the `sqlite3` shell must run `PRAGMA foreign_keys = ON` first.
-  If a delete bypassed the foreign keys, creating an account under that email removes the passkeys left behind and logs a warning.
+  Its passkeys go with it; a delete made outside Studio in the `sqlite3` shell must run `PRAGMA foreign_keys = ON` first, and one with LibreDB's command line tool takes the account's row alone.
+  If a delete left passkeys behind, creating an account under that email removes them and logs a warning.
 - The last enabled admin cannot be disabled, demoted or deleted, and the store decides this inside the write, so two requests at once cannot each remove one of the last two admins.
 
 A session follows its account: it ends at its next request when the account is disabled, deleted, demoted or promoted, has its password reset by an admin, or has a passkey removed.
@@ -749,7 +803,7 @@ An entry with any other invalid field refuses the whole file.
 
 ## Credential Encryption at Rest
 
-In `sqlite` and `postgres` modes, credentials are sealed before they are written.
+In every mode but `local`, credentials are sealed before they are written.
 There is nothing to switch on.
 
 ### What is encrypted
@@ -835,6 +889,7 @@ The re-seal binds each value to the record and field that hold it when it runs, 
 | Store | Backup | Where |
 |-------|--------|-------|
 | `sqlite` | `VACUUM INTO` a standalone file with the store file's permission bits | `<STORAGE_SQLITE_PATH>.pre-reseal-<UTC yyyymmddThhmmssZ>`, beside the store file |
+| `libredb` | A copy of the store file with its permission bits; the store file is then rewritten, so none of the replaced values is left in it | `<STORAGE_LIBREDB_PATH>.pre-reseal-<UTC yyyymmddThhmmssZ>`, beside the store file |
 | `postgres` | `CREATE TABLE <table>_pre_reseal_<stamp> AS TABLE <table>` for every store table, inside the transaction | The store's schema, for example `user_storage_pre_reseal_20261122t053000z` |
 
 The re-seal refuses, rolls back and stops the start with a banner in these cases, leaving the store as it was and no backup:
@@ -850,6 +905,7 @@ The re-seal refuses, rolls back and stops the start with a banner in these cases
 Opening the store, which a start with `STORAGE_ENCRYPTION_RESEAL` or `STORAGE_ENCRYPTION_REQUIRE_V2` on does first, creates the tables this version adds when they are missing, so a refused start can leave them, empty, in a store an earlier version wrote.
 
 A malformed value, or a `v2` value that opens nowhere, never stops the run: it is left as it is and named.
+On a `libredb` store, an error in the log that the store file could not be rewritten means that the replaced values are still in it: start once more with `STORAGE_ENCRYPTION_RESEAL` set, which rewrites the file of a retired store too.
 To start without re-sealing, remove `STORAGE_ENCRYPTION_RESEAL`; version 1 stays accepted and nothing is lost.
 
 A value left by `leave-unopened` comes back only one of two ways:
@@ -890,6 +946,8 @@ Any other value stops the start, and so does setting it with `STORAGE_PROVIDER=l
 
 ### Upgrading to envelope v2
 
+A `libredb` store needs none of this: no version that writes version 1 knows it, and Studio records version 1 as retired when it creates the store.
+
 1. Back up the store.
    This version writes `v2` from its first save, which an older version cannot read, so this is the one backup an older version reads in full.
    For SQLite, stop the server and copy the store file with its `-wal` file, or take a consistent copy with `sqlite3 <store file> ".backup <copy>"`.
@@ -900,7 +958,7 @@ Any other value stops the start, and so does setting it with `STORAGE_PROVIDER=l
 4. Remove `STORAGE_ENCRYPTION_RESEAL`, set `STORAGE_ENCRYPTION_REQUIRE_V2=true`, and restart every server.
    A server reads the store's state once, at its first use, so a server started before the re-seal keeps accepting version 1 until it restarts.
 5. Keep the re-seal's backup as protected as the store until a downgrade is ruled out, since it holds every credential.
-   Then drop the `*_pre_reseal_*` tables, or move the SQLite backup file off the server's volume.
+   Then drop the `*_pre_reseal_*` tables, or move the backup file off the server's volume.
 
 #### Downgrading
 
@@ -962,7 +1020,7 @@ Every restored table then holds what the backup holds, the provider set included
 The re-seal is one transaction: an error, a lost connection or a killed process before the commit leaves the store as it was and version 1 accepted.
 A connection lost during the commit can lose only the answer, so the banner does not claim the store is unchanged.
 Start again with `STORAGE_ENCRYPTION_RESEAL` still set: that run reports whether the store is retired already or re-sealed now.
-A SQLite run that stopped after its backup leaves that file; delete it or keep it.
+Where the store is a file, a run that stopped after its backup leaves that backup; delete it or keep it.
 On PostgreSQL the re-seal blocks writes, not reads; for a very large store, run the re-sealing start with one replica or a longer start probe, so the probe does not kill it.
 
 ### What this does not protect
@@ -971,8 +1029,8 @@ On PostgreSQL the re-seal blocks writes, not reads; for a very large store, run 
   `localStorage` holds the same credentials in the clear, which is why cross-site scripting is treated as a top-severity issue here.
 - **Anyone who can read the server's environment can read the credentials.**
   The key lives there; this protects a stolen database file or dump, and is not a vault.
-- **A SQLite backup without `STORAGE_ENCRYPTION_KEY` is not protected.**
-  The fallback key derives from `JWT_SECRET` in `auth-bootstrap.json`, in the same directory as the store file and the one volume the Helm chart mounts, so a snapshot carries the ciphertext and its key together.
+- **A backup of a store file without `STORAGE_ENCRYPTION_KEY` is not protected.**
+  The fallback key derives from `JWT_SECRET` in `auth-bootstrap.json`, in the same directory as the store file unless `STORAGE_LIBREDB_PATH` names another one, and on the one volume the Helm chart mounts, so a snapshot carries the ciphertext and its key together.
   Supply `STORAGE_ENCRYPTION_KEY` from outside that volume, such as a Kubernetes Secret.
 - **`GET /api/storage` returns credentials in plaintext to their signed-in owner**, so the connection dialog can show a saved password for editing.
 - **Readable fields are not authenticated.**
@@ -997,13 +1055,22 @@ Check that `curl http://localhost:3000/api/storage/config` answers `"serverMode"
 
 ### 503 `ACCOUNT_STORE_UNAVAILABLE`
 
-The account store is unreachable, for example PostgreSQL is down or the SQLite file is locked.
+The account store is unreachable, for example PostgreSQL is down or the store file is locked.
 `GET /api/auth/me`, every route behind the session guard and `/api/mcp` answer 503 and keep the session cookie, so the browser does not go back to the sign-in page; requests work again as soon as the store does.
 Routes that check the session themselves, such as `GET /api/connections/managed`, answer 401 instead.
 
 ### SQLite: `SQLITE_CANTOPEN`
 
 The directory of `STORAGE_SQLITE_PATH` is missing a volume or is not writable by the Studio process.
+
+### LibreDB: the store is open in another process
+
+The server log says `The LibreDB store is open in another process`, with the store file as `path`, and every request that needs the store fails until that process has stopped.
+Look for a second Studio on the same file, such as an old container that still stops.
+When there is none, the lock file is what a killed Studio left, and the next one could not tell that it is gone.
+Delete it, and the next request opens the store: `docker compose exec app rm /app/data/libredb-storage.libredb.lock`.
+With `STORAGE_ENCRYPTION_REQUIRE_V2` or `STORAGE_ENCRYPTION_RESEAL` set the server does not start on a store it cannot open, so there delete it from a container of its own: `docker compose run --rm --entrypoint rm app /app/data/libredb-storage.libredb.lock`.
+Never delete it while the other Studio may still run: two of them on one file lose each other's saves.
 
 ### Admin, Settings says that the stored settings are not in force
 

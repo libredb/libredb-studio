@@ -331,6 +331,12 @@ const DEFINITIONS = {
     help: "Whether statements without a needed confirmation are refused everywhere, not only on production and in migrations.",
     class: "public",
   },
+  LIBREDB_ADMIN_FILE_ACCESS: {
+    group: "policy",
+    label: "Administrator file access",
+    help: "What an administrator's statements reach: the connection's own database file, or every file and address.",
+    class: "public",
+  },
   LIBREDB_ENABLED_PROVIDERS: {
     group: "policy",
     label: "Enabled engines",
@@ -533,6 +539,12 @@ const DEFINITIONS = {
     group: "storage",
     label: "Storage file",
     help: "File of the storage database; its directory also holds generated secrets and samples in every mode.",
+    class: "public",
+  },
+  STORAGE_LIBREDB_PATH: {
+    group: "storage",
+    label: "LibreDB storage file",
+    help: "File of the storage database when it is LibreDB; unset, it is beside the storage file.",
     class: "public",
   },
   STORAGE_POSTGRES_URL: {

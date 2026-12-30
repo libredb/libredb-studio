@@ -23,7 +23,8 @@ global:
       # adaptSecurityContext, which a GitOps render sets to "force" as well.
       apis: auto
 
-# -- Number of replicas. Note: SQLite storage mode only supports 1 replica.
+# -- Number of replicas. Note: SQLite and LibreDB storage only support 1 replica, and the chart
+# refuses to render more with LibreDB storage.
 # The agent runtime carries a second single-instance constraint: its zero-config
 # durable backend keeps run state on local disk behind file locks, and each pod
 # gets its own copy, so a run started on one replica is invisible to the next
@@ -192,7 +193,7 @@ config:
   # such as https://studio.example.com. Empty (the default) writes nothing and
   # passkey sign-in stays off.
   #
-  # Passkeys also need config.storageProvider sqlite or postgres (a browser-local
+  # Passkeys also need config.storageProvider sqlite, libredb or postgres (a browser-local
   # store has no account registry to keep them in) and authProvider local (an
   # identity provider manages its own passkeys); NOTES.txt warns when either is
   # missing. Browsers offer passkeys only over https, or on http://localhost.
@@ -205,10 +206,14 @@ config:
   # PASSKEY_ORIGIN, so the value acts only once an application release moves
   # appVersion or image.tag names such an image. Guide: docs/PASSKEYS.md.
   passkeyOrigin: ""
-  # -- Storage provider: "local" (browser), "sqlite" (file), or "postgres" (database)
+  # -- Storage provider: "local" (browser), "sqlite" (file), "libredb" (file), or "postgres" (database).
+  # "libredb" runs one replica only, and needs an application image after 2.7.0: 2.7.0 and earlier
+  # do not know the value and keep the data in the browser.
   storageProvider: "local"
   # -- SQLite database file path (when storageProvider=sqlite)
   storageSqlitePath: "/app/data/libredb-storage.db"
+  # -- LibreDB database file path (when storageProvider=libredb). Its lock file is <path>.lock, beside it.
+  storageLibredbPath: "/app/data/libredb-storage.libredb"
   # -- LLM provider: gemini, openai, ollama, custom (optional)
   llmProvider: ""
   # -- LLM model name (optional)
@@ -470,8 +475,8 @@ providers:
     # -- Install provider packages from the admin screen (#3539): the server keeps the provider set in
     # its store, and every boot installs it from the npm registry into an emptyDir at /providers,
     # running the installer inside Studio's container. false (the default) renders nothing of this
-    # block. true sets LIBREDB_PROVIDER_INSTALL=store and needs config.storageProvider sqlite or
-    # postgres, an image after 2.0.0, resources.limits.memory of at least 1088Mi, a startup budget
+    # block. true sets LIBREDB_PROVIDER_INSTALL=store and needs config.storageProvider sqlite,
+    # libredb or postgres, an image after 2.0.0, resources.limits.memory of at least 1088Mi, a startup budget
     # (failureThreshold times periodSeconds) of at least 180 s, and neither providers.install nor
     # governance (docs/HELM_CHART.md, "17. Provider install screen").
     # An applied change takes effect at each pod's next start: the chart restarts nothing.
@@ -487,10 +492,10 @@ providers:
     grants: []
 
 # =============================================================================
-# Persistence — PVC for SQLite storage mode
+# Persistence: PVC for the SQLite and LibreDB storage modes
 # =============================================================================
 persistence:
-  # -- Enable persistent storage. Auto-enabled when storageProvider=sqlite.
+  # -- Enable persistent storage. Auto-enabled when storageProvider is sqlite or libredb.
   enabled: false
   # -- Storage class name (leave empty for default)
   storageClassName: ""
@@ -510,10 +515,10 @@ persistence:
   # -- Chown the mounted /app/data volume to podSecurityContext.runAsUser:fsGroup before the app
   # starts, via a short root init container. Only for statically provisioned volumes the kubelet
   # does not apply fsGroup to (hostPath, some local PVs), where the app otherwise hits EACCES.
-  # Requires a volume (persistence.enabled or storageProvider=sqlite). Rendering FAILS when the
-  # OpenShift security-context adaptation is active: restricted-v2 rejects a root container, and
-  # there the pod's UID/GID come from the namespace range, so the chown would target the wrong
-  # owner. Use a storage class whose volumes get fsGroup applied instead.
+  # Requires a volume (persistence.enabled, or storageProvider sqlite or libredb). Rendering FAILS
+  # when the OpenShift security-context adaptation is active: restricted-v2 rejects a root
+  # container, and there the pod's UID/GID come from the namespace range, so the chown would target
+  # the wrong owner. Use a storage class whose volumes get fsGroup applied instead.
   fixPermissions: false
 
 # =============================================================================
@@ -584,13 +589,15 @@ resources:
     # What an idle server with 100 signed-in users holds (#3532).
     memory: 384Mi
   limits:
-    memory: 512Mi
+    # Enough for a server that many people use (docs/MEMORY.md).
+    memory: 1Gi
 
 # V8's old-space limit in MiB, written into NODE_OPTIONS as --max-old-space-size.
 # Set it together with resources.limits.memory, from the table in
-# docs/HELM_CHART.md ("15. Heap limit"): the chart computes nothing from the limit.
-# 384 is the value for the default 512Mi limit.
-maxOldSpaceSizeMiB: 384
+# docs/HELM_CHART.md ("15. Heap limit"): the chart computes nothing from the limit, and
+# refuses a heap that is not below it.
+# 640 is the value for the default 1Gi limit; 384 is the one for 512Mi.
+maxOldSpaceSizeMiB: 640
 
 # =============================================================================
 # Networking

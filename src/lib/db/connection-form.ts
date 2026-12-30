@@ -20,6 +20,7 @@ import type {
   DeclaredFieldName,
   DialogFieldName,
   EngineDeclaration,
+  ServerLevel,
 } from "@libredb/provider-sdk/manifest";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionImportDeclaration } from "@/lib/connection-import";
@@ -110,12 +111,12 @@ export interface ConnectionFormSpec {
    */
   fieldPlaceholders?: Partial<Record<DialogField, string>>;
   /**
-   * The checks the connection dialog runs on a field before Test Connection and Save send anything, each refusal a
+   * The checks the connection dialog runs on a field before Test Connection, Save and List send anything, each refusal a
    * sentence that names the field and never repeats its value. Read through `connectionFieldRefusal` in
-   * ./connection-field-rules, the one module that evaluates them, in the dialog and again on the test-connection path
-   * Test Connection and Save post to, before a tunnel opens or a provider is built. The provider runs the same checks
-   * again at connect, because a seed opened in the editor or an API call never passes either; so each rule takes every
-   * value the provider takes.
+   * ./connection-field-rules, the one module that evaluates them, in the dialog and again in the one-shot run
+   * each of them posts to (`withOneShotSession` in src/lib/api/one-shot-session.ts), before a tunnel opens or a
+   * provider is built. The provider runs the same checks again at connect, because a seed opened in the editor or an
+   * API call never passes either; so each rule takes every value the provider takes.
    */
   fieldRules?: Partial<Record<DialogField, ConnectionFieldRule>>;
   /**
@@ -145,6 +146,25 @@ export interface ConnectionFormSpec {
    * absent controlling field meets no condition.
    */
   fieldDefaults?: Partial<Record<DialogField, string>>;
+  /**
+   * The field whose value is a container at the top of the engine's object tree, such as its database, which the dialog
+   * may offer to fill from the server's own list: the entry's `connection.dialog.containerField`. Absent for an engine
+   * that declares none.
+   */
+  containerField?: DialogField;
+  /**
+   * `true` where the server's list is read without what `containerField` holds: the field is the engine's server
+   * level's (`serverLevelAtCatalogChoice` of its grants), whose names are read on the server's own session (`listedOn`
+   * in src/lib/api/connection-containers.ts). Absent otherwise.
+   */
+  containerFieldLeftOut?: true;
+  /**
+   * Where the server looks a login up: in the container `field` names, else in the one `containerField` names, else in
+   * `unnamed`. A name chosen from the server's list would move the login while `field` is empty, so the dialog writes
+   * into it where that list's login was looked up. The entry's `connection.dialog.loginContainer`, absent for an engine
+   * that declares none.
+   */
+  loginContainer?: { readonly field: DialogField; readonly unnamed: string };
   /**
    * `false` where the engine's declaration lists no TLS mode (`connection.tls.modes` empty), since its endpoint fixes
    * its own TLS, so an SSL mode would be read by nothing. Absent means the dialog offers the panel. Read through
@@ -195,7 +215,7 @@ export type FieldRuleSpec = Pick<
   "connectionFields" | "fieldRules" | "fieldShownWhen" | "fieldDefaults" | "fieldClasses"
 >;
 
-/** A check the connection dialog runs on one field before Test Connection and Save (`fieldRules`). */
+/** A check the connection dialog runs on one field before Test Connection, Save and List (`fieldRules`). */
 export interface ConnectionFieldRule {
   /**
    * The refusal of a blank field; absent, a blank field passes. A field is blank when it holds no value, being absent
@@ -417,6 +437,15 @@ function composedForm(id: string, { entry, fields, offersUri, drawn }: FormMembe
     ...(fieldOptions === undefined ? {} : { fieldOptions }),
     ...(fieldShownWhen === undefined ? {} : { fieldShownWhen }),
     ...(fieldDefaults === undefined ? {} : { fieldDefaults }),
+    ...(dialog.containerField === null ? {} : { containerField: dialogField(id, dialog.containerField, names) }),
+    ...(dialog.loginContainer === null
+      ? {}
+      : {
+          loginContainer: Object.freeze({
+            field: dialogField(id, dialog.loginContainer.field, names),
+            unnamed: dialog.loginContainer.unnamed,
+          }),
+        }),
     ...(entry.tls.modes.length === 0 ? { showSslPanel: false as const } : {}),
     tlsModes: entry.tls.modes,
     ...(entry.hostUriSchemes.length === 0 ? {} : { hostAcceptsUri: entry.hostUriSchemes }),
@@ -431,21 +460,25 @@ function composedForm(id: string, { entry, fields, offersUri, drawn }: FormMembe
 
 /**
  * What a served engine's form is composed from: its id, the connection facts of its client facts (`ClientFactsEntry`
- * in ./engine-catalog/projection) and the class Studio grants each field it declares for itself, as an engine of the
- * page's engine catalog (`ClientEngine` in src/lib/catalog/client-catalog.ts) holds them for every served engine.
- * Stated here rather than imported from the catalog module, whose type graph reaches
- * the server catalog.
+ * in ./engine-catalog/projection), the class Studio grants each field it declares for itself and the server level it
+ * grants, null where it grants none, as an engine of the page's engine catalog (`ClientEngine` in
+ * src/lib/catalog/client-catalog.ts) holds them for every served engine. Stated here rather than imported from the
+ * catalog module, whose type graph reaches the server catalog.
  */
 interface FormSource {
   readonly id: string;
   readonly client: Pick<ClientFactsEntry, "connection">;
-  readonly grants: { readonly connectionFieldClasses: readonly GrantedFieldClass[] };
+  readonly grants: {
+    readonly connectionFieldClasses: readonly GrantedFieldClass[];
+    readonly serverLevelAtCatalogChoice: ServerLevel | null;
+  };
 }
 
 /**
  * `engine`'s connection form, composed from its catalog entry: the fields are its `connection.fields`, each a field Studio's dialog draws or one it declares
  * for itself in `connection.declaredFields`, whose descriptor (`declaredFields`) and granted class (`fieldClasses`,
- * from its grants' `connectionFieldClasses`) the form carries only where it declares any; the connection string toggle
+ * from its grants' `connectionFieldClasses`) the form carries only where it declares any; `containerFieldLeftOut` its
+ * grants' `serverLevelAtCatalogChoice`, only where that level's field is the container field; the connection string toggle
  * its `connection.dialogOffersUri`; the label, defaults, TLS modes, dialog entries, Host URI schemes and field rules
  * its `connection.form`; the credential warnings its `connection.credentialWarnings`, and the fields it declares with
  * no dialog its `connection.operatorOnlyFields`, each only where it declares any. No function the entry names is bound
@@ -460,6 +493,7 @@ export function composeServedForm(engine: FormSource): ConnectionFormSpec {
   const { connection } = engine.client;
   const drawn = drawnDeclaredFields(connection.declaredFields, engine.grants.connectionFieldClasses);
   const declared = new Set(drawn.map(({ field }) => field.name));
+  const serverLevel = engine.grants.serverLevelAtCatalogChoice;
   const spec = composedForm(id, {
     entry: composeFormEntry(connection.form),
     fields: Object.freeze(connection.fields.map((field) => dialogField(id, field, declared))),
@@ -468,6 +502,7 @@ export function composeServedForm(engine: FormSource): ConnectionFormSpec {
   });
   return Object.freeze({
     ...spec,
+    ...(serverLevel !== null && serverLevel.field === spec.containerField ? { containerFieldLeftOut: true } : {}),
     ...(connection.credentialWarnings.length === 0 ? {} : { credentialWarnings: connection.credentialWarnings }),
     ...(connection.operatorOnlyFields.length === 0 ? {} : { operatorOnlyFields: connection.operatorOnlyFields }),
   });
@@ -494,7 +529,7 @@ export function connectionFormOf(engine: FormSource): ConnectionFormSpec {
 /**
  * The field rules of engine `id`, an admitted provider package's engine, composed from `entry`, its composed
  * connection form (`composeFormEntry`), `fields`, its declared connection fields, and `classes`, the class Studio grants each field it
- * declares for itself, for the server's open and test-connection checks: each rule's pattern compiled once,
+ * declares for itself, for the server's open check and its one-shot runs: each rule's pattern compiled once,
  * `fieldShownWhen` and `fieldDefaults` from its dialog's conditions and absent values, and `fieldClasses` from
  * `classes`, only where it declares a field of its own, so a declared secret is blank as a core secret is. `connectionFields` is the declared fields a rule names, in declared order, which is the order the rules are
  * checked in; a field no rule names is never checked, so it is not listed. The dialog's form reads the same rules

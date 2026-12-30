@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { READ_ONLY_FIXED_HINT } from "../src/lib/db-ui-config";
-import { openConnectionDialog } from "./helpers/connection-dialog";
+import { changeEngine, chosenEngineRow, openConnectionDialog } from "./helpers/connection-dialog";
 
 /** The plaintext refusal as the user reads it, the provider package's `PLAINTEXT_REFUSAL` (its src/plaintext.ts). */
 const PLAINTEXT_REFUSAL =
@@ -81,14 +81,16 @@ test.describe("InfluxDB (InfluxQL) and InfluxDB 3 (SQL) in the connection dialog
     // One product, two connection types: the same mark drawn for Studio.
     expect(await influxql.locator("svg").innerHTML()).toBe(await influxsql.locator("svg").innerHTML());
 
-    // A type's icon takes its colour only while that type is selected, so each is read after its own click.
+    // A type's icon takes its colour only once that type is chosen, so each is read from the row that names it.
     const colourOf = async (type: (typeof TYPES)[number]): Promise<string> => {
-      const icon = typeButton(page, type.label).locator("svg");
-      await typeButton(page, type.label).click();
+      const icon = chosenEngineRow(page).locator("svg");
+      await expect(chosenEngineRow(page)).toContainText(type.label);
       await expect(icon).toHaveClass(new RegExp(`\\b${type.color}\\b`));
       return icon.evaluate((element) => getComputedStyle(element).color);
     };
+    await influxql.click();
     const influxqlColour = await colourOf(TYPES[0]);
+    await changeEngine(page, TYPES[1].label);
     const influxsqlColour = await colourOf(TYPES[1]);
     expect(influxqlColour).not.toBe(influxsqlColour);
   });

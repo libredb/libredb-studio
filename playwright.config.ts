@@ -453,7 +453,7 @@ export default defineConfig({
     {
       // The same shared build. rm -rf first: the agent's runs live in this data dir, and a run an earlier start left
       // running would be resumed by this one. The SQLite sample stays on, because it is the database the agent reads;
-      // the other sample is off, so there is one connection. Raised buckets for the reason the second server raises its
+      // the other sample is off, and the seed file gives a second connection to change to. Raised buckets for the reason the second server raises its
       // own: the specs and their retries share one account.
       command: "rm -rf data-e2e-agent && until [ -f .next/BUILD_ID ]; do sleep 1; done; bun start",
       url: `http://localhost:${agentPort}`,
@@ -468,6 +468,7 @@ export default defineConfig({
         LLM_MODEL: "stand-in",
         LLM_API_KEY: "",
         LLM_CONTEXT_WINDOW: "",
+        SEED_CONFIG_PATH: "./e2e/fixtures/agent-seed-connections.json",
         LIBREDB_EMBEDDED_SAMPLE: "false",
         RATE_LIMIT_QUERY_MAX: "10000",
         RATE_LIMIT_AI_MAX: "10000",
@@ -476,16 +477,17 @@ export default defineConfig({
     },
     {
       // The same shared build. rm -rf first: the spec tells of a server on which nothing was saved. It keeps its settings
-      // in its own store, and no model is set up: the empty values keep a developer's .env out. Both samples stay on, one
-      // for the person who runs queries and one for the agent. One setting comes from the environment, so that its field
-      // is locked; no rate limit does, because the spec changes those on the page.
+      // in its own store, a LibreDB one where the other servers in store mode have SQLite, so the suite drives both. No
+      // model is set up: the empty values keep a developer's .env out. Both samples stay on, one for the person who runs
+      // queries and one for the agent. One setting comes from the environment, so that its field is locked; no rate limit
+      // does, because the spec changes those on the page.
       command: "rm -rf data-e2e-settings && until [ -f .next/BUILD_ID ]; do sleep 1; done; bun start",
       url: `http://localhost:${settingsPort}`,
       reuseExistingServer: !process.env.CI,
       timeout: SERVER_START_TIMEOUT_MS,
       env: {
         PORT: String(settingsPort),
-        STORAGE_PROVIDER: "sqlite",
+        STORAGE_PROVIDER: "libredb",
         STORAGE_SQLITE_PATH: "./data-e2e-settings/libredb-storage.db",
         WORKFLOW_LOCAL_DATA_DIR: "./data-e2e-settings/agent",
         LLM_PROVIDER: "",

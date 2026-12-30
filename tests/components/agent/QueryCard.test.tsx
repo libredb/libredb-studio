@@ -60,6 +60,11 @@ describe("a query nobody ran", () => {
     expect(hostless.getByRole("button", { name: "Copy" })).toBeTruthy();
     cleanup();
     expect(card({ effect: "change", opens: false }).queryByRole("button", { name: /Open in new tab/ })).toBeNull();
+    cleanup();
+    // The sentence that sends the person to that button is not there without it.
+    const change = render(<QueryCard query={query({ effect: "change" })} connection="shop_db" />);
+    expect(change.getByRole("group", { name: "Changes data. Not run." })).toBeTruthy();
+    expect(change.container.textContent).not.toContain("Open it in a new tab");
   });
 
   test("Studio cannot check this query", () => {

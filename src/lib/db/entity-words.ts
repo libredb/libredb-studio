@@ -13,9 +13,10 @@ export interface EntityWords {
   readonly entityTitle: string;
   /** "Documents": the heading of the counts. */
   readonly rowsTitle: string;
-  /** "collection", "collections" and "documents", inside a sentence or after a figure. */
+  /** "collection", "collections", "document" and "documents", inside a sentence or after a figure. */
   readonly entity: string;
   readonly entities: string;
+  readonly row: string;
   readonly rows: string;
 }
 
@@ -23,15 +24,19 @@ export interface EntityWords {
 const heading = (label: string): string => label.charAt(0).toUpperCase() + label.slice(1);
 
 export function entityWords(
-  labels: Partial<Pick<ProviderLabels, "entityName" | "entityNamePlural" | "rowNamePlural">> | undefined,
+  labels: Partial<Pick<ProviderLabels, "entityName" | "entityNamePlural" | "rowName" | "rowNamePlural">> | undefined,
 ): EntityWords {
-  const { entityName = "Table", entityNamePlural = "Tables", rowNamePlural = "Rows" } = labels ?? {};
+  const { entityName = "Table", entityNamePlural = "Tables", rowName = "Row", rowNamePlural = "Rows" } = labels ?? {};
   return {
     title: heading(entityNamePlural),
     entityTitle: heading(entityName),
     rowsTitle: heading(rowNamePlural),
     entity: entityName.toLowerCase(),
     entities: entityNamePlural.toLowerCase(),
+    row: rowName.toLowerCase(),
     rows: rowNamePlural.toLowerCase(),
   };
 }
+
+/** The noun after a count of what an object holds: "document" after one, "documents" after any other count. */
+export const rowNoun = (count: number, words: EntityWords): string => (count === 1 ? words.row : words.rows);

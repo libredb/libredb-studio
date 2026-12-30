@@ -151,6 +151,8 @@ export function tableLines(inventory: AgentInventory, names: TableNames, values?
   const readMark = (table: AgentInventoryObject): string => (table.partlyReadable === true ? " (partly readable)" : "");
 
   const whole = (table: AgentInventoryObject, form: LineForm, valuesWithin?: number): string => {
+    // Its indexes were not read either.
+    if (table.columnsUnread === true) return `${head(table)}${readMark(table)}: columns not read`;
     const indexes = form.indexes && isRelation(table) ? indexText(table) : "";
     if (table.columns.length === 0) {
       const nothing = isRelation(table) ? ": no columns derivable from the stored definition" : "";
@@ -177,6 +179,7 @@ export function tableLines(inventory: AgentInventory, names: TableNames, values?
     weight: number,
     elsewhere = "",
   ): string => {
+    if (table.columnsUnread === true) return whole(table, form);
     const total = table.columns.length;
     const close = (left: number): string => {
       const held = Array.isArray(table.indexes) ? table.indexes.length : 0;

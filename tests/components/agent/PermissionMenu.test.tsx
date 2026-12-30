@@ -3,7 +3,7 @@ import "../../setup-dom";
 import React from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { agentTarget } from "@/components/agent/agent-target";
+import { agentTarget, serverIdOf } from "@/components/agent/agent-target";
 import { PermissionMenu } from "@/components/agent/PermissionMenu";
 import { permissionChoices, permissionInForce } from "@/components/agent/permissions";
 import { operationsWorkflowOpens } from "@/lib/agent/agent-manifest";
@@ -123,6 +123,23 @@ describe("the connection that is asked about", () => {
     expect(refusals({ id: "seed:shop" })).toEqual([]);
     expect(refusals({ id: null, reason: "browser-only" })?.[0]).toContain("The server does not have shop");
     expect(agentTarget(null, null, catalog)).toBeNull();
+  });
+
+  test("the database of a whole server is part of the name, in every sentence", () => {
+    const target = agentTarget(connection, { id: null, reason: "browser-only" }, catalog, "sales");
+    expect(target?.name).toBe("shop, database sales");
+    expect(target?.refusals[0]).toContain("shop, database sales");
+  });
+
+  test("the server's id of the open connection is told whether or not something can be asked there", () => {
+    const pending = { id: null, reason: "own-connections-pending" } as const;
+    const seedCopy = { ...connection, seedId: "shop" };
+    expect(serverIdOf(connection, { id: "own:c1" })).toBe("own:c1");
+    expect(serverIdOf(connection, pending)).toBe("own:c1");
+    expect(serverIdOf(connection, { id: null, reason: "own-connections-unavailable", unmet: [] })).toBe("own:c1");
+    expect(serverIdOf(seedCopy, { id: "seed:shop" })).toBe("seed:shop");
+    expect(serverIdOf(seedCopy, { id: null, reason: "browser-only" })).toBeNull();
+    expect(serverIdOf(seedCopy, { id: null, reason: "seed-config-unreadable" })).toBeNull();
   });
 
   test("an unreadable server configuration is not blamed on the connection", () => {

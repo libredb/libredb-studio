@@ -346,6 +346,18 @@ describe("governedEngine", () => {
     });
   });
 
+  test("the other keys that name an engine's database are listed beside the level's own, and left out where there are none", () => {
+    const level = { field: "database", alsoNamedBy: ["serviceName"] };
+    const also = craftedCatalog({ [GOVERNED_ENGINE]: { serverLevelAtAdmission: level } }, {}, CATALOG);
+    expect(governedEngine(recordOf(GOVERNED_ENGINE, also))).toMatchObject({
+      serverLevelField: "database",
+      serverLevelAlsoNamedBy: ["serviceName"],
+    });
+    for (const id of [GOVERNED_ENGINE, NO_TLS, ENDPOINT, FILE]) {
+      expect([id, Object.hasOwn(governedEngine(recordOf(id)), "serverLevelAlsoNamedBy")]).toEqual([id, false]);
+    }
+  });
+
   test("an entry is read once per record, and never names a key of Studio's own policy or an agent credential", () => {
     const record = recordOf(DECLARING);
     expect(governedEngine(record)).toBe(governedEngine(record));

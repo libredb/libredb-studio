@@ -36,7 +36,7 @@ import { servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { type SqlWritingEngine, sqlWritingOf } from "@/lib/db/sql-writing";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
-import type { CsvDelimiter } from "@/lib/export/csv";
+import { cellOf, type CsvDelimiter } from "@/lib/export/csv";
 
 interface DataImportModalProps {
   isOpen: boolean;
@@ -119,7 +119,7 @@ export function parseJSON(text: string): ParsedData {
   const headers = [...new Set(arr.flatMap((obj) => Object.keys(obj)))];
   const rows = arr.map((obj) =>
     headers.map((h) => {
-      const val = obj[h];
+      const val = cellOf(obj, h);
       if (val === null || val === undefined) return "";
       if (typeof val === "object") return JSON.stringify(val);
       return String(val);
@@ -585,7 +585,6 @@ export function DataImportModal({
    * the user picked and mapped everything again to retry.
    */
   const handleImport = async () => {
-    if (!generatedSQL) return;
     setIsImporting(true);
     setImportError(null);
     const opening = openingRef.current;
@@ -1023,7 +1022,8 @@ export function DataImportModal({
                     size="sm"
                     className="bg-success-solid hover:bg-success-solid-hover h-8 text-xs gap-1"
                     onClick={handleImport}
-                    disabled={isImporting || nameRefusal !== null}
+                    // No statement: a name it cannot spell, or a table list the shell is still reading.
+                    disabled={isImporting || generatedSQL === ""}
                   >
                     {isImporting ? (
                       <>

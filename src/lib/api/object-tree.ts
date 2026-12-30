@@ -19,10 +19,12 @@ import {
   budgetRefusalError,
   budgetStopError,
   type CallerView,
+  openStopError,
   refusalError,
   stopError,
 } from "@/lib/provider-host/access";
 import type { RefusedRecord, StoppedRecord } from "@/lib/provider-host/core/console";
+import type { DescriptionRoom } from "@/lib/provider-host/core/description-budget";
 import type { HostCore } from "@/lib/provider-host/core/host-core";
 import type { TreeRecord } from "@/lib/provider-host/core/objects";
 import { hostCore } from "@/lib/provider-host/instance";
@@ -77,7 +79,7 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * by the route's open, before any session opens in it. The agent's and MCP's facades are never handed such a target.
  *
  * THE GROUNDING WALK. `grantedObjectTree` is the facade of the agent's grounding inventory walk
- * (`walkObjectInventory` in src/lib/agent/tools.ts). The walk holds ONE deadline, the time its call was granted, and
+ * (`walkObjectInventory` in src/lib/agent/inventory-walk.ts). The walk holds ONE deadline, the time its call was granted, and
  * not one per read as the editor's walks do: the run granted the walk that time, so no read of it may outlast it. The
  * walk reads one target's session, whose bridged session its caller built handed the run's billed-read allowance by
  * reference (`providerTreeTarget`'s second input), and each read takes a fresh context of that one deadline, its signal's
@@ -87,11 +89,13 @@ import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance
  * to the grant's hold first, so the run counts the read in flight until it settles; the walk sends no further read.
  * Its containers read answers the whole answer, so the walk reads the configuration question on its first read.
  *
- * MCP'S SCHEMA READS. `objectTreeWithinCall` is the facade of MCP's tree reads: inspect_schema's container
- * listings, relation listings and descriptions, and the database choice's listing. An MCP call holds ONE deadline, its
- * start plus `timeout_ms`, which already bounds every step of the call, so the facade takes that deadline and the
- * request's signal, reads its target's session, and builds one signal that aborts at the deadline or when the request
- * leaves, when it is called; each read takes a fresh context on both. A read the request left answers
+ * THE READS OF A CALL WITH ONE DEADLINE. `objectTreeWithinCall` is the facade of MCP's tree reads, inspect_schema's
+ * container listings, relation listings and descriptions and the database choice's listing, and of the one listing of
+ * a typed connection's names (`connectionContainers` in src/lib/api/connection-containers.ts). Such a call holds ONE
+ * deadline, an MCP call's start plus `timeout_ms` or the connect budget the listing shares with its open, which
+ * already bounds every step of the call, so the facade takes that deadline and the request's signal, reads its
+ * target's session, and builds one signal that aborts at the deadline or when the request leaves, when it is called;
+ * each read takes a fresh context on both. A read the request left answers
  * `QueryCancelledError`; a read the deadline stopped, or one refused at its start because the deadline passed, answers
  * the call's own time refusal (`timeRefusal`), so only the caller's own reads can answer its timeout. Nothing is held:
  * a stopped read's provider promise keeps the host's rejection handler, and a later failure is logged under the call's
@@ -150,6 +154,20 @@ function treeLate(route: string, action: TreeAction): (failure: unknown) => void
  */
 type TreeRead = <R extends TreeRequest>(request: R) => Promise<TreeAnswerOf<R["action"]>>;
 
+/** A read Studio stopped waiting for. Until it ended, the package may still make its whole answer. */
+interface StoppedRead {
+  /** Resolves once the package ended the read, either way; never rejects. */
+  readonly settled: Promise<void>;
+  /** When the read's deadline passes. */
+  readonly deadline: number;
+}
+
+/** A `TreeRead` that tells `stopped` of a read Studio stopped waiting for, before it throws that read's error. */
+type ToldTreeRead = <R extends TreeRequest>(
+  request: R,
+  stopped?: (read: StoppedRead) => void,
+) => Promise<TreeAnswerOf<R["action"]>>;
+
 /**
  * The tree reads both facades answer through `read`, one host core tree call: each a fresh request with copies of the
  * caller's arrays, and each answering its action's member, which the core checked.
@@ -181,9 +199,9 @@ function treeReads(read: TreeRead) {
 }
 
 /**
- * The deadline sentence of the view `objectTree` answers its build's refusal under: that refusal is of a facet the
- * session does not offer, refused before any read, which no deadline ends, so the accessor reads no deadline sentence
- * for it.
+ * The deadline sentence of a view whose failure no deadline ends, so the accessor reads none for it: `objectTree`
+ * answers its build's refusal under it, of a facet the session does not offer, and `folderDescriptions` the leaving of
+ * a caller that waited for room, both before any read.
  */
 const BUILT_UNREAD = "The object tree was refused before any read, so no read waited for a deadline.";
 
@@ -239,10 +257,110 @@ export function objectTree(
   const objectModel = offeredModel(target, (record) =>
     refusalError(record, { caller, deadlineSentence: BUILT_UNREAD }),
   );
+  return treeOf(target.catalogs?.model ?? objectModel, editorReads(target, caller, route, clock));
+}
+
+/** The tree reads of `target`'s session, a server-level connection's through the catalog each names. */
+function editorReads(target: TreeTarget, caller: AbortSignal, route: string, clock: () => number): ToldTreeRead {
   const read = (on: TreeTarget) => targetReads(on, caller, route, clock);
   const { catalogs } = target;
-  if (catalogs === undefined) return treeOf(objectModel, read(target));
-  return treeOf(catalogs.model, catalogReads(read(target), catalogs, read));
+  return catalogs === undefined ? read(target) : catalogReads(read(target), catalogs, read);
+}
+
+/** A folder to describe: at most `limit` of the objects of `kind` in `container`. */
+interface FolderRead {
+  readonly container: readonly string[];
+  readonly kind: string;
+  readonly limit: number;
+  /** Whether each column's default is asked for as SQL too. */
+  readonly defaultSql: boolean;
+}
+
+/** Describes `folder`, hands what the package answered to `take`, and answers what `take` made of it. */
+type DescribeFolder = <T>(folder: FolderRead, take: (batch: ObjectDetailBatch) => Promise<T>) => Promise<T>;
+
+/**
+ * The descriptions of `target`'s folders for a reader of whole schemas, each read as `objectTree` reads it, and held to
+ * the room the host has for them (src/lib/provider-host/core/description-budget.ts).
+ *
+ * A folder waits for room for as many objects as it asks for, before its read's deadline starts. A `caller` that leaves
+ * meanwhile is answered as one that left before the read, `QueryCancelledError`, outcome not-sent. The room is given
+ * back once `take` is done, which keeps none of what it was handed. A read Studio stopped waiting for goes on in the
+ * package, which may still make the whole description, so its room is given back once the package ended it, or at the
+ * read's deadline, whichever comes first.
+ */
+export function folderDescriptions(
+  target: TreeTarget,
+  caller: AbortSignal,
+  route: string,
+  clock: () => number = Date.now,
+): DescribeFolder {
+  const read = editorReads(target, caller, route, clock);
+  return async ({ container, kind, limit, defaultSql }, take) => {
+    const room = await descriptionRoom(limit, caller, route, clock);
+    /** What the room is kept for once this is over. */
+    let kept: Promise<void> = Promise.resolve();
+    const { describeObjects } = treeReads((request) =>
+      read(request, (stopped) => {
+        kept = endOf(stopped);
+      }),
+    );
+    try {
+      return await take(await describeObjects(container, kind, limit, defaultSql ? { defaultSql } : undefined));
+    } finally {
+      void kept.then(() => room.release());
+    }
+  };
+}
+
+/** How long a folder may wait for room before that is logged: it is the one sign that the host's memory is the limit. */
+const LONG_WAIT_MS = 10_000;
+
+const WAITED_LONG =
+  "A folder waited long for room before it was described; a server with more memory describes more at once";
+
+/** Room for the description of `objects` objects, once the host has it. */
+async function descriptionRoom(
+  objects: number,
+  caller: AbortSignal,
+  route: string,
+  clock: () => number,
+): Promise<DescriptionRoom> {
+  const from = clock();
+  try {
+    const room = await hostCore().descriptions.take(objects, caller);
+    const waitedMs = clock() - from;
+    if (waitedMs >= LONG_WAIT_MS) logger.warn(WAITED_LONG, { route, objects, waitedMs });
+    return room;
+  } catch (error) {
+    throw openStopError(error, { caller, deadlineSentence: BUILT_UNREAD });
+  }
+}
+
+/** Resolves once the package ended a read Studio stopped waiting for, or its deadline passed. */
+function endOf({ settled, deadline }: StoppedRead): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, deadline - Date.now());
+    timer.unref();
+    void settled.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+/** One container listing, the top level where no parent is named, with what the package says beside the containers. */
+type ContainerListing = (parent?: readonly string[]) => Promise<TreeContainersAnswer>;
+
+/**
+ * The container listing of `target`'s session, read as `objectTree` reads it, whose caller also needs to know that the
+ * inventory needs configuration (`needsConfiguration`): an empty answer then says nothing of what the server holds.
+ *
+ * @throws {FacetNotOfferedError} Not-sent, before any read, when the session does not offer `objects.tree`.
+ */
+export function containerListing(target: TreeTarget, caller: AbortSignal, route: string): ContainerListing {
+  offeredModel(target, (record) => refusalError(record, { caller, deadlineSentence: BUILT_UNREAD }));
+  return treeReads(targetReads(target, caller, route, Date.now)).containers;
 }
 
 /**
@@ -250,17 +368,21 @@ export function objectTree(
  * `clock` at its start and the target's timeout, the target's environment and `caller`, its failures after the caller
  * left logged under `route`.
  */
-function targetReads(target: TreeTarget, caller: AbortSignal, route: string, clock: () => number): TreeRead {
+function targetReads(target: TreeTarget, caller: AbortSignal, route: string, clock: () => number): ToldTreeRead {
   const sentenceOf = (action: TreeAction) =>
     `${READ_NOUN[action]} did not answer within the statement timeout of ${waitedSeconds(target.timeout())} and ${waitedSeconds(EXECUTE_SLACK_MS)} more for the engine's own answer, so Studio stopped waiting for it.`;
-  return async <R extends TreeRequest>(request: R): Promise<TreeAnswerOf<R["action"]>> => {
+  return async (request, stopped) => {
     const core = hostCore();
     const view: CallerView = { caller, deadlineSentence: sentenceOf(request.action) };
-    const record = await withCallContext(executeDeadlineFor(target.timeout(), clock()), caller, target, (ctx) =>
+    const deadline = executeDeadlineFor(target.timeout(), clock());
+    const record = await withCallContext(deadline, caller, target, (ctx) =>
       markedTreeCall(core, target, request, ctx, route),
     );
     if (record.kind === "refused") throw refusalError(record, view);
-    if (record.kind === "stopped") throw stopError(record.reason, view);
+    if (record.kind === "stopped") {
+      stopped?.({ settled: record.settled, deadline });
+      throw stopError(record.reason, view);
+    }
     return record.answer;
   };
 }
@@ -335,14 +457,17 @@ function inCatalog(catalog: string, action: TreeAction, answer: TreeAnswerOf<Tre
  * @throws {StudioObjectModelRefusal} Not-sent, before any read, for a read below the top level that names no catalog.
  */
 function catalogReads(
-  server: TreeRead,
+  server: ToldTreeRead,
   catalogs: CatalogRoute<TreeTarget>,
-  read: (target: TreeTarget) => TreeRead,
-): TreeRead {
-  return async <R extends TreeRequest>(request: R): Promise<TreeAnswerOf<R["action"]>> => {
+  read: (target: TreeTarget) => ToldTreeRead,
+): ToldTreeRead {
+  return async <R extends TreeRequest>(
+    request: R,
+    stopped?: (read: StoppedRead) => void,
+  ): Promise<TreeAnswerOf<R["action"]>> => {
     if (request.action === "containers" && request.parent === undefined) return server(request);
     const { catalog, within } = catalogAddress(addressOf(request));
-    const answer = await read(await catalogs.open(catalog))(withinCatalog(request, within));
+    const answer = await read(await catalogs.open(catalog))(withinCatalog(request, within), stopped);
     return inCatalog(catalog, request.action, answer) as TreeAnswerOf<R["action"]>;
   };
 }
@@ -388,22 +513,22 @@ function sessionReads(
   };
 }
 
-/** What an MCP call hands its tree: its one deadline, the request's signal, its own time refusal and its route. */
+/** What a call with one deadline hands its tree: it, the request's signal, the call's own time refusal and its route. */
 interface TreeCallWithin {
-  /** The call's one deadline, its start plus `timeout_ms`. */
+  /** The call's one deadline. */
   readonly deadline: number;
   /** The request's signal: a read it ended is the caller leaving. */
   readonly caller: AbortSignal;
-  /** The call's own refusal of a read its deadline ended, built fresh for each read. */
+  /** The call's own refusal of a read its deadline ended, asked for at each such read. */
   readonly timeRefusal: () => Error;
   /** The route a read's failure after the call stopped waiting is logged under. */
   readonly route: string;
 }
 
 /**
- * The object tree of `target`'s session within one MCP call. Each read is one host core tree call with a fresh request
- * and a fresh context of the call's one deadline, a signal that aborts at it or when `call.caller` does, released once
- * the read settled, and the target's environment. A read the caller left throws
+ * The object tree of `target`'s session within one call that holds one deadline. Each read is one host core tree call
+ * with a fresh request and a fresh context of the call's one deadline, a signal that aborts at it or when `call.caller`
+ * does, released once the read settled, and the target's environment. A read the caller left throws
  * `QueryCancelledError`; one the deadline ended, or refused at its start because the deadline passed, throws
  * `call.timeRefusal()`; a later failure is logged under `call.route` by action, kind and code.
  *

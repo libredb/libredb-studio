@@ -111,6 +111,9 @@ func resolveLocalAppData(environ []string) string {
 //     change the settings on Admin, Settings; an operator's value, local
 //     included, is kept. Without a storage path it stays unset, since the
 //     store would then lie in the install directory.
+//   - LIBREDB_ADMIN_FILE_ACCESS defaults to full when unset: the person who
+//     starts it owns the files an administrator's SQL would reach. The
+//     server's own default is the connection's own database.
 //   - WORKFLOW_LOCAL_DATA_DIR, the agent's run history, defaults to
 //     workflow-data beside that storage file, so an upgrade keeps it too.
 //   - LIBREDB_BUNDLED_PROVIDERS_DIR is ALWAYS set to bundledProviders, the
@@ -152,6 +155,9 @@ func launcherEnv(environ []string, bundledProviders string) []string {
 		if storage, _ := envValue(env, "STORAGE_SQLITE_PATH"); storage != "" {
 			env = append(env, "STORAGE_PROVIDER=sqlite")
 		}
+	}
+	if value, ok := envValue(environ, "LIBREDB_ADMIN_FILE_ACCESS"); !ok || value == "" {
+		env = append(env, "LIBREDB_ADMIN_FILE_ACCESS=full")
 	}
 	if value, ok := envValue(environ, "WORKFLOW_LOCAL_DATA_DIR"); !ok || value == "" {
 		if storage, _ := envValue(env, "STORAGE_SQLITE_PATH"); storage != "" {

@@ -1,7 +1,7 @@
 import { connect } from "node:net";
 import { expect, test } from "@playwright/test";
 import { READ_ONLY_FIXED_HINT } from "../src/lib/db-ui-config";
-import { openConnectionDialog } from "./helpers/connection-dialog";
+import { chosenEngineRow, openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * Sparkplug B in the browser (#1720).
@@ -84,9 +84,14 @@ test.describe("Sparkplug B in the connection dialog", () => {
     await expect(mark.locator("circle")).toHaveCount(3);
     await expect(mark.locator("rect")).toHaveCount(1);
     await expect(mark.locator("path")).toHaveCount(4);
-    // Chosen, the option draws its declared identity colour.
+    // Chosen, the engine's row draws the same mark in its declared identity colour.
+    const drawn = await mark.innerHTML();
     await option.click();
-    await expect(mark).toHaveClass(/(^|\s)text-hue-olive(\s|$)/);
+    const chosen = chosenEngineRow(page);
+    await expect(chosen).toContainText("Sparkplug B");
+    const chosenMark = chosen.locator('svg[viewBox="0 0 24 24"]');
+    expect(await chosenMark.innerHTML()).toBe(drawn);
+    await expect(chosenMark).toHaveClass(/(^|\s)text-hue-olive(\s|$)/);
   });
 
   test("prefills 1883, the MQTT port Sparkplug runs over, and offers no connection string", async ({ page }) => {

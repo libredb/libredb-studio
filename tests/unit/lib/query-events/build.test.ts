@@ -285,6 +285,7 @@ describe("control 3.24: buildQueryEvent", () => {
       ["WITH gone AS (DELETE FROM orders WHERE id = 7 RETURNING *) SELECT * FROM gone", "DELETE"],
       ["WITH seen AS (UPDATE orders SET total = 0 RETURNING id) SELECT * FROM seen", "UPDATE"],
       ["WITH kept AS (UPSERT INTO orders (id) VALUES (7) RETURNING *) SELECT * FROM kept", "OTHER"],
+      ["SELECT * INTO orders_copy FROM orders", "OTHER"],
       ["UPDATE orders SET total = 0 WHERE id = 7", "UPDATE"],
       ["DELETE FROM orders WHERE id = 7", "DELETE"],
       ["CREATE TABLE audit_probe (id int)", "DDL"],

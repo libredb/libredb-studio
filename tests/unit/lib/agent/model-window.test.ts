@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { modelWindowAnswer, WINDOW_ANSWER_TTL_MS, windowForQuestion } from "@/lib/agent/model-window";
+import { resolveAgentProviderAdapter } from "@/lib/agent/provider-registry";
 import { LLMConfigError } from "@/lib/llm/types";
 import { resolveConfig } from "@/lib/llm/utils/config";
 import * as answers from "../../../fixtures/agent/window/server-answers";
@@ -203,6 +204,47 @@ describe("the window the panel asks for", () => {
       Date.now = realNow;
     }
     expect(WINDOW_ANSWER_TTL_MS).toBe(5_000);
+  });
+
+  test("callers share a failed reading, and it is kept for five seconds as an answer is", async () => {
+    routes["GET /v1/models"] = list({ max_model_len: 32_768 });
+    const failure = new Error("window read failed");
+    const read = spyOn(resolveAgentProviderAdapter("custom"), "readWindow").mockRejectedValueOnce(failure);
+    try {
+      const results = await Promise.allSettled([modelWindowAnswer(), modelWindowAnswer()]);
+      expect(results).toEqual([
+        { status: "rejected", reason: failure },
+        { status: "rejected", reason: failure },
+      ]);
+      await expect(modelWindowAnswer()).rejects.toBe(failure);
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      read.mockRestore();
+    }
+
+    const realNow = Date.now;
+    try {
+      Date.now = () => realNow() + WINDOW_ANSWER_TTL_MS + 1;
+      expect(await modelWindowAnswer()).toMatchObject({ window: { total: 32_768 } });
+    } finally {
+      Date.now = realNow;
+    }
+    expect(asked).toEqual(["GET /v1/models"]);
+  });
+
+  test("a late failure leaves the newer configuration's answer in place", async () => {
+    const pending = Promise.withResolvers<never>();
+    const read = spyOn(resolveAgentProviderAdapter("custom"), "readWindow").mockReturnValueOnce(pending.promise);
+    const older = modelWindowAnswer();
+    read.mockRestore();
+
+    configure("custom", "newer");
+    routes["GET /v1/models"] = () => ({ data: [{ id: "newer", max_model_len: 8_192 }] });
+    const newer = await modelWindowAnswer();
+    pending.reject(new Error("older read failed"));
+    await expect(older).rejects.toThrow("older read failed");
+    expect(await modelWindowAnswer()).toBe(newer);
+    expect(asked).toEqual(["GET /v1/models"]);
   });
 
   test("a question that read the window ends the kept answer, so a model it loaded is not called unloaded", async () => {

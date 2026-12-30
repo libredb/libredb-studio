@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { openConnectionDialog } from "./helpers/connection-dialog";
+import { chosenEngineRow, openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * Gate 5 for issue #424 Phase 1.
@@ -52,7 +52,7 @@ test.describe("Search providers in the connection dialog", () => {
     await expect(dialog.locator('input[value="9200"]')).toBeVisible();
     // One implementation serves both type-ids, so the risk worth asserting is that
     // picking one silently selects the other.
-    await expect(dialog.getByRole("button", { name: "OpenSearch" })).toBeVisible();
+    await expect(chosenEngineRow(page)).toContainText("OpenSearch");
   });
 
   test("neither engine claims a wire-compatible relative it has not probed", async ({ page }) => {

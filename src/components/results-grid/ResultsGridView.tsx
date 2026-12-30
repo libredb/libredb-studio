@@ -5,6 +5,7 @@ import { QueryResult } from "@/lib/types";
 import {
   type CellSelectionRange,
   type ColumnDef,
+  type Row,
   type SortFn,
   type SortingState,
   cellSelectionFeature,
@@ -15,7 +16,6 @@ import {
   createSortedRowModel,
   flexRender,
   rowSortingFeature,
-  sortFn_alphanumeric,
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
@@ -53,6 +53,7 @@ import {
 import { type ClipboardRegion, selectionClipboardText } from "@/components/results-grid/clipboard";
 import { gridKeyCommand, gridKeyTarget, type GridPoint } from "@/components/results-grid/keyboard";
 import { isNumericColumn, numericCellComparator } from "@/components/results-grid/numeric-sort";
+import { type ShownValue, textCellOrder } from "@/components/results-grid/text-sort";
 import { hasResultOrder } from "@/lib/sql/result-order";
 import type { SqlSpanGrammar } from "@/lib/sql/spans";
 import { pageOfferFor } from "@/components/results-grid/page-offer";
@@ -61,6 +62,7 @@ import { useStableCallback } from "@/hooks/use-stable-callback";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { onlyAppendsTo } from "@/lib/results/append-page";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
+import { cellOf } from "@/lib/export/csv";
 import { binaryCellsAsHex, jsonText } from "@/lib/export/json";
 import { exactJson } from "@/lib/results/json-texts";
 import { sameEditedRow } from "@/lib/results/same-row";
@@ -267,6 +269,27 @@ const tableFeatureSet = tableFeatures({
   rowSortingFeature,
   sortedRowModel: createSortedRowModel(),
 });
+
+type GridSortFn = SortFn<typeof tableFeatureSet, Record<string, unknown>>;
+
+/** The table turns the answer of a descending comparison round, so the place of a NULL needs the direction. */
+function sortsDescending(row: Row<typeof tableFeatureSet, Record<string, unknown>>, columnId: string): boolean {
+  return row.table.atoms.sorting?.get().some((sort) => sort.id === columnId && sort.desc) === true;
+}
+
+/** Orders a column by what `shown` answers for its cells. The whole column is read for that, so only once it is sorted. */
+function shownSortFn(
+  rows: readonly Record<string, unknown>[],
+  field: string,
+  shown: (value: unknown) => ShownValue,
+): GridSortFn {
+  let read: ReturnType<typeof textCellOrder> | undefined;
+  const order = () => (read ??= textCellOrder(rows, field, shown));
+  return constructSortFn<typeof tableFeatureSet, Record<string, unknown>>({
+    resolveDataValue: (value) => order().key(value),
+    sort: (a, b, row, _other, columnId) => order().compare(a, b, sortsDescending(row, columnId)),
+  });
+}
 
 export interface ResultsGridViewProps {
   result: QueryResult;
@@ -543,7 +566,7 @@ export function ResultsGridView({
       );
     return result.rows.filter((row) => {
       for (const [col, folded, maskPattern] of wanted) {
-        const value = row[col];
+        const value = cellOf(row, col);
         const shown =
           maskPattern && value !== null && value !== undefined ? maskValueByPattern(value, maskPattern) : value;
         if (foldFilterCase(String(shown ?? "")).includes(folded)) continue;
@@ -607,7 +630,7 @@ export function ResultsGridView({
 
   const getDisplayedCellValue = useCallback(
     (rowIndex: number, row: Record<string, unknown>, field: string): { value: unknown; isMasked: boolean } => {
-      const value = row[field];
+      const value = cellOf(row, field);
       const pattern = sensitiveColumns.get(field);
       const isRevealed = revealedCells.has(`${rowIndex}:${field}`);
 
@@ -650,14 +673,10 @@ export function ResultsGridView({
       if (effectiveMaskingEnabled && sensitiveColumns.size > 0) {
         const maskedRow = { ...row };
         for (const field of result.fields) {
+          const value = cellOf(row, field);
           const pattern = sensitiveColumns.get(field);
-          if (
-            pattern &&
-            row[field] !== null &&
-            row[field] !== undefined &&
-            !revealedCells.has(`${rowIndex}:${field}`)
-          ) {
-            maskedRow[field] = maskValueByPattern(row[field], pattern);
+          if (pattern && value !== null && value !== undefined && !revealedCells.has(`${rowIndex}:${field}`)) {
+            maskedRow[field] = maskValueByPattern(value, pattern);
           }
         }
         copyToClipboard(jsonText(binaryCellsAsHex(maskedRow), 2), "Row");
@@ -720,24 +739,31 @@ export function ResultsGridView({
     return refusals;
   }, [rowsEditRefusal, inlineEditRefusedColumns, result.fields, result.columnTypes]);
 
-  // One comparator per numeric column, each with its own parse cache, built once per result
-  // rather than on every render or edit keystroke.
-  const numericSortFns = useMemo(() => {
-    const sortFns = new Map<string, SortFn<typeof tableFeatureSet, Record<string, unknown>>>();
+  // One sort function per column, built once per result rather than on every render or edit
+  // keystroke. A numeric column sorts as numbers, not as the strings it travels as (#1384), each
+  // with its own parse cache, and every other column by what its cells show.
+  const valueSortFns = useMemo(() => {
+    const sortFns = new Map<string, GridSortFn>();
     for (const field of result.fields) {
-      if (!isNumericColumn(declaredTypeOf(result.columnTypes, field), result.rows, field)) continue;
-      const compare = numericCellComparator();
-      sortFns.set(field, (rowA, rowB, columnId) =>
-        compare(
-          rowA.getValue(columnId),
-          rowB.getValue(columnId),
-          // The table inverts a descending comparison, so the NULL placement needs the direction.
-          rowA.table.atoms.sorting?.get().some((sort) => sort.id === columnId && sort.desc) === true,
+      if (isNumericColumn(declaredTypeOf(result.columnTypes, field), result.rows, field)) {
+        const compare = numericCellComparator();
+        sortFns.set(field, (rowA, rowB, columnId) =>
+          compare(rowA.getValue(columnId), rowB.getValue(columnId), sortsDescending(rowA, columnId)),
+        );
+        continue;
+      }
+      const context = renderContextFor(result.vectorColumns, field);
+      sortFns.set(
+        field,
+        shownSortFn(result.rows, field, (value) =>
+          typeof value === "string" || typeof value === "number" || typeof value === "bigint"
+            ? value
+            : formatCellValue(value, context).display,
         ),
       );
     }
     return sortFns;
-  }, [result.fields, result.columnTypes, result.rows]);
+  }, [result.fields, result.columnTypes, result.vectorColumns, result.rows]);
 
   /**
    * One comparator per masked column while masking is in force, ordering by the masked text
@@ -748,19 +774,16 @@ export function ResultsGridView({
    * per-cell reveal does not change this: it shows one cell, while the sort ranks every row.
    */
   const maskedSortFns = useMemo(() => {
-    const sortFns = new Map<string, SortFn<typeof tableFeatureSet, Record<string, unknown>>>();
+    const sortFns = new Map<string, GridSortFn>();
     if (!effectiveMaskingEnabled) return sortFns;
     for (const [field, pattern] of sensitiveColumns) {
       sortFns.set(
         field,
-        constructSortFn({
-          ...sortFn_alphanumeric,
-          resolveDataValue: (value) => maskValueByPattern(value, pattern).toLowerCase(),
-        }),
+        shownSortFn(result.rows, field, (value) => maskValueByPattern(value, pattern)),
       );
     }
     return sortFns;
-  }, [effectiveMaskingEnabled, sensitiveColumns]);
+  }, [effectiveMaskingEnabled, sensitiveColumns, result.rows]);
 
   /**
    * The text each of `rows` shows in `field`, for measuring a column.
@@ -868,14 +891,11 @@ export function ResultsGridView({
       // something off the prototype chain.
       id: field,
       accessorFn: (row: Record<string, unknown>) => (Object.hasOwn(row, field) ? row[field] : undefined),
-      // A masked column sorts by its masked text (#1491). Otherwise a numeric column sorts
-      // as numbers, not as the strings it travels as (#1384), and every other column keeps
-      // the table's own comparison.
-      ...(maskedSortFns.has(field)
-        ? { sortFn: maskedSortFns.get(field) }
-        : numericSortFns.has(field)
-          ? { sortFn: numericSortFns.get(field) }
-          : {}),
+      // A masked column sorts by its masked text (#1491), every other one by its values. A row
+      // without the field shows NULL, so the sort function places it as one: the table's own rule
+      // would put it first in descending order.
+      sortFn: maskedSortFns.get(field) ?? valueSortFns.get(field),
+      sortUndefined: false,
       header: ({ column }) => {
         const isSensitive = effectiveMaskingEnabled && sensitiveColumns.has(field);
         const exemptReason = effectiveMaskingEnabled ? maskingExempt.get(field) : undefined;
@@ -1044,7 +1064,7 @@ export function ResultsGridView({
     wrapText,
     result.fields,
     maskedSortFns,
-    numericSortFns,
+    valueSortFns,
     result.columnTypes,
     result.vectorColumns,
     effectiveMaskingEnabled,

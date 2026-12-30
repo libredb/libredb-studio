@@ -114,17 +114,23 @@ describe("db-ui-config", () => {
   });
 
   describe("isFileBased", () => {
-    test("every published engine granted a local file is file-based", () => {
+    test("every published engine granted a local file is file-based, but the one whose file may have a password", () => {
       // No engine is bundled since LibreDB's move, so the census holds no engine; the published records state it.
       const files = [...publishedServerCatalog().engines.values()]
         .filter((record) => record.grants.opensLocalFile)
         .map(({ id }): string => id);
       expect(files).toContain("libredb");
-      for (const type of files)
-        expect({ type, fileBased: isFileBased(engineConnectionForm(CATALOG, type)) }).toEqual({
+      for (const type of files) {
+        const form = engineConnectionForm(CATALOG, type);
+        // A Microsoft Access file may be locked with a password, so its form asks for more than a path and is drawn as
+        // the form of a server is.
+        const fields = type === "msaccess" ? ["database", "password"] : ["database"];
+        expect({ type, fields: form.connectionFields, fileBased: isFileBased(form) }).toEqual({
           type,
-          fileBased: true,
+          fields,
+          fileBased: type !== "msaccess",
         });
+      }
     });
 
     // A network engine's entry is not file-based: no bundled network engine is left to read since PostgreSQL's move

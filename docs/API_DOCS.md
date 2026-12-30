@@ -34,7 +34,7 @@ An error is answered with a JSON body and the HTTP status:
 - `error` is always present; `code` is one of `ApiErrorCode` ([`src/lib/api/error-codes.ts`](../src/lib/api/error-codes.ts)) where the route names one.
 - `retryable: true` marks an error worth retrying as it is, such as a timeout or a lost connection.
 - A database error also carries `kind` and `outcome`, its error record: what kind of failure it was and whether the statement may have reached the database ([`src/lib/api/error-body.ts`](../src/lib/api/error-body.ts)).
-- `details` carries what a route adds. Where the database refuses a request's one statement, `details.position` is where its engine places the fault in the request's `sql`: from 1, in UTF-16 code units, one past the last where the statement ends too early. It is left out where the engine's provider package states no place, where the engine's grant does not let Studio answer the engine's own words, and where the place is in text Studio added to the statement, such as its row limit. An engine counts a few faults in a text of its own, such as the definition of an index it rebuilds, and their place is answered as the engine gave it.
+- `details` carries what a route adds. Where the database refuses a request's one statement, or the engine's provider package refuses it before sending it, `details.position` is where the fault is placed in the request's `sql`: from 1, in UTF-16 code units, one past the last where the statement ends too early. It is left out where the engine's provider package states no place, where the engine's grant does not let Studio answer the engine's own words, and where the place is in text Studio added to the statement, such as its row limit. An engine counts a few faults in a text of its own, such as the definition of an index it rebuilds, and their place is answered as the engine gave it. A statement refused by the check before the run, with the code `STATEMENT_REFUSED`, carries no `details`.
 
 | Status | Meaning |
 |---|---|
@@ -55,6 +55,7 @@ An error is answered with a JSON body and the HTTP status:
 A route that reaches a database takes the connection as an inline `connection` record or as a `connectionId`.
 A `connectionId` is `seed:<id>`, a connection from the operator's seed file ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md)), or `own:<id>`, the connection with that `id` in the signed-in user's own server storage.
 An inline record whose `id` is in either namespace is resolved by that id, and its own fields are ignored.
+`/api/db/connection-containers` takes only an inline record outside both namespaces, and answers any other with 400.
 
 An `own:` id is opened only from the caller's own storage row, while `GET /api/connections/policy` answers `ownConnections.available: true`:
 
@@ -111,12 +112,13 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/connections/import` | POST | session | Reads connections from an imported file's text. |
 | `/api/connections/paste` | POST | session | Reads one connection from a pasted connection string. |
 | `/api/db/test-connection` | POST | session | Opens a connection once and reports whether it works. |
+| `/api/db/connection-containers` | POST | session | Opens a typed connection once and answers the names its container field can take. |
 | `/api/db/health` | GET, POST | GET public, POST session | GET is liveness; POST checks one connection's database. |
 | `/api/db/provider-meta` | POST | session | A connection's engine facts, without opening it. |
 | `/api/db/query` | POST | session | Runs a statement in the editor's session and answers one page of rows. |
 | `/api/db/schema-migration` | POST | session | Applies a migration Schema Diff wrote by default. With `mode: "dry-run"` and `sourceConnectionId` matching the resolved connection, it requires transactional DDL and rolls back on success or failure. Each mode requires its own signed confirmation. The dry run returns indexed `dryRun` outcomes and durations plus rollback status. Apply reports what became of each statement. Both modes return 409 while the connection has an open transaction (`TRANSACTION_OPEN`) or another migration runs on it (`TRANSACTION_CALL_RUNNING`); a 4xx without `outcome` sent nothing, and any other failure on a resolved connection states in `outcome` whether something can have been sent. |
-| `/api/db/multi-query` | POST | session | Runs a script statement by statement. |
-| `/api/db/transaction` | POST | session | Begins a transaction, runs a statement in it, commits or rolls it back. |
+| `/api/db/multi-query` | POST | session | Runs a script statement by statement ([What a script answers](#what-a-script-answers)). |
+| `/api/db/transaction` | POST | session | Begins a transaction, runs a statement or a script in it, commits or rolls it back ([What a script answers](#what-a-script-answers)). |
 | `/api/db/cancel` | POST | session | Cancels a running query by its id. |
 | `/api/db/disconnect` | POST | session | Closes the caller's sessions of a connection. |
 | `/api/db/statement/analyze` | POST | session | Reads a statement's text: its parts and whether it writes, for the confirmation. |
@@ -144,9 +146,11 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/ai/query-safety` | POST | session | Asks the configured model whether a statement is risky. |
 | `/api/agent/config` | GET | session | Whether this server runs agents. |
 | `/api/agent/window` | GET | session | How many tokens the configured model is served with, who said so, and under 32,768 how to raise it (`fix`). |
-| `/api/agent/conversations` | GET | session | Lists the session's conversations, newest first, one that is being answered included, each with its `state`: `working`, `answered`, `not-answered`, `failed` or `stopped`. Pages by `limit` and `cursor`, as the list of runs does. |
+| `/api/agent/containers` | POST | session | The schemas, databases or keyspaces a question can be limited to, as the agent's own user is listed them: `{ "connectionId", "catalog"?, "parents"? }`, `catalog` as for a run. Without `parents` it answers the top level and, where the engine has two, what lies below the one the session is in; with 1 to 20 `parents`, each a path, what lies directly below each. Answers `{ "listings": [{ "parent": [], "containers": [{ "path": ["erp"], "isDefault": true }] }] }`: `isDefault` marks where the session is, a parent that is not listed holds nothing, one that could not be listed has a `failure` in the place of `containers`, and one answer names at most 10,000, with the number of the others of a list in `notNamed`. A top level that cannot be listed fails the request. |
+| `/api/agent/containers/counts` | POST | session | How many tables, views and other relations each of 1 to 10 `containers` holds, beside `connectionId` and `catalog`: `{ "counts": [{ "container": ["erp"], "kinds": [{ "label": "Table", "labelPlural": "Tables", "count": 120, "held": 0 }] }] }`. `atLeast` marks a count that stopped early, a kind without `count` could not be counted, `held` is always 0 here, and a container that could not be counted has a `failure` in the place of `kinds`. |
+| `/api/agent/conversations` | GET | session | Lists the session's conversations, newest first, one that is being answered included, each with its `state`: `working`, `answered`, `not-answered`, `failed` or `stopped`, and with its `catalog` where its connection reaches a whole server, absent for what an earlier Studio recorded. `connectionId`, with `catalog` on such a connection, lists only the conversations about that database, and `others=true` beside them only those about every other one; `catalog` or `others` without `connectionId`, an empty value and another value of `others` are a 400. Pages by `limit` and `cursor` within what was asked for, as the list of runs does. |
 | `/api/agent/conversations/[conversationId]` | GET | session | One conversation with its turns: each question, its `permission` (null for a run an earlier Studio opened), its `attachments`, its state, what the run recorded, the `notes` on its work and the answer's text. `earlierShortened` is how many earlier questions the model did not get in full, and is absent where it got all of them, where the run has not ended and where it recorded nothing. A schema capture is sent as the stream sends it. Another person's conversation answers the 404 of one that does not exist. The end of a run that failed because of the model's server holds `modelError`, for an administrator only: [what the model's server said](#what-the-models-server-said). |
-| `/api/agent/runs` | GET, POST | session | Lists the session's finished runs; opens a run. A run is opened with a `permission`: `read-data`, `suggest-only` or `server-activity`; a body without one is a 400. `conversationId` asks a further question of a conversation: 409 with `workingRunId` while one is being answered, and the 404 of a conversation that does not exist for another person's. `attachments` is a list of at most four: text of an editor tab, an error, a table or the statement of a result ([what goes with a question](./AGENT.md#what-a-person-attaches-to-a-question)); one that is too long is a 400 that says the number. `columnValues` is `{ "except": ["column name"] }`, only with `read-data`: it lets the schema show the values of columns that hold few, where the connection allows it, but not those of the named columns, compared in any letter case ([what the model sees of a schema](./AGENT.md#what-the-model-sees-of-a-schema)). It takes at most 500 names of 1 to 128 characters; anything else is a 400, and without it no values are read. |
+| `/api/agent/runs` | GET, POST | session | Lists the session's finished runs, each with its `catalog` where its connection reaches a whole server, absent for what an earlier Studio recorded; opens a run. A run is opened with a `permission`: `read-data`, `suggest-only` or `server-activity`; a body without one is a 400. `conversationId` asks a further question of a conversation: 409 with `workingRunId` while one is being answered, and the 404 of a conversation that does not exist for another person's. `attachments` is a list of at most four: text of an editor tab, an error, a table or the statement of a result ([what goes with a question](./AGENT.md#what-a-person-attaches-to-a-question)); one that is too long is a 400 that says the number. `columnValues` is `{ "except": ["column name"] }`, only with `read-data`: it lets the schema show the values of columns that hold few, where the connection allows it, but not those of the named columns, compared in any letter case ([what the model sees of a schema](./AGENT.md#what-the-model-sees-of-a-schema)). It takes at most 500 names of 1 to 128 characters; anything else is a 400, and without it no values are read. `containers` limits the question to schemas or databases ([a question about chosen schemas](./AGENT.md#a-question-about-chosen-schemas)): a list of 1 to 100 paths, such as `[["erp"], ["ods"]]`, or `[["Sales", "dbo"]]` where the engine has two levels, each name at most 1,000 characters. It is a 400 with `server-activity`, for an empty name, for a path deeper than the engine's levels, on an engine without such a level or whose requests Studio cannot read for names, and for a name the agent's user is not listed, there with `refused: "containers-not-listed"`; where that list cannot be read, `read-data` is refused with the failure and `suggest-only` is asked as it was sent. The 202 answer and the run repeat `containers` as they were taken, without repeats and without one that lies in another chosen one. |
 | `/api/agent/runs/[runId]` | GET, PATCH, DELETE | session | One run's state; pauses or resumes it; asks it to stop, which also aborts the model call where this process drives the run. A resume is 409 with `workingRunId` while another question of the conversation is being answered, and 409 without it where a later question continued the conversation. GET sends a schema capture as the stream does. An administrator also gets [what the model's server said](#what-the-models-server-said). |
 | `/api/agent/runs/[runId]/stream` | GET | session | The run's timeline as newline-delimited JSON, until it ends, and between its lines the text of the answer while it is written: `{"kind":"answer-text","turn":4,"text":"..."}`, and `{"kind":"answer-text-end","turn":4,"final":false}` when that turn was not the answer. The notes on the work come there too, each with its time in `atMs`: `schema-looked-up`, `text-before-call` and `request-shortened`. Every request starts from the beginning. A schema capture is sent with an empty `objects` list and the number of its objects, `objectCount`. An administrator also gets [what the model's server said](#what-the-models-server-said). |
 | `/api/agent/runs/[runId]/artifacts/[correlationId]` | GET | session | The rows of one result the run stored, for up to one hour after the run ends. |
@@ -158,6 +162,20 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/storage/[collection]` | PUT | session | Replaces one stored collection. |
 | `/api/storage/owner` | GET | session | Whether the user's earlier rows wait for an administrator ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 
+## What a script answers
+
+`/api/db/multi-query`, and `/api/db/transaction` with a text of more than one statement, run the statements in order and stop at the first one that fails.
+`statements` holds each statement that ran, with its first rows: as many as `options.limit` asks for, 500 where the request states none.
+The last statement is read as `/api/db/query` reads one, so its bound can be written into its text.
+Every statement before it is sent as it was written and runs to its end, however few of its rows the answer holds.
+`rowCount` is then the statement's own count, and `pagination.wasLimited` says that it has more rows than the answer.
+Where an engine runs a script in batches, a batch counts as one statement: it answers the first result among its statements, and `rowCount` counts that result's rows.
+The last statement that succeeded is also the script's result: its `rows`, `fields`, `rowCount` and `pagination` stand beside `statements`.
+The rows of all statements together take at most 32 MiB.
+Where a later statement needs that room, the earliest ones keep their `rowCount` and answer no `rows`, with a warning that says so.
+The same happens to a statement while a later one runs, where the server needs the memory for the rows of another answer.
+`pagination.hasMore` is always false: a script has no next page, because reading one would run every statement again.
+
 ## A migration whose transaction ended early
 
 `/api/db/schema-migration` runs a migration in one transaction where the engine can.
@@ -167,6 +185,12 @@ The statements that ran are in `unconfirmedStatements`, never in `appliedStateme
 The statements after it are not sent and are in `notExecutedStatements`.
 `rollback` is `{"attempted":false,"outcome":"unknown"}` and `schemaRefreshRecommended` is true: the refreshed schema shows whether the migration was applied.
 The outcome event in the audit log is a failure with the reason `schema_migration_outcome_unknown`.
+
+## Answers sent in pieces
+
+`/api/db/query`, `/api/db/multi-query`, `/api/db/transaction` and `/api/db/objects/inventory` send their answers piece by piece, each piece once the client took the one before it.
+The status is sent before the first piece, so a connection that breaks after it leaves a 200 whose body is not whole JSON: only a body that parses is an answer.
+Studio gives up an answer of which its client takes next to nothing for a minute, and that client finds the connection broken when it reads on.
 
 ## While a setting of the model or the agent is not known
 

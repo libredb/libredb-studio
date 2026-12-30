@@ -559,10 +559,10 @@ describe("the transaction route on a provider package's engine", () => {
         inTransaction: true,
       },
     });
-    // Each unit is sent inside the transaction: every row of the first, the request's page for the last.
+    // Each unit is sent inside the transaction: the first as written, the last with the request's page and the row past it.
     expect(callsNamed(seen, "execute").map(({ args }) => args[1])).toEqual([
       expect.objectContaining({ statement: "SELECT 1", page: { unlimited: true }, transaction: true }),
-      expect.objectContaining({ statement: "SELECT 2", page: { limit: 5, offset: 0 }, transaction: true }),
+      expect.objectContaining({ statement: "SELECT 2", page: { limit: 6, offset: 0 }, transaction: true }),
     ]);
 
     // A failing unit ends the run with Studio's sentence naming its code in the script's answer, logged once.
@@ -847,7 +847,7 @@ describe("the multi-query route on a provider package's engine", () => {
     expect(typeof scope).toBe("string");
     expect(executes).toEqual([
       { statement: "SELECT 1", page: { unlimited: true }, runId: queryId, scope },
-      { statement: "SELECT 2", page: { limit: 5, offset: 0 }, runId: queryId, scope },
+      { statement: "SELECT 2", page: { limit: 6, offset: 0 }, runId: queryId, scope },
     ]);
     expect(callsNamed(seen, "endScope").map(({ args }) => args[1])).toEqual([{ scope }]);
 

@@ -51,6 +51,7 @@ function conversation(first: Props) {
       rows={rows}
       host={HOST}
       actions={{}}
+      canChoose={false}
       {...over}
     >
       <p>Nothing yet</p>

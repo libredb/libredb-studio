@@ -103,10 +103,10 @@ export function remove(collection: string): void {
 }
 
 /**
- * The key one connection's editor tabs live under (the SQL text included). Not a collection:
- * the tab manager reads and writes it straight, per connection, and it is never synced to the
- * server. The one place the spelling lives, so `use-tab-manager` and the deletion that has to
- * clear it cannot drift apart (#1448).
+ * The key the editor tabs (the SQL text included) of a page without a connection live under, and
+ * the beginning of the key of one connection's. Not a collection: the tab manager reads and writes
+ * it straight, and it is never synced to the server. The one place the spelling lives, so
+ * `use-tab-manager` and the deletion that has to clear it cannot drift apart (#1448).
  */
 const WORKSPACE_TABS_KEY_PREFIX = `${KEY_PREFIX}workspace_tabs_v1`;
 
@@ -122,13 +122,16 @@ export function activeCatalogKey(connectionId: string): string {
 export const AGENT_CONVERSATION_KEY_PREFIX = `${KEY_PREFIX}agent_conversation:`;
 export const AGENT_DRAFT_KEY_PREFIX = `${KEY_PREFIX}agent_draft:`;
 export const AGENT_PERMISSION_KEY_PREFIX = `${KEY_PREFIX}agent_permission:`;
+/** Which schemas or databases the questions on one database are limited to. */
+export const AGENT_CONTAINERS_KEY_PREFIX = `${KEY_PREFIX}agent_containers:`;
 
-/** Per-connection keys of the account's browser copy, swept by prefix on sign-out. */
+/** The account's keys that are not collections, most of them one per connection, swept by prefix on sign-out. */
 const ACCOUNT_KEY_PREFIXES: readonly string[] = [
-  `${WORKSPACE_TABS_KEY_PREFIX}:`,
+  WORKSPACE_TABS_KEY_PREFIX,
   getKey(activeCatalogKey("")),
   AGENT_CONVERSATION_KEY_PREFIX,
   AGENT_PERMISSION_KEY_PREFIX,
+  AGENT_CONTAINERS_KEY_PREFIX,
 ];
 
 /** Removes every key of `store` that begins with one of `prefixes`. */
@@ -142,8 +145,9 @@ function removeByPrefix(store: Storage, prefixes: readonly string[]): void {
   for (const key of found) store.removeItem(key);
 }
 
-export function workspaceTabsKey(connectionId: string): string {
-  return `${WORKSPACE_TABS_KEY_PREFIX}:${connectionId}`;
+/** The key of a connection's editor tabs or, for null, of those of a page with no connection open. */
+export function workspaceTabsKey(connectionId: string | null): string {
+  return connectionId === null ? WORKSPACE_TABS_KEY_PREFIX : `${WORKSPACE_TABS_KEY_PREFIX}:${connectionId}`;
 }
 
 /** Drop a connection's saved editor tabs; the connection they belonged to is gone. */
@@ -207,9 +211,13 @@ export function forgetAgentThread(): void {
   window.sessionStorage.removeItem(AGENT_ASKED_KEY);
 }
 
-/** Forget which conversations were open, what the agent may do, and what was typed and not sent, on the same sign-out and for its reason. */
+/** Forget which conversations were open, what the agent may do and is asked about, and what was typed and not sent, on the same sign-out and for its reason. */
 export function forgetAgentConversations(): void {
-  removeByPrefix(localStorage, [AGENT_CONVERSATION_KEY_PREFIX, AGENT_PERMISSION_KEY_PREFIX]);
+  removeByPrefix(localStorage, [
+    AGENT_CONVERSATION_KEY_PREFIX,
+    AGENT_PERMISSION_KEY_PREFIX,
+    AGENT_CONTAINERS_KEY_PREFIX,
+  ]);
   removeByPrefix(window.sessionStorage, [AGENT_DRAFT_KEY_PREFIX]);
 }
 

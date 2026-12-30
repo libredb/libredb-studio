@@ -4,8 +4,8 @@
  *
  * The ConfigMap writes NODE_OPTIONS from one explicit value, `maxOldSpaceSizeMiB`, which an operator sets beside
  * `resources.limits.memory` from the table in docs/HELM_CHART.md, and the fixed `--max-semi-space-size=8`; the chart
- * computes nothing from the memory limit. The default memory request covers what an idle server with 100 signed-in
- * users holds. Exercised against real `helm template` output.
+ * computes nothing from the memory limit, and refuses a heap that is not below it. The default memory request covers what
+ * an idle server with 100 signed-in users holds. Exercised against real `helm template` output.
  */
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
@@ -42,13 +42,13 @@ function nodeOptions(args: string[]): string | undefined {
 }
 
 describe("NODE_OPTIONS carries the old-space value and the young-generation cap (#3532)", () => {
-  test("the default writes an old space of 384 MiB, matched to the default 512Mi limit, and 8 MB semi-spaces", () => {
-    expect(nodeOptions([])).toBe("--max-old-space-size=384 --max-semi-space-size=8");
+  test("the default writes an old space of 640 MiB, matched to the default 1Gi limit, and 8 MB semi-spaces", () => {
+    expect(nodeOptions([])).toBe("--max-old-space-size=640 --max-semi-space-size=8");
   });
 
   test("maxOldSpaceSizeMiB writes the operator's value as given", () => {
-    expect(nodeOptions(["--set", "maxOldSpaceSizeMiB=640", "--set", "resources.limits.memory=1Gi"])).toBe(
-      "--max-old-space-size=640 --max-semi-space-size=8",
+    expect(nodeOptions(["--set", "maxOldSpaceSizeMiB=384", "--set", "resources.limits.memory=512Mi"])).toBe(
+      "--max-old-space-size=384 --max-semi-space-size=8",
     );
   });
 
@@ -64,8 +64,36 @@ describe("NODE_OPTIONS carries the old-space value and the young-generation cap 
   });
 });
 
+describe("a heap that is not below the memory limit is refused", () => {
+  const limit = (value: string) => ["--set-string", `resources.limits.memory=${value}`];
+  const heap = (mib: number) => ["--set", `maxOldSpaceSizeMiB=${mib}`];
+
+  test.each([
+    ["512Mi alone, under the default heap", limit("512Mi"), 640, "512Mi"],
+    ["a heap of 1024 alone, over the default limit", heap(1024), 1024, "1Gi"],
+    ["640Mi with 640", [...limit("640Mi"), ...heap(640)], 640, "640Mi"],
+  ])("%s", (_case, args, mib, memory) => {
+    const run = template(args);
+    expect(run.exitCode).not.toBe(0);
+    expect(run.stderr).toContain(
+      `maxOldSpaceSizeMiB (${mib}) must be below resources.limits.memory (${memory}), since the server needs memory beside its heap: set both from the table in docs/HELM_CHART.md, "15. Heap limit"`,
+    );
+  });
+
+  test.each([
+    ["512Mi with 384", [...limit("512Mi"), ...heap(384)], 384],
+    ["641Mi with 640", [...limit("641Mi"), ...heap(640)], 640],
+    ["1Gi with 640", [...limit("1Gi"), ...heap(640)], 640],
+    ["no limits", ["--set", "resources.limits=null"], 640],
+    ["no resources", ["--set", "resources=null"], 640],
+    ["a limit in a form the chart does not parse", limit("0.5Gi"), 640],
+  ])("not %s", (_case, args, mib) => {
+    expect(nodeOptions(args)).toBe(`--max-old-space-size=${mib} --max-semi-space-size=8`);
+  });
+});
+
 test("the default memory request is 384Mi, what an idle server with 100 signed-in users holds (#3532)", () => {
   const deployment = manifests([]).find((doc) => doc?.kind === "Deployment");
   const studio = deployment?.spec?.template.spec.containers.find((container) => container.name === "libredb-studio");
-  expect(studio?.resources).toEqual({ requests: { cpu: "100m", memory: "384Mi" }, limits: { memory: "512Mi" } });
+  expect(studio?.resources).toEqual({ requests: { cpu: "100m", memory: "384Mi" }, limits: { memory: "1Gi" } });
 });

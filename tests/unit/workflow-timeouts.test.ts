@@ -51,7 +51,6 @@ const EXPECTED_TIMEOUTS: Record<string, Record<string, number>> = {
     winget: 15,
     aur: 30,
   },
-  "update-sponsors.yml": { "update-sponsors": 5 },
   "vscode-extension.yml": { "vscode-extension": 35, "vscode-extension-smoke": 25 },
   "vscode-extension-insiders.yml": { insiders: 30, coexistence: 20, upgrade: 30 },
   // Its gates job calls vscode-extension.yml, whose own jobs carry their timeouts.

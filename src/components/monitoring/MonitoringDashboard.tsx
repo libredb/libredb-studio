@@ -441,7 +441,7 @@ export function MonitoringDashboard({ isEmbedded = false }: MonitoringDashboardP
                 />
               </TabsContent>
               <TabsContent value="storage" className="h-full m-0 p-0">
-                <StorageTab offer={offer} data={data} loading={loading} />
+                <StorageTab offer={offer} data={data} loading={loading} labels={metadata?.labels} />
               </TabsContent>
               <TabsContent value="pool" className="h-full m-0 p-0">
                 <PoolTab connection={selectedConnection} catalog={catalog} />

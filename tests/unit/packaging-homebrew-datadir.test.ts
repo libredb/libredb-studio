@@ -9,7 +9,8 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell } from "../helpers/posix-tools";
+import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell, testIf } from "../helpers/posix-tools";
+import { type Caller, NO_TERMINAL, runFrom, SERVICES, TERMINAL } from "../helpers/systemd-environment";
 
 /*
   A Homebrew formula's wrapper, run against a stub `node` that is a `#!/bin/sh` script made runnable
@@ -23,7 +24,7 @@ const CANNOT_RUN = missingPosixShell("bash") ?? MISSING_POSIX_FILE_MODES;
 
 const STUB_NODE_SCRIPT =
   '#!/bin/sh\necho "STORAGE_SQLITE_PATH=$STORAGE_SQLITE_PATH"\n' +
-  'echo "WORKFLOW_LOCAL_DATA_DIR=$WORKFLOW_LOCAL_DATA_DIR"\necho "STORAGE_PROVIDER=$STORAGE_PROVIDER"\n';
+  'echo "WORKFLOW_LOCAL_DATA_DIR=$WORKFLOW_LOCAL_DATA_DIR"\necho "STORAGE_PROVIDER=$STORAGE_PROVIDER"\necho "LIBREDB_ADMIN_FILE_ACCESS=$LIBREDB_ADMIN_FILE_ACCESS"\n';
 
 function writeStubNode(binDir: string): string {
   mkdirSync(binDir, { recursive: true });
@@ -45,7 +46,7 @@ describeIf(CANNOT_RUN, "packaging/homebrew/libredb-studio.rb.tmpl data dir (#135
     for (const root of fixtureRoots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
 
-  function runWrapper(env: Record<string, string> = {}) {
+  function runWrapper(env: Record<string, string> = {}, caller?: Caller) {
     const dir = mkdtempSync(join(tmpdir(), "libredb-brew-datadir-"));
     fixtureRoots.push(dir);
     const nodePath = writeStubNode(join(dir, "keg-libexec"));
@@ -58,20 +59,22 @@ describeIf(CANNOT_RUN, "packaging/homebrew/libredb-studio.rb.tmpl data dir (#135
       .replaceAll('#{Formula["node@24"].opt_bin}/node', nodePath)
       .replaceAll("#{libexec}/server.js", serverPath)
       .replaceAll("#{var}/libredb-studio/libredb-storage.db", join(brewVar, "libredb-studio/libredb-storage.db"));
-    const result = Bun.spawnSync([BASH!, "-c", script], {
-      env: {
-        ...process.env,
-        HOME: dir,
-        HOSTNAME: "",
-        LIBREDB_BIND: "",
-        STORAGE_PROVIDER: "",
-        STORAGE_SQLITE_PATH: "",
-        WORKFLOW_LOCAL_DATA_DIR: "",
-        ...env,
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    const command = [BASH!, "-c", script];
+    const wrapperEnv = {
+      ...process.env,
+      HOME: dir,
+      HOSTNAME: "",
+      LIBREDB_BIND: "",
+      STORAGE_PROVIDER: "",
+      LIBREDB_ADMIN_FILE_ACCESS: "",
+      INVOCATION_ID: "",
+      STORAGE_SQLITE_PATH: "",
+      WORKFLOW_LOCAL_DATA_DIR: "",
+      ...env,
+    };
+    const result = caller
+      ? runFrom(caller, command, wrapperEnv)
+      : Bun.spawnSync(command, { env: wrapperEnv, stdout: "pipe", stderr: "pipe" });
     return { result, brewVar };
   }
 
@@ -80,6 +83,22 @@ describeIf(CANNOT_RUN, "packaging/homebrew/libredb-studio.rb.tmpl data dir (#135
     const output = result.stdout.toString();
     expect(output).toContain(`STORAGE_SQLITE_PATH=${join(brewVar, "libredb-studio/libredb-storage.db")}`);
     expect(output).not.toContain("keg-libexec");
+  });
+
+  test("a direct run gives an administrator full file access unless the operator chose, and the service does not", () => {
+    expect(runWrapper().result.stdout.toString()).toContain("LIBREDB_ADMIN_FILE_ACCESS=full\n");
+    const { result } = runWrapper({ LIBREDB_ADMIN_FILE_ACCESS: "database" });
+    expect(result.stdout.toString()).toContain("LIBREDB_ADMIN_FILE_ACCESS=database\n");
+    const service = runWrapper({}, "a service");
+    expect(service.result.stdout.toString()).toContain("LIBREDB_ADMIN_FILE_ACCESS=\n");
+    const formula = readFileSync(join(import.meta.dir, "../../packaging/homebrew/libredb-studio.rb.tmpl"), "utf8");
+    expect(formula.slice(formula.indexOf("service do"))).toContain('LIBREDB_ADMIN_FILE_ACCESS: "database"');
+  });
+
+  testIf(NO_TERMINAL, "gives a person full file access in a terminal of a desktop session, and a service none", () => {
+    const from = (caller: Caller) => runWrapper({}, caller).result.stdout.toString();
+    expect(from(TERMINAL)).toContain("LIBREDB_ADMIN_FILE_ACCESS=full\n");
+    for (const service of SERVICES) expect(from(service), service).toContain("LIBREDB_ADMIN_FILE_ACCESS=\n");
   });
 
   test("keeps its data in SQLite, as the service does, unless the operator chose a storage", () => {

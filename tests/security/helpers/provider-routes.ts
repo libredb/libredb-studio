@@ -163,14 +163,19 @@ export const CONNECTION_ROUTES: Readonly<Record<string, Readonly<Record<string, 
 };
 
 /**
- * Every other provider route, with the reason it passes no request body to `resolveServedConnection`. An entry needs
- * a reason, as `ROUTES_WITHOUT_A_PROVIDER` does, and the inventory test fails when an entry names no provider route.
+ * Every other provider route, with the reason it passes no request body to `resolveServedConnection`, or not one that
+ * names a stored connection. An entry needs a reason, as `ROUTES_WITHOUT_A_PROVIDER` does, and the inventory test
+ * fails when an entry names no provider route.
  */
 export const PROVIDER_ROUTES_WITHOUT_A_CONNECTION_BODY: Readonly<Record<string, string>> = {
   "admin/fleet-health":
     "resolves each item of its `connections` list through resolveServedConnection on its own and reports a refusal as that item's error, so it never answers one connection's refusal for the whole request (tests/api/admin/fleet-health.test.ts)",
   "admin/settings/model-test":
     "asks the configured AI model one fixed question for Admin, Settings and takes no connection: its body holds only settings of the model, and it answers 403 to a non-admin (tests/api/admin/settings-model-test.test.ts)",
+  "agent/containers":
+    "takes only a connectionId, which it resolves as a seed id, never an inline connection; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
+  "agent/containers/counts":
+    "takes only a connectionId, which it resolves as a seed id, never an inline connection; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
   "agent/runs":
     "takes only a connectionId, which it resolves as a seed id, never an inline connection; under governance it answers as with the agent switched off (tests/security/governance-holds.test.ts)",
   "agent/runs/[runId]/results/[resultId]/read":
@@ -182,6 +187,8 @@ export const PROVIDER_ROUTES_WITHOUT_A_CONNECTION_BODY: Readonly<Record<string, 
   "ai/describe-schema": "reaches only an LLM: the schema it describes arrives as text, and no connection is resolved",
   "ai/explain": "reaches only an LLM: the statement and the plan arrive as text, and no connection is resolved",
   "ai/query-safety": "reaches only an LLM: the statement arrives as text, and no connection is resolved",
+  "db/connection-containers":
+    "opens only a connection typed in the dialog: it refuses a connectionId, and an inline id in the seed: or own: namespace, with 400 before it resolves anything, and passes the inline connection alone to resolveServedConnection, so under governance it answers 403 as every inline connection does (tests/api/db/connection-containers.test.ts)",
   "db/disconnect":
     "builds none, and under governance resolves no connection: it removes only the caller's own cached providers of the connection id it names, which needs no grant; without governance it resolves a connection of the user's own, of any engine, through resolveServedConnection only to name the cache entries it removes, a legacy provider's editor and execution-profile entries or a provider package's editor and metadata sessions of that record (tests/api/db/disconnect.test.ts)",
   "mcp/token":

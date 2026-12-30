@@ -68,7 +68,7 @@ export function mcpDefaultUrlEnv(hostname, port) {
  *
  * - SEED_CONFIG_PATH: src/lib/seed/sources/file.ts
  * - SEED_DISCOVERY_PATH: src/lib/seed/discovery-loader.ts
- * - STORAGE_SQLITE_PATH: src/lib/data-dir.ts, which the sqlite storage provider reads it through
+ * - STORAGE_SQLITE_PATH, STORAGE_LIBREDB_PATH: src/lib/data-dir.ts, which the storage providers read them through
  * - every built-in sample's path override, `<ENGINE>_EMBEDDED_SAMPLE_PATH`: src/lib/seed/samples.ts, classified by
  *   SAMPLE_PATH_VARIABLE_FORM rather than listed here
  * - VAULT_K8S_TOKEN_PATH: src/lib/seed/vault-client.ts
@@ -97,6 +97,7 @@ export const PATH_VARIABLES = Object.freeze([
   "SEED_CONFIG_PATH",
   "SEED_DISCOVERY_PATH",
   "STORAGE_SQLITE_PATH",
+  "STORAGE_LIBREDB_PATH",
   "VAULT_K8S_TOKEN_PATH",
   "WORKFLOW_LOCAL_DATA_DIR",
   "AGENT_MODEL_TUNING_PATH",
@@ -559,6 +560,20 @@ export function storageProviderEnv(current) {
 }
 
 /**
+ * The administrator file access the launcher starts the server with: `full` when the operator set no
+ * LIBREDB_ADMIN_FILE_ACCESS or an empty one, since the person who runs npx on their machine owns the files a statement
+ * would reach. The server's own default keeps an administrator to the connection's own database. Any value the
+ * operator set reaches the server as it is.
+ *
+ * @param {string | undefined} current the operator's LIBREDB_ADMIN_FILE_ACCESS, read from process.env
+ * @returns {{ LIBREDB_ADMIN_FILE_ACCESS?: string }}
+ */
+export function adminFileAccessEnv(current) {
+  if (typeof current === "string" && current !== "") return {};
+  return { LIBREDB_ADMIN_FILE_ACCESS: "full" };
+}
+
+/**
  * Parse `sha256sum` output (the SHA256SUMS release asset): one
  * "<hex>  <name>" line per file, with an optional "*" binary marker before
  * the name. Returns a Map of file name to lowercase hex digest; malformed
@@ -686,7 +701,7 @@ export function assessNodeRuntime(version) {
       message: [
         `LibreDB Studio requires Node.js ${MINIMUM_NODE.major}.${MINIMUM_NODE.minor} or newer; this is Node ${version}.`,
         "Install Node 24 LTS (https://nodejs.org) or run Studio with Docker:",
-        "  docker run -p 3000:3000 -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest",
+        "  docker run -p 3000:3000 --memory 1g -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest",
       ].join("\n"),
     };
   }

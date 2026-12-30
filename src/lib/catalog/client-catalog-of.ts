@@ -1,14 +1,15 @@
 /**
  * The client catalog of a set of engine records: what the browser reads of each served engine and of each engine only
- * refused packages name (`ClientCatalog` in ./client-catalog). Pure, and it loads only the pure reader of a package
- * engine's granted dialect (src/lib/db/granted-dialect.ts), whose imports are types: the
- * server composes `GET /api/engines` with it from the served records (./served-client-catalog), and the published
- * library composes the catalog it serves with it from its packages' records at build time
- * (scripts/library-providers.ts). Each
- * caller hands it the composer of an engine's agent rail words over the caller's registry of client facets
+ * refused packages name (`ClientCatalog` in ./client-catalog). Pure, and it loads only two pure readers of a record,
+ * of its granted dialect (src/lib/db/granted-dialect.ts) and of what a question can be limited to
+ * (src/lib/db/question-limit.ts), neither of which loads a module of the agent: the server composes
+ * `GET /api/engines` with it from the served records (./served-client-catalog), and the published library composes the
+ * catalog it serves with it from its packages' records at build time (scripts/library-providers.ts). Each caller hands
+ * it the composer of an engine's agent rail words over the caller's registry of client facets
  * (`agentRailOf` in src/lib/agent/posture.ts), which would load the language facets here.
  */
 import type {
+  ClientAgentContainers,
   ClientAgentRail,
   ClientCatalog,
   ClientEngine,
@@ -17,6 +18,7 @@ import type {
   UnavailableEngine,
 } from "@/lib/catalog/client-catalog";
 import { grantedDialect } from "@/lib/db/granted-dialect";
+import { questionLimitOf } from "@/lib/db/question-limit";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 
 /**
@@ -42,6 +44,7 @@ function clientGrantsOf(record: EngineRecord): ClientEngineGrants {
     agentCredentialRequired: grants.agentCredentialRequired,
     readRootsRequired: grants.readRootsRequired,
     exposable: grants.exposable,
+    serverLevelAtCatalogChoice: grants.serverLevelAtCatalogChoice,
   });
 }
 
@@ -67,10 +70,25 @@ function clientSqlTextOf(record: EngineRecord): ClientSqlText | null {
 }
 
 /**
+ * What a question to the agent can be limited to on `record`'s engine: what the route takes a choice by
+ * (`questionLimitOf`), so that nothing is offered which it refuses. The database of a connection that reaches a whole
+ * server is no level of it.
+ */
+function agentContainersOf(record: EngineRecord): ClientAgentContainers | null {
+  const limit = questionLimitOf(record);
+  if (limit.kind === "none") return null;
+  return Object.freeze({
+    levels: Object.freeze(limit.levels.map(({ label, labelPlural }) => Object.freeze({ label, labelPlural }))),
+    reads: limit.reads,
+  });
+}
+
+/**
  * The client catalog of `engines` and `unavailable`, in their order: each record's id, its client facts by reference
  * and its grants the browser reads, its SQL text where a register row reviewed its grammar, its agent rail words, its
  * declared relatives and presentation by reference, and whether the dialect its register row grants declares a catalog
- * capture and a reading of its columns' values (`grantedDialect`), then each unavailable id with its codes.
+ * capture and a reading of its columns' values (`grantedDialect`), whether its package offers the object tree, and what a
+ * question to the agent can be limited to, then each unavailable id with its codes.
  * `agentRailOf` answers a record's agent rail words, each caller's `agentRailOf` of src/lib/agent/posture.ts over its
  * registry of client facets. Pure.
  */
@@ -92,6 +110,8 @@ export function clientCatalogOf(
           presentation: record.presentation,
           declaredCatalogCapture: (grantedDialect(record)?.catalogCapture ?? null) !== null,
           declaredColumnValues: grantedDialect(record)?.columnValues !== undefined,
+          declaredObjectTree: record.source.package.session.calls.objects.tree === "offered",
+          agentContainers: agentContainersOf(record),
         }),
       ),
     ),

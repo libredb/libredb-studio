@@ -14,6 +14,7 @@ import type { AgentLanguageCopy, AgentStatementArgument } from "../agent-manifes
 import { promptedCall } from "../prompted-tools";
 import { columnNames, COLUMNS_NAMED, resultLine, rowsAgain } from "../result-ids";
 import { answerTextOf, CARD_ROWS, type CompletedRead, NO_RATIONALE, readsOfAnswer } from "../run-answer";
+import { coveredNames } from "../statement-containers";
 import type { AgentArtifactReference, AgentRunRecord } from "../types";
 import { type OpenStep, stepMessages } from "./assemble";
 import { attachmentBlock, attachmentLine } from "./attachment-blocks";
@@ -116,6 +117,10 @@ function callMessages(read: CompletedRead, form: Extract<ReadForm, { kind: "call
 const blockOf = ({ statement }: CompletedRead, tag: string): string =>
   `\`\`\`${tag}\n${neutraliseUntrustedMarkers(statement)}\n\`\`\``;
 
+/** What an earlier question was limited to, or nothing. Without it its answer reads as one about the whole database. */
+const limitLines = ({ chosen }: AgentRunRecord): readonly ModelMessage[] =>
+  chosen === undefined ? [] : [user(`The person limited the next question to ${coveredNames(chosen.containers)}.`)];
+
 /** An ended run as an earlier question of the conversation. Its events carry the name of every result. */
 export function closedTurn(run: AgentRunRecord, form: ReadForm): ClosedTurn {
   const { objective, status, events, attachments = [] } = run;
@@ -149,13 +154,17 @@ export function closedTurn(run: AgentRunRecord, form: ReadForm): ClosedTurn {
     question,
     messages: [
       ...attachments.map((attachment, at) => user(attachmentBlock(attachment, at + 1))),
+      ...limitLines(run),
       user(question),
       ...calls,
       ...(said === "" ? [] : [assistant(said)]),
       ...unanswered,
     ],
     short: [
-      ...(attachments.length === 0 ? [] : [user(attachments.map(attachmentLine).join("\n"))]),
+      ...(attachments.length === 0
+        ? []
+        : [user(attachments.map((attachment) => attachmentLine(attachment)).join("\n"))]),
+      ...limitLines(run),
       user(question),
       ...(notes.length === 0 ? [] : [user(notes.join(" "))]),
       ...(beginning === null ? [] : [assistant(beginning)]),

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, test, expect, mock, beforeEach, afterEach, spyOn } from "bun:test";
-import { providerError } from "@libredb/provider-sdk/errors";
+import { PROVIDER_ERROR_POSITION_KEY, providerError } from "@libredb/provider-sdk/errors";
 import { installStandInRecord } from "../../helpers/stand-in-record";
 import { STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 import { existsSync, readFileSync } from "node:fs";
@@ -309,6 +309,19 @@ describe("control 3.43: POST /api/db/query", () => {
       "query-42",
       undefined,
     );
+  });
+
+  test("a SELECT ... INTO is sent as written, so the copy holds every row", async () => {
+    const sql = "SELECT * INTO orders_backup FROM orders";
+    const req = createMockRequest("/api/db/query", {
+      method: "POST",
+      body: { connection: validConnection, sql, options: { limit: 500, offset: 0 } },
+    });
+
+    const res = await POST(req as never);
+
+    expect(res.status).toBe(200);
+    expect((mockProvider.query as ReturnType<typeof mock>).mock.calls.map(([statement]) => statement)).toEqual([sql]);
   });
 
   test("answers a multi-result text with its first set and sends no copy of the others (#1312)", async () => {
@@ -651,6 +664,27 @@ describe("control 3.43: POST /api/db/query", () => {
     expect(await refusedAt("nocol", body)).toEqual([
       400,
       "the engine's words",
+      { position: body.sql.indexOf("nocol") + 1 },
+    ]);
+  });
+
+  test.each([
+    ["a run", { sql: "\n SELECT nocol FROM users -- note\n" }],
+    ["an explain", { sql: "\n SELECT nocol FROM users;\n", explain: { mode: "estimate" } }],
+  ])("%s the package refuses before it is sent answers the place it states, not-sent", async (_what, body) => {
+    (mockProvider.query as ReturnType<typeof mock>).mockImplementationOnce(async (sent: string) => {
+      const refused = providerError("refused-before-send", { message: "the package's words", outcome: "not-sent" });
+      // Set by hand: SDK 0.11.0's `providerError` takes a position on a query error alone.
+      throw Object.defineProperty(refused, PROVIDER_ERROR_POSITION_KEY, { value: sent.indexOf("nocol") + 1 });
+    });
+    const req = createMockRequest("/api/db/query", { method: "POST", body: { connection: validConnection, ...body } });
+    const res = await POST(req as never);
+    const { code, kind, outcome, details } = await parseResponseJSON<Record<string, unknown>>(res);
+    expect([res.status, code, kind, outcome, details]).toEqual([
+      400,
+      "QUERY_ERROR",
+      "refused-before-send",
+      "not-sent",
       { position: body.sql.indexOf("nocol") + 1 },
     ]);
   });
@@ -2074,6 +2108,7 @@ describe("POST /api/db/query: the request's abort", () => {
 
   test("an abort during the call cancels the bound id once", async () => {
     let release: (() => void) | undefined;
+    const running = Promise.withResolvers<void>();
     const cancelQuery = mock(async (_id: string) => {
       release?.();
       return true;
@@ -2082,6 +2117,7 @@ describe("POST /api/db/query: the request's abort", () => {
     (provider.query as ReturnType<typeof mock>).mockImplementation(async () => {
       await new Promise<void>((resolve) => {
         release = resolve;
+        running.resolve();
       });
       throw new QueryCancelledError("The query was cancelled.");
     });
@@ -2093,7 +2129,7 @@ describe("POST /api/db/query: the request's abort", () => {
         controller.signal,
       ) as never,
     );
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await running.promise;
     controller.abort();
     await answer;
     expect(cancelQuery).toHaveBeenCalledTimes(1);
@@ -2452,23 +2488,26 @@ describe("control 3.43, 3.47: POST /api/db/query: query events under governance"
 
       const res = await run({ connectionId: "seed:orders", sql: "DELETE FROM orders" });
       const data = await parseResponseJSON<{ code: string }>(res);
+      const plan = await run({ connectionId: "seed:orders", sql: "SELECT 1", explain: { mode: "estimate" } });
 
-      expect(res.status).toBe(503);
+      expect([res.status, plan.status]).toEqual([503, 503]);
       expect(data.code).toBe("AUDIT_UNAVAILABLE");
       expect(mockGetOrCreateEditorSession).not.toHaveBeenCalled();
       expect(mockProvider.query).not.toHaveBeenCalled();
 
       insertFailure = null;
       const refused = (await recordedEvents()).filter((event) => event.status === "refused");
-      expect(refused).toHaveLength(1);
+      expect(refused).toHaveLength(2);
       expect(refused[0]).toMatchObject({
         source: "editor",
         connection_id: "orders",
         engine: "postgres",
         access_level: "write",
         statement_type: "DELETE",
+        explain: null,
         error_code: "AUDIT_UNAVAILABLE",
       });
+      expect(refused[1]).toMatchObject({ statement_type: "SELECT", explain: "plan", error_code: "AUDIT_UNAVAILABLE" });
     } finally {
       warn.mockRestore();
     }

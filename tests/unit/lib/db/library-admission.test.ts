@@ -19,6 +19,7 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import {
   CONFIRMATION_TEXT_MAX_BYTES,
+  type ConfirmationConnection,
   DIALECT_REQUEST_MAX_BYTES,
   type OpenContext,
   type TreeRequest,
@@ -69,6 +70,7 @@ import {
   manifestGrants,
   opensLocalFile,
   packageRow,
+  withDeclaredFields,
   withSqlWritingFacts,
 } from "../../../helpers/package-catalog";
 import {
@@ -1696,6 +1698,108 @@ describe("the library's statement verdict", () => {
       error.mockRestore();
       warn.mockRestore();
     }
+  });
+
+  test("readStatementVerdict hands the reader the sanitized connection context, agrees with gateRun, and opens no session", async () => {
+    forgetServerCatalog();
+    forgetUsedRunConfirmations();
+    const naming = (declared: EditableEngine) => {
+      namingConfirmationReader(declared, DROP_CONFIRMATION);
+      withDeclaredFields([
+        { name: "writes", class: "public", cacheKey: true },
+        { name: "apiToken", class: "secret", cacheKey: true },
+      ])(declared);
+    };
+    const { grants } = packageRow(
+      { name: "@acme/provider-verdict-conn", version: "1.0.0", digest: "" },
+      "acmeverdictconn",
+      {
+        grammarSha256: declaredGrammarSha256({
+          name: "@acme/provider-verdict-conn",
+          engine: "acmeverdictconn",
+          edit: naming,
+        }),
+        statementLanguage: PLANTED_CONFIRMATION_LANGUAGE,
+        languageSha256: declaredLanguageSha256(admittedManifest("acmeverdictconn", naming)),
+        decidesAlone: true,
+        readsSqlText: false,
+        connectionFieldClasses: [{ field: "writes", class: "public" }],
+      },
+    );
+    const pkg: SessionPackage = {
+      name: "@acme/provider-verdict-conn",
+      engine: "acmeverdictconn",
+      edit: (declared) => {
+        naming(declared);
+        (declared as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
+      },
+    };
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
+    const seen: unknown[][] = [];
+    const called: string[] = [];
+    const record = (name: string) => () => {
+      called.push(name);
+      return Promise.reject(new Error(`the verdict called ${name}`));
+    };
+    setHooks(pkg.engine, {
+      open: record("open"),
+      close: record("close"),
+      execute: record("execute"),
+      [PLANTED_CONFIRMATION_FUNCTION]: (...args: unknown[]) => {
+        called.push("reader");
+        seen.push(args);
+        const [text, conn] = args as [string, ConfirmationConnection | undefined];
+        if (!text.startsWith("drop")) return { kind: "operations", operations: [] };
+        if (conn?.readOnly === true) {
+          return {
+            kind: "refusal",
+            sentence: conn.seedId === undefined ? "Read-only connection." : "Read-only seed.",
+          };
+        }
+        if (conn !== undefined && !conn.withheld.includes("writes") && conn.fields.writes !== "allow") {
+          return { kind: "refusal", sentence: "Writes are not allowed." };
+        }
+        return { kind: "operations", operations: ["drop"] };
+      },
+    });
+
+    const secret = randomUUID();
+    const base = connection(pkg.engine, { password: secret, apiToken: secret } as Partial<DatabaseConnection>);
+    const restricted = { ...base, writes: "refuse" } as DatabaseConnection;
+    const writable = { ...base, writes: "allow" } as DatabaseConnection;
+    const readOnlySeed = {
+      ...base,
+      id: "seed:s1",
+      seedId: "s1",
+      readOnly: true,
+      writes: "allow",
+    } as DatabaseConnection;
+
+    expect(await library.readStatementVerdict(restricted, "drop items")).toEqual({
+      decision: "refuse",
+      refusal: "Writes are not allowed.",
+    });
+    expect(await library.readStatementVerdict(writable, "drop items")).toEqual({
+      decision: "confirm",
+      unreadable: false,
+      typedConfirmation: null,
+    });
+    expect(await library.readStatementVerdict(restricted, "drop items")).toEqual({
+      decision: "refuse",
+      refusal: "Writes are not allowed.",
+    });
+    expect(await library.readStatementVerdict(readOnlySeed, "drop items")).toEqual({
+      decision: "refuse",
+      refusal: "Read-only seed.",
+    });
+    expect(await gated(servedRecord(pkg.engine), readOnlySeed, "drop items")).toEqual({
+      kind: "answer",
+      status: 400,
+      body: { error: "Read-only seed.", code: ApiErrorCode.STATEMENT_REFUSED },
+    });
+    expect(JSON.stringify(seen)).not.toContain(secret);
+    expect(seen[0]?.[1]).toStrictEqual({ readOnly: false, fields: { writes: "refuse" }, withheld: ["apiToken"] });
+    expect(called.filter((name) => name !== "reader")).toEqual([]);
   });
 });
 

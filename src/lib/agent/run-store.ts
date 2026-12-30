@@ -64,6 +64,7 @@ import { randomUUID } from "node:crypto";
 import { AGENT_ANSWER_TEXT_STREAM_PREFIX, type AgentTextStreamLine, isAnswerText } from "./answer-text";
 import type { AgentAttachment } from "./attachments";
 import type { AgentColumnValuesRequest } from "./column-values-request";
+import { AGENT_HISTORY_MAX_CONVERSATIONS } from "./execution-policy";
 import { getAgentRuntimeConfig } from "./config";
 import { AGENT_RUN_ID_PATTERN } from "./run-id";
 import {
@@ -72,9 +73,11 @@ import {
   type AgentHistoryLine,
   type AgentHistoryOpening,
   type AgentHistoryPage,
+  type AgentHistoryQuery,
   type AgentIndexedConversation,
   foldHistoryEntries,
   historyStreamName,
+  isListedBy,
   paginateHistory,
   parseHistoryEntry,
 } from "./history";
@@ -86,6 +89,7 @@ import { type AgentRunHeaderRefusal, RUN_HEADER_REASON_VERB, runHeaderRefusal } 
 import { assertPersistableState } from "./state-guard";
 import { streamedLedgerEntry } from "./streamed-entry";
 import {
+  type AgentChosenContainers,
   type AgentThreadHeader,
   type AgentRunActor,
   type AgentRunEvent,
@@ -233,6 +237,8 @@ export type AgentLedgerEntry =
       readonly connectionIdentity?: string;
       /** The database a server-level connection's run reads (#1530); see `AgentRunRecord.catalog`. */
       readonly catalog?: string;
+      /** Absent where the question was not limited; see `AgentRunRecord.chosen`. */
+      readonly chosen?: AgentChosenContainers;
       readonly objective: string;
       /** Absent where the person attached nothing; see `AgentRunRecord.attachments`. */
       readonly attachments?: readonly AgentAttachment[];
@@ -379,6 +385,8 @@ export interface AgentRunOpenInput {
   readonly connectionIdentity?: string;
   /** The database a server-level connection's run reads; see `AgentRunRecord.catalog`. */
   readonly catalog?: string;
+  /** What the person limited the question to; see `AgentRunRecord.chosen`. */
+  readonly chosen?: AgentChosenContainers;
   readonly objective: string;
   /** What the person attached to it; see `AgentRunRecord.attachments`. */
   readonly attachments?: readonly AgentAttachment[];
@@ -598,6 +606,7 @@ function foldLedger(runId: string, entries: readonly AgentLedgerEntry[]): AgentR
       // placeholder would be a claim about it.
       ...(header.connectionIdentity === undefined ? {} : { connectionIdentity: header.connectionIdentity }),
       ...(header.catalog === undefined ? {} : { catalog: header.catalog }),
+      ...(header.chosen === undefined ? {} : { chosen: header.chosen }),
       objective: header.objective,
       ...(header.attachments === undefined ? {} : { attachments: header.attachments }),
       ...(header.columnValues === undefined ? {} : { columnValues: header.columnValues }),
@@ -696,6 +705,7 @@ export class AgentRunStore {
       ...(input.connectionIdentity === undefined ? {} : { connectionIdentity: input.connectionIdentity }),
       // Only on a server-level connection (#1530), so every other run writes the same bytes as before.
       ...(input.catalog === undefined ? {} : { catalog: input.catalog }),
+      ...(input.chosen === undefined ? {} : { chosen: input.chosen }),
       objective: input.objective,
       ...(input.attachments === undefined ? {} : { attachments: input.attachments }),
       ...(input.columnValues === undefined ? {} : { columnValues: input.columnValues }),
@@ -716,6 +726,7 @@ export class AgentRunStore {
       workflowType: entry.workflowType,
       mode: input.mode,
       connectionId: input.connectionId,
+      ...(input.catalog === undefined ? {} : { catalog: input.catalog }),
     });
     await this.append(runId, entry);
     return foldLedger(runId, [entry]).record;
@@ -951,12 +962,17 @@ export class AgentRunStore {
     return paginateHistory(foldHistoryEntries(entries), options ?? {});
   }
 
-  /** The conversations of this actor, those being answered included, newest first (#3890). */
+  /**
+   * The conversations of this actor, those being answered included, newest first (#3890). The retention cap applies to
+   * those asked for, so newer conversations about another database never crowd out the ones about this.
+   */
   async listIndexedConversations(
     sessionId: string,
-    options: { readonly limit?: number; readonly cursor?: AgentHistoryCursor },
+    { of, ...page }: AgentHistoryQuery,
   ): Promise<AgentHistoryPage<AgentIndexedConversation>> {
-    return paginateHistory(foldHistoryEntries(await this.readHistory(sessionId)), options);
+    const all = foldHistoryEntries(await this.readHistory(sessionId), Number.POSITIVE_INFINITY);
+    const wanted = of === undefined ? all : all.filter(isListedBy(of));
+    return paginateHistory(wanted.slice(0, AGENT_HISTORY_MAX_CONVERSATIONS), page);
   }
 
   /**

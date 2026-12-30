@@ -11,9 +11,11 @@
  * so the caller builds both fresh for each call.
  *
  * The call is waited for with `awaitWithin` until the context's signal. An execute's run is the provider's execute,
- * then the first result pumped by the SDK's `pumpPage` within the limits `pumpLimits` sets from the answer, with a
- * turn of the event loop before every pull (`withTurns`) and under the page budget the calls are bound to
- * (`withLargePageSlot`), then every other result closed once. A `CallRefusalError` the pump throws, or the provider's
+ * then the first result pumped by the SDK's `pumpRows` within the limits `pumpLimits` sets from the answer, with a
+ * turn of the event loop between two pulls (`withTurns`), its rows kept as values for the record under the page budget
+ * the calls are bound to (`keptRows`) or handed to the taker those limits name (`PageLimits.into`), each pull once there
+ * is room for it (`withPageRoom`), and read to its end behind that page where those limits say so and the result does not say that
+ * its statement runs whole without that (`withWholeRead`, `ResultSource.runsWhole`), then every other result closed once. A `CallRefusalError` the pump throws, or the provider's
  * result source throws from its own copy of the SDK, is read by its record (`callRefusalRecord`) and answered as a
  * refused record, `called` true, only where every refusal it holds is of a rule a page reading names
  * (`PAGE_REFUSAL_RULES`); any other is thrown as it is, the package's own error, so no refusal a source throws after
@@ -29,16 +31,22 @@
  * an execution time, a warning list or a warning outside the SDK's types is refused as a record, `called` true, after
  * every source is closed once and none pulled, and a close that fails rides on the record as `closeFailures`, never
  * thrown past the refusal (`refusedAnswer`). The page record carries the members the check read, its warnings a
- * fresh frozen list, so no caller re-checks them and none reads the session's answer again.
+ * fresh frozen list, so no caller re-checks them and none reads the session's answer again. A result whose rows were
+ * still coming when the execute answered says the rest as it closes, which the pump reads (`Page.sourceEnd`): its row
+ * count where it stated none, the warnings and the results that came after the answer's, and the session state after
+ * the statement. Its statement ran on while the page was read, so the time its pulls and its close took is added to the
+ * execute's (`withReadTime`).
  *
  * A read-only execute on a session that states its engine's metadata-only operations (`metadataOnly`) is
  * held to them too: right after that check, before the abort check and the pump, `checkMetadataOnlyColumns` answers
  * the stated operation whose columns the first result's are, and an answer with no first result or with columns of no
  * stated operation is refused as a `refusedAnswer`; right after the pump, `checkMetadataOnlyRows` reads every cell of
- * the page against that operation's kinds, and a cell outside them is refused as a record, `called` true, the slot
+ * the page against that operation's kinds, and a cell outside them, or a column that the rows brought beside the
+ * operation's, is refused as a record, `called` true, the slot
  * released and the other results closed once, a close that fails riding on the record as `closeFailures`. The page
  * record then carries the fresh frozen rows the check read, never the package's own row arrays, and the operation's
- * column names as `metadataColumns`, never the package's own column objects.
+ * column names as `metadataColumns`, never the package's own column objects. A taker the limits name is handed those
+ * rows only then, and none before the check.
  *
  * A cancel call answers whether its session stopped the run, read by `checkCancelAnswer`, and an endScope call the
  * outcome its session answered, read by `checkEndScopeAnswer`, for every provider package's session:
@@ -59,9 +67,10 @@
  * A page record holds its page's large-page slot, if it took one, until the caller calls its `release`, exactly once,
  * after building its answer body. A run that ends without a page gives the slot back before it answers or throws, and a
  * page answered after the wait on its call ended is released by the call's late handler. A stop that ends the call while
- * its page waits for a slot is marked `waitingFor: "large-page-slot"`, one that ends it while its page is
- * read otherwise, from the first pull until the pump answered, `waitingFor: "page"`, and one that ends it after that,
- * while the run closes its other results, `waitingFor: "other-results"`: in each the statement ran.
+ * its page waits for a slot, or for the room its taker asks for, is marked `waitingFor: "large-page-slot"`, one that ends it while its page is
+ * read otherwise, from the first pull until the pump answered, the rest of a statement read whole included,
+ * `waitingFor: "page"`, and one that ends it after that, while the run closes its other results,
+ * `waitingFor: "other-results"`: in each the statement ran.
  *
  * A wait the signal ends answers a stop, the signal's reason by reference: a call is stopped exactly when its signal
  * aborted and the rejection is that signal's reason, so a provider that throws its own signal's reason is stopped too.
@@ -72,6 +81,10 @@
  * call it stopped waiting for has settled either way, so a caller can tell when that call can no longer change the
  * session.
  *
+ * Every execute begins with a turn of the event loop (`consoleCalls`). A package that runs its engine in this process may
+ * answer a whole statement without one, and a script runs its statements one after the other: the server's other
+ * requests, and the end of this one, come in between two of them.
+ *
  * Core answers plain records and passes a provider's errors by reference; it constructs no class a caller in another
  * bundle would test with `instanceof`, so the caller's accessor builds its own classes from the records. It imports only
  * the SDK's public subpaths other than `testing`, Node built-ins and its own files, and keeps no module state
@@ -79,6 +92,7 @@
  * (src/lib/provider-host/core/objects.ts) read the same machinery, `refusedBefore`, `stoppedBy`, `lateFailure`,
  * `settledOf` and `startCall`, exported from here.
  */
+import { setImmediate as nextTurn } from "node:timers/promises";
 import {
   awaitWithin,
   type CallContext,
@@ -106,7 +120,7 @@ import {
   type LateOutcome,
   type Page,
   type PumpLimits,
-  pumpPage,
+  pumpRows,
   type ResultSource,
   type TransactionAnswer,
   type TransactionRequest,
@@ -116,12 +130,14 @@ import type { SessionState } from "@libredb/provider-sdk/errors";
 import type { ComposedCalls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
 import { cleanupCallContext } from "./call-deadline";
 import { callRefusalRecord } from "./call-refusal-record";
-import { type PageBudget, type PageHold, withLargePageSlot } from "./page-budget";
+import { keptRows, type PageBudget, type PageHold, type PageTaker, withPageRoom } from "./page-budget";
+import { withReadTime } from "./read-time";
 import { withTurns } from "./turns";
+import { withWholeRead } from "./whole-read";
 
 /**
- * The rules a page reading refuses by: the call's signal and deadline (`checkCallStart`, before every pull), and the
- * batch and row rules of the SDK's `pumpPage`.
+ * The rules a page reading refuses by: the call's signal and deadline (`checkCallStart`, before every pull), and those
+ * of the SDK's `pumpRows` for a batch, a row and what a source says as it closes.
  */
 const PAGE_REFUSAL_RULES: readonly CallRefusal["rule"][] = Object.freeze([
   "call-signal-aborted",
@@ -132,7 +148,31 @@ const PAGE_REFUSAL_RULES: readonly CallRefusal["rule"][] = Object.freeze([
   "batch-empty-not-done",
   "row-not-positional",
   "row-over-page",
+  "close-answer-unreadable",
 ]);
+
+/**
+ * How a caller has the first result of an execute read, set from the answer: the limits of its page, whether the
+ * statement is read to its end behind that page, and what takes the page's rows.
+ */
+export interface PageLimits extends PumpLimits {
+  /**
+   * Whether the statement must run to its end whatever its page took: a result that does not say it does by itself
+   * (`ResultSource.runsWhole`) has the rows past the page pulled too, and dropped, before it is closed
+   * (`withWholeRead` in ./whole-read.ts).
+   */
+  readonly wholeRead?: boolean;
+  /**
+   * Whether the rows of a statement that runs to its end are pulled of any result, one that says it does so by itself
+   * among them, so that the host counts them (`PageRecord.rowsRead`): what the result states may not be their count.
+   */
+  readonly countsRows?: boolean;
+  /**
+   * What takes the page's rows as they are read, in the place of its record, whose page then holds none, and of a
+   * large-page slot; absent where the record keeps them.
+   */
+  readonly into?: PageTaker;
+}
 
 /**
  * One session as the host core calls it: its calls, whether it is a read-only statement session, and its console
@@ -185,7 +225,7 @@ export interface RefusedRecord {
 /**
  * A call whose wait the context's signal ended, with the signal's reason by reference. `waitingFor` names a wait inside
  * the run the stop ended, after its execute answered, so the statement ran: `large-page-slot` when its page was waiting
- * for a large-page slot, `page` when its page was being read otherwise, and `other-results` when its page
+ * for room beside the other large pages, `page` when its page was being read otherwise, and `other-results` when its page
  * had been read and the run was closing its other results. `settled` resolves once the call the host
  * stopped waiting for has settled, answered or failed, and never rejects: until then that call may still change the
  * session.
@@ -200,14 +240,17 @@ export interface StoppedRecord {
 /** An execute that answered a page of its first result. */
 export interface PageRecord {
   readonly kind: "page";
+  /** The page, its rows as the package answered them; it holds none where `PageLimits.into` took them. */
   readonly page: Page;
-  /** How many results the execute answered. */
+  /** How many results the statement had: those the execute answered, and those its first said came after them. */
   readonly resultCount: number;
-  /** The first result's own row count, where the provider gave one. */
+  /** The first result's own row count, where the provider gave one with the result or as it closed. */
   readonly rowCount?: number;
+  /** How many rows the first result holds as the host read them, where it pulled them all (`PageLimits.wholeRead`). */
+  readonly rowsRead?: number;
   /**
    * Set when the first result stated sparse rows, as `checkExecuteAnswer` read it and the pump measured the page under
-   * it: a row's own cell of the page whose value is `undefined` is then a member the row lacks.
+   * it: a cell of the page whose value is `undefined`, or which its row ends before, is then a member the row lacks.
    */
   readonly sparseRows?: true;
   /**
@@ -218,10 +261,20 @@ export interface PageRecord {
    */
   readonly jsonTexts?: Iterable<JsonCellText>;
   readonly pageApplied: boolean;
+  /** Set when a bound of the provider's own cut the first result, as the execute answered or the result said as it closed. */
   readonly boundApplied?: true;
+  /**
+   * How long the statement took: the package's own number and, of a result whose rows were still coming when the
+   * execute answered, as one that says something as it closes was (`Page.sourceEnd`), the time its pulls and its close
+   * took after that (`withReadTime`).
+   */
   readonly executionTimeMs: number;
+  /** The execute's warnings, then those the first result told as it closed. */
   readonly warnings: readonly Warning[];
-  /** The session state the execute answered, present exactly when the request was sent with `transaction`. */
+  /**
+   * The session state after the statement, present exactly when the request was sent with `transaction`: what the first
+   * result said as it closed, or else what the execute answered.
+   */
   readonly sessionState?: SessionState;
   /**
    * The column names of the metadata-only operation the answer was held to, frozen, present exactly when
@@ -441,23 +494,32 @@ async function refusedAnswer(results: readonly unknown[], refusals: readonly Cal
 }
 
 /**
- * A fresh frozen list of fresh frozen warnings, rebuilt from `warnings`, a list `checkExecuteAnswer` read as warnings
- * of the SDK, so a page record holds nothing the session answered by reference. Walked by index, as the check walked it.
+ * A fresh frozen list of fresh frozen warnings, rebuilt from `lists` in order, each read as warnings of the SDK by
+ * `checkExecuteAnswer` or the pump, so a page record holds nothing the session answered by reference. Walked by index,
+ * as the checks walked them.
  */
-function checkedWarnings(warnings: readonly Warning[]): readonly Warning[] {
+function checkedWarnings(...lists: readonly (readonly Warning[])[]): readonly Warning[] {
   const rebuilt: Warning[] = [];
-  for (let index = 0; index < warnings.length; index++) {
-    const { message, code, severity } = warnings[index] as Warning;
-    rebuilt.push(
-      Object.freeze({
-        message,
-        ...(code === undefined ? {} : { code }),
-        ...(severity === undefined ? {} : { severity }),
-      }),
-    );
+  for (const warnings of lists) {
+    for (let index = 0; index < warnings.length; index++) {
+      const { message, code, severity } = warnings[index] as Warning;
+      rebuilt.push(
+        Object.freeze({
+          message,
+          ...(code === undefined ? {} : { code }),
+          ...(severity === undefined ? {} : { severity }),
+        }),
+      );
+    }
   }
   return Object.freeze(rebuilt);
 }
+
+/** The refusal of an answer held to a metadata-only operation whose rows brought a column beside that operation's. */
+const OTHER_COLUMNS = Object.freeze({
+  kind: "refused",
+  refusals: Object.freeze([Object.freeze({ rule: "metadata-only-answer-unreadable", pointer: "/newColumns" })]),
+} as const);
 
 /** Whether `at` is a place counted from 0. */
 function isPlace(at: unknown): at is number {
@@ -477,9 +539,9 @@ function* cellTexts(stated: Iterable<unknown>): Generator<JsonCellText> {
 }
 
 /**
- * The run of an execute call: the provider's execute, its first result pumped under `budget`, every other result
- * closed. The slot the page takes is recorded in `hold`, and given back on every path that answers no page; the phase
- * the run is in is recorded in `progress`.
+ * The run of an execute call: the provider's execute, its first result pumped, its rows kept under `budget` or handed
+ * to the taker its limits name, every other result closed. The slot the page takes is recorded in `hold`, and given back
+ * on every path that answers no page; the phase the run is in is recorded in `progress`.
  */
 async function runExecute(
   budget: PageBudget,
@@ -488,7 +550,7 @@ async function runExecute(
   session: ConsoleSession,
   request: ExecuteRequest,
   ctx: CallContext,
-  pumpLimits: (answer: ExecuteAnswer) => PumpLimits,
+  pumpLimits: (answer: ExecuteAnswer) => PageLimits,
 ): Promise<ExecuteRecord> {
   const answer = await session.execute(request, ctx);
   const check = checkExecuteAnswer(answer);
@@ -513,7 +575,7 @@ async function runExecute(
     // The run answers this record as it settles, so the call it names has settled.
     return { kind: "stopped", reason: ctx.signal.reason, settled: Promise.resolve() };
   }
-  let limits: PumpLimits;
+  let limits: PageLimits;
   try {
     limits = pumpLimits(answer);
   } catch (error) {
@@ -521,7 +583,13 @@ async function runExecute(
   }
   // The check read the first result as an own data object; the others are closed by `closeResults` from index 1.
   const first = sources.length === 0 ? undefined : (sources[0] as ResultSource);
+  const { into, batchMaxBytes } = limits;
+  const kept = keptRows(budget, hold, batchMaxBytes);
+  // The rows of an answer held to a metadata-only operation are handed on only once every cell of them was checked.
+  const taker = into === undefined || operation !== undefined ? kept : into;
   let page: Page;
+  let rowsRead: number | undefined;
+  let waitedMs = 0;
   // The wrapped source is frozen, so the statement the record carries is the one the pump read.
   let sparseRows = false;
   let jsonTexts: Iterable<JsonCellText> | undefined;
@@ -529,9 +597,17 @@ async function runExecute(
   try {
     if (first === undefined) page = EMPTY_PAGE;
     else {
-      const pumped = withLargePageSlot(withTurns(first, ctx), budget, ctx, hold);
+      const turned = withTurns(
+        withReadTime(first, (ms) => (waitedMs += ms)),
+        ctx,
+      );
+      const pullsRest = limits.wholeRead === true && (first.runsWhole !== true || limits.countsRows === true);
+      const whole = pullsRest ? withWholeRead(turned, (rows) => (rowsRead = (rowsRead ?? 0) + rows)) : turned;
+      // The rest is pulled inside the wrap that waits for room: rows nobody keeps never wait for any.
+      const pumped = withPageRoom(whole, taker, ctx, hold);
       sparseRows = pumped.sparseRows === true;
-      page = await pumpPage(pumped, limits, ctx);
+      const read = await pumpRows(pumped, limits, ctx, (rows, bytes, added) => taker.take(rows, bytes, added));
+      page = Object.freeze({ ...read, rows: kept.rows });
       if (operation === undefined && first.jsonTexts !== undefined) jsonTexts = cellTexts(first.jsonTexts);
     }
   } catch (error) {
@@ -543,8 +619,18 @@ async function runExecute(
     if (refused === undefined || !refused.refusals.every(({ rule }) => PAGE_REFUSAL_RULES.includes(rule))) throw error;
     return { kind: "refused", called: true, ...refused };
   }
+  // What the first result could not say when the execute answered, its rows still coming.
+  const {
+    rowCount: countedAtClose,
+    boundApplied = answer.boundApplied,
+    warnings: laterWarnings = [],
+    laterResults = 0,
+    sessionState,
+  } = page.sourceEnd ?? {};
+  const rowCount = first?.rowCount ?? countedAtClose;
+  const executionTimeMs = answer.executionTimeMs + (page.sourceEnd === undefined ? 0 : Math.round(waitedMs));
   if (operation !== undefined) {
-    const cells = checkMetadataOnlyRows(operation, page.rows);
+    const cells = page.newColumns === undefined ? checkMetadataOnlyRows(operation, page.rows) : OTHER_COLUMNS;
     if (cells.kind === "refused") {
       releaseHold(hold);
       enterPhase(progress, "other-results", ctx);
@@ -557,6 +643,7 @@ async function runExecute(
       };
     }
     page = Object.freeze({ rows: cells.answer, bytes: page.bytes, end: page.end });
+    into?.take(page.rows, page.bytes, []);
   }
   enterPhase(progress, "other-results", ctx);
   const closeErrors = await closeResults(sources, 1);
@@ -566,15 +653,16 @@ async function runExecute(
   return {
     kind: "page",
     page,
-    resultCount: sources.length,
-    ...(first?.rowCount === undefined ? {} : { rowCount: first.rowCount }),
+    resultCount: sources.length + laterResults,
+    ...(rowCount === undefined ? {} : { rowCount }),
+    ...(rowsRead === undefined ? {} : { rowsRead }),
     ...(sparseRows ? { sparseRows: true as const } : {}),
     ...(jsonTexts === undefined ? {} : { jsonTexts }),
     pageApplied: answer.pageApplied,
-    ...(answer.boundApplied === true ? { boundApplied: true as const } : {}),
-    executionTimeMs: answer.executionTimeMs,
-    warnings: checkedWarnings(answer.warnings),
-    ...(inTransaction ? { sessionState: answer.sessionState as SessionState } : {}),
+    ...(boundApplied === true ? { boundApplied: true as const } : {}),
+    executionTimeMs,
+    warnings: checkedWarnings(answer.warnings, laterWarnings),
+    ...(inTransaction ? { sessionState: sessionState ?? (answer.sessionState as SessionState) } : {}),
     ...(operation === undefined
       ? {}
       : { metadataColumns: Object.freeze(operation.columns.map(({ column }) => column)) }),
@@ -617,7 +705,7 @@ async function executeCall(
   session: ConsoleSession,
   request: ExecuteRequest,
   ctx: CallContext,
-  pumpLimits: (answer: ExecuteAnswer) => PumpLimits,
+  pumpLimits: (answer: ExecuteAnswer) => PageLimits,
   ports: HostCallPorts,
 ): Promise<ExecuteRecord> {
   const start = checkCallStart(ctx);
@@ -747,7 +835,7 @@ export type ExecuteCall = (
   session: ConsoleSession,
   request: ExecuteRequest,
   ctx: CallContext,
-  pumpLimits: (answer: ExecuteAnswer) => PumpLimits,
+  pumpLimits: (answer: ExecuteAnswer) => PageLimits,
   ports: HostCallPorts,
 ) => Promise<ExecuteRecord>;
 
@@ -762,11 +850,15 @@ export interface ConsoleCalls {
   readonly transactionCall: typeof transactionCall;
 }
 
-/** The console calls with every execute's page run under `budget`. */
+/** The console calls with every execute's page run under `budget`, after a turn of the event loop. */
 export function consoleCalls(budget: PageBudget): ConsoleCalls {
   return {
-    executeCall: (session, request, ctx, pumpLimits, ports) =>
-      executeCall(budget, session, request, ctx, pumpLimits, ports),
+    async executeCall(session, request, ctx, pumpLimits, ports) {
+      // Before the call and not after it: its record may hold the page's rows as values, and no turn passes over those
+      // of a batch (`withTurns`).
+      await nextTurn();
+      return executeCall(budget, session, request, ctx, pumpLimits, ports);
+    },
     cancelCall,
     endScopeCall,
     transactionCall,

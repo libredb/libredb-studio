@@ -1,5 +1,6 @@
 // The editor's confirmation gate, out of `QuerySafetyDialog.tsx` so a caller that bundles no component can ask it:
 // the VS Code extension's child answers `query/target` with its verdict.
+import type { ConfirmationConnection } from "@libredb/provider-sdk/calls";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { quoteTypeId } from "@/lib/db/type-id";
 import { engineStatementLanguageRow } from "@/lib/db/destructive-commands";
@@ -720,6 +721,8 @@ export interface StatementReading {
   readonly grammar: SqlGrammar | null;
   readonly grants: GateGrants;
   readonly explainReading: "declared" | "either";
+  /** Optional sanitized connection context handed to a package confirmation reader on the server. */
+  readonly connection?: ConfirmationConnection;
 }
 
 /**
@@ -788,6 +791,7 @@ export function readingOfEngine(engine?: ClientEngine): StatementReading {
  */
 export function readingOfRecord(
   engine: Pick<EngineRecord, "id" | "statementLanguageRow" | "statementGrammar" | "grants" | "explainReading">,
+  connection?: ConfirmationConnection,
 ): StatementReading {
   return {
     engine: engine.id,
@@ -795,6 +799,7 @@ export function readingOfRecord(
     grammar: engine.statementGrammar,
     grants: engine.grants,
     explainReading: engine.explainReading,
+    ...(connection === undefined ? {} : { connection }),
   };
 }
 
@@ -980,7 +985,7 @@ export function statementAsks(statement: string, reading: StatementReading): boo
   if (!grants.reviewedGrammar) {
     // No grammar is read. Only an engine that states no SQL text and whose row granted, under the language data it
     // reviewed, both that its text is not SQL and that its row decides alone is answered, by its row alone.
-    if (!grants.readsSqlText && rowDecidesAlone(row, grants)) return rowNamesAsked(row, statement);
+    if (!grants.readsSqlText && rowDecidesAlone(row, grants)) return rowNamesAsked(row, statement, reading.connection);
     return true;
   }
   const grammar = gateGrammar(reading);
@@ -1010,14 +1015,14 @@ export function statementAsks(statement: string, reading: StatementReading): boo
   // read by its package's confirmation reader with the parser its console runs (#1089, section 5.5).
   // Which rows decide alone is a fact of the row, not a type test here, and the row decides
   // alone only where the engine's register row grants that claim.
-  if (rowDecidesAlone(row, grants)) return rowNamesAsked(row, statement);
+  if (rowDecidesAlone(row, grants)) return rowNamesAsked(row, statement, reading.connection);
 
   if (writesUnderExplainReading(statement, grammar, reading.explainReading)) return true;
 
   // A row that does not decide alone is read beside the SQL reading: a document or command language's row,
   // and a row whose decides-alone claim the register row does not grant. False for no row, so
   // for every SQL engine this reads nothing.
-  if (rowNamesAsked(row, statement)) return true;
+  if (rowNamesAsked(row, statement, reading.connection)) return true;
 
   /*
     The editor text is not always what runs. A buffer holding more than one

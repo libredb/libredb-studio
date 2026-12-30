@@ -1,5 +1,5 @@
 import type * as Monaco from "monaco-editor";
-import type { ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import type { ConsoleLanguage } from "@/lib/editor/console-language";
 import type { SchemaCompletionCache } from "@/lib/editor/sql-completions";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
@@ -42,6 +42,8 @@ export interface EditorCompletionContext {
    */
   readonly sqlText: SqlGrammarSpec | null;
   readonly capabilities?: ProviderCapabilities;
+  /** The connected provider's own labels, read for object and row nouns in completion details (`entityWords`). */
+  readonly labels?: ProviderLabels;
 }
 
 /**

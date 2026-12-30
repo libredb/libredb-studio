@@ -7,12 +7,17 @@ import type { AgentQuestionState } from "@/lib/agent/run-state";
 import type {
   AgentChartSpec,
   AgentContextUse,
+  AgentInventory,
+  AgentInventoryLeftOut,
+  AgentLeftOutCount,
+  AgentLeftOutKind,
   AgentModelError,
   AgentPermission,
   AgentRunFailureReason,
   AgentRunStopReason,
   AgentSuggestedQuery,
 } from "@/lib/agent/types";
+import type { ContainerChoice } from "./chosen-containers";
 
 /** What a result came from: a query of the model's, or a reading Studio composed for it. */
 export type AgentTurnResultKind = "query" | "plan" | "values" | "activity" | "reading" | "schema";
@@ -61,14 +66,50 @@ export type AgentTurnFact =
   | { readonly kind: "unknown-result" }
   | { readonly kind: "reply-cut" }
   | { readonly kind: "schema-incomplete"; readonly part: string }
+  /**
+   * The database is larger than one reading holds, or its reading took too long, or both. `levels` are those a question
+   * can be limited by, the outer one first and none where it cannot be, and `onlyIn` is what this one was limited to,
+   * which then is what did not fit.
+   */
+  | {
+      readonly kind: "schema-left-out";
+      readonly leftOut: AgentInventoryLeftOut;
+      readonly noun: AgentInventoryNoun;
+      readonly levels: readonly Pick<AgentLeftOutCount, "label" | "labelPlural">[];
+      readonly onlyIn?: AgentInventory["onlyIn"];
+    }
+  /**
+   * The reading was refused for its size, so the model got no schema. `levels` and `onlyIn` as above.
+   */
+  | {
+      readonly kind: "schema-too-large";
+      readonly levels: readonly Pick<AgentLeftOutCount, "label" | "labelPlural">[];
+      readonly onlyIn?: AgentInventory["onlyIn"];
+    }
   | { readonly kind: "names-compared" }
   | { readonly kind: "not-checked" }
   | { readonly kind: "not-run" }
-  | { readonly kind: "unknown-names"; readonly names: readonly string[] };
+  /** Names a suggested query uses that the question did not cover. */
+  | { readonly kind: "outside-names"; readonly names: readonly string[] }
+  /** `inPart` where the names were compared with an inventory that does not hold every name. */
+  | { readonly kind: "unknown-names"; readonly names: readonly string[]; readonly inPart?: true };
 
 /** One line of the fold under an answer. */
 export type AgentTurnStep =
   | { readonly kind: "schema"; readonly objectCount: number }
+  /** `container` is null on an engine that has none. */
+  | { readonly kind: "schema-left-out"; readonly container: string | null; readonly kinds: readonly AgentLeftOutKind[] }
+  | {
+      readonly kind: "schema-read-in-part";
+      readonly container: string | null;
+      readonly held: AgentLeftOutKind & { readonly count: number };
+    }
+  /** What stands in no line of its own. `named` is whether a line before this one names something. */
+  | { readonly kind: "schema-left-out-more"; readonly counts: readonly AgentLeftOutCount[]; readonly named: boolean }
+  /** Containers that were read in part and have no line of their own. */
+  | { readonly kind: "schema-more-in-part"; readonly count: AgentLeftOutCount }
+  | { readonly kind: "schema-columns-left-out"; readonly objectCount: number }
+  | { readonly kind: "schema-reading-ended"; readonly afterMs: number }
   | { readonly kind: "schema-unread" }
   | { readonly kind: "column-values-unread" }
   | { readonly kind: "schema-part-unread"; readonly part: string; readonly reason: string }
@@ -121,7 +162,8 @@ type SendingFailureCause =
   | "answer-lost"
   | "conversation-gone"
   | "conversation-not-read"
-  | "conversation-of-another-version";
+  | "conversation-of-another-version"
+  | "containers-not-listed";
 
 /**
  * Why there is no answer, or none that is whole. The recorded reasons, the limits a run can reach, and what the browser
@@ -164,6 +206,8 @@ export interface AgentTurn {
   readonly question: string;
   /** Where each thing the person attached comes from: "Query 1, lines 4 to 9". */
   readonly attachments: readonly string[];
+  /** The schemas or databases it was limited to, null where it was not. */
+  readonly containers: ContainerChoice;
   readonly permission: AgentPermission | null;
   readonly state: AgentQuestionState;
   /** The answer in the model's words, also while it is written. */

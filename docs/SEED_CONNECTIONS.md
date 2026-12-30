@@ -130,7 +130,7 @@ connections:
 | `group` | No | Sidebar group label, at most 64 characters |
 | `color` | No | Badge color as `#RRGGBB` |
 | `ssl` | No | `mode` (`disable`, `require`, `verify-system`, `verify-ca` or `verify-full`), `rejectUnauthorized`, and `caCert`, `clientCert` and `clientKey` as PEM or as a reference. The provider gets them only in a mode its engine lists, the "TLS modes" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md). Never inline a private key in a ConfigMap |
-| `skipObjectScan` | No | `true` reads no catalog when the connection opens; the object tree offers a load action instead |
+| `skipObjectScan` | No | `true` reads no catalog when the connection opens; the object tree offers a load action instead. It changes nothing on an engine that lists no objects |
 | `mcp` | No | `true` makes the connection visible to MCP clients ([MCP opt-in](#mcp-opt-in)) |
 | `agentColumnValues` | No | `true` sends the values of columns with few different values to the agent's model ([Column values for the agent](#column-values-for-the-agent)) |
 | `agentUser`, `agentPassword` | No | The login the agent and MCP use on this connection ([An agent credential](#an-agent-credential)) |
@@ -428,7 +428,7 @@ The 5-second floor is `NEXT_PUBLIC_MANAGED_REFRESH_FLOOR_MS`, inlined at build t
 A refresh merges the answer as a page load does: an unmanaged seed keeps its copy, a dismissed one stays dismissed, and the open connection stays open while it is listed; when it is withdrawn, the first connection listed becomes active and Studio says so once.
 A refresh that fails changes nothing and the next one tries again, except an ended session, which sends the tab to the sign-in page.
 
-A `roles` change that moves a seed between admins only and a non-admin role changes the file-access posture its sessions open under.
+A `roles` change that moves a seed between admins only and a non-admin role changes the file-access posture its sessions open under, or whom an engine that confines a session opens for.
 On an engine that keeps one handle per file, the next request then closes the open handle and opens a new one: a statement still running on it does not complete, and its session state is lost.
 
 ### Linking to a connection
@@ -807,7 +807,7 @@ A restart retries the copy; a sample whose file exists is never copied again.
 | `copy-failed` | The data directory could not take the copy; the sentence names the code, such as `EACCES`, `EROFS` or `ENOSPC`. Fix access or space and restart |
 | `copy-defect` | The copy met an error it does not know, a defect in Studio; the server log shows it as an unhandled rejection. Report it with that log |
 | `target-unreadable` | The path could not be checked (`EACCES`, `ENOTDIR`, `ELOOP`): correct the `_PATH` override or the data directory and restart |
-| `target-reserved` | The path names the storage database, a sidecar of it or the bootstrap credentials file, in any letter case or Unicode normalization form. Point it elsewhere |
+| `target-reserved` | The path names Studio's SQLite or LibreDB store file, a file its engine keeps beside it or the bootstrap credentials file, in any letter case or Unicode normalization form. Point it elsewhere |
 | `target-conflict` | The path is another sample's, or differs from it only in letter case or Unicode normalization form, which name one file on macOS or Windows. Give each sample its own |
 | `target-lost` | The file was in place and a later request could not find or check it. Restore access, or restart to copy it again |
 | `provider-refused` | The provider package of an engine `distribution/sample-order.json` lists was refused at boot, shown to admins only as `Sample (<engine id>)` with the refusal codes. Find the refusal in the server log, correct or reinstall the package and restart |

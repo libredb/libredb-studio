@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { READ_ONLY_FIXED_HINT } from "../src/lib/db-ui-config";
-import { openConnectionDialog } from "./helpers/connection-dialog";
+import { chosenEngineRow, openConnectionDialog } from "./helpers/connection-dialog";
 
 /**
  * Gate 2 and gate 5 for the MQTT provider (#1635).
@@ -42,9 +42,14 @@ test.describe("MQTT in the connection dialog", () => {
     const mark = option.locator('svg[viewBox="0 0 24 24"]');
     await expect(mark.locator("circle")).toHaveCount(1);
     await expect(mark.locator("path")).toHaveCount(3);
-    // Chosen, the option draws its declared identity colour.
+    // Chosen, the engine's row draws the same mark in its declared identity colour.
+    const drawn = await mark.innerHTML();
     await option.click();
-    await expect(mark).toHaveClass(/(^|\s)text-hue-pink-alt(\s|$)/);
+    const chosen = chosenEngineRow(page);
+    await expect(chosen).toContainText("MQTT");
+    const chosenMark = chosen.locator('svg[viewBox="0 0 24 24"]');
+    expect(await chosenMark.innerHTML()).toBe(drawn);
+    await expect(chosenMark).toHaveClass(/(^|\s)text-hue-pink-alt(\s|$)/);
   });
 
   test("selecting MQTT prefills port 1883 and offers no connection string", async ({ page }) => {

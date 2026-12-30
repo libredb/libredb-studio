@@ -55,7 +55,9 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { CatalogRows, ComposedKindResolver } from "@libredb/provider-sdk/agent";
 import {
+  type ConfirmationConnection,
   type ConfirmationReading,
+  confirmationConnection,
   type ConnectionImportEntry,
   type InventoryCheckInventory,
   PLAN_LABEL_MAX_CHARACTERS,
@@ -1136,6 +1138,62 @@ describe("readPackageConfirmation", () => {
     const unreviewed = { ...engine, grants: { ...engine.grants, reviewedLanguage: false } } as EngineRecord;
     expect(() => readPackageConfirmation(unreviewed, "drop x")).toThrow(TypeError);
     expect(counted.calls).toEqual([]);
+  });
+
+  test("a confirmation reader forwards the optional connection context as its second argument and preserves the one-argument shape without it", () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const statement = `drop ${randomUUID()}`;
+      const marker = randomUUID();
+      const context: ConfirmationConnection = confirmationConnection({
+        readOnly: true,
+        seedId: "s1",
+        fieldClasses: [
+          { field: "mode", class: "public" },
+          { field: "token", class: "secret" },
+        ],
+        hostPathFields: [],
+        values: { mode: "refuse", token: marker, password: marker },
+      });
+      const counted = counting(((_text: string, connection?: ConfirmationConnection) =>
+        connection?.readOnly === true && connection.fields.mode === "refuse"
+          ? { kind: "refusal", sentence: "Writes are refused." }
+          : { kind: "operations", operations: ["drop"] }) as ProviderFunction);
+      const engine = confirmationEngine(counted.reader as ProviderFunction);
+
+      expect(readPackageConfirmation(engine, statement, context)).toEqual({
+        kind: "refusal",
+        sentence: "Writes are refused.",
+      });
+      expect(readPackageConfirmation(engine, statement)).toEqual({
+        kind: "operations",
+        operations: ["drop"],
+      });
+      expect(counted.calls).toEqual([
+        { self: undefined, args: [statement, context] },
+        { self: undefined, args: [statement] },
+      ]);
+      const forwarded = counted.calls[0]?.args[1] as ConfirmationConnection;
+      expect([
+        Object.isFrozen(forwarded),
+        Object.isFrozen(forwarded.fields),
+        Object.isFrozen(forwarded.withheld),
+      ]).toEqual([true, true, true]);
+      expect(JSON.stringify(forwarded)).not.toContain(marker);
+
+      // A failure when connection context is supplied still answers unreadable and logs safely without secrets.
+      const failing = confirmationEngine(throwing(new Error(marker)) as ProviderFunction);
+      expect(readPackageConfirmation(failing, statement, context)).toEqual({ kind: "unreadable" });
+      expect(logged.mock.calls).toEqual([
+        [
+          "[confirmation] A provider package's confirmation reader failed, so Studio asks for a confirmation of the statement.",
+          { engine: failing.id, slot: CONFIRMATION_READER, kind: "threw" },
+        ],
+      ]);
+      expect(JSON.stringify(logged.mock.calls)).not.toContain(marker);
+    } finally {
+      logged.mockRestore();
+    }
   });
 });
 

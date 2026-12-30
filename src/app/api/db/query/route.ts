@@ -10,6 +10,8 @@ import { assertEditorFieldsOffered, editorTarget } from "@/lib/api/editor-provid
 import { readBoundParams } from "@/lib/api/bound-params";
 import { checkEditorQuery, openWithinBudget, runEditorQuery } from "@/lib/api/editor-query";
 import { isPackageFailure, packageFailureAnswer } from "@/lib/api/package-errors";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
+import { rowAnswer } from "@/lib/api/row-answer";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { ObjectRouteError, objectRouteErrorBody, optionalDatabase } from "@/lib/api/object-route";
@@ -27,6 +29,7 @@ import { queryEventStart } from "@/lib/query-events/build";
 import {
   queryEventRequest,
   recordExecutedUnit,
+  recordGateRefusal,
   recordRefusedRequest,
   requestedConnectionId,
 } from "@/lib/query-events/route-events";
@@ -103,6 +106,8 @@ export async function POST(req: NextRequest) {
   let stage: "request" | "admission" | "execution" = "request";
   // Whether the failure the `catch` below answers was logged already, as a provider package's (`answeredFailure`).
   const failure = { logged: false };
+  // The rows this request reads, held as text and sent a piece at a time.
+  const response = rowAnswer(req.signal, ROUTE);
 
   try {
     // A body that is not a JSON object is a malformed request, refused before any connection resolves.
@@ -250,8 +255,8 @@ export async function POST(req: NextRequest) {
 
     // The server's confirmation gate, one for every engine, reading the statement with the reader the engine's record
     // offers: after every field check and after the database override, so a token binds the connection that runs, and
-    // before the admission gate and any open, so a request it answers opens nothing, runs nothing and records no
-    // query event.
+    // before the admission gate and any open, so a request it answers opens nothing and runs nothing, and records a
+    // query event only where the gate refused the statement.
     const gate = await gateHttpRun({
       route: "query",
       issuer: runConfirmationIssuerForSession(guard.session),
@@ -270,7 +275,10 @@ export async function POST(req: NextRequest) {
               ? "by-request-unrun"
               : "by-request",
     });
-    if (gate.kind === "answer") return NextResponse.json(gate.body, { status: gate.status });
+    if (gate.kind === "answer") {
+      recordGateRefusal(events, { connection, statement: submitted, started, explain: explainMode, body: gate.body });
+      return NextResponse.json(gate.body, { status: gate.status });
+    }
 
     // Before the open: a request the gate refuses opens nothing and runs nothing.
     stage = "admission";
@@ -327,33 +335,32 @@ export async function POST(req: NextRequest) {
 
     // The run itself, one for every engine, the steps the VS Code extension's backend child runs too
     // (`src/lib/api/editor-query.ts`), on what the open answered.
-    const { body: answered } = await runEditorQuery(target, {
+    const run = {
       statement,
       // The engine counts in the statement sent, a plan's with its prefix, and the answer counts in the request's text.
-      inRequest: (position) => writtenPosition(position, sql, statement),
-      ...(planFormat !== undefined && offer?.asked === "statement" && { composed: true as const }),
-      ...(planFormat !== undefined && offer?.asked === "request" && { plan: true as const }),
+      inRequest: (position: number) => writtenPosition(position, sql, statement),
       options,
       params: bound.params,
       queryId,
       signal: req.signal,
       route: ROUTE,
       scrub,
-    }).catch(answeredFailure(engine, "execute", scrub, failure));
-    recordExecutedUnit(events, {
-      connection,
-      statement: submitted,
-      started,
-      explain: explainMode,
-      ended: { rowCount: answered.rowCount },
-    });
-    return NextResponse.json({
-      ...answered,
+    };
+    const answering = answeredFailure(engine, "execute", scrub, failure);
+    const ran = { connection, statement: submitted, started, explain: explainMode };
+    const confirmation = gate.unconfirmed ? { confirmation: "unconfirmed" as const } : {};
+    if (planFormat !== undefined) {
+      const asked = offer?.asked === "statement" ? { composed: true as const } : { plan: true as const };
+      const { body: planned } = await runEditorQuery(target, { ...run, ...asked, rows: VALUE_ROWS }).catch(answering);
+      recordExecutedUnit(events, { ...ran, ended: { rowCount: planned.rowCount } });
       // The plan drawn on the server from the rows the plan request answered, or null for rows its reader cannot read;
       // the browser draws it as it arrives and reads no format.
-      ...(planFormat !== undefined && { plan: planOf(engine, planFormat, answered.rows) }),
-      ...(gate.unconfirmed && { confirmation: "unconfirmed" }),
-    });
+      const plan = planOf(engine, planFormat, planned.rows);
+      return NextResponse.json({ ...planned, plan, ...confirmation });
+    }
+    const { body: answered } = await runEditorQuery(target, { ...run, rows: response.rows }).catch(answering);
+    recordExecutedUnit(events, { ...ran, ended: { rowCount: answered.rowCount } });
+    return response.json({ ...answered, ...confirmation });
   } catch (error) {
     if (stage === "execution") {
       recordExecutedUnit(events, {
@@ -364,11 +371,20 @@ export async function POST(req: NextRequest) {
         ended: { error },
       });
     } else if (stage === "admission" || (connection === undefined && error instanceof SeedConnectionError)) {
-      recordRefusedRequest(events, { requestedId, connection, statement: submitted, started, error });
+      recordRefusedRequest(events, {
+        requestedId,
+        connection,
+        statement: submitted,
+        started,
+        explain: explainMode,
+        error,
+      });
     }
     // Once the connection resolved, a provider may have run: its error answers with the connection's scrub, and a
     // package's failure `answeredFailure` logged gets no second line.
     return createErrorResponse(error, { route: ROUTE, scrub, logged: failure.logged });
+  } finally {
+    response.end();
   }
 }
 

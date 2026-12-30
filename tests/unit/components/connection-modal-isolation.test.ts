@@ -15,6 +15,7 @@ import { publishedEngineIds } from "../../helpers/served-subjects";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const MODAL = "src/components/ConnectionModal.tsx";
+const PICKER = "src/components/ConnectionEnginePicker.tsx";
 const FORM_HOOK = "src/hooks/use-connection-form.ts";
 // Every published engine id, each served by its provider package: the bundled external list holds none since LibreDB,
 // the last bundled engine, moved into its provider package (#3182).
@@ -96,8 +97,9 @@ describe("the connection dialog's isolation from engines", () => {
     expect([...named].sort()).toEqual([...NAMED_IN_DIALOG].sort());
   });
 
-  test("neither the dialog nor its form hook spells a type id", async () => {
+  test("neither the dialog, its engine picker nor its form hook spells a type id", async () => {
     expect(await literals(source(MODAL), isTypeId)).toEqual([]);
+    expect(await literals(source(PICKER), isTypeId)).toEqual([]);
     expect(await literals(source(FORM_HOOK), isTypeId)).toEqual([]);
   });
 

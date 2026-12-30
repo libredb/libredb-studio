@@ -317,7 +317,7 @@ describe("standalone Studio's dark: utilities follow the theme class", () => {
       }),
     );
 
-    expect(classNames).toHaveLength(35);
+    expect(classNames).toHaveLength(36);
     expect(
       painted.filter(
         ({ light, dark }) =>

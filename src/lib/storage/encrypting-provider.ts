@@ -46,10 +46,10 @@ import type { DatabaseConnection } from "@/lib/types";
 /**
  * Credential encryption, applied ABOVE the ServerStorageProvider boundary.
  *
- * Why here and not inside each provider: one implementation means sqlite and postgres cannot
- * drift, a third provider inherits the control instead of having to remember it, and the
+ * Why here and not inside each provider: one implementation means the stores cannot
+ * drift, a new provider inherits the control instead of having to remember it, and the
  * ciphertext stays portable so copying rows from a SQLite store into PostgreSQL still opens.
- * Neither shipped provider knows this exists; both simply receive a connection list whose secret
+ * No provider knows this exists; each simply receives a connection list whose secret
  * fields are already sealed and JSON.stringify it into their `data` column. The list comes from the callback each
  * calls with the list as stored, inside the transaction that writes it (`SealableStorageProvider`), since a record
  * whose engine is unserved is checked against the values the store already holds.

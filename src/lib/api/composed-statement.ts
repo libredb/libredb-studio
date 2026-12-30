@@ -1,6 +1,7 @@
 import { type Column, type ExecuteAnswer, type ExecuteRequest, type PumpLimits } from "@libredb/provider-sdk/calls";
 import { hostPorts, withCallContext } from "@/lib/api/editor-query";
 import { packageStatementFailure } from "@/lib/api/package-errors";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
 import { type BudgetGrant, budgetGrantEnd } from "@/lib/api/provider-monitoring";
 import { type ComposedStatementsTarget, markedCall, readOnlyPageResult } from "@/lib/api/session-target";
 import type { HostCore } from "@/lib/provider-host/core/host-core";
@@ -59,11 +60,12 @@ export async function runComposedSessionStatement(
   const form = consoleTarget.statement({
     statement: call.statement,
     options: {},
+    rows: VALUE_ROWS,
     composed: true,
     scrub,
     route: call.route,
   });
-  // The first result's columns, kept from the answer the pump reads, since a page record carries none.
+  // The first result's columns, kept from the answer the pump reads: a page record carries only those its rows brought.
   let columns: readonly Column[] = [];
   const pumpLimits = (answer: ExecuteAnswer): PumpLimits => {
     columns = answer.results[0]?.columns ?? [];

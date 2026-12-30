@@ -2421,6 +2421,19 @@ describe("useConnectionForm", () => {
     );
   });
 
+  test("dbTypes names the compatible products each engine's package declares", () => {
+    const catalog = defaultClientCatalog();
+    const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog });
+
+    expect(result.current.dbTypes.map(({ value, products }) => ({ value, products }))).toEqual(
+      inPickerOrder(catalog.engines).map(({ id, relatives }) => ({
+        value: id,
+        products: relatives.map(({ product }) => product),
+      })),
+    );
+    expect(result.current.dbTypes.some(({ products }) => products.length > 0)).toBe(true);
+  });
+
   // ── handleTestConnection handles network error ─────────────────────────────
 
   test("handleTestConnection sets network error on fetch failure", async () => {
@@ -2782,6 +2795,67 @@ describe("useConnectionForm", () => {
       await result.current.handleConnect();
     });
     expect(onConnect.mock.calls[1][0].skipObjectScan).toBe(true);
+  });
+
+  describe("where the engine lists no objects", () => {
+    /** The published catalog, MySQL's entry stating that its package offers no object tree. */
+    const treeless = () => {
+      const { engines, unavailable } = defaultClientCatalog();
+      return {
+        engines: engines.map((engine) => (engine.id === "mysql" ? { ...engine, declaredObjectTree: false } : engine)),
+        unavailable,
+      };
+    };
+
+    test("a tick kept from another engine is not saved, and is saved again on an engine that lists them", async () => {
+      const onConnect = mock((_connection: DatabaseConnection) => {});
+      const props = { ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) };
+      for (const [types, saved] of [
+        [["postgres", "mysql"], false],
+        [["postgres", "mysql", "postgres"], true],
+      ] as const) {
+        const { result, unmount } = renderHook(() => useConnectionForm(props), { catalog: treeless() });
+        act(() => result.current.setType("postgres"));
+        act(() => result.current.setSkipObjectScan(true));
+        for (const type of types) act(() => result.current.setType(type));
+        onConnect.mockClear();
+        // oxlint-disable-next-line no-await-in-loop -- one form at a time.
+        await act(async () => {
+          await result.current.handleConnect();
+        });
+        expect(onConnect).toHaveBeenCalledTimes(1);
+        expect({ types, saved: "skipObjectScan" in onConnect.mock.calls[0][0] }).toEqual({ types, saved });
+        unmount();
+      }
+    });
+
+    test("saving a stored connection that carries the choice drops it", async () => {
+      const onConnect = mock((_connection: DatabaseConnection) => {});
+      const editConnection: DatabaseConnection = {
+        id: "c1",
+        name: "Stored",
+        type: "mysql",
+        host: "db.internal",
+        port: 3306,
+        skipObjectScan: true,
+        createdAt: new Date(0),
+      };
+      const { result } = renderHook(
+        () =>
+          useConnectionForm({
+            ...defaultProps,
+            editConnection,
+            onConnect,
+            onTestConnection: async () => ({ success: true }),
+          }),
+        { catalog: treeless() },
+      );
+      await act(async () => {
+        await result.current.handleConnect();
+      });
+      expect(onConnect).toHaveBeenCalledTimes(1);
+      expect("skipObjectScan" in onConnect.mock.calls[0][0]).toBe(false);
+    });
   });
 
   test("editing a connection shows its saved no-scan choice", () => {

@@ -9,6 +9,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import type { ConversationPlace } from "@/components/agent/conversation-wire";
+import { rememberConversation, rememberedConversation } from "@/components/agent/conversation-memory";
 import { type ConversationSettings, ConversationStore } from "@/components/agent/conversation-store";
 import { useConversation, useDraft, useShownConversation } from "@/components/agent/use-conversation";
 import { ApiErrorCode } from "@/lib/api/error-codes";
@@ -53,8 +54,10 @@ afterEach(() => {
 const settings = (over: Partial<ConversationSettings> = {}): ConversationSettings => ({
   person: "ada",
   place: SHOP,
+  asks: true,
   saveOwnConnections: async () => ({ ok: true }),
   columnValues: () => null,
+  containerLevels: 1,
   readingOf: () => ({}),
   ...over,
 });
@@ -1024,26 +1027,371 @@ describe("a reload, another browser, another database", () => {
     expect(states(store)).toEqual([["One", "answered"]]);
   });
 
-  test("History opens a conversation in the place of the one shown, and says why it cannot", async () => {
+  test("nothing is sent where nothing can be asked, and its conversation is there", async () => {
+    const first = page();
+    await ask(first.store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    first.close();
+    const { store } = page({ asks: false });
+    await has(store, 1);
+    expect(states(store)).toEqual([["One", "answered"]]);
+    expect(await ask(store, "Two")).toBe(false);
+    expect(server.questions).toHaveLength(1);
+    // It can be asked a moment later: the same conversation goes on, and nothing is read again.
+    store.use(settings());
+    expect(await ask(store, "Two")).toBe(true);
+    expect(server.questions[1].conversationId).toBe("arun_1");
+    expect(server.count("GET", "/api/agent/conversations/arun_1")).toBe(1);
+  });
+});
+
+describe("a conversation opened from History", () => {
+  const SALES = { connectionId: "seed:server", catalog: "sales" };
+  const SERVER = { connectionId: "seed:server" };
+  const stays = () => null;
+  const never = () => new AbortController().signal;
+  const readings = (id: string) => server.count("GET", `/api/agent/conversations/${id}`);
+  const at = (store: ConversationStore, place: ConversationPlace | null) => store.use(settings({ place }));
+  const rememberedFor = (place: ConversationPlace) => rememberedConversation("ada", place);
+
+  test("says why it cannot be read, and leaves the one shown", async () => {
     const { store } = page();
     await ask(store, "One");
     server.record("arun_1", ...answerOf("1"));
     await settled(store);
-    const other = server.keep("Old", answerOf("old"), { connectionId: "seed:crm" });
-    expect(await store.open("arun_none", new AbortController().signal)).toMatchObject({ cause: "conversation-gone" });
+    const openPlace = mock(stays);
+    expect(await store.open("arun_none", openPlace, never())).toMatchObject({ cause: "conversation-gone" });
+    expect(openPlace).not.toHaveBeenCalled();
     expect(states(store)).toEqual([["One", "answered"]]);
-    expect(await store.open(other, new AbortController().signal)).toBeNull();
-    expect(states(store)).toEqual([["Old", "answered"]]);
-    // It is about another connection: it takes no question here, and is the open one there once the person switches.
-    expect(store.snapshot().place).toEqual(CRM);
+  });
+
+  test("one about the open database asks for no other", async () => {
+    const { store } = page();
+    const old = server.keep("Old", answerOf("old"));
+    const openPlace = mock(stays);
+    expect(await store.open(old, openPlace, never())).toBeNull();
+    expect(openPlace).not.toHaveBeenCalled();
+    expect(rememberedFor(SHOP)).toBe(old);
+  });
+
+  test("the reason the left has to stay is the answer, and nothing changes", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    await settled(store);
+    const other = server.keep("Old", answerOf("old"), CRM);
+    const before = store.snapshot();
+    expect(await store.open(other, () => "A transaction is open.", never())).toMatchObject({
+      cause: "refused",
+      sentence: "A transaction is open.",
+    });
+    expect(store.snapshot()).toBe(before);
+    expect(rememberedFor(CRM)).toBeNull();
+  });
+
+  test("what was picked is forgotten once it is left", async () => {
+    const [unnamed, named] = [{ connectionId: "seed:c" }, { connectionId: "seed:c", catalog: "x" }];
+    const { store } = page();
+    const old = server.keep("Old", answerOf("old"), CRM);
+    const mine = server.keep("Mine", answerOf("mine"), named);
+    rememberConversation("ada", named, mine);
+    expect(await store.open(old, stays, never())).toBeNull();
+    for (const place of [CRM, unnamed, named]) at(store, place);
+    await settled(store);
+    expect(store.snapshot()).toMatchObject({ id: mine, place: named });
+  });
+
+  test("a reading that was given up opens nothing, also where its answer arrives", async () => {
+    const { store } = page();
+    const other = server.keep("Old", answerOf("old"), CRM);
+    const given = new AbortController();
+    const openPlace = mock(stays);
+    const opening = store.open(other, openPlace, given.signal);
+    given.abort();
+    await expect(opening).rejects.toThrow();
+    expect(openPlace).not.toHaveBeenCalled();
+    expect(store.snapshot().id).toBeNull();
+  });
+
+  test("from one connection to another it stays with its text and its answer, and is read once", async () => {
+    const { store } = page();
+    await ask(store, "One");
+    server.record("arun_1", ...answerOf("1"));
+    await settled(store);
+    const other = server.keep("Old", [DRIVER, says(1, "Ac")], CRM);
+    const openPlace = mock(stays);
+    expect(await store.open(other, openPlace, never())).toBeNull();
+    expect(openPlace.mock.calls).toEqual([[CRM]] as never);
+    expect(store.snapshot()).toMatchObject({ id: other, place: CRM, opening: false });
     expect(await ask(store, "Two")).toBe(false);
-    store.keepForItsPlace();
-    store.use(settings({ place: CRM }));
-    await has(store, 1);
-    expect(states(store)).toEqual([["Old", "answered"]]);
-    store.use(settings());
+    expect(rememberedFor(CRM)).toBeNull();
+    store.writeDraft({ text: "typed for it" });
+
+    at(store, CRM);
+    expect(store.snapshot().id).toBe(other);
+    expect(store.draft().text).toBe("typed for it");
+    expect(rememberedFor(CRM)).toBe(other);
+    expect(rememberedFor(SHOP)).toBe("arun_1");
+    server.record(other, says(1, "me."), closing("Acme."), ended());
+    await settled(store);
+    expect(turns(store)[0].text).toBe("Acme.");
+    expect(readings(other)).toBe(1);
+    expect(server.count("GET", `/api/agent/runs/${other}/stream`)).toBe(1);
+
+    // And back: the panel goes with the database, as it does after every other change.
+    at(store, SHOP);
     await has(store, 1);
     expect(states(store)).toEqual([["One", "answered"]]);
+  });
+
+  test("on a whole server it stays until the server's database is named, and is remembered for that one only", async () => {
+    const { store } = page();
+    const old = server.keep("Old", answerOf("old"), SALES);
+    await store.open(old, stays, never());
+    at(store, SERVER);
+    expect(store.snapshot().id).toBe(old);
+    expect(rememberedFor(SERVER)).toBeNull();
+    expect(await ask(store, "Too early")).toBe(false);
+    at(store, SALES);
+    expect(store.snapshot().id).toBe(old);
+    expect([rememberedFor(SERVER), rememberedFor(SALES)]).toEqual([null, old]);
+    expect(readings(old)).toBe(1);
+    expect(await ask(store, "Two")).toBe(true);
+    expect(server.questions[0]).toMatchObject({ ...SALES, conversationId: old });
+  });
+
+  test("where the server names another database it stays to be read, and a click on a third one is followed", async () => {
+    const { store } = page();
+    const old = server.keep("Old", answerOf("old"), SALES);
+    await store.open(old, stays, never());
+    at(store, SERVER);
+    at(store, { ...SERVER, catalog: "eu" });
+    expect(store.snapshot()).toMatchObject({ id: old, place: SALES });
+    expect(await ask(store, "Two")).toBe(false);
+    expect(rememberedFor({ ...SERVER, catalog: "eu" })).toBeNull();
+    at(store, { ...SERVER, catalog: "us" });
+    expect(store.snapshot()).toMatchObject({ id: null, place: { ...SERVER, catalog: "us" } });
+  });
+
+  test("from one database of a server to another", async () => {
+    const { store } = page({ place: { ...SERVER, catalog: "old" } });
+    const conversation = server.keep("Old", answerOf("old"), SALES);
+    await store.open(conversation, stays, never());
+    at(store, SALES);
+    expect(store.snapshot().id).toBe(conversation);
+    expect(rememberedFor(SALES)).toBe(conversation);
+    expect(readings(conversation)).toBe(1);
+  });
+
+  test("one that names no database stays on its connection, and leaves with the next database", async () => {
+    const { store } = page();
+    const old = server.keep("Old", answerOf("old"), SERVER);
+    await store.open(old, stays, never());
+    at(store, SERVER);
+    at(store, SALES);
+    expect(store.snapshot()).toMatchObject({ id: old, place: SERVER });
+    expect(rememberedFor(SALES)).toBeNull();
+    at(store, { ...SERVER, catalog: "eu" });
+    expect(store.snapshot().id).toBeNull();
+  });
+
+  test("one whose database stays closed gives way to the next database that is opened", async () => {
+    const { store } = page();
+    const old = server.keep("Old", answerOf("old"), CRM);
+    await store.open(old, stays, never());
+    at(store, OWN);
+    expect(store.snapshot()).toMatchObject({ id: null, place: OWN });
+  });
+
+  test("a press on Ask the agent leaves it for the conversation of the open database", async () => {
+    const { store } = page();
+    await store.open(server.keep("Old", answerOf("old"), CRM), stays, never());
+    store.openHere();
+    expect(store.snapshot()).toMatchObject({ id: null, place: SHOP });
+  });
+});
+
+describe("what a question is limited to", () => {
+  const KEY = "libredb_agent_containers:seed%3Ashop";
+  const sent = () => server.questions.map(({ containers }) => containers);
+
+  test("every question on the database goes with the choice, and its turn says so", async () => {
+    const { store } = page();
+    expect(store.containers()).toBeNull();
+    store.chooseContainers([["erp"], ["ods"]]);
+    await ask(store, "One");
+    expect(turns(store)[0].containers).toEqual([["erp"], ["ods"]]);
+    server.record("arun_1", ...answerOf("1"));
+    await settled(store);
+    store.chooseContainers(null);
+    await ask(store, "Two");
+    server.record("arun_2", ...answerOf("2"));
+    await settled(store);
+    expect(sent()).toEqual([[["erp"], ["ods"]], undefined]);
+    expect(turns(store).map(({ containers }) => containers)).toEqual([[["erp"], ["ods"]], null]);
+    store.readAgain();
+    await settled(store);
+    expect(turns(store).map(({ containers }) => containers)).toEqual([[["erp"], ["ods"]], null]);
+  });
+
+  test("on two levels a question goes with whole databases and with schemas of others", async () => {
+    const { store } = page({ containerLevels: 2 });
+    store.chooseContainers([["Sales", "erp"], ["Accounting"]]);
+    await ask(store, "One");
+    expect(sent()).toEqual([[["Sales", "erp"], ["Accounting"]]]);
+  });
+
+  test("a reading of the server's activity does not, and keeps the choice", async () => {
+    const { store } = page();
+    store.chooseContainers([["erp"]]);
+    await store.send({ question: "One", permission: "server-activity", attachments: [] });
+    expect(sent()).toEqual([undefined]);
+    expect(turns(store)[0].containers).toBeNull();
+    expect(store.containers()).toEqual([["erp"]]);
+  });
+
+  test("a choice is of its person and its database, and the same one is the same object", () => {
+    const { store, close } = page();
+    store.chooseContainers([["erp"]]);
+    expect(store.containers()).toBe(store.containers());
+    store.use(settings({ place: { ...SHOP, catalog: "eu" } }));
+    expect(store.containers()).toBeNull();
+    store.chooseContainers([["ods"]]);
+    store.use(settings({ place: null }));
+    expect(store.containers()).toBeNull();
+    store.chooseContainers([["lost"]]);
+    store.use(settings());
+    expect(store.containers()).toEqual([["erp"]]);
+    close();
+    expect(page().store.containers()).toEqual([["erp"]]);
+    expect(page({ person: "grace" }).store.containers()).toBeNull();
+    page().store.chooseContainers(null);
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(store.containers()).toBeNull();
+  });
+
+  test("a choice made in another tab of the browser is the choice here, until the panel is gone", () => {
+    const { store, close } = page();
+    const told = mock(() => {});
+    store.subscribeToDraft(told);
+    // As a browser tells the other tabs of a write, null for a store that was cleared.
+    const elsewhere = (key: string | null) => window.dispatchEvent(new window.StorageEvent("storage", { key }));
+    localStorage.setItem(KEY, JSON.stringify({ person: "ada", containers: [["ods"]] }));
+    elsewhere(KEY);
+    expect(store.containers()).toEqual([["ods"]]);
+    expect(told).toHaveBeenCalledTimes(1);
+    localStorage.clear();
+    elsewhere(null);
+    expect(store.containers()).toBeNull();
+    expect(told).toHaveBeenCalledTimes(2);
+    elsewhere("libredb_history");
+    close();
+    elsewhere(KEY);
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
+  test.each<[unknown]>([
+    ["{"],
+    [{ person: "ada" }],
+    ...[[], "erp", [[]], [["erp"], []], [[""]], [[7]], ["erp"], [["Sales", "erp"]]].map((containers): [unknown] => [
+      { person: "ada", containers },
+    ]),
+  ])("%j in the store is no choice", (kept) => {
+    localStorage.setItem(KEY, typeof kept === "string" ? kept : JSON.stringify(kept));
+    expect(page().store.containers()).toBeNull();
+  });
+
+  test("an engine that a question cannot be limited on sends none", async () => {
+    page().store.chooseContainers([["erp"]]);
+    const { store } = page({ containerLevels: 0 });
+    expect(store.containers()).toBeNull();
+    await ask(store, "One");
+    expect(sent()).toEqual([undefined]);
+  });
+
+  test("a browser that keeps nothing holds the choice here, for its person alone", () => {
+    const { store } = page();
+    store.chooseContainers([["erp"]]);
+    const real = globalThis.localStorage;
+    const full = () => {
+      throw new Error("full");
+    };
+    globalThis.localStorage = { ...real, getItem: (key) => real.getItem(key), setItem: full, removeItem: full };
+    try {
+      store.chooseContainers([["ods"]]);
+      expect(store.containers()).toEqual([["ods"]]);
+      store.chooseContainers(null);
+      expect(store.containers()).toBeNull();
+      store.chooseContainers([["ods"]]);
+      store.use(settings({ person: "grace" }));
+      expect(store.containers()).toBeNull();
+    } finally {
+      globalThis.localStorage = real;
+    }
+  });
+
+  test("a container that is gone is refused with its own cause, which a new choice takes away", async () => {
+    const { store } = page();
+    store.chooseContainers([["erp"]]);
+    const error = "This connection sees no schema named erp.";
+    server.instead.set("POST /api/agent/runs", () => json({ error, refused: "containers-not-listed" }, 400));
+    expect(await ask(store, "One")).toBe(false);
+    expect(store.snapshot().trouble).toMatchObject({ cause: "containers-not-listed", sentence: error });
+    store.chooseContainers([["ods"]]);
+    expect(store.snapshot().trouble).toBeNull();
+  });
+
+  test("the lists are read for the open database, an own connection saved first", async () => {
+    const LISTS = "/api/agent/containers";
+    const listings = [{ parent: [], containers: [{ path: ["erp"], isDefault: true }] }];
+    const counts = [{ container: ["erp"], kinds: [] }];
+    server.instead.set(`POST ${LISTS}`, () => json({ listings }));
+    server.instead.set(`POST ${LISTS}/counts`, () => json({ counts }));
+    const { signal } = new AbortController();
+    const { store } = page({ place: { ...SHOP, catalog: "eu" } });
+    expect(await store.listContainers(null, signal)).toEqual({ value: listings } as never);
+    await store.listContainers([["Sales"]], signal);
+    expect(await store.countContainers([["erp"]], signal)).toEqual({ value: counts } as never);
+    expect(server.requests.map(({ body }) => body)).toEqual([
+      { connectionId: "seed:shop", catalog: "eu" },
+      { connectionId: "seed:shop", catalog: "eu", parents: [["Sales"]] },
+      { connectionId: "seed:shop", catalog: "eu", containers: [["erp"]] },
+    ]);
+
+    let saved = { ok: true } as Awaited<ReturnType<ConversationSettings["saveOwnConnections"]>>;
+    const before = server.requests.length;
+    const saveOwnConnections = mock(async () => saved);
+    const own = page({ place: OWN, saveOwnConnections }).store;
+    await own.listContainers(null, signal);
+    expect(saveOwnConnections).toHaveBeenCalledTimes(1);
+    expect(server.requests).toHaveLength(before + 1);
+    saved = { ok: false, error: "The store is full." };
+    expect(await own.countContainers([["erp"]], signal)).toMatchObject({
+      refusal: { cause: "not-saved", sentence: "The store is full." },
+    });
+    expect(server.requests).toHaveLength(before + 1);
+  });
+
+  test("an answer of the lists that nobody can read is a failure", async () => {
+    server.instead.set("POST /api/agent/containers", () => json({ listings: "x" }));
+    server.instead.set("POST /api/agent/containers/counts", () => json(null));
+    const { store } = page();
+    const { signal } = new AbortController();
+    expect(await store.listContainers(null, signal)).toMatchObject({ refusal: { cause: "internal" } });
+    expect(await store.countContainers([["erp"]], signal)).toMatchObject({ refusal: { cause: "internal" } });
+  });
+
+  test("a list that nobody waits for any more is not asked for after the connection is saved", async () => {
+    const left = new AbortController();
+    const { store } = page({
+      place: OWN,
+      saveOwnConnections: async () => {
+        left.abort();
+        return { ok: true };
+      },
+    });
+    await expect(store.listContainers(null, left.signal)).rejects.toThrow();
+    expect(server.requests).toEqual([]);
   });
 });
 

@@ -187,6 +187,22 @@ const RUN_NOT_SENT = {
   description: "The run was cancelled before it was sent, so nothing ran on the server.",
 };
 
+/** What a run whose answer never arrived whole says. The server states 200 only once the statement ran. */
+const ANSWER_BROKE_OFF =
+  "The connection broke off before the whole answer arrived. The statement may have run, so check before you run it again.";
+
+/** The body of a run's 2xx answer. */
+async function answerOf(response: Response): Promise<Awaited<ReturnType<Response["json"]>>> {
+  try {
+    return await response.json();
+  } catch (error) {
+    // A body that breaks off is a TypeError, whose words differ by browser ("network error"); an abort is none, and
+    // neither is a body that arrived whole and is no JSON.
+    if (!(error instanceof TypeError)) throw error;
+    throw new Error(ANSWER_BROKE_OFF, { cause: error });
+  }
+}
+
 /** Whether one `POST /api/db/cancel` answer says the engine stopped the statement. */
 async function cancelConfirmed(response: Response): Promise<boolean> {
   if (!response.ok) return false;
@@ -949,7 +965,7 @@ export function useQueryExecution({
 
         let response = await mainQueryPromise;
         // A 2xx answer's body, read once: the run's own answer, or the server's confirmation result.
-        let answered = response.ok ? await response.json() : undefined;
+        let answered = response.ok ? await answerOf(response) : undefined;
 
         // THE SERVER ASKS: its gate asks about a statement this run did not confirm with a token, answered as a 200
         // confirmation result to the ask.
@@ -994,7 +1010,7 @@ export function useQueryExecution({
             serverConfirmationRef.current = { query: queryToExecute, token };
             return false;
           }
-          answered = response.ok ? await response.json() : undefined;
+          answered = response.ok ? await answerOf(response) : undefined;
         }
         // The server answers a confirmation result only to the ask, so one here answers a run that sent its token, or
         // carries no token to send back: the statement did not run, and the run ends as a failure with the server's
@@ -1189,7 +1205,10 @@ export function useQueryExecution({
         // Update tab state: Load More (append) vs new query (replace)
         commitToTab((t) => {
           // Load More mode: append rows
-          if (isLoadMore && t.result) {
+          if (isLoadMore) {
+            // The tab was left for another connection and loaded again since, without its rows. On its own this page
+            // would pass for the whole result.
+            if (t.result === null) return { ...t, isLoadingMore: false };
             const existingRows = t.allRows || t.result.rows;
             // The append rule (rows, the shape they are rendered under, rowCount) is
             // `appendResultPage` in `src/lib/results/append-page.ts`.

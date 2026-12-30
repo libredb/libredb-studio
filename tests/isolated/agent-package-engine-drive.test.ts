@@ -59,6 +59,7 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { SeedConnectionError } from "@/lib/seed/resolve-connection";
+import { listedCapture } from "../helpers/captured-inventory";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
 import { offByOneByte } from "../helpers/agent-package-catalog";
 import { acmereadData } from "../helpers/declared-agent-language";
@@ -813,7 +814,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(resolved).toHaveBeenCalledTimes(1);
     expect(resolved).toHaveBeenCalledWith({ connectionId: on.id }, { role: "user", username: "sess_1" });
     // The walk reads what the package answers under the read-only policy that sends no statement: one collection.
-    const captured = run.events.find((event) => event.kind === "context-captured");
+    const captured = await listedCapture(run.events);
     expect(captured).toMatchObject({ tableCount: 1, snapshot: { readVia: "provider-inventory" } });
     expect(JSON.stringify(captured)).toContain("orders");
     expect(JSON.stringify(captured)).not.toContain("users");
@@ -921,7 +922,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     // The first model turn's system prompt states the declared investigation objective.
     expect(JSON.stringify(run.turns[0]?.body)).toContain(objective);
     // It grounds on the read-only metadata session, where the package withholds one collection.
-    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
+    expect(await listedCapture(run.events)).toMatchObject({
       tableCount: 1,
       snapshot: { readVia: "provider-inventory" },
     });
@@ -1100,7 +1101,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(opens.map(({ policy }) => policy)).toEqual([
       expect.objectContaining({ readOnly: true, sendsStatements: true }),
     ]);
-    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
+    expect(await listedCapture(run.events)).toMatchObject({
       tableCount: 2,
       snapshot: { readVia: "provider-inventory" },
     });
@@ -1585,7 +1586,7 @@ describe("an agent run's drive on a provider package's engine", () => {
       expect.objectContaining({ readOnly: true, sendsStatements: true }),
     ]);
     // The grounding walk read the read-only statement session, whose tree withholds one collection, not the editor's.
-    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
+    expect(await listedCapture(run.events)).toMatchObject({
       tableCount: 1,
       snapshot: { readVia: "provider-inventory" },
     });
@@ -1610,7 +1611,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(run.thrown).toBeUndefined();
     expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
     // The walk reads what the package answers under the read-only policy that sends no statement: one collection.
-    const captured = run.events.find((event) => event.kind === "context-captured");
+    const captured = await listedCapture(run.events);
     expect(captured).toMatchObject({ tableCount: 1, snapshot: { readVia: "provider-inventory" } });
     expect(JSON.stringify(captured)).toContain("orders");
     expect(JSON.stringify(captured)).not.toContain("users");
@@ -1688,7 +1689,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     // The grounding walk read the package on a session opened in the run's database, never on a server session.
     expect(seen.filter((call) => call === "open")).toEqual(["open"]);
     expect(handed.map((connection) => [connection.host, connection.database])).toEqual([[on.host, "shop"]]);
-    expect(JSON.stringify(run.events.find((event) => event.kind === "context-captured"))).toContain("orders");
+    expect(JSON.stringify(await listedCapture(run.events))).toContain("orders");
   });
 
   test("the operations workflow reads a package engine's granted readings on its package's read-only metadata session, and refuses every other by name", async () => {
@@ -1992,7 +1993,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
     expect(seen.filter((call) => call === "captureBuild")).toEqual(["captureBuild"]);
     expect([...(handedRows[0] ?? new Map())]).toEqual([["columns", [{ name: "orders", detail: "id int" }]]]);
-    const captured = run.events.find((event) => event.kind === "context-captured");
+    const captured = await listedCapture(run.events);
     expect(captured).toMatchObject({ tableCount: 1 });
     expect(JSON.stringify(captured)).toContain('"kind":"collection"');
     expect(JSON.stringify(captured)).not.toContain("provider-inventory");

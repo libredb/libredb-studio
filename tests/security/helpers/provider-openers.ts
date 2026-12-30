@@ -104,9 +104,15 @@ export const ROUTE_HELPER_OPENERS: Readonly<Record<string, readonly string[]>> =
     "readOnlyStatementSession",
     "readOnlyMetadataSession",
   ],
+  "src/lib/api/agent-container-session.ts": ["openAgentContainers"],
+  "src/lib/api/agent-chosen-containers.ts": ["admitChosenContainers"],
+  "src/lib/api/agent-container-lists.ts": ["answerContainerLists", "answerContainerCounts"],
+  "src/lib/api/agent-database.ts": ["admitAgentDatabase"],
   "src/lib/api/object-route.ts": ["handleObjectRequest"],
   "src/lib/api/maintenance-route.ts": ["handleMaintenanceRequest"],
+  "src/lib/api/one-shot-session.ts": ["withOneShotSession"],
   "src/lib/api/test-connection.ts": ["testConnection"],
+  "src/lib/api/connection-containers.ts": ["connectionContainers"],
 };
 
 /**
@@ -130,6 +136,15 @@ const READ_BOUND = "a number, the bound of one inventory read";
 export const ROUTE_HELPER_NOT_OPENERS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "src/lib/api/editor-provider.ts": {
     assertEditorFieldsOffered: "refuses a request field the engine's record does not offer, before any open",
+  },
+  "src/lib/api/agent-container-session.ts": {
+    sessionContainer: "reads which of the containers already listed the session is in",
+  },
+  "src/lib/api/agent-database.ts": { requestedDatabase: READS_THE_BODY },
+  "src/lib/api/agent-chosen-containers.ts": {
+    requestedPaths: READS_THE_BODY,
+    requestedContainers: READS_THE_BODY,
+    containersRefusal: "checks a request against the engine's record, before any open",
   },
   "src/lib/api/object-route.ts": {
     objectRouteErrorBody: "writes the response body of a refusal",
@@ -175,6 +190,9 @@ export const ROUTE_HELPER_NOT_OPENERS: Readonly<Record<string, Readonly<Record<s
     downloadFileName: "answers the name a file takes on the person's computer",
     attachmentDisposition: "writes a header's value",
     startDownload: "reads the ranges of an object through the content facade its caller hands it",
+  },
+  "src/lib/api/one-shot-session.ts": {
+    ONE_SHOT_STATEMENT_TIMEOUT_MS: "a number, the statement timeout of a session opened once",
   },
   "src/lib/api/test-connection.ts": {
     TEST_CONNECTION_STATEMENT_TIMEOUT_MS: "a number, the statement timeout of a connection test",

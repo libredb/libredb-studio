@@ -369,7 +369,7 @@ interface ResolvedRequest {
  * `state.failing` naming the record's call a failure is answered by, through one record of the request's answers of the
  * engine's failures (`packageAnswers`): the open, then `read`, which answers by the record only the values the
  * session's own functions raised, each as the read of the member that raised it (`recordingRaised`), and a host defect
- * as `read`.
+ * as `read`. A `run` whose answer is sent in pieces answers its response itself (`jsonAnswer` in ./json-answer).
  */
 async function readRun<Target extends SourceTarget>(
   read: ObjectRead,
@@ -386,7 +386,8 @@ async function readRun<Target extends SourceTarget>(
   const target = recordingRaised(await open(), raised);
   state.failing = { answers, call: read, raised };
   const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route };
-  return NextResponse.json(await run(target, body, { connection, engine, session, route, scrub, words }));
+  const answer = await run(target, body, { connection, engine, session, route, scrub, words });
+  return answer instanceof Response ? new NextResponse(answer.body, answer) : NextResponse.json(answer);
 }
 
 /**
@@ -1165,8 +1166,7 @@ function stripEdit(part: ObjectSourcePart, kindEditable: boolean): ObjectSourceP
 }
 
 // The inventory bounds are `src/lib/db/inventory-bounds.ts`'s, and the two the object routes and their tests read are
-// re-exported here because those routes and the agent's grounding walk have to bound one read the same way. Their sentences are
-// read by the inventory scan (`src/lib/db/inventory-scan.ts`), which reports a bound.
+// re-exported here. Their sentences are read by the inventory scan (`src/lib/db/inventory-scan.ts`), which reports a bound.
 // They were declared in both modules until Task 28a gave them one owner (#789).
 export { INVENTORY_LIMIT, INVENTORY_PAIR_LIMIT } from "@/lib/db/inventory-bounds";
 

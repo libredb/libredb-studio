@@ -1,7 +1,7 @@
 "use client";
 
 import { appFetch, withBasePath } from "@/lib/config/base-path";
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -108,8 +108,13 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
   // The agent half of the mobile summary. Pulled from the hero's claims rather than retyped, so
   // the mobile line states exactly what the desktop figure states about the two modes.
   const agentClaimDetail = claims.find((claim) => claim.key === "agent")?.detail ?? "";
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  /**
+   * The two credential fields keep their own text, and a submit reads it from them. The server draws them, so a person or
+   * a password manager can fill them before the scripts run, and React tells no change of that: a copy in state would stay
+   * empty, and the next render would write it over what was typed.
+   */
+  const emailField = useRef<HTMLInputElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
   const [totp, setTotp] = useState("");
   /**
    * Set once the server has answered `mfaRequired` for these credentials. The form never guesses
@@ -126,6 +131,15 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
   const passkeyShown = useSyncExternalStore(
     noSubscription,
     () => passkey !== null && passkeysUsableHere(passkey.origin),
+    () => false,
+  );
+  /**
+   * False in the server's drawing and true once this page can answer a submit. Before that the browser would send the form
+   * itself, which loads the page again and loses what was typed; a disabled submit button stops the click and the Enter key.
+   */
+  const isLive = useSyncExternalStore(
+    noSubscription,
+    () => true,
     () => false,
   );
   const router = useRouter();
@@ -151,6 +165,8 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
   const handleLogin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
 
+    const email = emailField.current?.value;
+    const password = passwordField.current?.value;
     if (!email || !password) {
       toast.error("Please enter email and password");
       return;
@@ -266,21 +282,10 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
         <div className="absolute right-0 top-0 bottom-0 w-px bg-fill-strong" />
 
         {/*
-          Content. 32px above and below rather than the 48px at the sides: the column's height is
-          the hero's budget at 1366x768 and 1280x800 (#541, pinned by e2e/login.spec.ts). The
-          twenty-second showcase entry (#786) wrapped the engine list into a fourth row at 1366x768
-          and scrolled the page by 7px; no column gap that still separates the entries keeps it at
-          three rows with room for one more, so the 16px came from the padding instead (48 to 40).
-          The thirtieth entry wrapped it into a fifth row at 1366x768 and scrolled the
-          page to 781px, with the column gap already at its 6px floor (database-showcase.tsx), so
-          another 16px comes from the padding (40 to 32).
-          The forty-second entry (#1720) wrapped it into a SEVENTH row at 1280x800 and
-          scrolled that size to 802px of its 800. The row gap is at 2px and the column gap at its
-          6px floor, so the padding pays again, 32 to 24. Swept in a container at the four sizes,
-          with only the one lever moved each time: the row gap at 1px leaves 4px of 800 and at 0px
-          10px, the padding at 28px leaves 6px, and at 24px it leaves 14 - which is the slack the
-          page had at forty-one entries (784 of 800), so the entry after this one is what spends it.
-          The full table is in database-showcase.tsx, beside the gaps it compares against.
+          Content. 24px above and below rather than the 48px at the sides: the column's height is the
+          hero's budget at 1366x768 and 1280x800 (#541, pinned by e2e/login.spec.ts). A new engine
+          takes nothing from it, since the engine list and the relatives line are bounded by the
+          viewport's height (database-showcase.tsx).
         */}
         <div className="relative z-10 flex flex-col px-12 py-6 w-full overflow-y-auto">
           {/* Top: Logo */}
@@ -333,14 +338,9 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
             <ConnectionSignature showcase={catalog.showcase} />
 
             {/*
-              The pills and the relatives line are ONE block with an 8px gap, not two
-              siblings in the 32px rhythm above. Two reasons, and the second is a measurement:
-              the line is the second half of the engine list rather than a fourth claim, so it
-              belongs to the pills; and this column had no room to give. At 1280x800 the hero
-              measured exactly 800px before this change - zero slack - so every pixel added
-              here scrolls the page. Folding the two into one block buys back most of the 32
-              the standalone gap would have cost; issue #541 tightened the fold itself from
-              12px to 8px to close the overflow the relatives line later reopened.
+              The pills and the relatives line are ONE block with an 8px gap, not two siblings in the
+              24px rhythm above: the line is the second half of the engine list rather than a fourth
+              claim, so it belongs to the pills, and the column has no room for a gap of its own (#541).
             */}
             <div className="space-y-2">
               <DatabaseShowcase variant="desktop" showcase={catalog.showcase} />
@@ -477,7 +477,7 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
                     subject - and on the default STORAGE_PROVIDER=local deployment it had no
                     referent beyond the TLS the browser already indicates: credentials live in the
                     browser's localStorage in plaintext by design, and the at-rest AES-256-GCM in
-                    src/lib/storage/encryption.ts covers the sqlite/postgres server store only.
+                    src/lib/storage/encryption.ts covers the server store only.
                     "OIDC Protected" survives because it states something this branch actually does.
                   */}
                   <div className="flex items-center justify-center gap-4 pt-2">
@@ -500,11 +500,8 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
                           autoComplete="username"
                           placeholder="Enter your email"
                           className="pl-10 h-11 transition-all focus:ring-2 focus:ring-primary/20"
-                          value={email}
-                          onChange={(e) => {
-                            setEmail(e.target.value);
-                            resetMfa();
-                          }}
+                          ref={emailField}
+                          onChange={resetMfa}
                           required
                         />
                       </div>
@@ -519,11 +516,8 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
                           autoComplete="current-password"
                           placeholder="Enter your password"
                           className="pl-10 h-11 transition-all focus:ring-2 focus:ring-primary/20"
-                          value={password}
-                          onChange={(e) => {
-                            setPassword(e.target.value);
-                            resetMfa();
-                          }}
+                          ref={passwordField}
+                          onChange={resetMfa}
                           required
                         />
                       </div>
@@ -568,7 +562,7 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
                     <Button
                       className="w-full h-11 text-base font-medium shadow-lg shadow-primary/20 active:scale-[0.98] transition-all"
                       type="submit"
-                      disabled={isLoading}
+                      disabled={!isLive || isLoading}
                     >
                       {isLoading ? "Authenticating..." : mfaRequired ? "Verify code" : "Sign in"}
                     </Button>

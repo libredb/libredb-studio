@@ -81,7 +81,8 @@ export function mayHaveChangedSchema(outcome: MigrationOutcome): boolean {
  *
  * Never the connection's database alone. A connection can read, and so change, more databases than the one it opens
  * with: where one session reaches a whole server, a connection to its administrative database reads every other one.
- * And never its `database` beside a connection string, which is what decides the database a session opens.
+ * And never its `database` beside a connection string: which of the two names the database a session opens is the
+ * engine's own rule.
  */
 function placesOf(
   connection: DatabaseConnection,

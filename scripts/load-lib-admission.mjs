@@ -4,7 +4,7 @@
  * opens each admitted engine on a refused port, and prints what it found.
  *
  * Usage: `node scripts/load-lib-admission.mjs <entryFile> [--local-file <engine> | --required-field <engine>:<field> |
- * --host-endpoint <engine>:<scheme>]...`.
+ * --host-endpoint <engine>:<scheme> | --no-host <engine> | --no-port <engine>]...`.
  * An `.mjs` entry file is imported, the way an `import` host
  * loads the providers entry; a `.js` or `.cjs` one is required, the way a `require` host does. The entry file is the
  * packed `dist/providers.mjs` or `dist/providers.js`, or the one file a bundling host made of either. It refuses an
@@ -22,7 +22,9 @@
  *    (`crypto.randomUUID()`), so the open is not refused for a blank field before it dials; an engine named by
  *    `--host-endpoint`, one whose packed manifest states that its host is an endpoint URL (`connection.hostEndpoint`),
  *    takes no port field, so its connection names as its `host` the endpoint URL `<scheme>://127.0.0.1:<port>/` of the
- *    scheme named, and no `port`; a field the child sets itself (`host`, `port`, and a local-file engine's `database`)
+ *    scheme named, and no `port`; an engine named by `--no-host` or `--no-port`, one whose packed manifest lists no
+ *    `host` or no `port` among its connection's fields (`connection.fields`), is given none, since it may refuse a
+ *    stored one, and answers by a refusal of its own; a field the child sets itself (`host`, `port`, and a local-file engine's `database`)
  *    keeps the child's value;
  * 3. awaits its `connect()`, recording a rejection's name, code and outcome at `connect`, and as `packageOwn` whether
  *    the entry's `isProviderPackageOpenFailure` answers it the package's own, or that it resolved, and then disconnects
@@ -44,7 +46,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const USAGE =
-  "Usage: node scripts/load-lib-admission.mjs <entryFile> [--local-file <engine> | --required-field <engine>:<field> | --host-endpoint <engine>:<scheme>]...";
+  "Usage: node scripts/load-lib-admission.mjs <entryFile> [--local-file <engine> | --required-field <engine>:<field> | --host-endpoint <engine>:<scheme> | --no-host <engine> | --no-port <engine>]...";
 
 /** A `--required-field` value: an engine id and a field name, each a letter then letters or digits, joined by `:`. */
 const REQUIRED_FIELD = /^([a-z][a-z0-9]*):([A-Za-z][A-Za-z0-9]*)$/;
@@ -53,19 +55,26 @@ const REQUIRED_FIELD = /^([a-z][a-z0-9]*):([A-Za-z][A-Za-z0-9]*)$/;
 const HOST_ENDPOINT = /^([a-z][a-z0-9]*):([a-z][a-z0-9+.-]{0,31})$/;
 
 /**
- * The engines `--local-file` names in `rest`, the fields `--required-field` names per engine, and the scheme
- * `--host-endpoint` names per engine, or null when `rest` is not a list of `--local-file <engine>`,
- * `--required-field <engine>:<field>` and `--host-endpoint <engine>:<scheme>` pairs.
+ * The engines `--local-file` names in `rest`, the fields `--required-field` names per engine, the scheme
+ * `--host-endpoint` names per engine and the engines `--no-host` and `--no-port` name, or null when `rest` is not a
+ * list of `--local-file <engine>`, `--required-field <engine>:<field>`, `--host-endpoint <engine>:<scheme>`,
+ * `--no-host <engine>` and `--no-port <engine>` pairs.
  */
 function openArguments(rest) {
   const localFile = new Set();
   const requiredFields = new Map();
   const hostEndpoints = new Map();
+  const noHost = new Set();
+  const noPort = new Set();
   for (let at = 0; at < rest.length; at += 2) {
     const [flag, value] = [rest[at], rest[at + 1]];
     if (value === undefined || value.startsWith("-")) return null;
     if (flag === "--local-file") {
       localFile.add(value);
+      continue;
+    }
+    if (flag === "--no-host" || flag === "--no-port") {
+      (flag === "--no-host" ? noHost : noPort).add(value);
       continue;
     }
     if (flag === "--host-endpoint") {
@@ -79,7 +88,7 @@ function openArguments(rest) {
     const [, engine, name] = field;
     requiredFields.set(engine, [...(requiredFields.get(engine) ?? []), name]);
   }
-  return { localFile, requiredFields, hostEndpoints };
+  return { localFile, requiredFields, hostEndpoints, noHost, noPort };
 }
 
 const [fileArgument, ...rest] = process.argv.slice(2);
@@ -88,7 +97,7 @@ if (fileArgument === undefined || parsed === null) {
   console.error(USAGE);
   process.exit(2);
 }
-const { localFile, requiredFields, hostEndpoints } = parsed;
+const { localFile, requiredFields, hostEndpoints, noHost, noPort } = parsed;
 
 const file = path.resolve(fileArgument);
 const entry = file.endsWith(".mjs") ? await import(pathToFileURL(file).href) : createRequire(file)(file);
@@ -123,15 +132,17 @@ function generatedFields(engine) {
 
 /**
  * The address the connection of `engine` names: an endpoint URL of the scheme `--host-endpoint` names for it at
- * 127.0.0.1 and `port`, with no port field, or the host 127.0.0.1 and `port`.
+ * 127.0.0.1 and `port`, with no port field, or the host 127.0.0.1 and `port`, each left out for an engine `--no-host`
+ * or `--no-port` names.
  */
 function addressOf(engine, port) {
   const scheme = hostEndpoints.get(engine);
-  return scheme === undefined ? { host: "127.0.0.1", port } : { host: `${scheme}://127.0.0.1:${port}/` };
+  if (scheme !== undefined) return { host: `${scheme}://127.0.0.1:${port}/` };
+  return { ...(noHost.has(engine) ? {} : { host: "127.0.0.1" }), ...(noPort.has(engine) ? {} : { port }) };
 }
 
 /**
- * Opens the engine `engine` on a refused port, and on a directory as its database when it is granted a local file,
+ * Opens the engine `engine` at its address (`addressOf`), and on a directory as its database when it is granted a local file,
  * with a generated value in each field its manifest requires, and answers what its build and its connect answered.
  */
 async function open(engine) {

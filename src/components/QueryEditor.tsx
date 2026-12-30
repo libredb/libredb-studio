@@ -92,8 +92,7 @@ export interface QueryEditorProps {
   value: string;
   /**
    * Which document `value` belongs to, so that switching documents is an event and not a
-   * string comparison. Both hosts pass the open tab's id together with the workspace it belongs to, because a tab
-   * id repeats from one connection to the next.
+   * string comparison. Both hosts pass the open tab's id, which no tab of another connection has.
    *
    * Without it the editor cannot see a switch to a tab whose text happens to equal the
    * string it was already holding, and a new tab therefore opens showing the previous
@@ -149,6 +148,8 @@ export interface QueryEditorProps {
   schemaContext?: string;
   /** The connection's declaration, handed with its `databaseType`. */
   capabilities?: import("@/lib/db/types").ProviderCapabilities;
+  /** The connected provider's own labels, read for object and row nouns in SQL completion details (`entityWords`). */
+  labels?: import("@/lib/db/types").ProviderLabels;
   /**
    * The container the session resolves a bare name in, as the object inventory reported it.
    * A table outside it completes to its qualified address (#1397); absent, every table keeps
@@ -319,6 +320,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       databaseType,
       schemaContext,
       capabilities,
+      labels,
       defaultContainer,
     },
     ref,
@@ -825,6 +827,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
           databaseType,
           sqlText,
           capabilities,
+          labels,
         },
         declaredTokenizers,
         engineCompletions,
@@ -838,6 +841,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       databaseType,
       sqlText,
       capabilities,
+      labels,
       declaredTokenizers,
       engineCompletions,
     ]);

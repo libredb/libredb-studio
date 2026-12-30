@@ -1,5 +1,4 @@
 import type { PageBound } from "@libredb/provider-sdk/calls";
-import { encodeValue, type WireValue } from "@libredb/provider-sdk/values";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { isPackageFailure, packageFailureAnswer, studioFailureAnswer } from "@/lib/api/package-errors";
@@ -61,6 +60,7 @@ import {
 } from "../output";
 import { redactErrorMessage } from "../serializer";
 import { packageDatabaseRefusal } from "./database-choice";
+import { encodedRowsWithinCap } from "./encoded-rows";
 import {
   classifyReadQueryFailure,
   nextPageHint,
@@ -278,16 +278,13 @@ function resultOf(call: StatementCall, type: string, answer: ReadOnlyPageAnswer)
   // A non-paging arm asked for no page, so it reports none, whatever the provider says it applied.
   const pages = arm.paging === "offset";
   // Only the rows an answer can carry: a value in the row past the page, which proves more exist, never refuses it.
-  // Each row is encoded on its own, as the host's pump measured it, so the list around the rows adds no level to a
-  // cell's nesting: every cell is one the pump admitted to the value codec's domain and Studio's row form kept there
-  // (`packageRows` in src/lib/api/package-rows.ts), so the codec refuses none of them here.
-  const page = raw.rows.slice(0, args.max_rows).map((row) => encodeValue(row)) as { [column: string]: WireValue }[];
-  const columns = raw.fields.map((name) => {
-    const type = raw.columnTypes?.[name];
-    return type === undefined ? { name } : { name, type };
-  });
+  const asked = Math.min(raw.rows.length, args.max_rows);
+  const page = encodedRowsWithinCap(raw.rows.slice(0, asked));
+  // Own keys only: a column may be called `constructor`, which every object inherits.
+  const types = raw.columnTypes ?? {};
+  const columns = raw.fields.map((name) => (Object.hasOwn(types, name) ? { name, type: types[name] } : { name }));
   const build = (count: number) => {
-    const truncatedBy = count < page.length ? "result_bytes" : raw.rows.length > args.max_rows ? "max_rows" : null;
+    const truncatedBy = count < asked ? "result_bytes" : raw.rows.length > args.max_rows ? "max_rows" : null;
     const hasMore = raw.rows.length > count;
     // Only a query the provider paged, on an arm that asked for a page, on an engine whose SQL has an offset to page
     // the next call with.
@@ -318,7 +315,8 @@ function resultOf(call: StatementCall, type: string, answer: ReadOnlyPageAnswer)
     );
   };
   const whole = build(page.length);
-  if (whole.bytes <= MCP_RESULT_CAP_BYTES) return [whole.result];
+  // Where not even the first row fits there is none in `page`, and the answer is the refusal below.
+  if (whole.bytes <= MCP_RESULT_CAP_BYTES && (page.length > 0 || asked === 0)) return [whole.result];
   let fits = 0;
   let fails = page.length;
   while (fails - fits > 1) {

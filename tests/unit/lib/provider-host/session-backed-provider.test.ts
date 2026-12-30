@@ -83,7 +83,7 @@ import { PACKAGE_SENTENCE_WITHHELD } from "@/lib/db/operations/provider-text";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import type { QueryCancelProvider } from "@/lib/db/query-cancel";
-import { rowsWithNonFiniteWords } from "@/lib/non-finite";
+import { rowsWithNonFiniteWords } from "@/lib/api/non-finite-rows";
 import type { DatabaseConnection } from "@/lib/types";
 import { bundledPackages } from "../../../../scripts/bundled-set.mjs";
 import {
@@ -2544,20 +2544,28 @@ async function overBundledEngines(
 
 /**
  * The address a bundled engine's connection names, on port 1 of loopback: where its manifest states that its host is
- * an endpoint URL (`connection.hostEndpoint`), that URL of the first scheme it lists, which carries the port, else the
- * bare host and the port. Every other field its rules declare required holds a value generated at run time, so the
- * open check's refusal of a blank required secret is never what answers.
+ * an endpoint URL (`connection.hostEndpoint`), that URL of the first scheme it lists, which carries the port, else
+ * the bare host and the port, each where its form has one: an engine reached at one fixed address refuses a stored
+ * host or port.
+ * Every other field its rules declare required holds a value generated at run time, so the open check's refusal of a
+ * blank required secret is never what answers.
  */
 function loopbackAddress(declared: ProviderManifest["engines"][number]): Record<string, unknown> {
   const endpoint = declared.connection.hostEndpoint;
   const scheme = endpoint?.schemes[0]?.scheme;
+  const { fields } = declared.connection;
   const required = Object.fromEntries(
     (declared.connection.fieldRules ?? [])
       .filter(({ field, required }) => required !== undefined && field !== "host" && field !== "port")
       .map(({ field }) => [field, randomUUID()]),
   );
   return scheme === undefined
-    ? { ...required, host: "127.0.0.1", port: 1 }
+    ? {
+        ...required,
+        // `connectionOf` names a host of its own, which `undefined` takes away.
+        host: fields.includes("host") ? "127.0.0.1" : undefined,
+        ...(fields.includes("port") ? { port: 1 } : {}),
+      }
     : { ...required, host: `${scheme}://127.0.0.1:1/` };
 }
 

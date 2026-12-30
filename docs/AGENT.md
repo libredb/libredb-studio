@@ -34,7 +34,7 @@ Three settings hold the agent off whatever else is set, and the switch for users
 
 The agent runs only in the standalone app.
 The npm package's library surface carries no agent, and `tests/unit/agent-package-boundary.test.ts` holds that.
-In the app, the browser loads the panel and asks only `GET /api/agent/config`, `GET /api/agent/window` and the conversation it had open until the user sends a question.
+In the app, the browser loads the panel and asks only `GET /api/agent/config`, `GET /api/agent/window` and the conversation it had open until the user sends a question or opens the dialog that schemas are chosen in.
 The ledger, the run service, the tools and the model adapter are server-only, and the panel imports nothing from them but types.
 
 `GET /api/agent/config` is the diagnosis.
@@ -191,6 +191,10 @@ Otherwise it sees:
 3. How many tables there are and how many are described, and which tools find the others.
 
 The closest tables are found by comparing the words of the question with the names of tables and columns, and then by following foreign keys (`src/lib/agent/context/rank.ts`).
+Where the question writes the name of the schema or the database a table is in, the table counts twice, and four times where it writes both.
+The name of a schema or database that holds every table changes nothing.
+A name of a single word counts only where that schema has more tables than carry the word themselves, so a schema called `product` does not take over every question about products.
+If the question holds nothing else that matches a table, the tables of the schema it names are the ones chosen, whatever the question before it was about.
 The question before it in the conversation counts half.
 Words are compared by their spelling and not translated, so a question in another language than the names finds less.
 
@@ -209,7 +213,7 @@ With **Can read data** the model can look up the rest, wherever the schema holds
 
 | Tool | What it answers |
 | --- | --- |
-| `search_schema` | Up to 20 tables that match the given words, the best match first, with the names of their columns. |
+| `search_schema` | Up to 20 tables that match the given words, the best match first, with the names of their columns. Where the schema inventory has several schemas, the name of one counts too, and alone it finds the tables in it, unless as many tables carry that word themselves. |
 | `describe_tables` | Up to 20 tables by name, with columns, keys and indexes, and the values of columns where the schema may show them, or the nearest names where one does not exist. |
 
 Both read the schema Studio already holds, so they send nothing to the database and spend no statement.
@@ -275,7 +279,7 @@ A connection kept only in the browser cannot be rebuilt on the server, and the p
 Where an engine's grant requires it, the connection carries a read credential of its own (`agentUser` and `agentPassword`); see [SEED_CONNECTIONS.md](./SEED_CONNECTIONS.md#an-agent-credential).
 
 A user's own stored connection is opened by the id `own:<id>`, from the signed-in user's own storage row only.
-It needs `LIBREDB_AI_ON_USER_CONNECTIONS` on, in the environment or on **Admin, Settings**, `STORAGE_PROVIDER` set to `sqlite` or `postgres`, custom connections on and none of the three holds above; the panel names each condition that is not met.
+It needs `LIBREDB_AI_ON_USER_CONNECTIONS` on, in the environment or on **Admin, Settings**, `STORAGE_PROVIDER` set to `sqlite`, `libredb` or `postgres`, custom connections on and none of the three holds above; the panel names each condition that is not met.
 Where Studio does not know the stored value of that switch, the agent stays off such connections, and the panel says that instead.
 The switch only adds reach: the agent still needs a model.
 In the standalone app the user sets the connection's agent credential in the connection dialog's AI access panel, where the panel checks it against the engine's form as the server does.
@@ -319,6 +323,36 @@ A plan an earlier Studio opened keeps `agent-planning.1`, which asks for a state
 The permission is written on the run, and a run of an earlier Studio has none.
 A request without a permission is refused, and so is one the engine cannot give.
 
+### A question about chosen schemas
+
+A request can limit its question to some schemas or databases with `containers`, whatever the engine calls them.
+Without it a question is about everything the connection reaches, as before.
+The choice is not a permission: what the agent may read is still decided by the rights of its database user.
+It says what the question is about, so that the schema fits and an answer about one schema does not come from another one.
+
+- **The names** must be ones the agent's own user sees, and an unknown one is refused before the run exists.
+  Where that list cannot be read, a question that reads data is refused with the failure, and one that only suggests queries is asked as it was sent.
+- **The schema** is read for the chosen ones only.
+  Where it is read with catalog statements, up to five schemas are read one by one, each kind of statement within the limits of one, and a schema that does not fit is left out by name while the others are read.
+  More than five are taken out of the rows of the whole database.
+- **The model** reads in the first note of the schema what the question is limited to and what else there is, and Studio's own sentence before it says to write every table name in full.
+  The sentence also says what to answer where nothing is found: that only this part was looked at and that another one can hold it.
+  Where the answer is text, a result that holds nothing says so again, because a small model kept to it only where it read it twice.
+  Where no schema could be read, that sentence names the chosen ones itself, at most ten of them.
+  An earlier question of the conversation keeps a line that says what it was limited to.
+- **A query** that names a table of a schema that was listed and not chosen is not sent, and neither is `EXPLAIN` of it.
+  A name without its schema is refused too where it can mean a table of a schema the question does not cover, and the refusal shows how to write it in full.
+  The statement of a question that only suggests queries is not refused: the panel lists a name of a schema that was not chosen as one the question did not cover.
+  Where no schema could be read, nothing is marked.
+  The queries that the answer to a question that reads data suggests are compared with nothing.
+
+Studio judges a query by the names it reads in it (`src/lib/agent/statement-containers.ts`).
+It does so for SQL, and for another language where the engine's package reads the names of a request.
+On any other engine a question cannot be limited, because Studio could not hold its requests to the choice.
+A name with a schema Studio does not know, such as that of a system catalog, is sent, and a view or a function of a chosen schema can read tables of another one.
+`profile_table` and `describe_tables` answer for the tables of the chosen schemas only.
+A question about server activity cannot be limited, because the server's readings are about all of it.
+
 ### What a person attaches to a question
 
 A question can carry up to four `attachments` (`src/lib/agent/attachments.ts`), each a copy taken when it was attached:
@@ -340,6 +374,7 @@ The browser decides from the stored attachment whether the answer's one query ca
 
 Each attachment is its own message in the request: one line that says where it comes from, such as "Attached by the person: Query 1, lines 4 to 9.", and the text in the untrusted fence.
 A table that an attached statement names, or that is attached itself, counts as named in the question when the tables are chosen.
+Where the question is limited to [chosen schemas](#a-question-about-chosen-schemas) and an attached table is in none of them, its line says so, and the table is still attached.
 The attachments are stored on the run and shown with the question; an older Studio reads such a run without them.
 
 ### An answer in text
@@ -392,6 +427,7 @@ Each workflow has one frozen row in `AGENT_WORKFLOW_BUDGETS` (`src/lib/agent/exe
 
 Every statement in every workflow runs one at a time and is held to 10 seconds, 200 rows and 256 KiB.
 The catalog statements that build a run's schema inventory are held to 50,000 rows and 16 MiB each instead, because their answer goes to the server and not to the model (`src/lib/db/inventory-bounds.ts`).
+Where no answer about the tables stays within them, the run goes on without a schema and its record says that it was too large; a question about fewer [chosen schemas](#a-question-about-chosen-schemas) can still be read.
 The policy of such a read is the workflow's own under the name `<version>.catalog`.
 Where an engine's provider wires no interrupt, the time bound is checked when the statement returns, and a result past it is refused rather than served.
 A read that would pass a bound is refused, never truncated, so a cited result is always the whole result; [the model may be shown a part of it](#what-the-model-sees-of-a-result).
@@ -417,9 +453,18 @@ A reply that is cut at the output limit is answered with one request to go on wh
 
 On an engine that bills every read, a run may spend at most 10,000 billed reads across its drives.
 
-The grounding walk that builds a run's schema inventory reads at most 5,000 objects and issues at most 1,000 listings, one per container and object kind, the same bounds the object browser's inventory has (`src/lib/db/inventory-bounds.ts`).
-When it stops at one, the run is told so in the same words the object browser uses: "inventory limit reached" or "container and kind pair limit reached".
+The grounding walk that builds a run's schema inventory holds at most 10,000 objects and 200,000 columns and issues at most 1,000 listings, one per container and object kind (`src/lib/db/inventory-bounds.ts`).
+It reads the database and schema the connection has open first, and the tables and views of every container before any other kind, such as procedures.
+An object kind of one container whose names do not fit what is left is left out whole, and the walk goes on with the next one; only one that no inventory could hold gives its first names.
+The names of all schemas of a database are read before their columns, except those of the open schema, and then the columns from the smallest schema to the largest, until the first table whose columns do not fit.
+A schema of more than 500 tables is taken to be as wide as its first 500, so the columns also end where that estimate reaches the bound.
+The tables after that point are in the inventory by name, and each is marked as one whose columns were not read.
+When the time of the walk ends, the run keeps what was read before, but such a reading is not kept for later questions.
+A note at the top of the inventory then names what is missing: at most 30 containers with how many objects of each kind they hold, the number of the others, how many tables stand by name only, and that the reading ended where it did.
+A smaller context window gets fewer of the names, and at the smallest none, but always the number of containers and of tables without columns.
+The panel says the same under the answer, and a name of a suggested query that is not in such an inventory is listed as not in the part that was read, not as unknown.
 Where the inventory is read by catalog statements, a refused read of the tables leaves the run without an inventory, and the run's record says why.
+Of chosen schemas that are read one by one, a refused read costs that schema only, unless none of them could be read.
 A refused read of the foreign keys or of the indexes costs that part only: the tables stand, a note in the inventory names the part and the reason, the panel names the part under the answer, and the opening of a question that only suggests queries says that every table was read and that part was not.
 Such a refusal spends none of the run's repairs.
 An inventory read by a catalog statement reports only the object kinds that statement saw: a kind the engine declares but the statement cannot see is absent, which does not mean the database holds none of it.
@@ -440,7 +485,7 @@ A question on another connection or database is refused, and another person's co
 
 When a question starts, also after one that was stopped or whose process died, the server reads the earlier ones from the ledgers of their runs and sends them to the model as what happened, oldest first (`src/lib/agent/context/history.ts`):
 
-1. The question, after what the person attached to it.
+1. The question, after what the person attached to it and, where it was limited to [chosen schemas](#a-question-about-chosen-schemas), a line with at most ten of their names.
 2. Each query the answer rests on, as a real `run_read_query` call: the ones the answer names, or the last two.
    For an answer in text these are the result it opens with and the last two.
 3. A digest as the answer to that call, fenced: `r3: 200 rows, columns name, department, title, amount. amount: 83290 to 136004.`
@@ -487,6 +532,10 @@ Two replicas can let two questions pass, and both are then kept and shown in the
 
 Every run is a durable record: its events, its statements with the size of each result, and its answer or report.
 The rows are not in it.
+The schema that was read from the database for a question is in its record, compressed, so a resumed question goes on with it without reading the schema again.
+A release up to 2.7.0 shows a conversation recorded this way and reads the schema again when it resumes one of its questions.
+Its panel no longer says which parts of such a schema were not read.
+Studio reads the records of earlier releases as before.
 The header of every run that reads names the goal rule it is judged by, and the rule decides its tools and its ending, so a run opened by an earlier release ends as that release ended it.
 A header without a rule is one written before every run named it, and is read under the rule its workflow had then (`src/lib/agent/goal-rule-of-run.ts`).
 A release that does not have the rule a header names keeps the run and does not open, drive or stop it, which is what an older Studio does with these runs after a downgrade.
@@ -503,7 +552,10 @@ The routes and the panel read the ledger, not process memory, so a run started b
 The container image sets it to `/app/data/workflow`, `docker-compose.yml` restates it, and the npx launcher uses `~/.libredb-studio/workflow-data`.
 The Linux packages, Homebrew, the snap, the Windows packages and the desktop app use `workflow-data` in the directory of `STORAGE_SQLITE_PATH`, with PostgreSQL storage too.
 With OIDC sign-in a run and the history belong to the identity provider's subject, not to the display name ([OIDC.md](./OIDC.md#session-identity)).
-The run history lists each user's 50 newest finished conversations; older ones leave the listing, not the ledger.
+A run history listing holds at most 50 conversations, the user's newest; older ones leave the listing, not the ledger.
+A line of the history index names the connection and, where the connection reaches a whole server, the database (`catalog`).
+A listing of one database, or of every other one, is filtered before that bound, so newer conversations about another database never hide the ones asked for.
+A line an earlier Studio wrote names no database, so on a connection that reaches a whole server its conversation is listed among the others until a further question is asked in it.
 A question is written to the user's history index when it is asked and again when it ends, so `GET /api/agent/conversations` shows one that is still being answered.
 The state of a question without an end comes from its own ledger: `working` while a drive holds an unexpired claim on it, or for 60 seconds after it was opened or resumed when none has claimed it yet, `stopped` when Stop was asked for or it is paused, and otherwise `failed`, because Studio stopped while the answer was being written.
 
@@ -538,7 +590,9 @@ Every route needs a signed-in session.
 | --- | --- | --- |
 | `/api/agent/config` | GET | Whether the agent runs here, and why not. Not rate limited. |
 | `/api/agent/window` | GET | The configured model and its context window. Not rate limited; the answer is kept for 5 seconds. |
-| `/api/agent/conversations` | GET | The caller's conversations with the state of each, from the moment the first question is asked, newest first. |
+| `/api/agent/containers` | POST | The schemas or databases [a question can be limited to](#a-question-about-chosen-schemas), as the agent's own user is listed them. Starts no run. |
+| `/api/agent/containers/counts` | POST | How many tables and views some of them hold. Starts no run. |
+| `/api/agent/conversations` | GET | The caller's conversations with the state of each, from the moment the first question is asked, newest first: all of them, those about one database, or those about every other one. |
 | `/api/agent/conversations/<conversationId>` | GET | One conversation with its turns. The id is the id of its first run. |
 | `/api/agent/runs` | GET | The finished conversations of the caller, newest first, from the history index alone and without the state of each: for a script that wants only what has ended. The panel reads `/api/agent/conversations`. |
 | `/api/agent/runs` | POST | Opens a run and drives it. |

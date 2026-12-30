@@ -228,7 +228,7 @@ describe("the database tool dispatch", () => {
 
     const refused = await withCatalog(agentPackageLanguageCatalog(), async () => {
       try {
-        await profileTable(service, context, { input: { table: "orders" } }, new Set());
+        await profileTable(service, context, { input: { table: "orders" } }, new Set(), null);
       } catch (error) {
         return error;
       }

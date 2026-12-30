@@ -190,8 +190,8 @@ const PANEL_MEMBERS = [
   "getStorageStats",
 ] as const;
 
-/** The members of the panels LibreDB's engine facets row offers, the overview, the tables and the storage. */
-const OFFERED_MEMBERS = ["getOverview", "getTableStats", "getStorageStats"] as const;
+/** The members of the panels LibreDB's engine facets row offers, the overview, the tables, the indexes and the storage. */
+const OFFERED_MEMBERS = ["getOverview", "getTableStats", "getIndexStats", "getStorageStats"] as const;
 
 /** Every panel member of `provider` rejects once with `error`, as a provider whose every read fails. */
 function failEveryOnce(provider: DatabaseProvider, error: unknown): void {
@@ -201,7 +201,7 @@ function failEveryOnce(provider: DatabaseProvider, error: unknown): void {
 // ─── Helpers ────────────────────────────────────────────────────────────────
 /**
  * The engine of the connection: the route's legacy arm reads a provider double's panels through the legacy bridge, so
- * it is a legacy engine, LibreDB, which offers the overview, tables and storage panels (its engine facets row).
+ * it is a legacy engine, LibreDB, which offers the overview, tables, indexes and storage panels (its engine facets row).
  * PostgreSQL, which offered all seven, moved into its provider package (#3177), whose panels
  * tests/api/db/monitoring-package-engine.test.ts reads.
  */
@@ -273,7 +273,7 @@ describe("control 3.43: POST /api/db/monitoring", () => {
     expect(data.tables).toEqual([]);
     expect(data.storage).toEqual([]);
     // The panels LibreDB's engine facets row does not offer are named, never read.
-    expect(data.notOffered).toEqual(["performance", "slowQueries", "activeSessions", "indexes"]);
+    expect(data.notOffered).toEqual(["performance", "slowQueries", "activeSessions"]);
   });
 
   // #1387: provider-meta never connects, so the maintenance a CONNECTED server accepts reaches the
@@ -729,7 +729,7 @@ describe("what the monitoring route answers today, which the host core keeps", (
   });
 
   test("each panel the engine offers and the request asks is read once from its own member with the request's limits and schema, and a panel it does not offer is never read", async () => {
-    // LibreDB's row declares the performance, the slow queries, the sessions and the indexes not offered, so the slow
+    // LibreDB's row declares the performance, the slow queries and the sessions not offered, so the slow
     // query and session limits reach no panel of a legacy engine: PostgreSQL's legacy provider, which offered all
     // seven, moved into its provider package (#3177), whose panels tests/api/db/monitoring-package-engine.test.ts reads.
     const schema = `schema_${crypto.randomUUID()}`;
@@ -744,6 +744,7 @@ describe("what the monitoring route answers today, which the host core keeps", (
     expect(asked.status).toBe(200);
     expect((provider.getOverview as Mocked).mock.calls).toEqual([[]]);
     expect((provider.getTableStats as Mocked).mock.calls).toEqual([[{ schema }]]);
+    expect((provider.getIndexStats as Mocked).mock.calls).toEqual([[{ schema }]]);
     expect(provider.getStorageStats).not.toHaveBeenCalled();
 
     // With no options: a schema key that is present and undefined, every user schema, and the storage read.
@@ -752,17 +753,20 @@ describe("what the monitoring route answers today, which the host core keeps", (
     const body = await parseResponseJSON<Record<string, unknown>>(narrow);
     expect(narrow.status).toBe(200);
     for (const offered of [provider, defaults]) {
-      for (const member of ["getPerformanceMetrics", "getSlowQueries", "getActiveSessions", "getIndexStats"] as const) {
+      for (const member of ["getPerformanceMetrics", "getSlowQueries", "getActiveSessions"] as const) {
         expect(offered[member]).not.toHaveBeenCalled();
       }
     }
     expect((defaults.getStorageStats as Mocked).mock.calls).toEqual([[]]);
     expect((defaults.getOverview as Mocked).mock.calls).toEqual([[]]);
-    const [[tablesArgument]] = (defaults.getTableStats as Mocked).mock.calls as [[Record<string, unknown>]];
-    expect(Object.keys(tablesArgument)).toEqual(["schema"]);
-    expect(tablesArgument.schema).toBeUndefined();
-    expect(body.notOffered).toEqual(["performance", "slowQueries", "activeSessions", "indexes"]);
+    for (const member of ["getTableStats", "getIndexStats"] as const) {
+      const [[argument]] = (defaults[member] as Mocked).mock.calls as [[Record<string, unknown>]];
+      expect([member, Object.keys(argument)]).toEqual([member, ["schema"]]);
+      expect(argument.schema).toBeUndefined();
+    }
+    expect(body.notOffered).toEqual(["performance", "slowQueries", "activeSessions"]);
     expect(Object.keys(body).sort()).toEqual([
+      "indexes",
       "maintenance",
       "notOffered",
       "overview",
@@ -785,6 +789,7 @@ describe("what the monitoring route answers today, which the host core keeps", (
         tableCount: 2,
         indexCount: 1,
       },
+      indexes: [],
       storage: [{ name: "pg_default", size: "8 MB", sizeBytes: 8_388_608 }],
     };
     (provider.getOverview as Mocked).mockImplementation(async () => answers.overview);
@@ -802,8 +807,8 @@ describe("what the monitoring route answers today, which the host core keeps", (
     expect(rest).toEqual({
       ...JSON.parse(JSON.stringify(answers)),
       errors: { tables: sentence },
-      // LibreDB's engine facets row offers the overview, the tables and the storage.
-      notOffered: ["performance", "slowQueries", "activeSessions", "indexes"],
+      // LibreDB's engine facets row offers the overview, the tables, the indexes and the storage.
+      notOffered: ["performance", "slowQueries", "activeSessions"],
       maintenance: {
         maintenanceOperations: ["vacuum"],
         maintenanceOperationSpecs: { vacuum: { label: "Vacuum", perEntity: true, global: true } },
@@ -992,7 +997,7 @@ describe("the monitoring route on the host core", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(panels).toEqual(["overview", "tables", "storage"]);
+    expect(panels).toEqual(["overview", "tables", "indexes", "storage"]);
     expect(provider.getMonitoringData).not.toHaveBeenCalled();
     for (const member of PANEL_MEMBERS) {
       const reads = (OFFERED_MEMBERS as readonly string[]).includes(member) ? 1 : 0;
@@ -1156,7 +1161,7 @@ describe("the monitoring route on the metadata session", () => {
     expect(res.status).toBe(200);
     expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
     expect(mockGetOrCreateMetadataProvider.mock.calls).toEqual([
-      [validConnection, {}, { allowExternalFileAccess: true }],
+      [validConnection, {}, { allowExternalFileAccess: false, confinedAdministrator: true }],
     ]);
     for (const member of OFFERED_MEMBERS) {
       expect([member, (metadata[member] as Mocked).mock.calls.length]).toEqual([member, 1]);

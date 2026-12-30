@@ -27,7 +27,7 @@ import {
   type ProviderCapabilities,
   type ProviderLabels,
 } from "@/lib/db/types";
-import { type EntityWords, entityWords } from "@/lib/db/entity-words";
+import { type EntityWords, entityWords, rowNoun } from "@/lib/db/entity-words";
 import { formatBytes } from "@libredb/provider-sdk/values";
 import {
   MaintenanceEntityDialog,
@@ -226,8 +226,15 @@ export function TablesTab({
   const [entityDialog, setEntityDialog] = useState<EntityDialogOpening | null>(null);
   const [entityDialogOpenings, setEntityDialogOpenings] = useState(0);
 
+  // Whether the engine HAS vacuum is a capability question, not a data question, so it is
+  // read from what the provider declares instead of inferred from the rows. Computed before
+  // the loading skeleton so both the skeleton and the Vacuum column follow the same rule.
+  const vacuumSupported =
+    capabilities?.supportsMaintenance === true && capabilities.maintenanceOperations.includes("vacuum");
+  const showVacuum = capabilities === undefined || vacuumSupported;
+
   if (loading && !data) {
-    return <TablesSkeleton />;
+    return <TablesSkeleton cards={showVacuum ? 3 : 2} />;
   }
 
   const tables = data?.tables ?? [];
@@ -287,25 +294,20 @@ export function TablesTab({
   const listScope = statsAbsent ? undefined : labels?.tableStatsCaption;
   const words = entityWords(labels);
 
-  // Whether the engine HAS vacuum is a capability question, not a data question, so it is
-  // read from what the provider declares instead of inferred from the rows. An engine that
-  // declares its maintenance and no vacuum gets no Vacuum card (#3851): a green "OK" there is a
+  // An engine that declares its maintenance and no vacuum gets no Vacuum card (#3851): a green "OK" there is a
   // clean bill of health for an operation that does not exist. What the card counts is a reading
   // all the same where a row measured its bloat, so such an engine gets the count under the word
   // the list's own column has. Undefined capabilities mean the provider metadata has not resolved
-  // or could not be read, which is not a denial, and that path keeps the card as it was.
-  const vacuumSupported =
-    capabilities?.supportsMaintenance === true && capabilities.maintenanceOperations.includes("vacuum");
+  // or could not be read, which is not a denial, and that path keeps the card and column as they were.
   // An engine that vacuums and measures no bloat has no count to give, so its card says N/A (#3865). One measured row
   // is enough for the count, unlike the size and the row count: a table that was never analyzed may have no ratio.
   const bloatMeasured = tables.some((t) => t.bloatRatio !== undefined);
   const bloatKnown = !statsAbsent && (tables.length === 0 || bloatMeasured);
-  const bloatCard =
-    capabilities === undefined || vacuumSupported
-      ? { title: "Vacuum", overNote: "Need" }
-      : bloatMeasured
-        ? { title: "Bloat", overNote: "Over 10%" }
-        : undefined;
+  const bloatCard = showVacuum
+    ? { title: "Vacuum", overNote: "Need" }
+    : bloatMeasured
+      ? { title: "Bloat", overNote: "Over 10%" }
+      : undefined;
 
   // `schemaName` travels beside the table name because the table's namespace is not the same
   // thing to every engine: a schema on one, the database on another, an owner on a
@@ -392,7 +394,7 @@ export function TablesTab({
             </div>
             {!rowsAbsent && (
               <p className="text-xs sm:text-xs text-muted-foreground mt-1">
-                {formatNumber(totalRows)} {words.rows}
+                {formatNumber(totalRows)} {rowNoun(totalRows, words)}
               </p>
             )}
           </CardContent>
@@ -467,7 +469,7 @@ export function TablesTab({
                     <TableHead className="text-right text-xs">Size</TableHead>
                     <TableHead className="text-right text-xs hidden md:table-cell">Index size</TableHead>
                     <TableHead className="text-right text-xs hidden sm:table-cell">Bloat</TableHead>
-                    <TableHead className="text-xs hidden lg:table-cell">Vacuum</TableHead>
+                    {showVacuum && <TableHead className="text-xs hidden lg:table-cell">Vacuum</TableHead>}
                     <TableHead className="text-right text-xs w-20">Act</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -507,9 +509,11 @@ export function TablesTab({
                           </Badge>
                         )}
                       </TableCell>
-                      <TableCell className="text-xs text-muted-foreground hidden lg:table-cell py-2">
-                        {formatVacuumDate(table.lastVacuum, vacuumSupported)}
-                      </TableCell>
+                      {showVacuum && (
+                        <TableCell className="text-xs text-muted-foreground hidden lg:table-cell py-2">
+                          {formatVacuumDate(table.lastVacuum, vacuumSupported)}
+                        </TableCell>
+                      )}
                       <TableCell className="text-right py-2">
                         {isAdmin && availableActions.length > 0 ? (
                           <div className="flex justify-end gap-0.5">
@@ -575,11 +579,11 @@ export function TablesTab({
   );
 }
 
-function TablesSkeleton() {
+function TablesSkeleton({ cards }: Readonly<{ cards: 2 | 3 }>) {
   return (
     <div className="p-3 sm:p-6 space-y-4 sm:space-y-6">
-      <div className="grid grid-cols-3 gap-2 sm:gap-4">
-        {[...Array(3)].map((_, i) => (
+      <div className={`grid gap-2 sm:gap-4 ${cards === 2 ? "grid-cols-2" : "grid-cols-3"}`}>
+        {[...Array(cards)].map((_, i) => (
           <Card key={i} className="p-0">
             <CardHeader className="p-2 sm:p-4 pb-1 sm:pb-2">
               <Skeleton className="h-3 sm:h-4 w-12 sm:w-20" />

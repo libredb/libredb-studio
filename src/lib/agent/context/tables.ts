@@ -49,10 +49,12 @@ const dotted = (segments: readonly string[]): string => segments.join(".");
 
 /**
  * The container the names leave out: the session's own where the reading knew it, since an unqualified name means a
- * table of that one, and otherwise the one container that holds every table, where no name can mean two of them.
+ * table of that one, and otherwise the one container that holds every table, where no name can mean two of them. Of a
+ * question that covers only a part the second says nothing: the session can be in a container that was not read.
  */
 function homeContainer(inventory: AgentInventory): string | undefined {
   if (inventory.defaultContainer !== undefined) return dotted(inventory.defaultContainer);
+  if (inventory.onlyIn !== undefined) return undefined;
   const containers = new Set(inventory.objects.map((table) => dotted(addressContainer(table))));
   return containers.size === 1 ? [...containers][0] : undefined;
 }

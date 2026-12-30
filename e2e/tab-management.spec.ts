@@ -105,4 +105,31 @@ test.describe("Tab Management", () => {
 
     expect(await editorValue(page)).toBe("SELECT 43");
   });
+
+  test("a statement being typed while the connection opens goes on, beside the connection's own tabs", async ({
+    page,
+  }) => {
+    await typeInEditor(page, "SELECT 43");
+    await expect
+      .poll(() => page.evaluate(() => Object.values(localStorage).some((value) => value.includes("SELECT 43"))))
+      .toBe(true);
+
+    // No connection is open until the list of them arrives.
+    let sendList = () => {};
+    const listMayArrive = new Promise<void>((resolve) => (sendList = resolve));
+    await page.route("**/api/connections/managed", async (route) => {
+      await listMayArrive;
+      await route.continue();
+    });
+    await page.reload();
+    await typeInEditor(page, "SELECT 4");
+    sendList();
+    const written = page.getByRole("tab", { name: "Query 2" });
+    await expect(written).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.type("4");
+
+    expect(await editorValue(page)).toBe("SELECT 44");
+    await page.getByRole("tab", { name: "Query 1" }).click();
+    await expect.poll(() => editorValue(page)).toBe("SELECT 43");
+  });
 });

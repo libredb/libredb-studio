@@ -28,10 +28,11 @@ test.describe("Connection Management", () => {
     await expect(dialog).toBeVisible({ timeout: 5000 });
 
     // The driver BUTTON, not any text containing "PostgreSQL": once an engine is
-    // chosen the dialog also names the wire-compatible engines (#424), and three of
-    // their probed version strings mention PostgreSQL, so a substring locator matches
-    // four elements.
-    await expect(dialog.getByRole("button", { name: "PostgreSQL" })).toBeVisible({ timeout: 5000 });
+    // chosen and its compatibility notes are opened, the dialog also names the
+    // wire-compatible engines (#424), and three of their probed version strings mention
+    // PostgreSQL, so a substring locator matches more than the button. The name is exact, since the card of Google Cloud
+    // Spanner's PostgreSQL dialect holds the word too.
+    await expect(dialog.getByRole("button", { name: "PostgreSQL", exact: true })).toBeVisible({ timeout: 5000 });
   });
 
   test("connection modal has required fields", async ({ page }) => {

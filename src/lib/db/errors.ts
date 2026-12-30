@@ -33,14 +33,15 @@ export class DatabaseError extends Error {
 
   /**
    * `not-sent` when the statement this error answers never reached the database. Written in these places: the
-   * constructor of `RefusedBeforeSendError`, so every refusal before send carries it; the constructor of
+   * constructor of `RefusedBeforeSendError`, so every refusal before send carries it; the constructors of
+   * `OffsetUnsupportedError`, which `StudioOffsetRefusal` inherits, and `StudioObjectModelRefusal`; the constructor of
    * `TransactionLostError`, when the provider raising it says it found the held session ended before sending;
    * `connectPhase`, on what a provider's connect raised, the `ConnectionError` of an open a removal or a cache close overtook included (the
    * factory raises it inside the connect it runs there); `buildPhase`, which the factory's `openEngineOnce` runs around the one open function
-   * (src/lib/provider-host/open-engine.ts), on what opening Test Connection's one session raised; `withheldProviderError` in ./operations/provider-text, which copies `not-sent` onto the
+   * (src/lib/provider-host/open-engine.ts), on what a one-shot open raised; `withheldProviderError` in ./operations/provider-text, which copies `not-sent` onto the
    * error it answers in place of one; and the provider host's accessor (src/lib/provider-host/access.ts), through
-   * `markNotSent`, on the class it builds for a console call the host refused before making it; and `testConnection`
-   * (src/lib/api/test-connection.ts), through `markNotSent`, on the refusal of a connection its engine's field rules refuse before anything is built; and `packageFailureAnswer`
+   * `markNotSent`, on the class it builds for a console call the host refused before making it; and `withOneShotSession`
+   * (src/lib/api/one-shot-session.ts), through `markNotSent`, on the refusal of a connection its engine's field rules refuse before anything is built; and `packageFailureAnswer`
    * (src/lib/api/package-errors.ts), through `markNotSent`, on its answer of a provider package's open that failed,
    * whatever kind the package raised. Absent otherwise, which
    * `errorOutcome` in ./error-record reads as `unknown`, because the statement may have run. An own field only when set,
@@ -307,7 +308,8 @@ export class QueryError extends DatabaseError {
 }
 
 /**
- * What `prepareQuery()` raises for a positive offset on an engine whose SQL cannot page a result. A `QueryError`, so
+ * What `prepareQuery()` raises for a positive offset on an engine whose SQL cannot page a result, and a provider package
+ * for one its prepare did not write, each before the statement is sent, so its outcome is `not-sent`. A `QueryError`, so
  * the query route answers it as before; its own class, so
  * MCP `run_read_query` answers exactly this refusal as `mcp_offset_unsupported`, in the provider's own sentence behind a
  * notice naming the provider, and every other failure of `prepareQuery()` as the engine's. Studio's own refusal of an
@@ -317,6 +319,7 @@ export class OffsetUnsupportedError extends QueryError {
   constructor(message: string, provider?: string, query?: string) {
     super(message, provider, query);
     this.name = "OffsetUnsupportedError";
+    this.outcome = "not-sent";
     Object.setPrototypeOf(this, OffsetUnsupportedError.prototype);
   }
 }
@@ -336,7 +339,6 @@ export class StudioOffsetRefusal extends OffsetUnsupportedError {
   constructor(message: string, provider?: string) {
     super(message, provider);
     this.name = "OffsetUnsupportedError";
-    this.outcome = "not-sent";
     Object.setPrototypeOf(this, StudioOffsetRefusal.prototype);
   }
 }
@@ -368,8 +370,8 @@ export class StudioObjectModelRefusal extends QueryError {
  * provider, and the read allowance's (`ReadAllowanceExceededError`, which only core constructs) in Studio's words.
  */
 export class RefusedBeforeSendError extends QueryError {
-  constructor(message: string, provider?: string, query?: string) {
-    super(message, provider, query);
+  constructor(message: string, provider?: string, query?: string, position?: number) {
+    super(message, provider, query, position);
     this.name = "RefusedBeforeSendError";
     this.outcome = "not-sent";
     Object.setPrototypeOf(this, RefusedBeforeSendError.prototype);

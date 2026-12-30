@@ -38,6 +38,13 @@ export function holdsNothing(rows: readonly Readonly<Record<string, unknown>>[])
 export const LOOK_AT_THE_VALUES =
   "This result is empty, zero, false or null. A text column can hold other words than the ones the query compares it with, so before you say that there is none, select the distinct values of that column and run the query again with the right one.";
 
+/**
+ * Said beside it where the question covers only a part of the database. The same rule stands before the schema, and a
+ * local model kept to neither of them alone: it wrote that there are none in the database, of what another schema holds.
+ */
+export const lookedOnlyInText = (covered: string): string =>
+  `If your answer is that there is none, say that you looked only in ${covered} and that another part of the database can hold it.`;
+
 /** The most rows a result may have for its values to belong in the answer's own sentences. */
 const FEW_ROWS = 10;
 

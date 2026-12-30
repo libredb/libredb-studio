@@ -1,13 +1,15 @@
 /** The database the agent is asked about, and why there may be none (#3891). */
 import { type AgentRunConnection, hasSeedOrigin } from "@/hooks/use-connection-payload";
 import { type ClientCatalog, type ClientEngine, engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
+import { namesDatabase } from "@/lib/db/server-level";
 import { ownConnectionsUnavailableSentence } from "@/lib/own-connections/sentences";
 import { ownConnectionId } from "@/lib/own-connections/vocabulary";
 import type { DatabaseConnection } from "@/lib/types";
-import { notOnServer, serverSettingsUnread } from "./copy";
+import { notOnServer, placeName, serverSettingsUnread } from "./copy";
 
 /** The open connection as the panel needs it. */
 export interface AgentTarget {
+  /** With its database where the connection reaches a whole server. */
   readonly name: string;
   /** Null where this Studio serves no engine of the connection's kind. */
   readonly engine: ClientEngine | null;
@@ -19,9 +21,11 @@ export function agentTarget(
   connection: DatabaseConnection | null,
   resolved: AgentRunConnection | null,
   catalog: ClientCatalog,
+  database?: string,
 ): AgentTarget | null {
   if (connection === null || resolved === null) return null;
-  const { name, type } = connection;
+  const { type } = connection;
+  const name = placeName(connection.name, database);
   const refusal = engineRefusal(catalog, type);
   if (refusal !== null) return { name, engine: null, refusals: [refusal.sentence] };
   return { name, engine: engineOf(catalog, type), refusals: refusalsOf(name, resolved) };
@@ -47,4 +51,22 @@ export function connectionOfId(connections: readonly DatabaseConnection[], id: s
     (connection) => (hasSeedOrigin(connection) ? `seed:${connection.seedId}` : ownConnectionId(connection.id)) === id,
   );
   return named.find(({ managed }) => managed) ?? named[0] ?? null;
+}
+
+/**
+ * What the server knows the open connection by, whether or not something can be asked there. Null where it opens another
+ * database under that id, or where nobody could read which one it opens.
+ */
+export function serverIdOf(connection: DatabaseConnection, resolved: AgentRunConnection): string | null {
+  return resolved.id ?? (hasSeedOrigin(connection) ? null : ownConnectionId(connection.id));
+}
+
+/**
+ * Whether `connection` names its own database, so that none of its server's can be chosen on it: the server's own
+ * condition (`catalogServerLevel` in src/lib/db/catalog-scope.ts). The connection string of a connection the server
+ * holds never reaches the browser, so for one that names its database there this is learned only by opening it.
+ */
+export function namesOwnDatabase(connection: DatabaseConnection, catalog: ClientCatalog): boolean {
+  const level = engineOf(catalog, connection.type)?.grants.serverLevelAtCatalogChoice ?? null;
+  return level === null || Boolean(connection.connectionString) || namesDatabase(level, connection);
 }

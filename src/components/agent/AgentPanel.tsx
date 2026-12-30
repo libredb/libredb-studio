@@ -17,14 +17,19 @@ import { operationsWorkflowOpens } from "@/lib/agent/agent-manifest";
 import type { AgentAttachment } from "@/lib/agent/attachments";
 import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import { type AgentEntry, entryDecision } from "@/lib/agent/entry-points";
+import type { ClientAgentContainers } from "@/lib/catalog/client-catalog";
+import { AGENT_CHOSEN_CONTAINERS_MAX } from "@/lib/db/inventory-bounds";
+import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import type { AgentTarget } from "./agent-target";
+import { type ContainerChoice, outsideChoice, toggled } from "./chosen-containers";
 import { Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { ConversationList } from "./ConversationList";
 import type { ConversationStore } from "./conversation-store";
 import { type AskedQuestion, type ConversationPlace, failureOfCause, nowNamed, samePlace } from "./conversation-wire";
 import {
-  aboutConnection,
+  aboutClosed,
+  alsoCover,
   askedAt,
   boxPlaceholder,
   BUTTONS,
@@ -36,9 +41,11 @@ import {
   HISTORY,
   ITS_CONNECTION,
   namesNoDatabase,
+  nameTheModelWrote,
   NO_CONNECTION,
+  outsideTheChoice,
   PERSON_UNREAD,
-  switchTo,
+  placeName,
   TOO_MANY_ATTACHED,
 } from "./copy";
 import { FirstOpen } from "./FirstOpen";
@@ -67,24 +74,74 @@ export interface AgentPanelHandle {
 /** What the panel calls a model whose name it could not read. */
 const SOME_MODEL = "the model";
 
+/** What a question here can be limited to, what it is, and the dialog that changes it. */
+interface Limits {
+  readonly containers: ClientAgentContainers;
+  readonly choice: ContainerChoice;
+  readonly isChoosing: boolean;
+  readonly onChoosing: (isChoosing: boolean) => void;
+}
+
 /** The box of the conversation. It alone draws again when somebody types. */
 function Ask({
   conversation,
+  place,
+  limits,
   ...box
-}: { readonly conversation: ConversationStore; readonly onSend: (asked: AskedQuestion) => void } & Omit<
-  Parameters<typeof Composer>[0],
-  "draft" | "onChange" | "onChoose" | "onSend"
->) {
+}: {
+  readonly conversation: ConversationStore;
+  readonly place: ConversationPlace;
+  /** Null where a question cannot be limited. */
+  readonly limits: Limits | null;
+  readonly onSend: (asked: AskedQuestion) => void;
+} & Omit<Parameters<typeof Composer>[0], "draft" | "chooser" | "onChange" | "onChoose" | "onSend">) {
   const draft = useDraft(conversation);
-  const { onSend, permission } = box;
+  const { onSend, permission, working } = box;
+  const outside =
+    limits === null || working
+      ? []
+      : outsideChoice(limits.choice, draft.attachments, place, limits.containers.levels.length);
   return (
-    <Composer
-      {...box}
-      draft={draft}
-      onChange={conversation.writeDraft}
-      onChoose={conversation.choose}
-      onSend={() => onSend({ question: draft.text, permission, attachments: draft.attachments })}
-    />
+    <>
+      {limits !== null &&
+        outside.map(({ name, standsIn, container }) => {
+          const above = nameTheModelWrote(objectPathLabel(standsIn));
+          const wider = container === null ? null : toggled(limits.choice, container);
+          return (
+            <Line key={pathKey(name)} says={outsideTheChoice(nameTheModelWrote(objectPathLabel(name)), above)}>
+              {wider !== null && wider.length <= AGENT_CHOSEN_CONTAINERS_MAX && (
+                <LineButton
+                  label={alsoCover(above)}
+                  onPress={() => {
+                    conversation.chooseContainers(wider);
+                    box.box.current?.focus();
+                  }}
+                />
+              )}
+            </Line>
+          );
+        })}
+      <Composer
+        {...box}
+        draft={draft}
+        chooser={
+          limits === null
+            ? undefined
+            : {
+                about: `${place.connectionId} ${place.catalog ?? ""}`,
+                containers: limits.containers,
+                choice: limits.choice,
+                open: limits.isChoosing,
+                reads: conversation,
+                onOpenChange: limits.onChoosing,
+                onChoose: conversation.chooseContainers,
+              }
+        }
+        onChange={conversation.writeDraft}
+        onChoose={conversation.choose}
+        onSend={() => onSend({ question: draft.text, permission, attachments: draft.attachments })}
+      />
+    </>
   );
 }
 
@@ -93,6 +150,7 @@ export const AgentPanel = memo(function AgentPanel({
   conversation,
   rows,
   target,
+  open,
   place,
   table,
   host,
@@ -101,7 +159,7 @@ export const AgentPanel = memo(function AgentPanel({
   columnValues,
   sheet,
   isPersonUnread,
-  onSwitchTo,
+  openPlace,
   onSignIn,
   onAttach,
   ref,
@@ -110,6 +168,8 @@ export const AgentPanel = memo(function AgentPanel({
   readonly rows: ResultRows;
   /** The open connection, null while there is none. */
   readonly target: AgentTarget | null;
+  /** The database that is open beside the panel, null while there is none that the server knows. */
+  readonly open: ConversationPlace | null;
   /** Where the next question goes, null where nothing can be asked. */
   readonly place: ConversationPlace | null;
   /** A table to suggest a question about. */
@@ -123,7 +183,8 @@ export const AgentPanel = memo(function AgentPanel({
   readonly sheet?: AgentSheet;
   /** It could not be read who is signed in, so nothing can be sent on this page. */
   readonly isPersonUnread: boolean;
-  readonly onSwitchTo: (place: ConversationPlace) => void;
+  /** Opens the database of a conversation, or answers why the open one has to stay. */
+  readonly openPlace: (place: ConversationPlace) => string | null;
   readonly onSignIn: () => void;
   /** Attaches what the editor of `host` offers. */
   readonly onAttach?: () => void;
@@ -131,6 +192,8 @@ export const AgentPanel = memo(function AgentPanel({
 }) {
   const shown = useShownConversation(conversation);
   const chosen = useSyncExternalStore(conversation.subscribeToDraft, () => conversation.permission());
+  const choice = useSyncExternalStore(conversation.subscribeToDraft, conversation.containers);
+  const [isChoosing, setChoosing] = useState(false);
   const isKnown = useSyncExternalStore(conversation.subscribeToDraft, conversation.knowsPerson);
   const last = shown.turns.at(-1);
   const window = useModelWindow(last === undefined ? "" : `${last.turn.runId} ${last.turn.state}`);
@@ -163,16 +226,22 @@ export const AgentPanel = memo(function AgentPanel({
     () => (engine === null || target === null ? [] : permissionChoices(engine, target.name)),
     [engine, target],
   );
-  const isElsewhere = shown.id !== null && !samePlace(shown.place, place);
-  // Recorded before its connection named one, so there is no database to switch to.
-  const isUnnamed = isElsewhere && nowNamed(shown.place, place);
+  // One the server has lost has no id any more, and its answers are still on the screen.
+  const isElsewhere = (shown.id !== null || last !== undefined) && !samePlace(shown.place, open);
+  // Recorded before its connection named one, so there is no database to open for it.
+  const isUnnamed = isElsewhere && nowNamed(shown.place, open);
   const isAsking = place !== null && target !== null && !isElsewhere;
   const working = last?.turn.state === "working";
   // While a question is answered the menu says what that one may do, and is changed for the next one after it.
   const asked = last?.turn.permission;
   const permission = working ? permissionInForce(choices, asked, chosen) : permissionInForce(choices, chosen, asked);
+  // The server's activity is read without the schema.
+  const containers = isAsking && permission !== "server-activity" ? (engine?.agentContainers ?? null) : null;
+  // Closed for good, as the menu beside it: it would come back over what the person does after the answer.
+  if (isChoosing && (containers === null || working)) setChoosing(false);
   const canSend = isKnown && !shown.sending && !shown.opening && !window.tooSmall;
   const connection = shown.place === null ? null : nameOf(shown.place.connectionId);
+  const about = connection === null ? null : placeName(connection, shown.place?.catalog);
   const isUnread = shown.id !== null && !shown.opening && last === undefined;
 
   /** Sends a question that is not in the box, which it gets back when the server does not take it. */
@@ -203,7 +272,11 @@ export const AgentPanel = memo(function AgentPanel({
     return null;
   });
   useImperativeHandle(ref, () => ({ ask: askFrom }), [askFrom]);
-  const hostHere = useMemo(() => (isAsking ? host : { ...host, editor: undefined }), [host, isAsking]);
+  // A query of a conversation about another database has no way to the editor, where it would run on the open one.
+  const hostHere = useMemo(
+    () => (isElsewhere ? { masking: host.masking, onShowRows: host.onShowRows } : host),
+    [host, isElsewhere],
+  );
   const suggestOnly = useStableCallback(() => {
     if (last !== undefined && shown.trouble === null) {
       conversation.offer({ text: last.turn.question, attachments: last.attached });
@@ -218,10 +291,11 @@ export const AgentPanel = memo(function AgentPanel({
       ...(isKnown ? { "ask-again": askAgain } : {}),
       "suggest-only": suggestOnly,
       "sign-in": onSignIn,
+      ...(containers === null ? {} : { "choose-again": () => setChoosing(true) }),
       // The notice above the box has the button while the window is too small.
       ...(tooSmall ? {} : { "check-again": checkAgain }),
     };
-  }, [isAsking, isKnown, askAgain, suggestOnly, onSignIn, tooSmall, checkAgain]);
+  }, [isAsking, isKnown, askAgain, suggestOnly, onSignIn, containers, tooSmall, checkAgain]);
   const correct = useStableCallback(() => {
     setCorrected(last?.turn.runId ?? null);
     focusBox();
@@ -271,9 +345,10 @@ export const AgentPanel = memo(function AgentPanel({
     return (
       <PanelFrame about={HISTORY.title} buttons={buttons} sheet={sheet} onEscape={closeList}>
         <ConversationList
+          open={open === null || target === null ? null : { place: open, name: target.name }}
           nameOf={nameOf}
           onOpen={async (id, signal) => {
-            const failure = await conversation.open(id, signal);
+            const failure = await conversation.open(id, openPlace, signal);
             if (failure === null) {
               setListed(false);
               setTimeout(focusBox);
@@ -290,14 +365,15 @@ export const AgentPanel = memo(function AgentPanel({
   const day = lastAskedAtMs === null ? HISTORY.today : dayName(lastAskedAtMs, nowMs);
 
   return (
-    <PanelFrame about={(isElsewhere ? connection : target?.name) ?? null} buttons={buttons} sheet={sheet}>
+    <PanelFrame about={(isElsewhere ? about : target?.name) ?? null} buttons={buttons} sheet={sheet}>
       <Conversation
         shown={shown}
-        connection={connection ?? ITS_CONNECTION}
+        connection={about ?? ITS_CONNECTION}
         model={model}
         rows={rows}
         host={hostHere}
         actions={actions}
+        canChoose={containers !== null}
         fix={tooSmall ? undefined : answer?.fix}
         details={details}
         onCorrect={isAsking ? correct : undefined}
@@ -310,7 +386,8 @@ export const AgentPanel = memo(function AgentPanel({
         {isAsking && refusals.length === 0 && shown.id === null && (
           <FirstOpen
             connection={target.name}
-            table={table}
+            // The table it would name may be outside what was chosen.
+            table={containers === null || choice === null ? table : null}
             permission={permission}
             hasActivity={engine !== null && operationsWorkflowOpens(engine)}
             model={model}
@@ -349,21 +426,12 @@ export const AgentPanel = memo(function AgentPanel({
             connection === null
               ? CONNECTION_GONE
               : isUnnamed
-                ? namesNoDatabase(connection, place?.catalog)
-                : aboutConnection(connection, shown.place?.catalog)
+                ? namesNoDatabase(connection, open?.catalog)
+                : aboutClosed(placeName(connection, shown.place?.catalog))
           }
-        >
-          {connection !== null && !isUnnamed && (
-            <LineButton
-              label={switchTo(connection, shown.place?.catalog)}
-              onPress={() => {
-                conversation.keepForItsPlace();
-                if (shown.place !== null) onSwitchTo(shown.place);
-              }}
-            />
-          )}
-        </Line>
+        />
       )}
+      {!isElsewhere && last !== undefined && refusals.map((sentence) => <Line key={sentence} says={sentence} />)}
       {isAsking && day !== HISTORY.today && (
         <Line says={continuesDay(day)}>
           <LineButton label={BUTTONS.startNew} onPress={startNew} />
@@ -376,6 +444,17 @@ export const AgentPanel = memo(function AgentPanel({
           <WindowNotice id={reason} view={window} onRoom={focusBox} />
           <Ask
             conversation={conversation}
+            place={place}
+            limits={
+              containers === null
+                ? null
+                : {
+                    containers,
+                    choice: working ? (last?.turn.containers ?? null) : choice,
+                    isChoosing,
+                    onChoosing: setChoosing,
+                  }
+            }
             box={box}
             placeholder={
               corrected !== null && corrected === last?.turn.runId
@@ -424,7 +503,7 @@ function LineButton({ label, onPress }: { readonly label: string; readonly onPre
       type="button"
       variant="outline"
       size="sm"
-      className="h-auto min-h-7 max-w-full whitespace-normal px-2.5 text-xs"
+      className="h-auto min-h-7 min-w-0 max-w-full whitespace-normal px-2.5 text-xs [overflow-wrap:anywhere]"
       onClick={onPress}
     >
       {label}

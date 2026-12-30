@@ -9,3 +9,9 @@ import { SCHEMA_TOOL_DEFINITIONS } from "@/lib/agent/schema-tools";
 test("the descriptions of the schema tools state no number a model could copy into its query (#3888)", () => {
   for (const { description } of Object.values(SCHEMA_TOOL_DEFINITIONS)) expect(description).not.toMatch(/\d/);
 });
+
+test("the model is told that a schema's name finds its tables", () => {
+  expect(SCHEMA_TOOL_DEFINITIONS.search_schema.description).toContain(
+    "Where the schema inventory has several schemas, the name of one counts too, and alone it finds the tables in it, unless as many tables carry that word themselves.",
+  );
+});

@@ -48,6 +48,7 @@ import { randomBytes } from "node:crypto";
 import { Client, type Notification } from "pg";
 import { editorTarget } from "../../src/lib/api/editor-provider";
 import { beginInTransaction, runInTransaction, type TransactionCaller } from "../../src/lib/api/editor-transaction";
+import { VALUE_ROWS } from "../../src/lib/api/page-rows";
 import type { UserPayload } from "../../src/lib/auth";
 import { connectionTextScrub } from "../../src/lib/db/operations/provider-text";
 import { clearProviderCache, getProviderCacheStats } from "../../src/lib/db/factory";
@@ -630,6 +631,7 @@ const CASES: readonly LiveCase[] = [
         {
           statement: "INSERT INTO public.live_revocation (id, written_by) VALUES (1, 'alice')",
           options: {},
+          rows: VALUE_ROWS,
           scrub: connectionTextScrub(connection, undefined, "any"),
         },
         caller,

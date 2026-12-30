@@ -45,6 +45,11 @@ data:
   {{- if eq (include "libredb-studio.storageProvider" .) "sqlite" }}
   STORAGE_SQLITE_PATH: {{ .Values.config.storageSqlitePath | quote }}
   {{- end }}
+  {{- /* The documented default stands in for a values set from before the key, as an upgrade with
+         --reuse-values carries. */}}
+  {{- if eq (include "libredb-studio.storageProvider" .) "libredb" }}
+  STORAGE_LIBREDB_PATH: {{ get .Values.config "storageLibredbPath" | default "/app/data/libredb-storage.libredb" | quote }}
+  {{- end }}
   {{- if .Values.config.passkeyOrigin }}
   PASSKEY_ORIGIN: {{ .Values.config.passkeyOrigin | quote }}
   {{- end }}

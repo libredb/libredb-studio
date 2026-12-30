@@ -1475,10 +1475,9 @@ describe("StudioWorkspace", () => {
     expect(mockUpdateTabById).toHaveBeenCalledWith("tab-1", { query: "SELECT 2" });
   });
 
-  test("the editor's document is the tab manager's, which names the workspace beside the tab (#3880)", () => {
-    tabMgrOverride = { currentDocumentId: "workspace and tab" };
+  test("the editor's document is the open tab (#3880)", () => {
     renderWorkspace();
-    expect(capturedQueryEditorProps.documentId).toBe("workspace and tab");
+    expect(capturedQueryEditorProps.documentId).toBe("tab-1");
   });
 
   test("editor language defaults to sql", () => {
@@ -1519,6 +1518,7 @@ describe("StudioWorkspace", () => {
       expect(capturedQueryToolbarProps.metadata).toBe(plantedMetadata);
       expect(capturedBottomPanelProps.metadata).toBe(plantedMetadata);
       expect(capturedQueryEditorProps.capabilities).toBe(plantedMetadata.capabilities);
+      expect(capturedQueryEditorProps.labels).toBe(plantedMetadata.labels);
     });
 
     test("a planted engine's connection here generates its own request, not SQL", () => {

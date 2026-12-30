@@ -18,12 +18,17 @@ import { assertEditorFieldsOffered, editorTarget } from "@/lib/api/editor-provid
 import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { rowTextByteLimit } from "@/lib/db/statement-language-row";
-import type { JsonCellText, QueryResult, QueryWarning } from "@/lib/types";
 import { openWithinBudget, queryTimeoutError } from "@/lib/api/editor-query";
-import { withoutJsonTexts } from "@/lib/api/json-texts";
 import { type EditorScript, openEditorScript } from "@/lib/api/editor-script";
+import type { HeldRows } from "@/lib/api/held-rows";
+import { rowAnswer } from "@/lib/api/row-answer";
+import {
+  type AnsweredStatement,
+  type ScriptResult,
+  scriptStatements,
+  type StatementResult,
+} from "@/lib/api/script-answer";
 import type { OpenQueryTransactionOutcome } from "@/lib/db/types";
-import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { admitQueryExecution } from "@/lib/query-events/admission";
 import { gateHttpRun } from "@/lib/api/run-confirmation";
 import { runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
@@ -32,6 +37,7 @@ import {
   type QueryEventRequest,
   queryEventRequest,
   recordExecutedUnit,
+  recordGateRefusal,
   recordRefusedRequest,
   requestedConnectionId,
 } from "@/lib/query-events/route-events";
@@ -40,58 +46,23 @@ import { uuidv7 } from "@/lib/query-events/uuidv7";
 /** The label every log line of this route is written under. */
 const ROUTE = "api/db/multi-query";
 
-export interface StatementResult {
-  index: number;
-  sql: string;
-  startLine: number;
-  status: "success" | "error";
-  rows?: Record<string, unknown>[];
-  fields?: string[];
-  rowCount?: number;
-  executionTime: number;
-  error?: string;
-  /**
-   * The two additive channels #273 gave the shared result, carried per statement
-   * because that is where they are attributable: a notice belongs to the run that
-   * produced it, and a declared type describes that run's own projection. Absent
-   * when the engine reported none, never empty — the grid decides whether to
-   * render anything from the field's presence alone (#285).
-   */
-  warnings?: QueryWarning[];
-  columnTypes?: Record<string, string>;
-  /** The texts of its rows' JSON documents (`QueryResult.jsonTexts`), which the answer states in its main result alone. */
-  jsonTexts?: readonly JsonCellText[];
-}
-
 /**
- * The channels a result carries beyond its rows, kept absent when the source has
+ * What a result carries beyond its rows, kept absent when the source has
  * none — the grid decides whether to render a section from the field's presence
  * alone, so an empty array would announce one with nothing in it (#285).
  *
  * Shared by the per-statement result and the main one, which is why it takes the
- * fields rather than a whole result: both shapes have exactly these three.
+ * fields rather than a whole result: both shapes have exactly these four.
  */
-function carriedChannels(source: Pick<StatementResult, "warnings" | "columnTypes" | "jsonTexts"> | undefined) {
+function carriedChannels(
+  source: Pick<StatementResult, "pagination" | "warnings" | "columnTypes" | "jsonTexts"> | undefined,
+) {
   return {
+    ...(source?.pagination && { pagination: source.pagination }),
     ...(source?.warnings && { warnings: source.warnings }),
     ...(source?.columnTypes && { columnTypes: source.columnTypes }),
     ...(source?.jsonTexts && { jsonTexts: source.jsonTexts }),
   };
-}
-
-/**
- * What a unit's result shows: the one set its execute answered, since a provider package's session answers a unit one
- * result (`QueryResult.resultSets` has no writer since the legacy providers left).
- *
- * The count is the shown set's own rows in a batch of several statements: the engine's
- * `rowCount` there may be the FIRST statement's (a driver's `rowsAffected[0]`), so
- * `INSERT INTO t VALUES (1),(2); SELECT * FROM t` would report 2 beside five rows. A batch
- * that returned no set at all keeps the engine's count, the only one it has.
- */
-function shownSet(result: QueryResult, unit: ExecutionUnit) {
-  const batch = unit.statements.length > 1;
-  const rowCount = batch && result.fields.length > 0 ? result.rows.length : result.rowCount;
-  return { rows: result.rows, fields: result.fields, rowCount, columnTypes: result.columnTypes };
 }
 
 /**
@@ -114,22 +85,27 @@ function statementError(scrub: ProviderTextScrub, error: unknown): string {
   return answered instanceof Error ? answered.message : "Unknown error";
 }
 
+/** What one unit of a script came to: its answer and what the JSON texts of its rows take, or its failure. */
+type UnitAnswer =
+  | { readonly statement: AnsweredStatement; readonly textBytes: number }
+  | { readonly statement: StatementResult; readonly textBytes?: undefined };
+
 /**
  * Run one unit of the script through the editor's script facade and describe the outcome, including the error when it
  * failed: the loop decides what to do about it. The unit's text, and the bound the last one is sent with, are the
- * facade's to send (`openEditorScript`, src/lib/api/editor-script.ts); its answer is built here, from the unit's result
- * before the facade releases the unit's page, a provider package's unit
- * from its page. A failed unit's error is answered once through the request's record of a provider package's failures
- * (`answers`, as an execute's), and that answer is what its query event records and the script answers.
+ * facade's to send (`openEditorScript`, src/lib/api/editor-script.ts); its answer is built here, from the page the unit
+ * answers and with what that page takes, before the facade releases it. A failed unit's error is answered once through
+ * the request's record of a provider package's failures (`answers`, as an execute's), and that answer is what its query
+ * event records and the script answers.
  */
 async function runStatement(
-  script: EditorScript,
+  script: EditorScript<HeldRows>,
   stmt: ExecutionUnit,
   index: number,
   events: UnitEvents,
   scrub: ProviderTextScrub,
   answers: PackageAnswers,
-): Promise<StatementResult> {
+): Promise<UnitAnswer> {
   const startTime = performance.now();
   const started = queryEventStart();
   // The unit as the user wrote it, never with the bound added to the last one.
@@ -142,35 +118,37 @@ async function runStatement(
   };
   const identity = { index, sql: stmt.sql, startLine: stmt.startLine };
 
-  const outcome = await script.runUnit(index, (result: QueryResult): StatementResult => {
-    const { columnTypes, ...shown } = shownSet(result, stmt);
-    recordExecutedUnit(events.request, { ...unit, ended: { rowCount: shown.rowCount } });
-    return {
+  const outcome = await script.runUnit(index, (result, textBytes): UnitAnswer => {
+    const { rows, fields, rowCount, columnTypes, pagination, jsonTexts } = result;
+    recordExecutedUnit(events.request, { ...unit, ended: { rowCount } });
+    const statement = {
       ...identity,
-      status: "success",
-      ...shown,
-      // NaN and the infinities as words, which `JSON.stringify` would write as null
-      // (`src/lib/non-finite.ts`). The main result reuses this array, so it carries them too.
-      rows: rowsWithNonFiniteWords(shown.rows),
+      status: "success" as const,
+      rows,
+      fields,
+      rowCount,
+      pagination,
       executionTime: Math.round(performance.now() - startTime),
       // A warning field that holds a credential of the connection is withheld; the main result reuses these.
       ...carriedChannels({
         warnings: withScrubbedWarnings(scrub, result).warnings,
         columnTypes,
-        jsonTexts: result.jsonTexts,
+        jsonTexts,
       }),
     };
+    return { statement, textBytes };
   });
   if (outcome.kind === "answered") return outcome.value;
   // The last statement's bound, when an error names it, was already said to be Studio's by the facade.
   const failure = answers.answer("execute", outcome.error);
   recordExecutedUnit(events.request, { ...unit, ended: { error: failure } });
-  return {
+  const statement = {
     ...identity,
-    status: "error",
+    status: "error" as const,
     executionTime: Math.round(performance.now() - startTime),
     error: statementError(scrub, failure),
   };
+  return { statement };
 }
 
 /**
@@ -178,7 +156,7 @@ async function runStatement(
  * time, and what became of its transaction.
  */
 interface ScriptRun {
-  readonly results: StatementResult[];
+  readonly results: readonly StatementResult[];
   readonly shown?: StatementResult;
   readonly totalExecutionTime: number;
   readonly openTransaction: OpenQueryTransactionOutcome;
@@ -231,38 +209,42 @@ interface ScriptRun {
  * active raises, so the provider is asked rather than told.
  */
 async function runScript(
-  script: EditorScript,
+  script: EditorScript<HeldRows>,
   units: readonly ExecutionUnit[],
   events: UnitEvents,
   scrub: ProviderTextScrub,
   answers: PackageAnswers,
   signal: AbortSignal,
 ): Promise<ScriptRun> {
-  const results: StatementResult[] = [];
-  let shown: StatementResult | undefined;
+  const statements = scriptStatements();
   let totalExecutionTime = 0;
   let openTransaction: OpenQueryTransactionOutcome = "none";
+  let result: ScriptResult;
   try {
     for (const [index, unit] of units.entries()) {
       if (index > 0 && signal.aborted) break;
+      statements.next();
       // Each unit runs after the one before it settled.
       // oxlint-disable-next-line no-await-in-loop -- a script's order is its meaning.
       const outcome = await runStatement(script, unit, index, events, scrub, answers);
-      totalExecutionTime += outcome.executionTime;
+      totalExecutionTime += outcome.statement.executionTime;
+      // Stop execution on error
+      if (outcome.textBytes === undefined) {
+        statements.failed(outcome.statement);
+        break;
+      }
       // The rows of the statement shown are in the answer twice, and the screen reads them in the main result. Its texts
       // are sent there alone, and those of a statement before it are let go here: they are as large as the rows.
-      results.push(withoutJsonTexts(outcome));
-      // Stop execution on error
-      if (outcome.status === "error") break;
-      shown = outcome;
+      statements.answered(outcome.statement, outcome.textBytes);
     }
+    result = statements.end();
   } finally {
     const ended = await script.end().catch((error: unknown) => {
       throw answers.answer("execute", error);
     });
     if (ended.offered) openTransaction = ended.openTransaction;
   }
-  return { results, shown, totalExecutionTime, openTransaction };
+  return { results: result.entries, shown: result.shown, totalExecutionTime, openTransaction };
 }
 
 /** Studio's sentence for a script on an engine whose record states no SQL text, which no grammar can split. */
@@ -301,7 +283,8 @@ export async function POST(req: NextRequest) {
   if ("response" in guard) return guard.response;
 
   // A request refused before any unit ran records one `refused` event (docs/GOVERNANCE.md#query-events): before its
-  // connection resolved, or at the admission gate. What that event names is held out here for the `catch` below.
+  // connection resolved, at the run gate, or at the admission gate. What that event names is held out here for the
+  // `catch` below.
   const started = queryEventStart();
   const events = queryEventRequest("multi-query", guard.session, req);
   let requestedId: string | undefined;
@@ -312,6 +295,8 @@ export async function POST(req: NextRequest) {
   let answers: PackageAnswers | undefined;
   let submitted: string | null = null;
   let admitting = false;
+  // The rows this request reads, held as text and sent a piece at a time.
+  const response = rowAnswer(req.signal, ROUTE);
 
   try {
     // A body that is not a JSON object is a malformed request, refused before any connection resolves.
@@ -405,7 +390,7 @@ export async function POST(req: NextRequest) {
 
     // The server's confirmation gate, over the whole submitted
     // script: after every field check, and before the admission gate and any provider, so a request it answers opens
-    // nothing, runs nothing and records no query event.
+    // nothing and runs nothing, and records a query event only where the gate refused the script.
     const gate = await gateHttpRun({
       route: "multi-query",
       issuer: runConfirmationIssuerForSession(guard.session),
@@ -417,7 +402,10 @@ export async function POST(req: NextRequest) {
       confirmation: body.confirmation,
       explain: false,
     });
-    if (gate.kind === "answer") return NextResponse.json(gate.body, { status: gate.status });
+    if (gate.kind === "answer") {
+      recordGateRefusal(events, { connection, statement: submitted, started, body: gate.body });
+      return NextResponse.json(gate.body, { status: gate.status });
+    }
 
     // Before the provider: a request the gate refuses opens nothing and runs nothing.
     admitting = true;
@@ -442,6 +430,7 @@ export async function POST(req: NextRequest) {
     const script = openEditorScript(target, {
       units: statements,
       options,
+      rows: response.rows,
       ...(queryId === undefined ? {} : { queryId }),
       signal: req.signal,
       route: ROUTE,
@@ -460,7 +449,7 @@ export async function POST(req: NextRequest) {
 
     const hasError = results.some((r) => r.status === "error");
 
-    return NextResponse.json({
+    return response.json({
       // Main result (for backward compatibility with ResultsGrid)
       rows: activeResult?.rows ?? [],
       fields: activeResult?.fields ?? [],
@@ -489,5 +478,7 @@ export async function POST(req: NextRequest) {
     // Once the connection resolved, a session may have run: its error answers with the connection's scrub, and a
     // provider package's failure the request's record logged is not logged again.
     return createErrorResponse(error, { route: ROUTE, scrub, logged: answers?.logged(error) === true });
+  } finally {
+    response.end();
   }
 }

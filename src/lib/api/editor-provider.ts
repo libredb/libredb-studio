@@ -323,8 +323,8 @@ function editorStatementNotOffered(): FacetNotOfferedError {
  * Answers the record's plan offer (`EngineRecord.plan`) for a request that asks a plan, which the query route builds or
  * asks the plan by, and null for one that asks none.
  *
- * @throws {DatabaseConfigError} For a malformed `catalog`, on an engine whose record offers editor statements, and,
- *   not-sent, for a catalog on a connection that serves no catalog session.
+ * @throws {DatabaseConfigError} Not-sent, for a malformed `catalog`, on an engine whose record offers editor
+ *   statements, and for a catalog on a connection that serves no catalog session.
  * @throws {FacetNotOfferedError} Not-sent, for an editor statement the record does not offer, then for the first field
  *   set that the record does not offer.
  */

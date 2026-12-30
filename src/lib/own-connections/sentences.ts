@@ -2,12 +2,13 @@ import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { SeedAgentCredential } from "@/lib/db/connection-fields";
 import type { AgentCredentialRefusal } from "@/lib/db/credential-form-rules";
 import type { OwnConnectionsUnavailableReason, OwnConnectionsUnmet } from "@/lib/own-connections/vocabulary";
+import { SERVER_STORES } from "@/lib/storage/provider-type";
 
 /**
  * Every sentence Studio shows about Agent, Plan and MCP on a user's own connections (#3632), in one
  * place, so the connection dialog, the agent panel and the MCP settings page say the same thing.
  *
- * Import-free except the vocabulary and types, so the browser reads it. The three hold sentences are the
+ * Import-free except the vocabulary, the names of the stores and types, so the browser reads it. The three hold sentences are the
  * agent's own: `src/lib/agent/config.ts` returns these constants as the detail of its holds, so the
  * text has one home.
  */
@@ -27,8 +28,7 @@ const SENTENCES: Readonly<Record<OwnConnectionsUnavailableReason, string>> = {
   SIGN_IN_MODE_HOLD: `${SIGN_IN_MODE_HOLD_SENTENCE}.`,
   CUSTOM_CONNECTIONS_OFF:
     "This server opens only the operator's connections (ALLOW_CUSTOM_CONNECTIONS is off), so your own connections cannot be used here.",
-  STORAGE_LOCAL:
-    "Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to sqlite or postgres.",
+  STORAGE_LOCAL: `Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to ${SERVER_STORES}.`,
   SWITCH_OFF:
     "Agent, Plan and MCP are off for your own connections on this server. An administrator turns them on with LIBREDB_AI_ON_USER_CONNECTIONS.",
   SETTINGS_UNKNOWN:
@@ -156,6 +156,11 @@ export function ownReadRootsSentence(engineLabel: string): string {
 /** Why MCP lists a user's ticked connection unavailable when its engine opens only with file access the caller lacks. */
 export function ownMcpFileAccessSentence(engineLabel: string): string {
   return `${engineLabel} opens only with full file access, which Studio grants an admin alone, so your tokens cannot read this connection. Untick Expose to MCP clients in this connection's AI access.`;
+}
+
+/** The same, for an administrator whom only the server's setting denies that access. */
+export function ownMcpAdministratorFileAccessSentence(engineLabel: string): string {
+  return `${engineLabel} opens only with full file access, which this server gives an administrator only when its operator sets LIBREDB_ADMIN_FILE_ACCESS=full, so your tokens cannot read this connection. Untick Expose to MCP clients in this connection's AI access until then.`;
 }
 
 /** Why list_connections cannot list a user's own ticked connection: it alone does not fit one result. */

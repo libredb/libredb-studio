@@ -1,3 +1,4 @@
+import { adminFileAccess } from "@/lib/config/admin-file-access";
 import type { EditorExecutionContext } from "@/lib/db/types";
 import { governanceEnabled } from "@/lib/governance/config";
 import { runtimeSetting } from "@/lib/governance/settings";
@@ -71,7 +72,8 @@ export function sessionOwner(session: { idpSubject?: string }): string | undefin
  *
  * Built from the VERIFIED session role and the RESOLVED connection, never from the request body, so a
  * caller cannot widen what the provider is allowed to do. The db routes pass the result to
- * `getOrCreateProvider` (and the factory's one-shot open, `openEngineOnce`, on Test Connection, which opens its own),
+ * `getOrCreateProvider` (and the factory's one-shot open, `openEngineOnce`, on Test Connection and the listing of a
+ * typed connection's names, each of which opens its own),
  * which hands it to the provider and folds it into the handle cache key.
  *
  * The embedded file engines read the field it sets. An engine whose drivers cannot confine statement-level file
@@ -84,7 +86,9 @@ export function sessionOwner(session: { idpSubject?: string }): string | undefin
  * The rule, decided here and nowhere else:
  *
  * - On a connection only its requester uses (an inline connection, or a seed only admins can use),
- *   the requester decides: an admin keeps the full reach and every other role is denied.
+ *   the requester decides: an admin keeps the full reach where the server grants it (`LIBREDB_ADMIN_FILE_ACCESS=full`,
+ *   src/lib/config/admin-file-access.ts) and every other role is denied. An admin the setting alone denies is marked
+ *   `confinedAdministrator`: an engine reviewed to open a file for an administrator alone opens for that admin, confined.
  * - On a seed a non-admin role can use, every requester, admin included, is denied. An engine whose record grants
  *   a single-writer file serves one file through one read-write handle per process: a second read-write handle
  *   beside the first opens on Linux and macOS, keeps its own copy of the catalog, and whichever closes last
@@ -106,8 +110,15 @@ export function editorExecutionContext(
   session: { role: string; idpSubject?: string },
   connection: EngineConnection,
 ): EditorExecutionContext {
-  const allowExternalFileAccess = session.role === "admin" && !openToNonAdminRoles(connection);
+  const trusted = session.role === "admin" && !openToNonAdminRoles(connection);
+  const allowExternalFileAccess = trusted && adminFileAccess() === "full";
+  const access = trusted && !allowExternalFileAccess ? ({ confinedAdministrator: true } as const) : {};
   const owner = sessionOwner(session);
-  if (owner === undefined) return { allowExternalFileAccess };
-  return { allowExternalFileAccess, owner, ownerPoolMax: runtimeSetting("provider.poolMaxPerUser") ?? OWNER_POOL_MAX };
+  if (owner === undefined) return { allowExternalFileAccess, ...access };
+  return {
+    allowExternalFileAccess,
+    ...access,
+    owner,
+    ownerPoolMax: runtimeSetting("provider.poolMaxPerUser") ?? OWNER_POOL_MAX,
+  };
 }

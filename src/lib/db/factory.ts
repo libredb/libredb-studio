@@ -16,7 +16,8 @@
  * the record offers one (`openCachedSession`). The sweep, a removal, the close of the caches and
  * `getProviderCacheStats` read every entry alike; an entry is closed under a cleanup context with no rollback step
  * (`teardownContractSession` in @/lib/provider-host/core/contract-session), under the teardown's deadlines.
- * `openEngineOnce` is the same open without the cache, for Test Connection and the published library.
+ * `openEngineOnce` is the same open without the cache, for Test Connection, the listing of a typed connection's names
+ * and the published library.
  * `getOrCreateMetadataSession` is the metadata cache's open of any record in the same way, with the metadata session's
  * pool. The execution-profile cache holds the read-only statement sessions
  * `getOrCreateReadOnlyStatementSession` opens and the read-only metadata sessions
@@ -215,17 +216,18 @@ async function releaseTunnelOfUnopenedProvider(
  * Run `run` against a connection reachable through its SSH tunnel, then close the
  * tunnel unconditionally.
  *
- * This is the transport for a caller that opens a session outside the caches: Test Connection (`testConnection` in src/lib/api/test-connection.ts,
- * which `POST /api/db/test-connection` and the VS Code extension's `connection/test` share),
- * through the one-shot open (`openEngineOnce`) where the engine's record offers a tunnel.
- * Before #457 it connected to the raw database host, so a tunnelled connection could never
- * be tested and therefore never be saved at all (the dialog gates its only save button on a
+ * This is the transport for a caller that opens a session outside the caches: Test Connection, which
+ * `POST /api/db/test-connection` and the VS Code extension's `connection/test` share, and the listing of a typed
+ * connection's names (`POST /api/db/connection-containers`), each inside `withOneShotSession`
+ * (src/lib/api/one-shot-session.ts), through the one-shot open (`openEngineOnce`) where the engine's record offers a
+ * tunnel. Before #457 Test Connection connected to the raw database host, so a tunnelled connection
+ * could never be tested and therefore never be saved at all (the dialog gates its only save button on a
  * passing test).
  *
- * The tunnel is deliberately NOT pooled, unlike a cached session's (`openCachedSession`). That caller
- * caches nothing, so nothing would ever evict a pooled tunnel: `removeProvider` and the
+ * The tunnel is deliberately NOT pooled, unlike a cached session's (`openCachedSession`). These callers
+ * cache nothing, so nothing would ever evict a pooled tunnel: `removeProvider` and the
  * idle sweep close the tunnel of a CACHED session, and the connection dialog mints a
- * fresh id for every unsaved build - so each test click would strand an SSH client and
+ * fresh id for every unsaved build - so each test or list click would strand an SSH client and
  * a listening local server for the life of the process. Ownership sits with this scope
  * instead, which is why `run` is a callback rather than a returned endpoint: the close
  * cannot be forgotten.
@@ -245,7 +247,8 @@ async function releaseTunnelOfUnopenedProvider(
  * is read first, and one that names no engine, or an unavailable one, is
  * refused by name. A package engine's connection is tunnelled for the published library's session-backed provider,
  * whose open hands the package the tunnel's local end and far end (src/lib/provider-host/session-backed-provider.ts).
- * Test Connection runs the same scope over any engine's record through `withEngineOneShotTunnel`.
+ * Test Connection and the listing of a typed connection's names run the same scope over any engine's record through
+ * `withEngineOneShotTunnel`.
  */
 export async function withOneShotTunnel<T>(
   connection: DatabaseConnection,
@@ -259,8 +262,8 @@ export async function withOneShotTunnel<T>(
 }
 
 /**
- * `withOneShotTunnel`'s scope over `engine`, the record of `connection`'s engine as the server catalog serves it: Test
- * Connection's tunnel (`testConnection` in src/lib/api/test-connection.ts)
+ * `withOneShotTunnel`'s scope over `engine`, the record of `connection`'s engine as the server catalog serves it: the
+ * tunnel of a one-shot run (`withOneShotSession` in src/lib/api/one-shot-session.ts)
  * for a record that offers one. A package's session, opened by `run` over the tunnelled copy, is handed the tunnel's
  * local end and its far end (`packageOpenContext` in src/lib/provider-host/open-context.ts), and is closed inside `run`
  * before this scope closes the tunnel. A failure to close the tunnel is logged through `scrub`, the caller's scrub of
@@ -326,7 +329,7 @@ export async function withEngineOneShotTunnel<C extends EngineConnection, T>(
  * `openCachedSession` for a session that may write, of an engine granted a single-writer file, `null` on every other
  * one, and absent on a session no cache holds (the published library's own,
  * src/lib/provider-host/session-backed-provider.ts). A read-only session is no writer, so it records none. The posture
- * is what Test Connection beside the session opens under (`singleWriterFileHolder`). A package's session renders no
+ * is what a one-shot run beside the session opens under (`singleWriterFileHolder`). A package's session renders no
  * text through a scrub: its failures are logged by kind and code.
  */
 type HeldSession = OpenedPackageSession & {
@@ -537,10 +540,10 @@ function fileIdentity(connection: EngineConnection): string | null {
  * file through one read-write handle per process (one such package shares one database per file and configuration and
  * refuses an open under another configuration while a session holds the file; its engine's former legacy provider kept
  * a second handle's own copy of the catalog and checkpointed it over the file when it closed, which lost the other
- * handle's committed rows on Linux and macOS and was refused outright on Windows). Test Connection opens its own
- * session under the holder's posture (`src/lib/api/test-connection.ts`), which a package of a single-writer file serves
+ * handle's committed rows on Linux and macOS and was refused outright on Windows). A one-shot run opens its own
+ * session under the holder's posture (`src/lib/api/one-shot-session.ts`), which a package of a single-writer file serves
  * from the database of the session that holds the file; a read-only open beside a writer is refused on some platforms
- * (Windows, for one such package), so the test asks for none.
+ * (Windows, for one such package), so the run asks for none.
  */
 export function singleWriterFileHolder(
   connection: EngineConnection,
@@ -825,6 +828,7 @@ export async function editorCacheKey(
     connection,
     execution.allowExternalFileAccess === true,
     providerOwner(connection, execution.owner),
+    execution.confinedAdministrator,
   );
 }
 
@@ -1429,6 +1433,7 @@ async function openPackageEntry(
   // statement session, the read-only policy for a read-only metadata session, and nothing for any other.
   const opened: ProviderExecutionContext = {
     allowExternalFileAccess,
+    ...(execution.confinedAdministrator === true && { confinedAdministrator: true }),
     ...(owner !== undefined && { owner, ownerPoolMax: execution.ownerPoolMax }),
     ...place.execution,
   };
@@ -1465,6 +1470,7 @@ async function packageEditorKey(
     declaredKeyFields: engine.connection.cacheKeyFields,
     fingerprintFields: engine.connection.fingerprintFields,
     allowExternalFileAccess: execution.allowExternalFileAccess === true,
+    confinedAdministrator: execution.confinedAdministrator,
     owner,
   });
   return { owner, frame, editorKey: `package\u0000${servedPackage(engine).name}\u0000${frame}` };
@@ -1544,7 +1550,7 @@ async function openCachedSession(
   // engine's former legacy provider, given a second read-write handle, checkpointed its own catalog over the file when
   // it closed and lost the first handle's committed rows. The session state on a closed handle (temporary tables, SET
   // values) goes with it. A read-only session is no writer and does neither. The record keeps the posture the session
-  // opens under, which Test Connection beside it opens under (`singleWriterFileHolder`), so the package serves the test
+  // opens under, which a one-shot run beside it opens under (`singleWriterFileHolder`), so the package serves that run
   // from this session's database.
   const identity =
     engine.grants.singleWriterFile && place.execution.readOnly !== true ? fileIdentity(connection) : null;
@@ -1616,13 +1622,15 @@ async function openCachedSession(
 }
 
 /**
- * Opens `engine` for `connection` once, never cached, for Test Connection and the published library's own session
+ * Opens `engine` for `connection` once, never cached, for the runs of `withOneShotSession`, Test Connection and the
+ * listing of a typed connection's names, and for the published library's own session
  * (`sessionBackedProvider` in src/lib/provider-host/session-backed-provider.ts): the one open function, which runs the
  * one ordered open check first, with the open's deadline and the signal that stops it, `within`, the caller's own, and
- * the statement timeout the caller states, `statementTimeoutMs` (`EngineOpen.statementTimeoutMs`): Test Connection's
- * own, the library's the connection's. It answers the package's connected session, its open handed that statement
- * timeout, and a session the package answers after the stop is closed by the host core. Every failure is marked
- * not-sent (`buildPhase`): nothing was sent.
+ * the statement timeout the caller states, `statementTimeoutMs` (`EngineOpen.statementTimeoutMs`): those runs'
+ * own, the library's the connection's. `serverLevel` (`EngineOpen.serverLevel`) is stated only by a run of
+ * `withOneShotSession` (src/lib/api/one-shot-session.ts) that opens the server's own session. It answers the package's
+ * connected session, its open handed that statement timeout, and a session the package answers after the stop is
+ * closed by the host core. Every failure is marked not-sent (`buildPhase`): nothing was sent.
  *
  * @throws {DatabaseConfigError} Not-sent, when the open check refuses the connection, or when it names a local file
  *   core does not admit (`packageOpenContext` in src/lib/provider-host/open-context.ts).
@@ -1634,6 +1642,7 @@ export async function openEngineOnce(
   execution: ProviderExecutionContext,
   within: { readonly deadline: number; readonly signal: AbortSignal },
   statementTimeoutMs?: number,
+  serverLevel?: true,
 ): Promise<OpenedPackageSession> {
   return await buildPhase(() =>
     openEngine(engine, {
@@ -1642,6 +1651,7 @@ export async function openEngineOnce(
       purpose: "connect",
       within,
       ...(statementTimeoutMs !== undefined && { statementTimeoutMs }),
+      ...(serverLevel === true && { serverLevel }),
     }),
   );
 }
@@ -1805,7 +1815,7 @@ function assertAgentCredentialFieldsDeclared(
  * `connection` itself where it states no agent credential, else a copy whose `password`,
  * and `user` where the credential holds one, are the seed's agent credential in place of the connection's own. Read by
  * `openPackageEntry` for every place whose policy is read-only, the read-only statement session and the read-only
- * metadata session, and for no other, so the editor's sessions and Test Connection open as the connection's own login.
+ * metadata session, and for no other, so the editor's sessions and the one-shot runs open as the connection's own login.
  * The library's one-shot open (`openEngineOnce`, which `createDatabaseProvider` of src/exports/providers.ts reaches
  * through the session-backed provider) reads none of it: an embedder's connection is handed as given under whatever
  * policy the embedder states.

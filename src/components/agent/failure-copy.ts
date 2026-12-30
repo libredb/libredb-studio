@@ -13,6 +13,7 @@ export const ACTIONS = Object.freeze({
   "check-again": "Check again",
   "suggest-only": 'Use "Only suggests queries"',
   "sign-in": "Sign in",
+  "choose-again": "Choose again",
 });
 
 export type AgentFailureAction = keyof typeof ACTIONS;
@@ -158,6 +159,10 @@ const FAILURES: Readonly<Record<AgentFailureCause, FailureWords>> = {
   "conversation-gone": {
     says: "This conversation is no longer on this server. Your next question starts a new one.",
     action: null,
+  },
+  "containers-not-listed": {
+    says: "What you chose to ask about is no longer in the database.",
+    action: "choose-again",
   },
   "conversation-not-read": { says: "The conversation could not be read.", action: "check-again" },
   "conversation-of-another-version": {

@@ -32,6 +32,7 @@ import {
 } from "@/lib/data-masking";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { cellOf } from "@/lib/export/csv";
 import { cn } from "@/lib/utils";
 import {
   ChartColumn,
@@ -232,7 +233,7 @@ export function analyzeData(result: QueryResult | null): DataAnalysis {
   const fields = fieldNames.map((name) =>
     analyzeField(
       name,
-      result.rows.map((row) => row[name]),
+      result.rows.map((row) => cellOf(row, name)),
     ),
   );
 
@@ -718,7 +719,7 @@ export function DataCharts({
     // masked field's buckets are withheld rather than drawn.
     if (chartType === "histogram" && yAxis.length > 0) {
       if (sensitiveColumns.has(yAxis[0])) return [];
-      const values = result.rows.map((r) => chartNumber(r[yAxis[0]]));
+      const values = result.rows.map((r) => chartNumber(cellOf(r, yAxis[0])));
       return computeHistogramBins(values, histogramBuckets);
     }
 
@@ -726,8 +727,8 @@ export function DataCharts({
     if (chartType === "scatter") {
       if (!xAxis || !scatterY || sensitiveColumns.has(xAxis) || sensitiveColumns.has(scatterY)) return [];
       return result.rows.map((row) => ({
-        [xAxis]: chartNumber(row[xAxis]),
-        [scatterY]: chartNumber(row[scatterY]),
+        [xAxis]: chartNumber(cellOf(row, xAxis)),
+        [scatterY]: chartNumber(cellOf(row, scatterY)),
       }));
     }
 
@@ -736,9 +737,9 @@ export function DataCharts({
     // The category is labelled last, after any grouping, so a NULL group stays apart from
     // a cell that holds the text "NULL" until both are drawn.
     const baseData = result.rows.map((row) => {
-      const dataPoint: Record<string, unknown> = { [xAxis]: row[xAxis] };
+      const dataPoint: Record<string, unknown> = { [xAxis]: cellOf(row, xAxis) };
       visibleYAxis.forEach((field) => {
-        dataPoint[field] = chartNumber(row[field]);
+        dataPoint[field] = chartNumber(cellOf(row, field));
       });
       return dataPoint;
     });
