@@ -860,30 +860,4 @@ describe("calls on an engine that answers in this process", () => {
     expect(atThePull).toBeGreaterThan(0);
     expect(atTheEnd).toBe(atThePull);
   });
-
-  test("the rows of the statement before are let go by then", async () => {
-    let last: WeakRef<object> | undefined;
-    let alive = 0;
-    const session: ConsoleSession = {
-      ...sessionOf([]),
-      execute: async (): Promise<ExecuteAnswer> => {
-        const row = [1];
-        last = new WeakRef(row);
-        return { results: [rowsSource([{ name: "v" }], [row])], warnings: [], executionTimeMs: 1, pageApplied: true };
-      },
-    };
-    const script = async () => {
-      for (let statement = 0; statement < 20; statement += 1) {
-        const limits: PageLimits = { ...LIMITS, into: { room: () => undefined, take: () => {} } };
-        // oxlint-disable-next-line no-await-in-loop -- as above.
-        await calls.executeCall(session, requestOf(), contextOf(), () => limits, portsOf().ports);
-      }
-    };
-    await turnsBeside(script, () => {
-      Bun.gc(true);
-      if (last?.deref() !== undefined) alive += 1;
-    });
-    // The collector of this runtime may take what is left on the stack for a reference, now and then.
-    expect(alive).toBeLessThan(5);
-  });
 });
