@@ -108,6 +108,8 @@ describe("the login showcase", () => {
       "couchdb",
       // Behind CouchDB: the document database that is a graph and a relational one too.
       "surrealdb",
+      // Behind SurrealDB: a document and key-value store that is asked in SQL.
+      "harper",
       "clickhouse",
       "druid",
       // Behind ClickHouse and Druid: the third analytical database.

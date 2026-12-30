@@ -4,7 +4,7 @@
 
 Every engine of the provider packages Studio bundles, as each package's `libredb-provider.json` declares it.
 The packages are the ones `distribution/bundled/package.json` lists.
-This list holds 81 engines from 75 packages.
+This list holds 82 engines from 76 packages.
 A member a manifest leaves out is shown at the value Studio reads its absence as.
 Write reach, the two MCP rows and the agent credential form are the manifest's claims: Studio grants each only as far as the engine's grant allows.
 Write reach `none` means no code of the provider can send a write, `guarded` that every write path is refused while a connection's read-only mode holds, and `open` that at least one path sends a write no Studio gate refuses.
@@ -982,6 +982,33 @@ Notes on Google Sheets:
 - This package has not been measured on Google Sheets. API-v4 is the version of the Google Sheets API it is written to; its tests run against a server scripted from Google's documentation.
 - Reads alone, one spreadsheet for each connection, which has to be shared with the service account.
 
+## Harper
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `harper` |
+| Package | [`@libredb/provider-harper`](https://www.npmjs.com/package/@libredb/provider-harper) |
+| Document | [`providers/harper/docs/harper.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-harper@0.1.0/providers/harper/docs/harper.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 9925 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `guarded` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Harper | 5.3.7, 5.4.6 | 5.3.7, 5.4.6 |
+
+Notes on Harper:
+
+- The open source server, installed from the npm package harper. Reached over its operations API, port 9925.
+- Harper 4 and HarperDB before it have another licence and were not tested.
+
 ## InfluxDB (InfluxQL)
 
 | Fact | Value |
@@ -1637,7 +1664,7 @@ Notes on Oracle:
 | :--- | :--- |
 | Type id | `postgres` |
 | Package | [`@libredb/provider-postgres`](https://www.npmjs.com/package/@libredb/provider-postgres) |
-| Document | [`providers/postgres/docs/postgres.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-postgres@0.5.7/providers/postgres/docs/postgres.md) |
+| Document | [`providers/postgres/docs/postgres.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-postgres@0.5.8/providers/postgres/docs/postgres.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
 | Default host | none |
@@ -1660,6 +1687,7 @@ Notes on Oracle:
 | TimescaleDB | 2.29.2 | 2.29.2 |
 | YugabyteDB | 2.25.2.0-b0 | 2.25.2.0-b0 |
 | Apache Cloudberry (incubating) | 2.1.0-incubating | 2.1.0-incubating |
+| Greenplum | 7.1.0 | 7.1.0 |
 | AlloyDB Omni | 17.9.0 | 17.9.0 |
 | ParadeDB | 0.25.4 | 0.25.4 |
 | Percona Distribution for PostgreSQL | 18.6.1 | 18.6.1 |
@@ -1740,7 +1768,18 @@ Notes on Apache Cloudberry (incubating):
 - The object browser lists only user tables: pg_ext_aux (the PAX tables pg_pax_fastsequence and pg_pax_tables), gp_toolkit, pg_aoseg and pg_bitmapindex are excluded, 4 objects becoming 2. The docs omit pg_ext_aux, excluded on measurement.
 - A foreign key is read back as if enforced but is not: Cloudberry accepts ADD CONSTRAINT with a warning that referential integrity constraints are not supported, and an orphan insert succeeds.
 - The overview's database size reads 62 MB against roughly 900 KB of user tables, which is catalog and segment overhead rather than your data.
-- The agent needs a least-privilege agent role to ground a run: the cluster's own gpadmin is refused, as the execution profile reads it as too broad. With that role the capture succeeds.
+- The agent needs a least-privilege role: gpadmin is refused as too broad, and so is a role that may INSERT into an external or foreign table. With a role that has SELECT alone the capture succeeds.
+
+Notes on Greenplum:
+
+- Probed as Greenplum 7.1.0 (PostgreSQL 12.12) with a coordinator and two segments, on a third-party image built from source, woblerr/greenplum:7.1.0-ubuntu22.04-v0.16.
+- Release 6 is not supported. On 6.27.1 (PostgreSQL 9.4.26) statements run, but the object browser shows no columns, keys, indexes or functions, the index statistics fail and no agent session opens.
+- The index statistics an agent reads give 0 scans and 0% usage for every index, also for one in use, so do not judge an index by them: they are the coordinator's, and the segments do the scans. gp_stat_user_indexes counts them by segment. The cache hit ratio is left out.
+- Row counts read after ANALYZE are correct for distributed, replicated, append-optimized and column tables, and sizes add up all segments. As on PostgreSQL 12, a table not analyzed yet reads 0 rows, and a partitioned parent always does.
+- A foreign key is read back as if enforced but is not: CREATE TABLE warns that it will not be enforced, and an orphan insert succeeds. A unique index must contain the distribution key, so a second UNIQUE beside a primary key is refused.
+- The object browser shows no distribution key and no storage form, and leaves out external tables, gp_toolkit, pg_aoseg and pg_bitmapindex.
+- In an analyzed plan, the actual rows of a step below a Gather Motion are those of one segment: a scan of 6002 rows read 3018.
+- The agent needs a role with SELECT alone: gpadmin is refused as too broad, and so is a role that may INSERT into an external or foreign table. The slow queries list stays empty on this image, which ships no pg_stat_statements.
 
 Notes on AlloyDB Omni:
 
