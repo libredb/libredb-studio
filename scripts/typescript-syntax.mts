@@ -136,11 +136,22 @@ export async function withSyntaxParser<T>(
   let sent = 0;
   let answered = 0;
   let closing = false;
+  let closed = false;
   const active = new Map<number, string>();
   let phaseStart = Date.now();
   let stallTimer: ReturnType<typeof setTimeout> | undefined;
   let stalledError: Error | undefined;
   let rejectStall: ((error: Error) => void) | undefined;
+
+  const isStarted = (): boolean => {
+    if (answered > 0) return true;
+    try {
+      api.getCanonicalFileName("");
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const stallMessage = (elapsedMs: number): string => {
     const counts = `${answered}/${sent} answered, ${inFlight} in flight, ${waiting.length} queued`;
@@ -150,7 +161,7 @@ export async function withSyntaxParser<T>(
     const pending = [...active.values()].slice(0, 5).join(", ");
     const more = active.size > 5 ? `, +${active.size - 5} more` : "";
     const detail = pending ? `; pending: ${pending}${more}` : "";
-    if (answered === 0) {
+    if (!isStarted()) {
       return `SyntaxParser stalled after ${elapsedMs}ms waiting for the start (${counts}${detail})`;
     }
     return `SyntaxParser stalled after ${elapsedMs}ms waiting for ${inFlight} answers (${counts}${detail})`;
@@ -165,7 +176,7 @@ export async function withSyntaxParser<T>(
 
   const arm = (): void => {
     disarm();
-    if (stalledError !== undefined || (inFlight === 0 && !closing)) return;
+    if (closed || stalledError !== undefined || (inFlight === 0 && !closing)) return;
     phaseStart = Date.now();
     stallTimer = setTimeout(() => {
       stallTimer = undefined;
@@ -269,21 +280,26 @@ export async function withSyntaxParser<T>(
     rejectStall = undefined;
     const closePromise = Promise.resolve(api.close());
     closePromise.catch(() => {});
-    if (stalledError !== undefined) {
-      await Promise.race([
-        closePromise,
-        new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, Math.min(stallTimeoutMs, 5_000));
-          timer.unref?.();
-        }),
-      ]);
-    } else {
-      arm();
-      try {
+    try {
+      if (stalledError !== undefined) {
+        let closeTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          await Promise.race([
+            closePromise,
+            new Promise<void>((resolve) => {
+              closeTimer = setTimeout(resolve, Math.min(stallTimeoutMs, 5_000));
+            }),
+          ]);
+        } finally {
+          if (closeTimer !== undefined) clearTimeout(closeTimer);
+        }
+      } else {
+        arm();
         await raceStall(closePromise);
-      } finally {
-        disarm();
       }
+    } finally {
+      closed = true;
+      disarm();
     }
   }
 }
