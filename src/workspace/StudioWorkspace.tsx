@@ -1455,6 +1455,7 @@ function StudioWorkspaceView({
                                 databaseType={conn.activeConnection?.type}
                                 schemaContext={conn.schemaContext}
                                 capabilities={conn.metadata?.capabilities}
+                                labels={conn.metadata?.labels}
                               />
                             </div>
                           </>

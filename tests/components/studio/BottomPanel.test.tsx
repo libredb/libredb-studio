@@ -137,8 +137,11 @@ const throwsOnSchema = (schema: unknown) =>
   Array.isArray(schema) && schema.some((object) => (object as { name?: string }).name === SCHEMA_THROWS);
 const TYPE_THROWS = "__type_throws__";
 
+let capturedDatabaseDocsProps: Record<string, unknown> = {};
+
 mock.module("@/components/DatabaseDocs", () => ({
   DatabaseDocs: (props: Record<string, unknown>) => {
+    capturedDatabaseDocsProps = props;
     // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
     if (throwsOnSchema(props.schema) || props.databaseType === TYPE_THROWS) throw new Error("");
@@ -929,6 +932,19 @@ describe("BottomPanel", () => {
       expect(getByTestId("databasedocs").getAttribute("data-offers-ai-describe")).toBe(String(offersAiDescribe));
       cleanup();
     }
+  });
+
+  test("the Docs tab forwards provider labels to DatabaseDocs (#3866)", () => {
+    const labels = {
+      entityName: "Collection",
+      entityNamePlural: "Collections",
+      rowName: "document",
+      rowNamePlural: "documents",
+    };
+    capturedDatabaseDocsProps = {};
+    const props = createDefaultProps({ mode: "docs", metadata: { capabilities: {}, labels } });
+    render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+    expect(capturedDatabaseDocsProps.labels).toEqual(labels);
   });
 
   test('Diff tab renders SchemaDiff when mode="schemadiff"', () => {

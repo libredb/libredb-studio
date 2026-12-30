@@ -3278,6 +3278,7 @@ describe("QueryEditor completion dialect", () => {
         expect.anything(),
         expect.anything(),
         rowOf("postgres"),
+        undefined,
       );
       const postgresRegistration = mockRegisterSQLCompletionProvider.mock.results[0].value as ReturnType<
         typeof mockRegisterSQLCompletionProvider
@@ -3288,6 +3289,7 @@ describe("QueryEditor completion dialect", () => {
         expect.anything(),
         expect.anything(),
         rowOf(dialect),
+        undefined,
       );
       const otherRegistration = mockRegisterSQLCompletionProvider.mock.results[1].value as ReturnType<
         typeof mockRegisterSQLCompletionProvider
@@ -3298,6 +3300,7 @@ describe("QueryEditor completion dialect", () => {
         expect.anything(),
         expect.anything(),
         rowOf("postgres"),
+        undefined,
       );
       expect(mockRegisterSQLCompletionProvider).toHaveBeenCalledTimes(3);
       const finalRegistration = mockRegisterSQLCompletionProvider.mock.results[2].value as ReturnType<
@@ -3721,6 +3724,37 @@ describe("QueryEditor and a databaseType no served engine has (FND-1)", () => {
       expect.anything(),
       expect.anything(),
       sqlTextOf(servedEngine(catalog, "postgres")),
+      undefined,
+    );
+  });
+
+  test("forwards provider labels to SQL completion registration when provided (#3866)", () => {
+    const catalog = defaultClientCatalog();
+    const labels = {
+      entityName: "Collection",
+      entityNamePlural: "Collections",
+      rowName: "document",
+      rowNamePlural: "documents",
+      selectAction: "Find Documents",
+      generateAction: "Generate Find",
+      analyzeAction: "Validate",
+      vacuumAction: "Compact",
+      searchPlaceholder: "Search...",
+      analyzeGlobalLabel: "Validate",
+      analyzeGlobalTitle: "Validate",
+      analyzeGlobalDesc: "Validate",
+      vacuumGlobalLabel: "Compact",
+      vacuumGlobalTitle: "Compact",
+      vacuumGlobalDesc: "Compact",
+    };
+    const { queryByTestId } = render(editorUnder({ databaseType: "postgres", labels }), { catalog });
+    expect(caught).toHaveLength(0);
+    expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
+    expect(mockRegisterSQLCompletionProvider).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      sqlTextOf(servedEngine(catalog, "postgres")),
+      labels,
     );
   });
 

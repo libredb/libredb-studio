@@ -3,7 +3,8 @@ import { describe, test, expect } from "bun:test";
 import type * as Monaco from "monaco-editor";
 import { sqlGrammarFor, sqlTextOf } from "@/lib/db/sql-grammar";
 import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
-import type { ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
+import { TABLE_LABELS } from "../fixtures/provider-labels";
 import { containerSpellingOf, quoteIdentifier } from "@/lib/query-generators";
 import {
   SQL_KEYWORDS,
@@ -37,9 +38,10 @@ function registerSQLCompletionProvider(
   monaco: Parameters<typeof registerWithRow>[0],
   cache: SchemaCompletionCache,
   type?: string | SqlGrammarSpec,
+  labels?: Partial<Pick<ProviderLabels, "entityName" | "entityNamePlural" | "rowName" | "rowNamePlural">>,
 ): ReturnType<typeof registerWithRow> {
-  if (typeof type === "object") return registerWithRow(monaco, cache, type);
-  return registerWithRow(monaco, cache, type === undefined ? sqlGrammarFor() : servedSqlText(type));
+  const row = typeof type === "object" ? type : type === undefined ? sqlGrammarFor() : servedSqlText(type);
+  return registerWithRow(monaco, cache, row, labels);
 }
 
 /** The SQL text the published catalog's entry of `type` composes. */
@@ -1498,5 +1500,66 @@ describe("dialect completion words", () => {
     expect(offered).not.toContain("QUALIFY");
     expect(offered).not.toContain("PARSE_JSON");
     expect(offered.length).toBe(labels("SELECT ").length);
+  });
+});
+
+describe("SQL completion detail speaks the engine's own words (#3866)", () => {
+  const DOCUMENT_LABELS: ProviderLabels = {
+    ...TABLE_LABELS,
+    entityName: "Collection",
+    entityNamePlural: "Collections",
+    rowName: "document",
+    rowNamePlural: "documents",
+  };
+
+  function detailFor(
+    labels?: Partial<Pick<ProviderLabels, "entityName" | "entityNamePlural" | "rowName" | "rowNamePlural">>,
+  ) {
+    const monaco = createMockMonaco();
+    const cache: SchemaCompletionCache = {
+      tableItems: [
+        { label: "orders", labelLower: "orders", rowCount: 1200, columnNames: "id" },
+        { label: "config", labelLower: "config", rowCount: 1, columnNames: "id" },
+        { label: "drafts", labelLower: "drafts", rowCount: 0, columnNames: "id" },
+        { label: "uncounted", labelLower: "uncounted", columnNames: "id" },
+      ],
+      columnMap: new Map(),
+      allColumns: new Map(),
+    };
+    registerSQLCompletionProvider(monaco, cache, "postgres", labels);
+    const items = monaco
+      ._getProvider()!
+      .provideCompletionItems(createMockModel("SELECT * FROM "), createPosition(1, 15)).suggestions;
+    return (name: string) => items.find((item) => item.label === name)?.detail;
+  }
+
+  test("uses document-engine labels for object noun and singular/plural row counts", () => {
+    const detail = detailFor(DOCUMENT_LABELS);
+    expect(detail("orders")).toBe("Collection (1200 documents)");
+    expect(detail("config")).toBe("Collection (1 document)");
+    expect(detail("drafts")).toBe("Collection (0 documents)");
+    expect(detail("uncounted")).toBe("Collection");
+  });
+
+  test("heading-cases lowercase entityName and lowercases row names", () => {
+    const detail = detailFor({
+      entityName: "graph object",
+      entityNamePlural: "graph objects",
+      rowName: "Vertex",
+      rowNamePlural: "Vertices",
+    });
+    expect(detail("orders")).toBe("Graph object (1200 vertices)");
+    expect(detail("config")).toBe("Graph object (1 vertex)");
+    expect(detail("uncounted")).toBe("Graph object");
+  });
+
+  test("uses relational labels and falls back to relational words when labels are undefined", () => {
+    for (const labels of [TABLE_LABELS, undefined]) {
+      const detail = detailFor(labels);
+      expect(detail("orders")).toBe("Table (1200 rows)");
+      expect(detail("config")).toBe("Table (1 row)");
+      expect(detail("drafts")).toBe("Table (0 rows)");
+      expect(detail("uncounted")).toBe("Table");
+    }
   });
 });

@@ -777,6 +777,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 schemaContext={schemaContext}
                 databaseType={activeConnection?.type}
                 capabilities={metadata?.capabilities}
+                labels={metadata?.labels}
                 offersAiDescribe={offersAiDescribe}
                 onDescribeSchema={onDescribeSchema}
                 schemaError={schemaError}
