@@ -2730,6 +2730,17 @@ describe("Studio", () => {
     expect(queryByTestId("schemadiagram")).not.toBeNull();
   });
 
+  test("CommandPalette receives provider labels through StudioOverlays (#3866)", () => {
+    render(<Studio />);
+    expect(capturedCommandPaletteProps.labels).toEqual({
+      entityName: "Table",
+      entitiesName: "Tables",
+      selectAction: "SELECT * FROM",
+      searchPlaceholder: "Search...",
+      editorLanguage: "sql",
+    });
+  });
+
   // --- QueryToolbar callbacks ---
   test("QueryToolbar onToggleEditing enables editing", () => {
     render(<Studio />);
@@ -3677,6 +3688,17 @@ describe("Studio", () => {
     expect(capturedQueryEditorProps.databaseType).toBe("libredb");
     expect(capturedTestDataProps.databaseType).toBe("libredb");
     expect(capturedDataImportProps.databaseType).toBe("libredb");
+  });
+
+  test("QueryEditor receives provider labels (#3866)", () => {
+    render(<Studio />);
+    expect(capturedQueryEditorProps.labels).toEqual({
+      entityName: "Table",
+      entitiesName: "Tables",
+      selectAction: "SELECT * FROM",
+      searchPlaceholder: "Search...",
+      editorLanguage: "sql",
+    });
   });
 
   test("the Test Data dialog is handed a writer that asks this application's route for the whole insert request of the active connection", async () => {

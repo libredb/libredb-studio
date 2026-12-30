@@ -148,6 +148,8 @@ export interface QueryEditorProps {
   schemaContext?: string;
   /** The connection's declaration, handed with its `databaseType`. */
   capabilities?: import("@/lib/db/types").ProviderCapabilities;
+  /** The connected provider's own labels, read for object and row nouns in SQL completion details (`entityWords`). */
+  labels?: import("@/lib/db/types").ProviderLabels;
   /**
    * The container the session resolves a bare name in, as the object inventory reported it.
    * A table outside it completes to its qualified address (#1397); absent, every table keeps
@@ -318,6 +320,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       databaseType,
       schemaContext,
       capabilities,
+      labels,
       defaultContainer,
     },
     ref,
@@ -824,6 +827,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
           databaseType,
           sqlText,
           capabilities,
+          labels,
         },
         declaredTokenizers,
         engineCompletions,
@@ -837,6 +841,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       databaseType,
       sqlText,
       capabilities,
+      labels,
       declaredTokenizers,
       engineCompletions,
     ]);

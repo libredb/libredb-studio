@@ -9,7 +9,8 @@ import userEvent from "@testing-library/user-event";
 import { DatabaseDocs } from "@/components/DatabaseDocs";
 import { schemaContextOf, type DetailedObject } from "@/lib/db/detailed-object";
 import { SAMPLED_MARKER, sampledSchema } from "../fixtures/sampled-schema";
-import type { ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
+import { TABLE_LABELS } from "../fixtures/provider-labels";
 import { MAX_SCHEMA_CONTEXT_CHARS } from "@/lib/llm/types";
 
 const schema: DetailedObject[] = [
@@ -821,5 +822,141 @@ describe("DatabaseDocs and the schema it hands a model (#3833)", () => {
     const RANGE_MARKER = "a-read-range-the-model-never-sees";
     const sent = await sentFor(sampledSchema.map((entry) => ({ ...entry, readRanges: [{ prefix: RANGE_MARKER }] })));
     expect(sent).toBe("Table: articles (3 rows)\nColumns: category (keyword)");
+  });
+});
+
+describe("DatabaseDocs speaks the engine's own words (#3866)", () => {
+  const DOCUMENT_LABELS: ProviderLabels = {
+    ...TABLE_LABELS,
+    entityName: "Collection",
+    entityNamePlural: "Collections",
+    rowName: "document",
+    rowNamePlural: "documents",
+  };
+
+  const docsSchema: DetailedObject[] = [
+    {
+      name: "orders",
+      kind: "table",
+      path: ["orders"],
+      rowCount: 1200,
+      indexes: [],
+      columns: [{ name: "id", type: "INT", nullable: false, isPrimary: true }],
+    },
+    {
+      name: "config",
+      kind: "table",
+      path: ["config"],
+      rowCount: 1,
+      indexes: [],
+      columns: [{ name: "id", type: "INT", nullable: false, isPrimary: true }],
+    },
+    {
+      name: "drafts",
+      kind: "table",
+      path: ["drafts"],
+      rowCount: 0,
+      indexes: [],
+      columns: [],
+    },
+  ];
+
+  async function exportedMarkdownFor(labels?: ProviderLabels): Promise<string> {
+    const user = userEvent.setup();
+    const origCreateObjectURL = globalThis.URL.createObjectURL;
+    const origRevokeObjectURL = globalThis.URL.revokeObjectURL;
+    const origCreateElement = document.createElement.bind(document);
+    const createObjectURLMock = mock(() => "blob:fake-url");
+    globalThis.URL.createObjectURL = createObjectURLMock as unknown as typeof URL.createObjectURL;
+    globalThis.URL.revokeObjectURL = mock(() => {});
+    document.createElement = mock((tag: string) => {
+      const el = origCreateElement(tag);
+      if (tag === "a") el.click = mock(() => {});
+      return el;
+    }) as unknown as typeof document.createElement;
+
+    try {
+      const { queryByText } = render(
+        <DatabaseDocs
+          offersAiDescribe
+          schema={docsSchema}
+          schemaContext="[]"
+          databaseType="postgres"
+          labels={labels}
+        />,
+      );
+      await user.click(queryByText("Export MD")!);
+      const exportedBlob = (createObjectURLMock.mock.calls as unknown[][])[0][0] as Blob;
+      return await exportedBlob.text();
+    } finally {
+      globalThis.URL.createObjectURL = origCreateObjectURL;
+      globalThis.URL.revokeObjectURL = origRevokeObjectURL;
+      document.createElement = origCreateElement;
+      cleanup();
+    }
+  }
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  test("uses document-engine labels on the page and in exported Markdown", async () => {
+    const { queryByText } = render(
+      <DatabaseDocs offersAiDescribe schema={docsSchema} schemaContext="[]" labels={DOCUMENT_LABELS} />,
+    );
+    expect(queryByText("Collection Reference")).not.toBeNull();
+    expect(queryByText("Table Reference")).toBeNull();
+    expect(queryByText(`${(1200).toLocaleString()} documents`)).not.toBeNull();
+    expect(queryByText("1 document")).not.toBeNull();
+    expect(queryByText("1 documents")).toBeNull();
+    expect(queryByText("0 documents")).not.toBeNull();
+    cleanup();
+
+    const md = await exportedMarkdownFor(DOCUMENT_LABELS);
+    expect(md).toContain("## Collection Reference");
+    expect(md).not.toContain("## Table Reference");
+    expect(md).toContain(`Documents: ${(1200).toLocaleString()}`);
+    expect(md).toContain("Documents: 1\n");
+    expect(md).not.toContain("Rows:");
+  });
+
+  test("heading-cases lowercase provider labels on the page and in exported Markdown", async () => {
+    const lowerLabels: ProviderLabels = {
+      ...DOCUMENT_LABELS,
+      entityName: "graph object",
+      entityNamePlural: "graph objects",
+      rowName: "vertex",
+      rowNamePlural: "vertices",
+    };
+    const { queryByText } = render(
+      <DatabaseDocs offersAiDescribe schema={docsSchema} schemaContext="[]" labels={lowerLabels} />,
+    );
+    expect(queryByText("Graph object Reference")).not.toBeNull();
+    expect(queryByText("1 vertex")).not.toBeNull();
+    expect(queryByText("0 vertices")).not.toBeNull();
+    cleanup();
+
+    const md = await exportedMarkdownFor(lowerLabels);
+    expect(md).toContain("## Graph object Reference");
+    expect(md).toContain(`Vertices: ${(1200).toLocaleString()}`);
+  });
+
+  test("uses relational labels and falls back to relational words when labels are undefined", async () => {
+    for (const labels of [TABLE_LABELS, undefined]) {
+      const { queryByText } = render(
+        <DatabaseDocs offersAiDescribe schema={docsSchema} schemaContext="[]" labels={labels} />,
+      );
+      expect(queryByText("Table Reference")).not.toBeNull();
+      expect(queryByText(`${(1200).toLocaleString()} rows`)).not.toBeNull();
+      expect(queryByText("1 row")).not.toBeNull();
+      expect(queryByText("1 rows")).toBeNull();
+      expect(queryByText("0 rows")).not.toBeNull();
+      cleanup();
+
+      const md = await exportedMarkdownFor(labels);
+      expect(md).toContain("## Table Reference");
+      expect(md).toContain(`Rows: ${(1200).toLocaleString()}`);
+      expect(md).toContain("Rows: 1\n");
+    }
   });
 });
