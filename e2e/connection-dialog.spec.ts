@@ -55,7 +55,7 @@ test.describe("The connection dialog's address fields", () => {
       await page.getByRole("searchbox", { name: "Search engines" }).fill("postgre sql");
       // The list is what the search found, and not the whole list, which holds PostgreSQL's card as well.
       await expect(page.getByRole("button", { name: "MySQL", exact: true })).toHaveCount(0);
-      await page.getByRole("button", { name: "PostgreSQL" }).click();
+      await page.getByRole("button", { name: "PostgreSQL", exact: true }).click();
 
       await expectAddressAndLoginOnScreen(page);
       await expect(page.getByRole("button", { name: "Change engine" })).toBeFocused();
