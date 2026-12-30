@@ -42,7 +42,7 @@ import { prepareHostPage } from "@/lib/db/host-paging";
 import { declaredSessionModel, type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { DEFAULT_QUERY_TIMEOUT } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
-import { rowsWithNonFiniteWords } from "@/lib/non-finite";
+import { rowsWithNonFiniteWords } from "@/lib/api/non-finite-rows";
 import type { ConsoleSession, PageRecord } from "@/lib/provider-host/core/console";
 import type { ObjectsSession } from "@/lib/provider-host/core/objects";
 import { createHostCore } from "@/lib/provider-host/core/host-core";

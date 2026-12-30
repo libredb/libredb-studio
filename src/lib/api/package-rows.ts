@@ -30,7 +30,7 @@
  * A JSON boundary then writes the text Studio's row form is written as: a blob as `Buffer`'s JSON
  * (`{"type":"Buffer","data":[...]}`), an instant as what `toISOString` writes, a 64-bit integer as its digits, and a
  * non-finite number as its word where the boundary writes rows through `rowsWithNonFiniteWords`
- * (src/lib/non-finite.ts).
+ * (./non-finite-rows.ts).
  * That is the form rows hold where a driver answers a blob as a `Buffer` and a 64-bit integer as
  * its digits; the value codec's own tags are written only where a reader encodes the rows itself, as MCP does, once.
  *

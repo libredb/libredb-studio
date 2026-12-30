@@ -7,7 +7,7 @@ import { encodedRowBytes } from "@libredb/provider-sdk/calls";
 import { MAX_VALUE_DEPTH } from "@libredb/provider-sdk/values";
 import { rowWriter } from "@/lib/api/held-rows";
 import { packageRows } from "@/lib/api/package-rows";
-import { rowsWithNonFiniteWords } from "@/lib/non-finite";
+import { rowsWithNonFiniteWords } from "@/lib/api/non-finite-rows";
 
 type Row = readonly unknown[];
 

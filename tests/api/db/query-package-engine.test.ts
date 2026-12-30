@@ -36,7 +36,7 @@ import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { providerError } from "@libredb/provider-sdk/errors";
 import { logger } from "@/lib/logger";
 import { resetCache } from "@/lib/seed";
-import { rowsWithNonFiniteWords } from "@/lib/non-finite";
+import { rowsWithNonFiniteWords } from "@/lib/api/non-finite-rows";
 import { HOST_DEFECT_PREFIX } from "@/lib/provider-host/access";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";

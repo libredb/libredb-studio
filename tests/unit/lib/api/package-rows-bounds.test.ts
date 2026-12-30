@@ -1,13 +1,13 @@
 /**
  * What the rows of a package take once they are Studio's records (`packageRows` in src/lib/api/package-rows.ts) and once
- * their non-finite numbers are words (`rowsWithNonFiniteWords` in src/lib/non-finite.ts), in a Node child of a small heap
+ * their non-finite numbers are words (`rowsWithNonFiniteWords` in src/lib/api/non-finite-rows.ts), in a Node child of a small heap
  * (tests/helpers/bounded-node-child.ts): an object whose keys are numbers takes many times as much under V8 where it is
  * given them one after the other.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import path from "node:path";
 import type { packageRows } from "@/lib/api/package-rows";
-import type { rowsWithNonFiniteWords } from "@/lib/non-finite";
+import type { rowsWithNonFiniteWords } from "@/lib/api/non-finite-rows";
 import { boundedChild, CHILD_START_ALLOWANCE_MS } from "../../../helpers/bounded-node-child";
 
 const CASE_BUDGET_MS = 10_000;
@@ -16,7 +16,10 @@ const child = boundedChild({
   label: "package-rows",
   imports: [
     { from: path.join(import.meta.dir, "../../../../src/lib/api/package-rows.ts"), names: ["packageRows"] },
-    { from: path.join(import.meta.dir, "../../../../src/lib/non-finite.ts"), names: ["rowsWithNonFiniteWords"] },
+    {
+      from: path.join(import.meta.dir, "../../../../src/lib/api/non-finite-rows.ts"),
+      names: ["rowsWithNonFiniteWords"],
+    },
   ],
   runCase: (
     deps: { packageRows: typeof packageRows; rowsWithNonFiniteWords: typeof rowsWithNonFiniteWords },
