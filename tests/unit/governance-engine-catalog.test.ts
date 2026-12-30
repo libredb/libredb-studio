@@ -40,7 +40,7 @@ beforeAll(async () => {
   );
   records = [...catalog.engines.values()];
   installServerCatalog(catalog);
-});
+}, 30_000); // Each package's code imported once.
 
 afterAll(() => {
   forgetServerCatalog();

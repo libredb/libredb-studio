@@ -103,5 +103,5 @@ describe("a client catalog's fence tags", () => {
       expect((thrown as Error).name).toBe("FenceTagConflictError");
       expect((thrown as Error).message).toContain(JSON.stringify(tag));
     }
-  });
+  }, 30_000); // Ten crafted engines, each from a catalog composed of every bundled package.
 });
