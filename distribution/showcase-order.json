@@ -26,6 +26,7 @@
     "ignite",
     "couchdb",
     "surrealdb",
+    "harper",
     "clickhouse",
     "druid",
     "exasol",

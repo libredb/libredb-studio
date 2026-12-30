@@ -4,7 +4,7 @@
 
 Every engine of the provider packages Studio bundles, as each package's `libredb-provider.json` declares it.
 The packages are the ones `distribution/bundled/package.json` lists.
-This list holds 81 engines from 75 packages.
+This list holds 82 engines from 76 packages.
 A member a manifest leaves out is shown at the value Studio reads its absence as.
 Write reach, the two MCP rows and the agent credential form are the manifest's claims: Studio grants each only as far as the engine's grant allows.
 Write reach `none` means no code of the provider can send a write, `guarded` that every write path is refused while a connection's read-only mode holds, and `open` that at least one path sends a write no Studio gate refuses.
@@ -15,7 +15,7 @@ Write reach `none` means no code of the provider can send a write, `guarded` tha
 | :--- | :--- |
 | Type id | `athena` |
 | Package | [`@libredb/provider-athena`](https://www.npmjs.com/package/@libredb/provider-athena) |
-| Document | [`providers/athena/docs/athena.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-athena@0.1.3/providers/athena/docs/athena.md) |
+| Document | [`providers/athena/docs/athena.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-athena@0.1.5/providers/athena/docs/athena.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `sessionToken`, `region`, `workgroup`, `outputLocation`, `database`, `allowInsecureAuth` |
 | Default host | none |
@@ -42,7 +42,7 @@ Notes on Amazon Athena:
 | :--- | :--- |
 | Type id | `dynamodb` |
 | Package | [`@libredb/provider-dynamodb`](https://www.npmjs.com/package/@libredb/provider-dynamodb) |
-| Document | [`providers/dynamodb/docs/dynamodb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-dynamodb@0.1.3/providers/dynamodb/docs/dynamodb.md) |
+| Document | [`providers/dynamodb/docs/dynamodb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-dynamodb@0.1.6/providers/dynamodb/docs/dynamodb.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `sessionToken`, `region`, `allowInsecureAuth` |
 | Default host | none |
@@ -65,7 +65,7 @@ Notes on Amazon Athena:
 | :--- | :--- |
 | Type id | `redshift` |
 | Package | [`@libredb/provider-redshift`](https://www.npmjs.com/package/@libredb/provider-redshift) |
-| Document | [`providers/redshift/docs/redshift.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-redshift@0.1.3/providers/redshift/docs/redshift.md) |
+| Document | [`providers/redshift/docs/redshift.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-redshift@0.1.5/providers/redshift/docs/redshift.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `allowInsecureAuth` |
 | Default host | none |
@@ -92,7 +92,7 @@ Notes on Amazon Redshift:
 | :--- | :--- |
 | Type id | `cassandra` |
 | Package | [`@libredb/provider-cassandra`](https://www.npmjs.com/package/@libredb/provider-cassandra) |
-| Document | [`providers/cassandra/docs/cassandra.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-cassandra@0.2.2/providers/cassandra/docs/cassandra.md) |
+| Document | [`providers/cassandra/docs/cassandra.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-cassandra@0.2.4/providers/cassandra/docs/cassandra.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `localDataCenter` |
 | Default host | none |
@@ -130,7 +130,7 @@ Notes on ScyllaDB:
 | :--- | :--- |
 | Type id | `couchdb` |
 | Package | [`@libredb/provider-couchdb`](https://www.npmjs.com/package/@libredb/provider-couchdb) |
-| Document | [`providers/couchdb/docs/couchdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-couchdb@0.1.3/providers/couchdb/docs/couchdb.md) |
+| Document | [`providers/couchdb/docs/couchdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-couchdb@0.1.6/providers/couchdb/docs/couchdb.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `database`, `user`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -152,7 +152,7 @@ Notes on ScyllaDB:
 | :--- | :--- |
 | Type id | `druid` |
 | Package | [`@libredb/provider-druid`](https://www.npmjs.com/package/@libredb/provider-druid) |
-| Document | [`providers/druid/docs/druid.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-druid@0.2.2/providers/druid/docs/druid.md) |
+| Document | [`providers/druid/docs/druid.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-druid@0.2.4/providers/druid/docs/druid.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password` |
 | Default host | none |
@@ -178,7 +178,7 @@ Notes on Apache Druid:
 | :--- | :--- |
 | Type id | `hbase` |
 | Package | [`@libredb/provider-hbase`](https://www.npmjs.com/package/@libredb/provider-hbase) |
-| Document | [`providers/hbase/docs/hbase.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-hbase@0.1.1/providers/hbase/docs/hbase.md) |
+| Document | [`providers/hbase/docs/hbase.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-hbase@0.1.3/providers/hbase/docs/hbase.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `apiPath`, `allowInsecureAuth` |
 | Default host | none |
@@ -204,7 +204,7 @@ Notes on Apache HBase:
 | :--- | :--- |
 | Type id | `hive` |
 | Package | [`@libredb/provider-hive`](https://www.npmjs.com/package/@libredb/provider-hive) |
-| Document | [`providers/hive/docs/hive.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-hive@0.1.4/providers/hive/docs/hive.md) |
+| Document | [`providers/hive/docs/hive.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-hive@0.1.6/providers/hive/docs/hive.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `thriftTransport`, `apiPath`, `thriftAuth`, `user`, `password`, `database`, `allowInsecureAuth` |
 | Default host | none |
@@ -231,7 +231,7 @@ Notes on Apache Kyuubi:
 | :--- | :--- |
 | Type id | `ignite` |
 | Package | [`@libredb/provider-ignite`](https://www.npmjs.com/package/@libredb/provider-ignite) |
-| Document | [`providers/ignite/docs/ignite.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-ignite@0.1.0/providers/ignite/docs/ignite.md) |
+| Document | [`providers/ignite/docs/ignite.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-ignite@0.1.2/providers/ignite/docs/ignite.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `database`, `user`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -258,7 +258,7 @@ Notes on Apache Ignite:
 | :--- | :--- |
 | Type id | `impala` |
 | Package | [`@libredb/provider-hive`](https://www.npmjs.com/package/@libredb/provider-hive) |
-| Document | [`providers/hive/docs/impala.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-hive@0.1.4/providers/hive/docs/impala.md) |
+| Document | [`providers/hive/docs/impala.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-hive@0.1.6/providers/hive/docs/impala.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `thriftTransport`, `apiPath`, `thriftAuth`, `user`, `password`, `database`, `allowInsecureAuth` |
 | Default host | none |
@@ -280,7 +280,7 @@ Notes on Apache Ignite:
 | :--- | :--- |
 | Type id | `iotdb` |
 | Package | [`@libredb/provider-iotdb`](https://www.npmjs.com/package/@libredb/provider-iotdb) |
-| Document | [`providers/iotdb/docs/iotdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-iotdb@0.1.1/providers/iotdb/docs/iotdb.md) |
+| Document | [`providers/iotdb/docs/iotdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-iotdb@0.1.3/providers/iotdb/docs/iotdb.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `database`, `user`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -306,7 +306,7 @@ Notes on Apache IoTDB:
 | :--- | :--- |
 | Type id | `iotdbtable` |
 | Package | [`@libredb/provider-iotdb`](https://www.npmjs.com/package/@libredb/provider-iotdb) |
-| Document | [`providers/iotdb/docs/iotdbtable.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-iotdb@0.1.1/providers/iotdb/docs/iotdbtable.md) |
+| Document | [`providers/iotdb/docs/iotdbtable.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-iotdb@0.1.3/providers/iotdb/docs/iotdbtable.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `database`, `user`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -332,7 +332,7 @@ Notes on Apache IoTDB (table model):
 | :--- | :--- |
 | Type id | `kafka` |
 | Package | [`@libredb/provider-kafka`](https://www.npmjs.com/package/@libredb/provider-kafka) |
-| Document | [`providers/kafka/docs/kafka.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-kafka@0.1.19/providers/kafka/docs/kafka.md) |
+| Document | [`providers/kafka/docs/kafka.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-kafka@0.1.21/providers/kafka/docs/kafka.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `saslMechanism`, `user`, `password` |
 | Default host | none |
@@ -362,7 +362,7 @@ Notes on Redpanda:
 | :--- | :--- |
 | Type id | `pulsar` |
 | Package | [`@libredb/provider-pulsar`](https://www.npmjs.com/package/@libredb/provider-pulsar) |
-| Document | [`providers/pulsar/docs/pulsar.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-pulsar@0.1.1/providers/pulsar/docs/pulsar.md) |
+| Document | [`providers/pulsar/docs/pulsar.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-pulsar@0.1.3/providers/pulsar/docs/pulsar.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `schema`, `allowInsecureAuth` |
 | Default host | none |
@@ -384,7 +384,7 @@ Notes on Redpanda:
 | :--- | :--- |
 | Type id | `solr` |
 | Package | [`@libredb/provider-solr`](https://www.npmjs.com/package/@libredb/provider-solr) |
-| Document | [`providers/solr/docs/solr.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-solr@0.1.3/providers/solr/docs/solr.md) |
+| Document | [`providers/solr/docs/solr.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-solr@0.1.6/providers/solr/docs/solr.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `apiPath`, `allowInsecureAuth` |
 | Default host | none |
@@ -406,7 +406,7 @@ Notes on Redpanda:
 | :--- | :--- |
 | Type id | `spark` |
 | Package | [`@libredb/provider-spark`](https://www.npmjs.com/package/@libredb/provider-spark) |
-| Document | [`providers/spark/docs/spark.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spark@0.1.20/providers/spark/docs/spark.md) |
+| Document | [`providers/spark/docs/spark.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spark@0.1.22/providers/spark/docs/spark.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `database`, `schema` |
 | Default host | none |
@@ -432,7 +432,7 @@ Notes on Apache Spark:
 | :--- | :--- |
 | Type id | `zookeeper` |
 | Package | [`@libredb/provider-zookeeper`](https://www.npmjs.com/package/@libredb/provider-zookeeper) |
-| Document | [`providers/zookeeper/docs/zookeeper.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-zookeeper@0.1.1/providers/zookeeper/docs/zookeeper.md) |
+| Document | [`providers/zookeeper/docs/zookeeper.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-zookeeper@0.1.3/providers/zookeeper/docs/zookeeper.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `signIn`, `allowInsecureAuth` |
 | Default host | none |
@@ -454,7 +454,7 @@ Notes on Apache Spark:
 | :--- | :--- |
 | Type id | `bigquery` |
 | Package | [`@libredb/provider-bigquery`](https://www.npmjs.com/package/@libredb/provider-bigquery) |
-| Document | [`providers/bigquery/docs/bigquery.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-bigquery@0.1.20/providers/bigquery/docs/bigquery.md) |
+| Document | [`providers/bigquery/docs/bigquery.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-bigquery@0.1.22/providers/bigquery/docs/bigquery.md) |
 | Location | `external` |
 | Connection fields | `database`, `schema`, `password`, `location` |
 | Default host | none |
@@ -480,7 +480,7 @@ Notes on BigQuery:
 | :--- | :--- |
 | Type id | `chirpstack` |
 | Package | [`@libredb/provider-chirpstack`](https://www.npmjs.com/package/@libredb/provider-chirpstack) |
-| Document | [`providers/chirpstack/docs/chirpstack.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-chirpstack@0.1.5/providers/chirpstack/docs/chirpstack.md) |
+| Document | [`providers/chirpstack/docs/chirpstack.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-chirpstack@0.1.7/providers/chirpstack/docs/chirpstack.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `database`, `allowInsecureAuth` |
 | Default host | none |
@@ -502,7 +502,7 @@ Notes on BigQuery:
 | :--- | :--- |
 | Type id | `chromadb` |
 | Package | [`@libredb/provider-chromadb`](https://www.npmjs.com/package/@libredb/provider-chromadb) |
-| Document | [`providers/chromadb/docs/chromadb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-chromadb@0.1.2/providers/chromadb/docs/chromadb.md) |
+| Document | [`providers/chromadb/docs/chromadb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-chromadb@0.1.5/providers/chromadb/docs/chromadb.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `tenant`, `database`, `user`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -524,7 +524,7 @@ Notes on BigQuery:
 | :--- | :--- |
 | Type id | `clickhouse` |
 | Package | [`@libredb/provider-clickhouse`](https://www.npmjs.com/package/@libredb/provider-clickhouse) |
-| Document | [`providers/clickhouse/docs/clickhouse.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-clickhouse@0.3.3/providers/clickhouse/docs/clickhouse.md) |
+| Document | [`providers/clickhouse/docs/clickhouse.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-clickhouse@0.3.5/providers/clickhouse/docs/clickhouse.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
 | Default host | none |
@@ -550,7 +550,7 @@ Notes on ClickHouse:
 | :--- | :--- |
 | Type id | `d1` |
 | Package | [`@libredb/provider-d1`](https://www.npmjs.com/package/@libredb/provider-d1) |
-| Document | [`providers/d1/docs/d1.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-d1@0.1.6/providers/d1/docs/d1.md) |
+| Document | [`providers/d1/docs/d1.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-d1@0.1.8/providers/d1/docs/d1.md) |
 | Location | `external` |
 | Connection fields | `accountId`, `database`, `password` |
 | Default host | none |
@@ -576,7 +576,7 @@ Notes on Cloudflare D1:
 | :--- | :--- |
 | Type id | `consul` |
 | Package | [`@libredb/provider-consul`](https://www.npmjs.com/package/@libredb/provider-consul) |
-| Document | [`providers/consul/docs/consul.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-consul@0.1.1/providers/consul/docs/consul.md) |
+| Document | [`providers/consul/docs/consul.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-consul@0.1.3/providers/consul/docs/consul.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `database`, `allowInsecureAuth` |
 | Default host | none |
@@ -598,7 +598,7 @@ Notes on Cloudflare D1:
 | :--- | :--- |
 | Type id | `couchbase` |
 | Package | [`@libredb/provider-couchbase`](https://www.npmjs.com/package/@libredb/provider-couchbase) |
-| Document | [`providers/couchbase/docs/couchbase.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-couchbase@0.1.19/providers/couchbase/docs/couchbase.md) |
+| Document | [`providers/couchbase/docs/couchbase.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-couchbase@0.1.21/providers/couchbase/docs/couchbase.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
 | Default host | none |
@@ -624,7 +624,7 @@ Notes on Couchbase:
 | :--- | :--- |
 | Type id | `databend` |
 | Package | [`@libredb/provider-databend`](https://www.npmjs.com/package/@libredb/provider-databend) |
-| Document | [`providers/databend/docs/databend.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-databend@0.1.19/providers/databend/docs/databend.md) |
+| Document | [`providers/databend/docs/databend.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-databend@0.1.21/providers/databend/docs/databend.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `warehouse`, `allowInsecureAuth` |
 | Default host | none |
@@ -650,7 +650,7 @@ Notes on Databend:
 | :--- | :--- |
 | Type id | `databricks` |
 | Package | [`@libredb/provider-databricks`](https://www.npmjs.com/package/@libredb/provider-databricks) |
-| Document | [`providers/databricks/docs/databricks.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-databricks@0.1.2/providers/databricks/docs/databricks.md) |
+| Document | [`providers/databricks/docs/databricks.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-databricks@0.1.4/providers/databricks/docs/databricks.md) |
 | Location | `external` |
 | Connection fields | `host`, `warehouse`, `authMethod`, `user`, `password`, `database`, `schema`, `workspaceId` |
 | Default host | `` |
@@ -677,7 +677,7 @@ Notes on Databricks:
 | :--- | :--- |
 | Type id | `db2` |
 | Package | [`@libredb/provider-db2`](https://www.npmjs.com/package/@libredb/provider-db2) |
-| Document | [`providers/db2/docs/db2.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-db2@0.1.20/providers/db2/docs/db2.md) |
+| Document | [`providers/db2/docs/db2.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-db2@0.1.22/providers/db2/docs/db2.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString`, `allowInsecureAuth` |
 | Default host | none |
@@ -703,7 +703,7 @@ Notes on Db2 LUW:
 | :--- | :--- |
 | Type id | `dremio` |
 | Package | [`@libredb/provider-dremio`](https://www.npmjs.com/package/@libredb/provider-dremio) |
-| Document | [`providers/dremio/docs/dremio.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-dremio@0.1.1/providers/dremio/docs/dremio.md) |
+| Document | [`providers/dremio/docs/dremio.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-dremio@0.1.3/providers/dremio/docs/dremio.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `authMethod`, `user`, `password`, `allowInsecureAuth`, `database` |
 | Default host | none |
@@ -730,7 +730,7 @@ Notes on Dremio:
 | :--- | :--- |
 | Type id | `duckdb` |
 | Package | [`@libredb/provider-duckdb`](https://www.npmjs.com/package/@libredb/provider-duckdb) |
-| Document | [`providers/duckdb/docs/duckdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-duckdb@0.3.4/providers/duckdb/docs/duckdb.md) |
+| Document | [`providers/duckdb/docs/duckdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-duckdb@0.3.6/providers/duckdb/docs/duckdb.md) |
 | Location | `external` |
 | Connection fields | `database` |
 | Default host | none |
@@ -752,7 +752,7 @@ Notes on Dremio:
 | :--- | :--- |
 | Type id | `elasticsearch` |
 | Package | [`@libredb/provider-elasticsearch`](https://www.npmjs.com/package/@libredb/provider-elasticsearch) |
-| Document | [`providers/elasticsearch/docs/elasticsearch.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-elasticsearch@0.1.19/providers/elasticsearch/docs/elasticsearch.md) |
+| Document | [`providers/elasticsearch/docs/elasticsearch.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-elasticsearch@0.1.22/providers/elasticsearch/docs/elasticsearch.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `apiKeyId`, `apiKeySecret` |
 | Default host | none |
@@ -778,7 +778,7 @@ Notes on Elasticsearch:
 | :--- | :--- |
 | Type id | `etcd` |
 | Package | [`@libredb/provider-etcd`](https://www.npmjs.com/package/@libredb/provider-etcd) |
-| Document | [`providers/etcd/docs/etcd.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-etcd@0.2.12/providers/etcd/docs/etcd.md) |
+| Document | [`providers/etcd/docs/etcd.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-etcd@0.2.14/providers/etcd/docs/etcd.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password` |
 | Default host | none |
@@ -800,7 +800,7 @@ Notes on Elasticsearch:
 | :--- | :--- |
 | Type id | `exasol` |
 | Package | [`@libredb/provider-exasol`](https://www.npmjs.com/package/@libredb/provider-exasol) |
-| Document | [`providers/exasol/docs/exasol.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-exasol@0.1.0/providers/exasol/docs/exasol.md) |
+| Document | [`providers/exasol/docs/exasol.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-exasol@0.1.2/providers/exasol/docs/exasol.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `database`, `user`, `password`, `tlsServerName` |
 | Default host | none |
@@ -827,7 +827,7 @@ Notes on Exasol:
 | :--- | :--- |
 | Type id | `firebird` |
 | Package | [`@libredb/provider-firebird`](https://www.npmjs.com/package/@libredb/provider-firebird) |
-| Document | [`providers/firebird/docs/firebird.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-firebird@0.2.18/providers/firebird/docs/firebird.md) |
+| Document | [`providers/firebird/docs/firebird.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-firebird@0.2.20/providers/firebird/docs/firebird.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `database`, `user`, `password`, `role`, `charset` |
 | Default host | none |
@@ -853,7 +853,7 @@ Notes on Firebird:
 | :--- | :--- |
 | Type id | `firestore` |
 | Package | [`@libredb/provider-firestore`](https://www.npmjs.com/package/@libredb/provider-firestore) |
-| Document | [`providers/firestore/docs/firestore.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-firestore@0.1.20/providers/firestore/docs/firestore.md) |
+| Document | [`providers/firestore/docs/firestore.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-firestore@0.1.22/providers/firestore/docs/firestore.md) |
 | Location | `external` |
 | Connection fields | `database`, `schema`, `password` |
 | Default host | none |
@@ -880,7 +880,7 @@ Notes on Firestore:
 | :--- | :--- |
 | Type id | `gnmi` |
 | Package | [`@libredb/provider-gnmi`](https://www.npmjs.com/package/@libredb/provider-gnmi) |
-| Document | [`providers/gnmi/docs/gnmi.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-gnmi@0.1.5/providers/gnmi/docs/gnmi.md) |
+| Document | [`providers/gnmi/docs/gnmi.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-gnmi@0.1.7/providers/gnmi/docs/gnmi.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `pathOrigin`, `prefixTarget`, `allowInsecureAuth` |
 | Default host | none |
@@ -907,7 +907,7 @@ Notes on gNMI:
 | :--- | :--- |
 | Type id | `spanner` |
 | Package | [`@libredb/provider-spanner`](https://www.npmjs.com/package/@libredb/provider-spanner) |
-| Document | [`providers/spanner/docs/spanner.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spanner@0.1.4/providers/spanner/docs/spanner.md) |
+| Document | [`providers/spanner/docs/spanner.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spanner@0.1.6/providers/spanner/docs/spanner.md) |
 | Location | `external` |
 | Connection fields | `authMethod`, `project`, `instance`, `database`, `password`, `role`, `host`, `port` |
 | Default host | none |
@@ -934,7 +934,7 @@ Notes on Google Cloud Spanner:
 | :--- | :--- |
 | Type id | `spannerpg` |
 | Package | [`@libredb/provider-spanner`](https://www.npmjs.com/package/@libredb/provider-spanner) |
-| Document | [`providers/spanner/docs/spannerpg.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spanner@0.1.4/providers/spanner/docs/spannerpg.md) |
+| Document | [`providers/spanner/docs/spannerpg.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spanner@0.1.6/providers/spanner/docs/spannerpg.md) |
 | Location | `external` |
 | Connection fields | `authMethod`, `project`, `instance`, `database`, `password`, `role`, `host`, `port` |
 | Default host | none |
@@ -961,7 +961,7 @@ Notes on Google Cloud Spanner (PostgreSQL):
 | :--- | :--- |
 | Type id | `googlesheets` |
 | Package | [`@libredb/provider-googlesheets`](https://www.npmjs.com/package/@libredb/provider-googlesheets) |
-| Document | [`providers/googlesheets/docs/googlesheets.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-googlesheets@0.1.0/providers/googlesheets/docs/googlesheets.md) |
+| Document | [`providers/googlesheets/docs/googlesheets.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-googlesheets@0.1.2/providers/googlesheets/docs/googlesheets.md) |
 | Location | `external` |
 | Connection fields | `database`, `password` |
 | Default host | none |
@@ -982,13 +982,40 @@ Notes on Google Sheets:
 - This package has not been measured on Google Sheets. API-v4 is the version of the Google Sheets API it is written to; its tests run against a server scripted from Google's documentation.
 - Reads alone, one spreadsheet for each connection, which has to be shared with the service account.
 
+## Harper
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `harper` |
+| Package | [`@libredb/provider-harper`](https://www.npmjs.com/package/@libredb/provider-harper) |
+| Document | [`providers/harper/docs/harper.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-harper@0.1.0/providers/harper/docs/harper.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 9925 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `guarded` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Harper | 5.3.7, 5.4.6 | 5.3.7, 5.4.6 |
+
+Notes on Harper:
+
+- The open source server, installed from the npm package harper. Reached over its operations API, port 9925.
+- Harper 4 and HarperDB before it have another licence and were not tested.
+
 ## InfluxDB (InfluxQL)
 
 | Fact | Value |
 | :--- | :--- |
 | Type id | `influxdb` |
 | Package | [`@libredb/provider-influxdb`](https://www.npmjs.com/package/@libredb/provider-influxdb) |
-| Document | [`providers/influxdb/docs/influxdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-influxdb@0.1.20/providers/influxdb/docs/influxdb.md) |
+| Document | [`providers/influxdb/docs/influxdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-influxdb@0.1.22/providers/influxdb/docs/influxdb.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `allowInsecureAuth` |
 | Default host | none |
@@ -1010,7 +1037,7 @@ Notes on Google Sheets:
 | :--- | :--- |
 | Type id | `influxdb3` |
 | Package | [`@libredb/provider-influxdb`](https://www.npmjs.com/package/@libredb/provider-influxdb) |
-| Document | [`providers/influxdb/docs/influxdb3.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-influxdb@0.1.20/providers/influxdb/docs/influxdb3.md) |
+| Document | [`providers/influxdb/docs/influxdb3.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-influxdb@0.1.22/providers/influxdb/docs/influxdb3.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `database`, `allowInsecureAuth` |
 | Default host | none |
@@ -1032,7 +1059,7 @@ Notes on Google Sheets:
 | :--- | :--- |
 | Type id | `iris` |
 | Package | [`@libredb/provider-iris`](https://www.npmjs.com/package/@libredb/provider-iris) |
-| Document | [`providers/iris/docs/iris.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-iris@0.1.0/providers/iris/docs/iris.md) |
+| Document | [`providers/iris/docs/iris.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-iris@0.1.2/providers/iris/docs/iris.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `apiPath`, `allowInsecureAuth` |
 | Default host | none |
@@ -1059,7 +1086,7 @@ Notes on InterSystems IRIS:
 | :--- | :--- |
 | Type id | `kubernetes` |
 | Package | [`@libredb/provider-kubernetes`](https://www.npmjs.com/package/@libredb/provider-kubernetes) |
-| Document | [`providers/kubernetes/docs/kubernetes.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-kubernetes@0.2.13/providers/kubernetes/docs/kubernetes.md) |
+| Document | [`providers/kubernetes/docs/kubernetes.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-kubernetes@0.2.15/providers/kubernetes/docs/kubernetes.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `database`, `namespaces`, `apiPath`, `tlsServerName` |
 | Default host | none |
@@ -1081,7 +1108,7 @@ Notes on InterSystems IRIS:
 | :--- | :--- |
 | Type id | `libredb` |
 | Package | [`@libredb/provider-libredb`](https://www.npmjs.com/package/@libredb/provider-libredb) |
-| Document | [`providers/libredb/docs/libredb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-libredb@0.3.0/providers/libredb/docs/libredb.md) |
+| Document | [`providers/libredb/docs/libredb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-libredb@0.4.0/providers/libredb/docs/libredb.md) |
 | Location | `embedded` |
 | Connection fields | `database` |
 | Default host | none |
@@ -1103,7 +1130,7 @@ Notes on InterSystems IRIS:
 | :--- | :--- |
 | Type id | `libsql` |
 | Package | [`@libredb/provider-libsql`](https://www.npmjs.com/package/@libredb/provider-libsql) |
-| Document | [`providers/libsql/docs/libsql.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-libsql@0.2.13/providers/libsql/docs/libsql.md) |
+| Document | [`providers/libsql/docs/libsql.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-libsql@0.2.15/providers/libsql/docs/libsql.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `connectionString` |
 | Default host | none |
@@ -1129,7 +1156,7 @@ Notes on libSQL:
 | :--- | :--- |
 | Type id | `manticore` |
 | Package | [`@libredb/provider-manticore`](https://www.npmjs.com/package/@libredb/provider-manticore) |
-| Document | [`providers/manticore/docs/manticore.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-manticore@0.1.0/providers/manticore/docs/manticore.md) |
+| Document | [`providers/manticore/docs/manticore.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-manticore@0.1.2/providers/manticore/docs/manticore.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -1155,7 +1182,7 @@ Notes on Manticore Search:
 | :--- | :--- |
 | Type id | `meilisearch` |
 | Package | [`@libredb/provider-meilisearch`](https://www.npmjs.com/package/@libredb/provider-meilisearch) |
-| Document | [`providers/meilisearch/docs/meilisearch.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-meilisearch@0.1.2/providers/meilisearch/docs/meilisearch.md) |
+| Document | [`providers/meilisearch/docs/meilisearch.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-meilisearch@0.1.5/providers/meilisearch/docs/meilisearch.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -1177,7 +1204,7 @@ Notes on Manticore Search:
 | :--- | :--- |
 | Type id | `msaccess` |
 | Package | [`@libredb/provider-msaccess`](https://www.npmjs.com/package/@libredb/provider-msaccess) |
-| Document | [`providers/msaccess/docs/msaccess.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-msaccess@0.1.1/providers/msaccess/docs/msaccess.md) |
+| Document | [`providers/msaccess/docs/msaccess.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-msaccess@0.1.3/providers/msaccess/docs/msaccess.md) |
 | Location | `external` |
 | Connection fields | `database`, `password` |
 | Default host | none |
@@ -1204,7 +1231,7 @@ Notes on Microsoft Access:
 | :--- | :--- |
 | Type id | `milvus` |
 | Package | [`@libredb/provider-milvus`](https://www.npmjs.com/package/@libredb/provider-milvus) |
-| Document | [`providers/milvus/docs/milvus.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-milvus@0.1.19/providers/milvus/docs/milvus.md) |
+| Document | [`providers/milvus/docs/milvus.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-milvus@0.1.22/providers/milvus/docs/milvus.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database` |
 | Default host | none |
@@ -1230,7 +1257,7 @@ Notes on Milvus:
 | :--- | :--- |
 | Type id | `modbus` |
 | Package | [`@libredb/provider-modbus`](https://www.npmjs.com/package/@libredb/provider-modbus) |
-| Document | [`providers/modbus/docs/modbus.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-modbus@0.1.19/providers/modbus/docs/modbus.md) |
+| Document | [`providers/modbus/docs/modbus.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-modbus@0.1.21/providers/modbus/docs/modbus.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `registerMap` |
 | Default host | none |
@@ -1256,7 +1283,7 @@ Notes on Modbus:
 | :--- | :--- |
 | Type id | `mongodb` |
 | Package | [`@libredb/provider-mongodb`](https://www.npmjs.com/package/@libredb/provider-mongodb) |
-| Document | [`providers/mongodb/docs/mongodb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-mongodb@0.4.5/providers/mongodb/docs/mongodb.md) |
+| Document | [`providers/mongodb/docs/mongodb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-mongodb@0.4.7/providers/mongodb/docs/mongodb.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString`, `authSource` |
 | Default host | none |
@@ -1286,7 +1313,7 @@ Notes on FerretDB:
 | :--- | :--- |
 | Type id | `mqtt` |
 | Package | [`@libredb/provider-mqtt`](https://www.npmjs.com/package/@libredb/provider-mqtt) |
-| Document | [`providers/mqtt/docs/mqtt.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-mqtt@0.1.20/providers/mqtt/docs/mqtt.md) |
+| Document | [`providers/mqtt/docs/mqtt.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-mqtt@0.1.22/providers/mqtt/docs/mqtt.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `allowInsecureAuth` |
 | Default host | none |
@@ -1313,7 +1340,7 @@ Notes on EMQX:
 | :--- | :--- |
 | Type id | `mtconnect` |
 | Package | [`@libredb/provider-mtconnect`](https://www.npmjs.com/package/@libredb/provider-mtconnect) |
-| Document | [`providers/mtconnect/docs/mtconnect.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-mtconnect@0.1.20/providers/mtconnect/docs/mtconnect.md) |
+| Document | [`providers/mtconnect/docs/mtconnect.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-mtconnect@0.1.22/providers/mtconnect/docs/mtconnect.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `apiPath` |
 | Default host | none |
@@ -1339,7 +1366,7 @@ Notes on MTConnect:
 | :--- | :--- |
 | Type id | `mysql` |
 | Package | [`@libredb/provider-mysql`](https://www.npmjs.com/package/@libredb/provider-mysql) |
-| Document | [`providers/mysql/docs/mysql.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-mysql@0.4.5/providers/mysql/docs/mysql.md) |
+| Document | [`providers/mysql/docs/mysql.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-mysql@0.4.7/providers/mysql/docs/mysql.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
 | Default host | none |
@@ -1471,7 +1498,7 @@ Notes on GreatSQL:
 | :--- | :--- |
 | Type id | `nats` |
 | Package | [`@libredb/provider-nats`](https://www.npmjs.com/package/@libredb/provider-nats) |
-| Document | [`providers/nats/docs/nats.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-nats@0.1.2/providers/nats/docs/nats.md) |
+| Document | [`providers/nats/docs/nats.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-nats@0.1.4/providers/nats/docs/nats.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `privateKey`, `allowInsecureAuth`, `jetstreamDomain`, `inboxPrefix`, `tlsHandshake` |
 | Default host | none |
@@ -1493,7 +1520,7 @@ Notes on GreatSQL:
 | :--- | :--- |
 | Type id | `neo4j` |
 | Package | [`@libredb/provider-neo4j`](https://www.npmjs.com/package/@libredb/provider-neo4j) |
-| Document | [`providers/neo4j/docs/neo4j.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-neo4j@0.2.3/providers/neo4j/docs/neo4j.md) |
+| Document | [`providers/neo4j/docs/neo4j.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-neo4j@0.3.2/providers/neo4j/docs/neo4j.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database` |
 | Default host | none |
@@ -1515,7 +1542,7 @@ Notes on GreatSQL:
 | :--- | :--- |
 | Type id | `netconf` |
 | Package | [`@libredb/provider-netconf`](https://www.npmjs.com/package/@libredb/provider-netconf) |
-| Document | [`providers/netconf/docs/netconf.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-netconf@0.1.21/providers/netconf/docs/netconf.md) |
+| Document | [`providers/netconf/docs/netconf.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-netconf@0.1.23/providers/netconf/docs/netconf.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `privateKey`, `privateKeyPassphrase`, `hostKeyFingerprint` |
 | Default host | none |
@@ -1541,7 +1568,7 @@ Notes on NETCONF:
 | :--- | :--- |
 | Type id | `opcua` |
 | Package | [`@libredb/provider-opcua`](https://www.npmjs.com/package/@libredb/provider-opcua) |
-| Document | [`providers/opcua/docs/opcua.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-opcua@0.1.22/providers/opcua/docs/opcua.md) |
+| Document | [`providers/opcua/docs/opcua.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-opcua@0.1.24/providers/opcua/docs/opcua.md) |
 | Location | `external` |
 | Connection fields | `host`, `user`, `password`, `securityMode`, `serverCertificateThumbprint`, `securityPolicyUri`, `clientCertificatePath`, `clientPrivateKeyPath` |
 | Default host | none |
@@ -1563,7 +1590,7 @@ Notes on NETCONF:
 | :--- | :--- |
 | Type id | `opensearch` |
 | Package | [`@libredb/provider-elasticsearch`](https://www.npmjs.com/package/@libredb/provider-elasticsearch) |
-| Document | [`providers/elasticsearch/docs/opensearch.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-elasticsearch@0.1.19/providers/elasticsearch/docs/opensearch.md) |
+| Document | [`providers/elasticsearch/docs/opensearch.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-elasticsearch@0.1.22/providers/elasticsearch/docs/opensearch.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password` |
 | Default host | none |
@@ -1589,7 +1616,7 @@ Notes on OpenSearch:
 | :--- | :--- |
 | Type id | `oracle` |
 | Package | [`@libredb/provider-oracle`](https://www.npmjs.com/package/@libredb/provider-oracle) |
-| Document | [`providers/oracle/docs/oracle.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-oracle@0.2.8/providers/oracle/docs/oracle.md) |
+| Document | [`providers/oracle/docs/oracle.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-oracle@0.2.10/providers/oracle/docs/oracle.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString`, `serviceName` |
 | Default host | none |
@@ -1615,7 +1642,7 @@ Notes on Oracle:
 | :--- | :--- |
 | Type id | `oxia` |
 | Package | [`@libredb/provider-oxia`](https://www.npmjs.com/package/@libredb/provider-oxia) |
-| Document | [`providers/oxia/docs/oxia.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-oxia@0.1.19/providers/oxia/docs/oxia.md) |
+| Document | [`providers/oxia/docs/oxia.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-oxia@0.1.21/providers/oxia/docs/oxia.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `database`, `dataServers`, `allowInsecureAuth` |
 | Default host | none |
@@ -1637,7 +1664,7 @@ Notes on Oracle:
 | :--- | :--- |
 | Type id | `postgres` |
 | Package | [`@libredb/provider-postgres`](https://www.npmjs.com/package/@libredb/provider-postgres) |
-| Document | [`providers/postgres/docs/postgres.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-postgres@0.5.5/providers/postgres/docs/postgres.md) |
+| Document | [`providers/postgres/docs/postgres.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-postgres@0.5.8/providers/postgres/docs/postgres.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
 | Default host | none |
@@ -1660,6 +1687,7 @@ Notes on Oracle:
 | TimescaleDB | 2.29.2 | 2.29.2 |
 | YugabyteDB | 2.25.2.0-b0 | 2.25.2.0-b0 |
 | Apache Cloudberry (incubating) | 2.1.0-incubating | 2.1.0-incubating |
+| Greenplum | 7.1.0 | 7.1.0 |
 | AlloyDB Omni | 17.9.0 | 17.9.0 |
 | ParadeDB | 0.25.4 | 0.25.4 |
 | Percona Distribution for PostgreSQL | 18.6.1 | 18.6.1 |
@@ -1740,7 +1768,18 @@ Notes on Apache Cloudberry (incubating):
 - The object browser lists only user tables: pg_ext_aux (the PAX tables pg_pax_fastsequence and pg_pax_tables), gp_toolkit, pg_aoseg and pg_bitmapindex are excluded, 4 objects becoming 2. The docs omit pg_ext_aux, excluded on measurement.
 - A foreign key is read back as if enforced but is not: Cloudberry accepts ADD CONSTRAINT with a warning that referential integrity constraints are not supported, and an orphan insert succeeds.
 - The overview's database size reads 62 MB against roughly 900 KB of user tables, which is catalog and segment overhead rather than your data.
-- The agent needs a least-privilege agent role to ground a run: the cluster's own gpadmin is refused, as the execution profile reads it as too broad. With that role the capture succeeds.
+- The agent needs a least-privilege role: gpadmin is refused as too broad, and so is a role that may INSERT into an external or foreign table. With a role that has SELECT alone the capture succeeds.
+
+Notes on Greenplum:
+
+- Probed as Greenplum 7.1.0 (PostgreSQL 12.12) with a coordinator and two segments, on a third-party image built from source, woblerr/greenplum:7.1.0-ubuntu22.04-v0.16.
+- Release 6 is not supported. On 6.27.1 (PostgreSQL 9.4.26) statements run, but the object browser shows no columns, keys, indexes or functions, the index statistics fail and no agent session opens.
+- The index statistics an agent reads give 0 scans and 0% usage for every index, also for one in use, so do not judge an index by them: they are the coordinator's, and the segments do the scans. gp_stat_user_indexes counts them by segment. The cache hit ratio is left out.
+- Row counts read after ANALYZE are correct for distributed, replicated, append-optimized and column tables, and sizes add up all segments. As on PostgreSQL 12, a table not analyzed yet reads 0 rows, and a partitioned parent always does.
+- A foreign key is read back as if enforced but is not: CREATE TABLE warns that it will not be enforced, and an orphan insert succeeds. A unique index must contain the distribution key, so a second UNIQUE beside a primary key is refused.
+- The object browser shows no distribution key and no storage form, and leaves out external tables, gp_toolkit, pg_aoseg and pg_bitmapindex.
+- In an analyzed plan, the actual rows of a step below a Gather Motion are those of one segment: a scan of 6002 rows read 3018.
+- The agent needs a role with SELECT alone: gpadmin is refused as too broad, and so is a role that may INSERT into an external or foreign table. The slow queries list stays empty on this image, which ships no pg_stat_statements.
 
 Notes on AlloyDB Omni:
 
@@ -1773,7 +1812,7 @@ Notes on Percona Distribution for PostgreSQL:
 | :--- | :--- |
 | Type id | `presto` |
 | Package | [`@libredb/provider-trino`](https://www.npmjs.com/package/@libredb/provider-trino) |
-| Document | [`providers/trino/docs/presto.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-trino@0.3.2/providers/trino/docs/presto.md) |
+| Document | [`providers/trino/docs/presto.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-trino@0.3.4/providers/trino/docs/presto.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `schema` |
 | Default host | none |
@@ -1804,7 +1843,7 @@ Notes on Presto:
 | :--- | :--- |
 | Type id | `prometheus` |
 | Package | [`@libredb/provider-prometheus`](https://www.npmjs.com/package/@libredb/provider-prometheus) |
-| Document | [`providers/prometheus/docs/prometheus.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-prometheus@0.1.20/providers/prometheus/docs/prometheus.md) |
+| Document | [`providers/prometheus/docs/prometheus.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-prometheus@0.1.22/providers/prometheus/docs/prometheus.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password` |
 | Default host | none |
@@ -1838,7 +1877,7 @@ Notes on VictoriaMetrics:
 | :--- | :--- |
 | Type id | `qdrant` |
 | Package | [`@libredb/provider-qdrant`](https://www.npmjs.com/package/@libredb/provider-qdrant) |
-| Document | [`providers/qdrant/docs/qdrant.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-qdrant@0.1.20/providers/qdrant/docs/qdrant.md) |
+| Document | [`providers/qdrant/docs/qdrant.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-qdrant@0.1.22/providers/qdrant/docs/qdrant.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password` |
 | Default host | none |
@@ -1864,7 +1903,7 @@ Notes on Qdrant:
 | :--- | :--- |
 | Type id | `questdb` |
 | Package | [`@libredb/provider-questdb`](https://www.npmjs.com/package/@libredb/provider-questdb) |
-| Document | [`providers/questdb/docs/questdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-questdb@0.1.3/providers/questdb/docs/questdb.md) |
+| Document | [`providers/questdb/docs/questdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-questdb@0.1.5/providers/questdb/docs/questdb.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -1890,7 +1929,7 @@ Notes on QuestDB:
 | :--- | :--- |
 | Type id | `rabbitmq` |
 | Package | [`@libredb/provider-rabbitmq`](https://www.npmjs.com/package/@libredb/provider-rabbitmq) |
-| Document | [`providers/rabbitmq/docs/rabbitmq.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-rabbitmq@0.3.12/providers/rabbitmq/docs/rabbitmq.md) |
+| Document | [`providers/rabbitmq/docs/rabbitmq.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-rabbitmq@0.3.14/providers/rabbitmq/docs/rabbitmq.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `amqpPort`, `apiPath`, `brokerOperations`, `allowInsecureAuth` |
 | Default host | none |
@@ -1916,7 +1955,7 @@ Notes on RabbitMQ:
 | :--- | :--- |
 | Type id | `redis` |
 | Package | [`@libredb/provider-redis`](https://www.npmjs.com/package/@libredb/provider-redis) |
-| Document | [`providers/redis/docs/redis.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-redis@0.2.3/providers/redis/docs/redis.md) |
+| Document | [`providers/redis/docs/redis.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-redis@0.2.5/providers/redis/docs/redis.md) |
 | Location | `external` |
 | Connection fields | `topology`, `host`, `port`, `masterName`, `sentinelNodes`, `sentinelUser`, `sentinelPassword`, `user`, `password`, `database` |
 | Default host | none |
@@ -1961,7 +2000,7 @@ Notes on Garnet:
 | :--- | :--- |
 | Type id | `rqlite` |
 | Package | [`@libredb/provider-rqlite`](https://www.npmjs.com/package/@libredb/provider-rqlite) |
-| Document | [`providers/rqlite/docs/rqlite.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-rqlite@0.1.1/providers/rqlite/docs/rqlite.md) |
+| Document | [`providers/rqlite/docs/rqlite.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-rqlite@0.1.3/providers/rqlite/docs/rqlite.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -1983,7 +2022,7 @@ Notes on Garnet:
 | :--- | :--- |
 | Type id | `s3` |
 | Package | [`@libredb/provider-s3`](https://www.npmjs.com/package/@libredb/provider-s3) |
-| Document | [`providers/s3/docs/s3.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-s3@0.4.12/providers/s3/docs/s3.md) |
+| Document | [`providers/s3/docs/s3.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-s3@0.4.14/providers/s3/docs/s3.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `region`, `allowInsecureAuth`, `sharingLinks`, `writes` |
 | Default host | none |
@@ -2005,7 +2044,7 @@ Notes on Garnet:
 | :--- | :--- |
 | Type id | `salesforce` |
 | Package | [`@libredb/provider-salesforce`](https://www.npmjs.com/package/@libredb/provider-salesforce) |
-| Document | [`providers/salesforce/docs/salesforce.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-salesforce@0.1.0/providers/salesforce/docs/salesforce.md) |
+| Document | [`providers/salesforce/docs/salesforce.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-salesforce@0.1.2/providers/salesforce/docs/salesforce.md) |
 | Location | `external` |
 | Connection fields | `host`, `user`, `password` |
 | Default host | `` |
@@ -2032,7 +2071,7 @@ Notes on Salesforce:
 | :--- | :--- |
 | Type id | `saphana` |
 | Package | [`@libredb/provider-saphana`](https://www.npmjs.com/package/@libredb/provider-saphana) |
-| Document | [`providers/saphana/docs/saphana.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-saphana@0.1.3/providers/saphana/docs/saphana.md) |
+| Document | [`providers/saphana/docs/saphana.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-saphana@0.1.5/providers/saphana/docs/saphana.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `schema`, `allowInsecureAuth` |
 | Default host | none |
@@ -2058,7 +2097,7 @@ Notes on SAP HANA:
 | :--- | :--- |
 | Type id | `snmp` |
 | Package | [`@libredb/provider-snmp`](https://www.npmjs.com/package/@libredb/provider-snmp) |
-| Document | [`providers/snmp/docs/snmp.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-snmp@0.1.20/providers/snmp/docs/snmp.md) |
+| Document | [`providers/snmp/docs/snmp.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-snmp@0.1.22/providers/snmp/docs/snmp.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -2084,7 +2123,7 @@ Notes on SNMP:
 | :--- | :--- |
 | Type id | `snowflake` |
 | Package | [`@libredb/provider-snowflake`](https://www.npmjs.com/package/@libredb/provider-snowflake) |
-| Document | [`providers/snowflake/docs/snowflake.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-snowflake@0.2.19/providers/snowflake/docs/snowflake.md) |
+| Document | [`providers/snowflake/docs/snowflake.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-snowflake@0.2.21/providers/snowflake/docs/snowflake.md) |
 | Location | `external` |
 | Connection fields | `host`, `user`, `authMethod`, `privateKey`, `privateKeyPassphrase`, `password`, `warehouse`, `database`, `schema`, `role` |
 | Default host | `` |
@@ -2110,7 +2149,7 @@ Notes on Snowflake:
 | :--- | :--- |
 | Type id | `sparkplug` |
 | Package | [`@libredb/provider-sparkplug`](https://www.npmjs.com/package/@libredb/provider-sparkplug) |
-| Document | [`providers/sparkplug/docs/sparkplug.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sparkplug@0.1.21/providers/sparkplug/docs/sparkplug.md) |
+| Document | [`providers/sparkplug/docs/sparkplug.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sparkplug@0.1.23/providers/sparkplug/docs/sparkplug.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `database` |
 | Default host | none |
@@ -2132,7 +2171,7 @@ Notes on Snowflake:
 | :--- | :--- |
 | Type id | `mssql` |
 | Package | [`@libredb/provider-mssql`](https://www.npmjs.com/package/@libredb/provider-mssql) |
-| Document | [`providers/mssql/docs/mssql.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-mssql@0.4.5/providers/mssql/docs/mssql.md) |
+| Document | [`providers/mssql/docs/mssql.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-mssql@0.4.7/providers/mssql/docs/mssql.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `instanceName` |
 | Default host | none |
@@ -2158,7 +2197,7 @@ Notes on SQL Server:
 | :--- | :--- |
 | Type id | `sqlite` |
 | Package | [`@libredb/provider-sqlite`](https://www.npmjs.com/package/@libredb/provider-sqlite) |
-| Document | [`providers/sqlite/docs/sqlite.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sqlite@0.3.10/providers/sqlite/docs/sqlite.md) |
+| Document | [`providers/sqlite/docs/sqlite.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sqlite@0.3.12/providers/sqlite/docs/sqlite.md) |
 | Location | `external` |
 | Connection fields | `database` |
 | Default host | none |
@@ -2184,7 +2223,7 @@ Notes on SQLite:
 | :--- | :--- |
 | Type id | `surrealdb` |
 | Package | [`@libredb/provider-surrealdb`](https://www.npmjs.com/package/@libredb/provider-surrealdb) |
-| Document | [`providers/surrealdb/docs/surrealdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-surrealdb@0.1.3/providers/surrealdb/docs/surrealdb.md) |
+| Document | [`providers/surrealdb/docs/surrealdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-surrealdb@0.1.5/providers/surrealdb/docs/surrealdb.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `signIn`, `user`, `password`, `database`, `schema`, `allowInsecureAuth` |
 | Default host | none |
@@ -2210,7 +2249,7 @@ Notes on SurrealDB:
 | :--- | :--- |
 | Type id | `tdengine` |
 | Package | [`@libredb/provider-tdengine`](https://www.npmjs.com/package/@libredb/provider-tdengine) |
-| Document | [`providers/tdengine/docs/tdengine.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-tdengine@0.1.3/providers/tdengine/docs/tdengine.md) |
+| Document | [`providers/tdengine/docs/tdengine.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-tdengine@0.1.5/providers/tdengine/docs/tdengine.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `database`, `user`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -2236,7 +2275,7 @@ Notes on TDengine:
 | :--- | :--- |
 | Type id | `thethingsstack` |
 | Package | [`@libredb/provider-thethingsstack`](https://www.npmjs.com/package/@libredb/provider-thethingsstack) |
-| Document | [`providers/thethingsstack/docs/thethingsstack.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-thethingsstack@0.1.5/providers/thethingsstack/docs/thethingsstack.md) |
+| Document | [`providers/thethingsstack/docs/thethingsstack.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-thethingsstack@0.1.7/providers/thethingsstack/docs/thethingsstack.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password`, `identityServerHost`, `apiPath`, `allowInsecureAuth` |
 | Default host | none |
@@ -2258,7 +2297,7 @@ Notes on TDengine:
 | :--- | :--- |
 | Type id | `trino` |
 | Package | [`@libredb/provider-trino`](https://www.npmjs.com/package/@libredb/provider-trino) |
-| Document | [`providers/trino/docs/trino.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-trino@0.3.2/providers/trino/docs/trino.md) |
+| Document | [`providers/trino/docs/trino.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-trino@0.3.4/providers/trino/docs/trino.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `schema` |
 | Default host | none |
@@ -2284,7 +2323,7 @@ Notes on Trino:
 | :--- | :--- |
 | Type id | `weaviate` |
 | Package | [`@libredb/provider-weaviate`](https://www.npmjs.com/package/@libredb/provider-weaviate) |
-| Document | [`providers/weaviate/docs/weaviate.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-weaviate@0.1.20/providers/weaviate/docs/weaviate.md) |
+| Document | [`providers/weaviate/docs/weaviate.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-weaviate@0.1.22/providers/weaviate/docs/weaviate.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `password` |
 | Default host | none |
