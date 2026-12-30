@@ -1002,7 +1002,12 @@
         "agentReadings": [],
         "catalogReadCommandShaped": false,
         "confirmExemptForms": [],
-        "connectionFieldClasses": [],
+        "connectionFieldClasses": [
+          {
+            "class": "public",
+            "field": "textEncoding"
+          }
+        ],
         "decidesAlone": false,
         "deniedFileAccessRefusal": null,
         "exposable": false,

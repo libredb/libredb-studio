@@ -3347,6 +3347,35 @@
           }
         },
         {
+          "path": "textEncoding",
+          "domain": {
+            "type": "string",
+            "enum": [
+              "utf-8",
+              "iso-8859-1",
+              "euc-kr"
+            ]
+          },
+          "control": {
+            "kind": "select",
+            "label": "Text encoding",
+            "choices": [
+              {
+                "value": "utf-8",
+                "label": "utf-8"
+              },
+              {
+                "value": "iso-8859-1",
+                "label": "iso-8859-1"
+              },
+              {
+                "value": "euc-kr",
+                "label": "euc-kr"
+              }
+            ]
+          }
+        },
+        {
           "path": "allowInsecureAuth",
           "domain": {
             "type": "boolean"
@@ -3442,27 +3471,6 @@
           "control": {
             "kind": "secret",
             "label": "Password"
-          }
-        },
-        {
-          "key": "textEncoding",
-          "control": {
-            "kind": "select",
-            "label": "Text encoding",
-            "choices": [
-              {
-                "value": "utf-8",
-                "label": "utf-8"
-              },
-              {
-                "value": "iso-8859-1",
-                "label": "iso-8859-1"
-              },
-              {
-                "value": "euc-kr",
-                "label": "euc-kr"
-              }
-            ]
           }
         },
         {

@@ -624,7 +624,7 @@ Notes on Couchbase:
 | :--- | :--- |
 | Type id | `cubrid` |
 | Package | [`@libredb/provider-cubrid`](https://www.npmjs.com/package/@libredb/provider-cubrid) |
-| Document | [`providers/cubrid/docs/cubrid.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-cubrid@0.1.0/providers/cubrid/docs/cubrid.md) |
+| Document | [`providers/cubrid/docs/cubrid.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-cubrid@0.1.1/providers/cubrid/docs/cubrid.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `database`, `user`, `password`, `textEncoding`, `allowInsecureAuth` |
 | Default host | none |
