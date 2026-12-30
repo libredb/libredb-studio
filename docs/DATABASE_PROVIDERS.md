@@ -280,7 +280,7 @@ Notes on Apache Ignite:
 | :--- | :--- |
 | Type id | `iotdb` |
 | Package | [`@libredb/provider-iotdb`](https://www.npmjs.com/package/@libredb/provider-iotdb) |
-| Document | [`providers/iotdb/docs/iotdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-iotdb@0.1.0/providers/iotdb/docs/iotdb.md) |
+| Document | [`providers/iotdb/docs/iotdb.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-iotdb@0.1.1/providers/iotdb/docs/iotdb.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `database`, `user`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -306,7 +306,7 @@ Notes on Apache IoTDB:
 | :--- | :--- |
 | Type id | `iotdbtable` |
 | Package | [`@libredb/provider-iotdb`](https://www.npmjs.com/package/@libredb/provider-iotdb) |
-| Document | [`providers/iotdb/docs/iotdbtable.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-iotdb@0.1.0/providers/iotdb/docs/iotdbtable.md) |
+| Document | [`providers/iotdb/docs/iotdbtable.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-iotdb@0.1.1/providers/iotdb/docs/iotdbtable.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `database`, `user`, `password`, `allowInsecureAuth` |
 | Default host | none |
@@ -320,9 +320,9 @@ Notes on Apache IoTDB:
 
 | Product | Versions | Tested |
 | :--- | :--- | :--- |
-| Apache IoTDB | 2.0.12 | 2.0.12 (`apache/iotdb`) |
+| Apache IoTDB (table model) | 2.0.12 | 2.0.12 (`apache/iotdb`) |
 
-Notes on Apache IoTDB:
+Notes on Apache IoTDB (table model):
 
 - Reached through the native port 6667; the REST service is not used.
 

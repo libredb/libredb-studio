@@ -30,7 +30,7 @@
         "@libredb/provider-hive": "0.1.4",
         "@libredb/provider-ignite": "0.1.0",
         "@libredb/provider-influxdb": "0.1.20",
-        "@libredb/provider-iotdb": "0.1.0",
+        "@libredb/provider-iotdb": "0.1.1",
         "@libredb/provider-iris": "0.1.0",
         "@libredb/provider-kafka": "0.1.19",
         "@libredb/provider-kubernetes": "0.2.13",
@@ -149,7 +149,7 @@
 
     "@libredb/provider-influxdb": ["@libredb/provider-influxdb@0.1.20", "", {}, "sha512-qb5m1PG8pm6SdvsHUQCc2KpmqSW3flcE+fWD3Byeh4Q5ig9No34+17HK4ym9nBK6TAQfybfCex9sS12Wj9jTFA=="],
 
-    "@libredb/provider-iotdb": ["@libredb/provider-iotdb@0.1.0", "", {}, "sha512-GFss8UEAbIi/xsQjX5OtalcEAz7BEUuDQYSCY2a4q6K0phdIfxjo5jW5MweNG4iVAwmdnWYaCb9U+Dwj7NiFZg=="],
+    "@libredb/provider-iotdb": ["@libredb/provider-iotdb@0.1.1", "", {}, "sha512-N+Fp9PpstURY2STMvIMAVS2AH9sC40laMb5+TClpv/kGRRPUuiY04MB19Namnabj+8Vb9yAS/aGiQI0PV/z0JQ=="],
 
     "@libredb/provider-iris": ["@libredb/provider-iris@0.1.0", "", {}, "sha512-3LCOKsV4cMOkwgglA9AZfCWLzElcIwGhD/wjQcxvkUspEBjJwyI3l6f6QBuXjVFRoaKqygNIz9qFd7aKtgILHQ=="],
 

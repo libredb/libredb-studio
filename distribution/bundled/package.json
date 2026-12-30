@@ -27,7 +27,7 @@
     "@libredb/provider-hive": "0.1.4",
     "@libredb/provider-ignite": "0.1.0",
     "@libredb/provider-influxdb": "0.1.20",
-    "@libredb/provider-iotdb": "0.1.0",
+    "@libredb/provider-iotdb": "0.1.1",
     "@libredb/provider-iris": "0.1.0",
     "@libredb/provider-kafka": "0.1.19",
     "@libredb/provider-kubernetes": "0.2.13",

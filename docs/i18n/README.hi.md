@@ -114,7 +114,7 @@ Kubernetes पर [chart README](../../charts/libredb-studio/README.md) से �
 <table>
 <tr><td>Amazon Athena</td><td>Amazon DynamoDB<br><sub>DynamoDB Local, ScyllaDB Alternator</sub></td><td>Amazon Redshift</td><td>Apache Cassandra<br><sub>ScyllaDB</sub></td></tr>
 <tr><td>Apache CouchDB</td><td>Apache Druid</td><td>Apache HBase</td><td>Apache Hive<br><sub>Apache Kyuubi</sub></td></tr>
-<tr><td>Apache Ignite</td><td>Apache Impala</td><td>Apache IoTDB</td><td>Apache IoTDB (table model)<br><sub>Apache IoTDB</sub></td></tr>
+<tr><td>Apache Ignite</td><td>Apache Impala</td><td>Apache IoTDB</td><td>Apache IoTDB (table model)</td></tr>
 <tr><td>Apache Kafka<br><sub>Redpanda</sub></td><td>Apache Pulsar</td><td>Apache Solr</td><td>Apache Spark</td></tr>
 <tr><td>Apache ZooKeeper</td><td>BigQuery</td><td>ChirpStack</td><td>Chroma</td></tr>
 <tr><td>ClickHouse</td><td>Cloudflare D1</td><td>Consul</td><td>Couchbase</td></tr>

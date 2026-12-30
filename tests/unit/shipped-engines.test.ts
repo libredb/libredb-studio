@@ -52,8 +52,8 @@ describe("the shipped engines", () => {
     // The one place these numerals live. An engine added to or removed from the repository moves them here and
     // nowhere else.
     const external = shippedEngines().filter(({ declaration }) => declaration.location === "external");
-    expect([shippedEngines().length, external.length, publishedWireCompatibleNames().length]).toEqual([79, 78, 35]);
-    expect(publishedConnectableProductCount()).toBe(113);
+    expect([shippedEngines().length, external.length, publishedWireCompatibleNames().length]).toEqual([79, 78, 34]);
+    expect(publishedConnectableProductCount()).toBe(112);
   });
 });
 
