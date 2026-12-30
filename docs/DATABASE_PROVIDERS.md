@@ -907,7 +907,7 @@ Notes on gNMI:
 | :--- | :--- |
 | Type id | `spanner` |
 | Package | [`@libredb/provider-spanner`](https://www.npmjs.com/package/@libredb/provider-spanner) |
-| Document | [`providers/spanner/docs/spanner.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spanner@0.1.3/providers/spanner/docs/spanner.md) |
+| Document | [`providers/spanner/docs/spanner.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spanner@0.1.4/providers/spanner/docs/spanner.md) |
 | Location | `external` |
 | Connection fields | `authMethod`, `project`, `instance`, `database`, `password`, `role`, `host`, `port` |
 | Default host | none |
@@ -934,7 +934,7 @@ Notes on Google Cloud Spanner:
 | :--- | :--- |
 | Type id | `spannerpg` |
 | Package | [`@libredb/provider-spanner`](https://www.npmjs.com/package/@libredb/provider-spanner) |
-| Document | [`providers/spanner/docs/spannerpg.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spanner@0.1.3/providers/spanner/docs/spannerpg.md) |
+| Document | [`providers/spanner/docs/spannerpg.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spanner@0.1.4/providers/spanner/docs/spannerpg.md) |
 | Location | `external` |
 | Connection fields | `authMethod`, `project`, `instance`, `database`, `password`, `role`, `host`, `port` |
 | Default host | none |

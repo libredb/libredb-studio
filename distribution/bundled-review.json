@@ -9171,7 +9171,32 @@
         "blockComment": "flat",
         "bracket": "subscript",
         "completionWords": null,
-        "confirmCodeForms": [],
+        "confirmCodeForms": [
+          [
+            "DELETE"
+          ],
+          [
+            "INSERT",
+            "OR",
+            "UPDATE"
+          ],
+          [
+            "INSERT",
+            "UPDATE"
+          ],
+          [
+            "EXPORT",
+            "DATA"
+          ],
+          [
+            "CALL",
+            "CANCEL_QUERY"
+          ],
+          [
+            "CALL",
+            "COMPACT_ALL"
+          ]
+        ],
         "confirmConfigKeys": null,
         "confirmExemptForms": [],
         "confirmForms": [
@@ -9236,7 +9261,7 @@
         "decidesAlone": false,
         "deniedFileAccessRefusal": null,
         "exposable": false,
-        "grammarSha256": "c284fc55061a3d22af8763615291e52454c9e41defd7a3e8122e804da6892ce4",
+        "grammarSha256": "a266f9a5d2bf3810412c1b110182aca8bc8cd8d24ca0c8fc9e6271d90a61714e",
         "hostPathFields": [],
         "languageSha256": null,
         "maskingExemptColumns": null,
