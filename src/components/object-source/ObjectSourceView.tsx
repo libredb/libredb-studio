@@ -27,6 +27,11 @@ import { pathKey } from "@/lib/db/object-path";
 import { connectionResolutionKey } from "@/hooks/use-connection-payload";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { type ClientCatalog, declaredFieldNames } from "@/lib/catalog/client-catalog";
+import {
+  declaredConsoleLanguages,
+  declaredTokenizerLanguages,
+  registerEditorLanguages,
+} from "@/lib/db/editor-language";
 import type {
   ObjectEditConsequenceClass,
   ObjectEditOutcome,
@@ -588,6 +593,17 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
   const theme = useEffectiveTheme();
   const baseId = useId();
   const engineCatalog = useEngineCatalog();
+  // The languages Monaco does not ship, as `QueryEditor` registers them: a Source tab restored after a reload mounts with
+  // no query editor beside it, and Monaco draws a language nobody registered as plain text. Each is idempotent.
+  const prepareMonaco = useCallback(
+    (monaco: typeof Monaco): void => {
+      registerEditorLanguages(monaco);
+      registerEditorLanguages(monaco, declaredConsoleLanguages(engineCatalog));
+      registerEditorLanguages(monaco, declaredTokenizerLanguages(engineCatalog));
+      defineStudioThemes(monaco);
+    },
+    [engineCatalog],
+  );
 
   /**
    * EVERY patch this pane writes, with ONE rule added in Phase 3 (#789, discussion #778).
@@ -1899,7 +1915,7 @@ export function ObjectSourceView(props: ObjectSourceViewProps): React.JSX.Elemen
                     value={editorValue}
                     height="100%"
                     theme={theme === "light" ? STUDIO_THEME_LIGHT : STUDIO_THEME_DARK}
-                    beforeMount={defineStudioThemes}
+                    beforeMount={prepareMonaco}
                     onMount={onEditorMount}
                     onChange={onEditorChange}
                     options={{
