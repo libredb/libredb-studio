@@ -9082,7 +9082,7 @@
         "serverLevelWithoutDatabase": false,
         "servesOneSession": null,
         "singleWriterFile": false,
-        "sshTunnel": null,
+        "sshTunnel": "Spanner does not run through an SSH tunnel: the package reaches Google's API over TLS. Turn the tunnel off.",
         "statementLanguage": null,
         "statementRead": false,
         "writeReach": "guarded"
@@ -9188,7 +9188,7 @@
         "serverLevelWithoutDatabase": false,
         "servesOneSession": null,
         "singleWriterFile": false,
-        "sshTunnel": null,
+        "sshTunnel": "Spanner does not run through an SSH tunnel: the package reaches Google's API over TLS. Turn the tunnel off.",
         "statementLanguage": null,
         "statementRead": false,
         "writeReach": "guarded"

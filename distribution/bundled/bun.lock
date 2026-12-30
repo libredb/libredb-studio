@@ -17,7 +17,7 @@
         "@libredb/provider-databend": "0.1.19",
         "@libredb/provider-databricks": "0.1.2",
         "@libredb/provider-db2": "0.1.20",
-        "@libredb/provider-dremio": "0.1.0",
+        "@libredb/provider-dremio": "0.1.1",
         "@libredb/provider-druid": "0.2.2",
         "@libredb/provider-duckdb": "0.3.4",
         "@libredb/provider-dynamodb": "0.1.3",
@@ -67,7 +67,7 @@
         "@libredb/provider-snmp": "0.1.20",
         "@libredb/provider-snowflake": "0.2.19",
         "@libredb/provider-solr": "0.1.3",
-        "@libredb/provider-spanner": "0.1.2",
+        "@libredb/provider-spanner": "0.1.3",
         "@libredb/provider-spark": "0.1.20",
         "@libredb/provider-sparkplug": "0.1.21",
         "@libredb/provider-sqlite": "0.3.10",
@@ -123,7 +123,7 @@
 
     "@libredb/provider-db2": ["@libredb/provider-db2@0.1.20", "", { "optionalDependencies": { "db2-node": "1.0.27" } }, "sha512-euwnZ55cba+2BnSMzC7bULctJ3LvJ6IdQB6VYo08Vogx3arpgZhT6HpRpXPixi+KgE/hWN9sS2RG60gSZVkHwg=="],
 
-    "@libredb/provider-dremio": ["@libredb/provider-dremio@0.1.0", "", {}, "sha512-zxZlQJlmPoPgxJFJexGGGnveUqk0zQIrMBAudnWwZ1zgfov35bX0Ts+Kg1uZofA5ZMaq0HQ84XOsbsSHhicf1Q=="],
+    "@libredb/provider-dremio": ["@libredb/provider-dremio@0.1.1", "", {}, "sha512-rLpdwJnuldUIe3C/oKadT9Cpv5rdtUMsdhQrb5y9P1L92n+HSkdeO7tad8qTJGj2bmzuOzWqLVs1StbzJdRypg=="],
 
     "@libredb/provider-druid": ["@libredb/provider-druid@0.2.2", "", {}, "sha512-ARV6rX89Z/JPbYVrCP9HwL/aEj/IMzfKpVP8guPpRXSy6t4fdSrO9ip4kTxVNTffhOaVreFNG04Jabj1Zcv4YQ=="],
 
@@ -223,7 +223,7 @@
 
     "@libredb/provider-solr": ["@libredb/provider-solr@0.1.3", "", {}, "sha512-dzXwMNfX8A8I5YmWNVVg5WJjA8HsP8ZzOpFKlECdCwiKILeqOmGLXeDfbt7HadhLvG4FBdWLwigTBK6S5TbxUQ=="],
 
-    "@libredb/provider-spanner": ["@libredb/provider-spanner@0.1.2", "", {}, "sha512-2kkK0SPH1PP+SW/ulK6WOcgtQI5q6TJJUsq0BJYG9ZOA373M2s1Pn7uEmCODNB6qQXW6SQvVBV3swdG/Qa/7Hg=="],
+    "@libredb/provider-spanner": ["@libredb/provider-spanner@0.1.3", "", {}, "sha512-Q1xoTO2GXXXNMWhTbW5N0W5tT1CycakVXZYc9ahWR8xYinIQtVxcPevBFFx093EQWBrOSOEGnuRJWHeTJKO5cA=="],
 
     "@libredb/provider-spark": ["@libredb/provider-spark@0.1.20", "", {}, "sha512-86Q/mDPXy3kHOn2oXGGjmsKb/k5h0rZH9BMcrGag4YP3eF/bWL1rVpRzRscfmoAtYMgsz9YUoaTu7RdYx0cBbA=="],
 

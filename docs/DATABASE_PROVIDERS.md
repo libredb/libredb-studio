@@ -703,7 +703,7 @@ Notes on Db2 LUW:
 | :--- | :--- |
 | Type id | `dremio` |
 | Package | [`@libredb/provider-dremio`](https://www.npmjs.com/package/@libredb/provider-dremio) |
-| Document | [`providers/dremio/docs/dremio.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-dremio@0.1.0/providers/dremio/docs/dremio.md) |
+| Document | [`providers/dremio/docs/dremio.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-dremio@0.1.1/providers/dremio/docs/dremio.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `authMethod`, `user`, `password`, `allowInsecureAuth`, `database` |
 | Default host | none |
@@ -880,7 +880,7 @@ Notes on gNMI:
 | :--- | :--- |
 | Type id | `spanner` |
 | Package | [`@libredb/provider-spanner`](https://www.npmjs.com/package/@libredb/provider-spanner) |
-| Document | [`providers/spanner/docs/spanner.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spanner@0.1.2/providers/spanner/docs/spanner.md) |
+| Document | [`providers/spanner/docs/spanner.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spanner@0.1.3/providers/spanner/docs/spanner.md) |
 | Location | `external` |
 | Connection fields | `authMethod`, `project`, `instance`, `database`, `password`, `role`, `host`, `port` |
 | Default host | none |
@@ -907,7 +907,7 @@ Notes on Google Cloud Spanner:
 | :--- | :--- |
 | Type id | `spannerpg` |
 | Package | [`@libredb/provider-spanner`](https://www.npmjs.com/package/@libredb/provider-spanner) |
-| Document | [`providers/spanner/docs/spannerpg.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spanner@0.1.2/providers/spanner/docs/spannerpg.md) |
+| Document | [`providers/spanner/docs/spannerpg.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-spanner@0.1.3/providers/spanner/docs/spannerpg.md) |
 | Location | `external` |
 | Connection fields | `authMethod`, `project`, `instance`, `database`, `password`, `role`, `host`, `port` |
 | Default host | none |
