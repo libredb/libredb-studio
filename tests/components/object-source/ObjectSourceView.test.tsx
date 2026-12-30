@@ -22,6 +22,9 @@ import React from "react";
 
 let definedThemes: string[] = [];
 
+/** The language ids registered on the Monaco double before the editor mounted. */
+let registeredLanguages: string[] = [];
+
 /**
  * What the ONE mounted editor double recorded (#789 Phase 3).
  *
@@ -80,6 +83,15 @@ mock.module("@monaco-editor/react", () => ({
           defineTheme: (id: string) => {
             definedThemes.push(id);
           },
+        },
+        languages: {
+          getLanguages: () => registeredLanguages.map((id) => ({ id })),
+          register: ({ id }: { id: string }) => {
+            registeredLanguages.push(id);
+          },
+          setTokensProvider: () => {},
+          setLanguageConfiguration: () => {},
+          registerCompletionItemProvider: () => ({ dispose: () => {} }),
         },
       });
       probe.mounted = true;
@@ -276,6 +288,7 @@ function readerFor(answer: unknown): ObjectSourceReader & { calls: number } {
 
 beforeEach(() => {
   definedThemes = [];
+  registeredLanguages = [];
   resetProbe();
   window.localStorage.clear();
   document.documentElement.classList.remove("dark");
@@ -656,6 +669,14 @@ describe("ObjectSourceView", () => {
     await waitFor(() => expect(definedThemes).toContain(STUDIO_THEME_DARK));
     expect(definedThemes).toContain(STUDIO_THEME_LIGHT);
     expect(screen.getByTestId("source-editor").getAttribute("data-theme")).toBe(STUDIO_THEME_LIGHT);
+  });
+
+  test("registers the languages the served engines bring on its own mount, so a Source tab restored after a reload is coloured", async () => {
+    // Nothing else registers them there: the query editor, which registers them too, is not mounted beside it.
+    render(<Harness reader={readerFor(oneReadablePart)} />);
+    await waitFor(() => expect(screen.getByTestId("source-editor")).toBeTruthy());
+
+    await waitFor(() => expect(registeredLanguages).toContain("surrealql"));
   });
 
   test("applies the dark studio theme when the document is in dark mode", async () => {

@@ -89,6 +89,7 @@ const PACKAGE_FUNCTION_CORPUS: Readonly<
     outcome: "asks",
     read: '{"get": {"collection": "docs", "limit": 50}}',
   },
+  consul: { write: "kv delete app/config", outcome: "asks", read: "kv get app/config" },
   couchdb: {
     write: '{"delete": {"db": "shop", "id": "order-1", "rev": "1-0123"}}',
     outcome: "asks",
@@ -101,6 +102,7 @@ const PACKAGE_FUNCTION_CORPUS: Readonly<
     outcome: "refused",
     read: "db.collection('users').get()",
   },
+  hbase: { write: "deleteall 'orders', 'r1'", outcome: "asks", read: "scan 'orders'" },
   influxdb: { write: "DROP MEASUREMENT cpu", outcome: "refused", read: "SHOW DATABASES" },
   kubernetes: { write: "delete pod web -n shop", outcome: "refused", read: "get pods -n shop" },
   libredb: { write: "delete users:1", outcome: "asks", read: "get users:1" },
@@ -115,6 +117,12 @@ const PACKAGE_FUNCTION_CORPUS: Readonly<
     read: '{"collection": "orders", "operation": "find", "filter": {}}',
   },
   oxia: { write: "delete /a", outcome: "refused", read: "get /admin/policies/public" },
+  // Opening a topic lets the server delete messages by the topic's own settings.
+  pulsar: {
+    write: '{"messages": {"topic": "acme/shop/orders", "mayOpen": true}}',
+    outcome: "asks",
+    read: '{"messages": {"topic": "acme/shop/orders"}}',
+  },
   // A peek takes messages and puts them back, which the broker counts as a delivery of each.
   rabbitmq: {
     write: '{"vhost": "/", "queue": "orders", "peek": true}',
@@ -128,6 +136,8 @@ const PACKAGE_FUNCTION_CORPUS: Readonly<
     outcome: "asks",
     read: '{"query": {"collection": "orders", "limit": 10}}',
   },
+  surrealdb: { write: "DELETE orders:1", outcome: "asks", read: "SELECT * FROM orders" },
+  zookeeper: { write: "delete /app", outcome: "asks", read: "get /app" },
 };
 
 /**

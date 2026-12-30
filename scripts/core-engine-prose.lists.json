@@ -175,6 +175,13 @@
         "chroma"
       ],
       "reason": "chroma as a colour's saturation, one of the palette validator's checks, not the engine"
+    },
+    {
+      "paths": "^src/(components/results-grid/clipboard|lib/export/csv)\\.ts$",
+      "words": [
+        "Google Sheets"
+      ],
+      "reason": "the spreadsheet program a user pastes or opens an export into, not the engine"
     }
   ],
   "markers": [

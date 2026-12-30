@@ -618,6 +618,103 @@
       }
     }
   },
+  "@libredb/provider-consul": {
+    "consul": {
+      "confirmation": {
+        "decidesAlone": true,
+        "function": "consulConfirmation",
+        "maxTextBytes": 1048576,
+        "operations": [
+          "kv put",
+          "kv delete"
+        ],
+        "reader": "package-function",
+        "safetyAnalysis": false
+      },
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "quoted-identifier",
+        "completionWords": null,
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "dollarTags": true,
+        "doubleQuoteBackslashEscapes": null,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "comment-unless-operator",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [],
+        "decidesAlone": true,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "hostPathFields": [],
+        "languageSha256": "a3e290fe99eb83b247055aaae93e1874b69d99d1a368608a4d4a2e011e31e5d2",
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": false,
+        "redaction": {
+          "kind": "none"
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
   "@libredb/provider-couchbase": {
     "couchbase": {
       "confirmation": null,
@@ -1020,6 +1117,237 @@
       }
     }
   },
+  "@libredb/provider-databricks": {
+    "databricks": {
+      "confirmation": null,
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": true,
+        "backtickBackslashEscapes": false,
+        "blockComment": "nesting",
+        "bracket": "subscript",
+        "completionWords": null,
+        "confirmCodeForms": [
+          [
+            "INSERT",
+            "OVERWRITE"
+          ],
+          [
+            "EVOLUTION",
+            "OVERWRITE"
+          ],
+          [
+            "REPLACE",
+            "WHERE"
+          ],
+          [
+            "REPLACE",
+            "ON"
+          ],
+          [
+            "REPLACE",
+            "USING"
+          ],
+          [
+            "DROP",
+            "PARTITIONS"
+          ],
+          [
+            "SYNC",
+            "PARTITIONS"
+          ],
+          {
+            "wordThenLiteral": "USING"
+          },
+          [
+            "REFLECT"
+          ],
+          [
+            "JAVA_METHOD"
+          ],
+          [
+            "TRY_REFLECT"
+          ],
+          {
+            "quotedCall": "REFLECT"
+          },
+          {
+            "quotedCall": "JAVA_METHOD"
+          },
+          {
+            "quotedCall": "TRY_REFLECT"
+          },
+          [
+            "AI_QUERY"
+          ],
+          [
+            "HTTP_REQUEST"
+          ],
+          [
+            "REMOTE_QUERY"
+          ],
+          [
+            "CREATE_FILE"
+          ],
+          [
+            "COPY_FILE"
+          ],
+          [
+            "TRY_COPY_FILE"
+          ],
+          {
+            "computedCall": "IDENTIFIER"
+          },
+          {
+            "dollarQuoted": true
+          }
+        ],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [
+          [
+            "CREATE",
+            "OR",
+            "REPLACE"
+          ],
+          [
+            "REPLACE",
+            "TABLE"
+          ],
+          [
+            "LOAD",
+            "DATA"
+          ],
+          [
+            "CALL"
+          ],
+          [
+            "EXECUTE",
+            "IMMEDIATE"
+          ],
+          [
+            "ADD"
+          ],
+          [
+            "OPTIMIZE"
+          ],
+          [
+            "VACUUM"
+          ],
+          [
+            "REORG"
+          ],
+          [
+            "RESTORE"
+          ],
+          [
+            "FSCK"
+          ],
+          [
+            "COPY"
+          ],
+          [
+            "PUT"
+          ],
+          [
+            "REMOVE"
+          ],
+          [
+            "SYNC"
+          ],
+          [
+            "CONVERT"
+          ],
+          [
+            "MSCK"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "dollarTags": true,
+        "doubleQuoteBackslashEscapes": null,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "code",
+        "hintsAreCode": true,
+        "lineCommentBackslashContinues": true,
+        "lineCommentEndsAtCarriageReturn": true,
+        "nonNumericRowBounds": [],
+        "rawStrings": true,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [
+          {
+            "flags": "i",
+            "source": "\\s+OFFSET\\s+\\d+\\s*$"
+          }
+        ],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [
+          {
+            "class": "public",
+            "field": "authMethod"
+          },
+          {
+            "class": "public",
+            "field": "workspaceId"
+          }
+        ],
+        "decidesAlone": false,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "6c5dc05649401e72ba9523df2b85d70a70712acb1a8f5774e6e186a4b23e6f90",
+        "hostPathFields": [],
+        "languageSha256": null,
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": true,
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": "Databricks does not run through an SSH tunnel: the package reaches the workspace over HTTPS. Turn the tunnel off.",
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
   "@libredb/provider-db2": {
     "db2": {
       "confirmation": null,
@@ -1107,6 +1435,160 @@
           "objectEdit": "open",
           "objectUpload": "absent",
           "transaction": "open"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
+  "@libredb/provider-dremio": {
+    "dremio": {
+      "confirmation": null,
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "subscript",
+        "completionWords": null,
+        "confirmCodeForms": [
+          [
+            "EXTERNAL_QUERY"
+          ],
+          [
+            "AI_GENERATE"
+          ],
+          [
+            "AI_COMPLETE"
+          ],
+          [
+            "AI_CLASSIFY"
+          ],
+          {
+            "quotedCall": "EXTERNAL_QUERY"
+          },
+          {
+            "quotedCall": "AI_GENERATE"
+          },
+          {
+            "quotedCall": "AI_COMPLETE"
+          },
+          {
+            "quotedCall": "AI_CLASSIFY"
+          }
+        ],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [
+          [
+            "COPY"
+          ],
+          [
+            "OPTIMIZE"
+          ],
+          [
+            "VACUUM"
+          ],
+          [
+            "ROLLBACK"
+          ],
+          [
+            "ASSIGN"
+          ],
+          [
+            "CREATE",
+            "OR",
+            "REPLACE"
+          ],
+          [
+            "MERGE",
+            "BRANCH"
+          ],
+          [
+            "REFRESH"
+          ],
+          [
+            "TRIGGER"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "dollarTags": false,
+        "doubleQuoteBackslashEscapes": false,
+        "doubleSlashComment": true,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "code",
+        "hintsAreCode": true,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": true,
+        "nonNumericRowBounds": [
+          "ALL"
+        ],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [
+          {
+            "flags": "i",
+            "source": "\\s+ROWS?\\s*$"
+          }
+        ],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [
+          {
+            "class": "public",
+            "field": "authMethod"
+          }
+        ],
+        "decidesAlone": false,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "3e9b35001b914d223dd75c86c7399b9bc7c6bf4674c3e8671caf8a9b35f8cdcd",
+        "hostPathFields": [],
+        "languageSha256": null,
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": true,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": true,
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
         },
         "uploadKinds": {}
       }
@@ -1725,6 +2207,178 @@
       }
     }
   },
+  "@libredb/provider-exasol": {
+    "exasol": {
+      "confirmation": null,
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "quoted-identifier",
+        "completionWords": {
+          "functions": [
+            "ADD_DAYS",
+            "DAYS_BETWEEN",
+            "GROUP_CONCAT",
+            "LISTAGG",
+            "TO_CHAR",
+            "TO_TIMESTAMP",
+            "ZEROIFNULL",
+            "EDIT_DISTANCE",
+            "CONVERT_TZ",
+            "JSON_VALUE"
+          ],
+          "keywords": [
+            "QUALIFY",
+            "DISTRIBUTE BY",
+            "PARTITION BY",
+            "PREFERRING",
+            "CONNECT BY",
+            "START WITH",
+            "MERGE INTO",
+            "IMPORT INTO",
+            "EXPORT",
+            "EXECUTE SCRIPT",
+            "MINUS",
+            "GROUPING SETS"
+          ]
+        },
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [
+          [
+            "CREATE",
+            "OR",
+            "REPLACE"
+          ],
+          [
+            "EXECUTE",
+            "SCRIPT"
+          ],
+          [
+            "EXPORT"
+          ],
+          [
+            "IMPORT"
+          ],
+          [
+            "KILL"
+          ],
+          [
+            "MERGE"
+          ],
+          [
+            "RENAME"
+          ],
+          [
+            "REORGANIZE"
+          ],
+          [
+            "RECOMPRESS"
+          ],
+          [
+            "TRUNCATE",
+            "AUDIT",
+            "LOGS"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "dollarTags": false,
+        "doubleQuoteBackslashEscapes": false,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": true,
+        "formatterLanguage": "duckdb",
+        "hash": "code",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": {
+            "bodyStart": [
+              "BEGIN"
+            ],
+            "openers": [
+              [
+                "CREATE",
+                "FUNCTION"
+              ],
+              [
+                "CREATE",
+                "OR",
+                "REPLACE",
+                "FUNCTION"
+              ]
+            ]
+          },
+          "separatorLine": "/",
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": "before-from",
+        "singleQuoteBackslashEscapes": false,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [
+          {
+            "class": "identity",
+            "field": "tlsServerName"
+          }
+        ],
+        "decidesAlone": false,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "4510a2e6ead3a66f342e9a5bbfb1f62d5e7423ebf1c7652498477543f7bfe76b",
+        "hostPathFields": [],
+        "languageSha256": null,
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": true,
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
   "@libredb/provider-firebird": {
     "firebird": {
       "confirmation": null,
@@ -2131,6 +2785,196 @@
       }
     }
   },
+  "@libredb/provider-googlesheets": {
+    "googlesheets": {
+      "confirmation": {
+        "decidesAlone": true,
+        "maxTextBytes": 400000,
+        "operations": [],
+        "reader": "names-no-operation",
+        "safetyAnalysis": false
+      },
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "quoted-identifier",
+        "completionWords": null,
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "dollarTags": true,
+        "doubleQuoteBackslashEscapes": null,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "comment-unless-operator",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [],
+        "decidesAlone": true,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "hostPathFields": [],
+        "languageSha256": "13b1ea3c5ede7e9077b6167301e93d8a8302d0499fb755723b08b845b6b79aaa",
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": false,
+        "redaction": {
+          "kind": "none"
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": "Google Sheets is a public service that is reached by its own name. Turn the tunnel off: edit the connection and save it again.",
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
+  "@libredb/provider-hbase": {
+    "hbase": {
+      "confirmation": {
+        "decidesAlone": true,
+        "function": "hbaseConfirmation",
+        "maxTextBytes": 1048576,
+        "operations": [
+          "put",
+          "deleteall"
+        ],
+        "reader": "package-function",
+        "safetyAnalysis": false
+      },
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "quoted-identifier",
+        "completionWords": null,
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "dollarTags": true,
+        "doubleQuoteBackslashEscapes": null,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "comment-unless-operator",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [],
+        "decidesAlone": true,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "hostPathFields": [],
+        "languageSha256": "814ee34017cf80ddfe2bbf6e4d56e99d5c155807431677766deed52ab3aefd14",
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": false,
+        "redaction": {
+          "kind": "none"
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
   "@libredb/provider-hive": {
     "hive": {
       "confirmation": null,
@@ -2438,6 +3282,135 @@
       }
     }
   },
+  "@libredb/provider-ignite": {
+    "ignite": {
+      "confirmation": null,
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "subscript",
+        "completionWords": {
+          "functions": [
+            "SYSTEM_RANGE",
+            "GROUP_CONCAT",
+            "RANDOM_UUID",
+            "FORMATDATETIME",
+            "PARSEDATETIME",
+            "DATEADD",
+            "DATEDIFF",
+            "CASEWHEN",
+            "TYPEOF",
+            "LISTAGG"
+          ],
+          "keywords": [
+            "MERGE INTO",
+            "INLINE_SIZE",
+            "PARALLEL",
+            "KILL QUERY",
+            "ANALYZE",
+            "REFRESH STATISTICS",
+            "DROP STATISTICS",
+            "EXPLAIN PLAN FOR",
+            "CREATE USER",
+            "NOLOGGING"
+          ]
+        },
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [
+          [
+            "CREATE",
+            "OR",
+            "REPLACE"
+          ],
+          [
+            "CREATE",
+            "USER"
+          ],
+          [
+            "KILL"
+          ],
+          [
+            "MERGE"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "dollarTags": false,
+        "doubleQuoteBackslashEscapes": false,
+        "doubleSlashComment": true,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": true,
+        "formatterLanguage": "duckdb",
+        "hash": "code",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": true,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": false,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [],
+        "decidesAlone": false,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "4644556a5bf7fd21e3855da3620e3012eb212e8e67e969bad905d4c44b5a913a",
+        "hostPathFields": [],
+        "languageSha256": null,
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": true,
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
   "@libredb/provider-influxdb": {
     "influxdb": {
       "confirmation": {
@@ -2615,6 +3588,537 @@
       "writes": {
         "paths": {
           "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
+  "@libredb/provider-iotdb": {
+    "iotdb": {
+      "confirmation": null,
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "subscript",
+        "completionWords": {
+          "functions": [
+            "LAST_VALUE",
+            "FIRST_VALUE",
+            "MAX_TIME",
+            "MIN_TIME",
+            "TIME_DURATION",
+            "COUNT_IF",
+            "TOP_K",
+            "M4",
+            "DERIVATIVE"
+          ],
+          "keywords": [
+            "ALIGN BY DEVICE",
+            "ALIGN BY TIME",
+            "GROUP BY LEVEL",
+            "SLIMIT",
+            "SOFFSET",
+            "FILL",
+            "SHOW DEVICES",
+            "SHOW TIMESERIES",
+            "SHOW CHILD PATHS",
+            "COUNT TIMESERIES",
+            "CREATE ALIGNED TIMESERIES"
+          ]
+        },
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [
+          [
+            "CALL"
+          ],
+          [
+            "CLEAR"
+          ],
+          [
+            "DEACTIVATE"
+          ],
+          [
+            "DEBUG"
+          ],
+          [
+            "EXTEND"
+          ],
+          [
+            "FLUSH"
+          ],
+          [
+            "KILL"
+          ],
+          [
+            "LOAD"
+          ],
+          [
+            "MIGRATE"
+          ],
+          [
+            "RECONSTRUCT"
+          ],
+          [
+            "REMOVE"
+          ],
+          [
+            "REPAIR"
+          ],
+          [
+            "SET"
+          ],
+          [
+            "SETTLE"
+          ],
+          [
+            "START"
+          ],
+          [
+            "STOP"
+          ],
+          [
+            "UNLOAD"
+          ],
+          [
+            "UNSET"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "dollarTags": false,
+        "doubleQuoteBackslashEscapes": false,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": true,
+        "formatterLanguage": "duckdb",
+        "hash": "code",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": true,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": "before-from",
+        "singleQuoteBackslashEscapes": false,
+        "trailingLimitClauses": [
+          {
+            "flags": "i",
+            "source": "\\s+ALIGN\\s+BY\\s+(TIME|DEVICE)\\s*$"
+          }
+        ],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [],
+        "decidesAlone": false,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "3b49fbc5b4f9aee170a0a9add3bc2e07cdf27c226dedfed3a8756d81a0718fb9",
+        "hostPathFields": [],
+        "languageSha256": null,
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": true,
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    },
+    "iotdbtable": {
+      "confirmation": null,
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "subscript",
+        "completionWords": {
+          "functions": [
+            "DATE_BIN",
+            "DATE_BIN_GAPFILL",
+            "LAST",
+            "FIRST",
+            "LAST_BY",
+            "FIRST_BY",
+            "HOP",
+            "TUMBLE",
+            "SESSION",
+            "APPROX_COUNT_DISTINCT"
+          ],
+          "keywords": [
+            "TAG",
+            "ATTRIBUTE",
+            "FIELD",
+            "TIME",
+            "FILL METHOD PREVIOUS",
+            "FILL METHOD LINEAR",
+            "ASOF JOIN",
+            "SHOW DEVICES FROM"
+          ]
+        },
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [
+          [
+            "CLEAR"
+          ],
+          [
+            "COPY"
+          ],
+          [
+            "DEBUG"
+          ],
+          [
+            "EXTEND"
+          ],
+          [
+            "FLUSH"
+          ],
+          [
+            "KILL"
+          ],
+          [
+            "LOAD"
+          ],
+          [
+            "MIGRATE"
+          ],
+          [
+            "RECONSTRUCT"
+          ],
+          [
+            "REMOVE"
+          ],
+          [
+            "REPAIR"
+          ],
+          [
+            "SET"
+          ],
+          [
+            "START"
+          ],
+          [
+            "STOP"
+          ],
+          [
+            "UNLOAD"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "dollarTags": false,
+        "doubleQuoteBackslashEscapes": false,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": true,
+        "formatterLanguage": "spark",
+        "hash": "code",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": true,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": false,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [],
+        "decidesAlone": false,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "d925021720cd30f25a7918cf252bc8ce831ae2dca7011761eb25271b4b56fedb",
+        "hostPathFields": [],
+        "languageSha256": null,
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": true,
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
+  "@libredb/provider-iris": {
+    "iris": {
+      "confirmation": null,
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "subscript",
+        "completionWords": {
+          "functions": [],
+          "keywords": [
+            "TOP",
+            "DISTINCT BY",
+            "INSERT OR UPDATE",
+            "TUNE TABLE",
+            "BUILD INDEX"
+          ]
+        },
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [
+          [
+            "CALL"
+          ],
+          [
+            "CREATE",
+            "OR",
+            "REPLACE"
+          ],
+          [
+            "INSERT",
+            "OR",
+            "UPDATE"
+          ],
+          [
+            "LOAD"
+          ],
+          [
+            "TUNE"
+          ],
+          [
+            "BUILD"
+          ],
+          [
+            "PURGE"
+          ],
+          [
+            "FREEZE"
+          ],
+          [
+            "UNFREEZE"
+          ],
+          [
+            "TRAIN"
+          ],
+          [
+            "CANCEL"
+          ],
+          [
+            "REVOKE"
+          ],
+          [
+            "EXPLAIN",
+            "STAT"
+          ],
+          [
+            "EXPLAIN",
+            "ALT",
+            "STAT"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "dollarTags": false,
+        "doubleQuoteBackslashEscapes": false,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "sql",
+        "hash": "code",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": {
+            "bodyStart": [
+              "BEGIN"
+            ],
+            "openers": [
+              [
+                "CREATE",
+                "PROCEDURE"
+              ],
+              [
+                "CREATE",
+                "FUNCTION"
+              ],
+              [
+                "CREATE",
+                "METHOD"
+              ],
+              [
+                "CREATE",
+                "QUERY"
+              ],
+              [
+                "CREATE",
+                "TRIGGER"
+              ],
+              [
+                "CREATE",
+                "OR",
+                "REPLACE",
+                "PROCEDURE"
+              ],
+              [
+                "CREATE",
+                "OR",
+                "REPLACE",
+                "FUNCTION"
+              ],
+              [
+                "CREATE",
+                "OR",
+                "REPLACE",
+                "METHOD"
+              ],
+              [
+                "CREATE",
+                "OR",
+                "REPLACE",
+                "QUERY"
+              ],
+              [
+                "CREATE",
+                "OR",
+                "REPLACE",
+                "TRIGGER"
+              ]
+            ]
+          },
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": false,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [],
+        "decidesAlone": false,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "40ce13f8837608a0ca76dba35ee4fa568de45071d7c7a13a7e56aa44eec157b5",
+        "hostPathFields": [],
+        "languageSha256": null,
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": true,
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": "\""
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
           "maintenance": "absent",
           "objectEdit": "absent",
           "objectUpload": "absent",
@@ -3028,6 +4532,205 @@
           "objectEdit": "open",
           "objectUpload": "absent",
           "transaction": "open"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
+  "@libredb/provider-manticore": {
+    "manticore": {
+      "confirmation": null,
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": true,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "subscript",
+        "completionWords": {
+          "functions": [
+            "HIGHLIGHT",
+            "WEIGHT",
+            "KNN",
+            "GEODIST",
+            "GROUP_CONCAT",
+            "PERCENTILES"
+          ],
+          "keywords": [
+            "MATCH",
+            "FACET",
+            "OPTION",
+            "WITHIN GROUP ORDER BY",
+            "MAX_MATCHES",
+            "CALL KEYWORDS",
+            "CALL SUGGEST",
+            "CALL SNIPPETS",
+            "CALL PQ"
+          ]
+        },
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [
+          [
+            "REPLACE"
+          ],
+          [
+            "ATTACH"
+          ],
+          [
+            "IMPORT"
+          ],
+          [
+            "OPTIMIZE"
+          ],
+          [
+            "FLUSH"
+          ],
+          [
+            "FREEZE"
+          ],
+          [
+            "UNFREEZE"
+          ],
+          [
+            "RELOAD"
+          ],
+          [
+            "BACKUP"
+          ],
+          [
+            "RESTORE"
+          ],
+          [
+            "KILL"
+          ],
+          [
+            "PURGE"
+          ],
+          [
+            "TOKEN"
+          ],
+          [
+            "JOIN",
+            "CLUSTER"
+          ],
+          [
+            "EXIT",
+            "CLUSTER"
+          ],
+          [
+            "SET",
+            "GLOBAL"
+          ],
+          [
+            "CALL",
+            "CHAT"
+          ],
+          [
+            "CREATE",
+            "USER"
+          ],
+          [
+            "CREATE",
+            "CLUSTER"
+          ],
+          [
+            "CREATE",
+            "FUNCTION"
+          ],
+          [
+            "CREATE",
+            "PLUGIN"
+          ],
+          [
+            "CREATE",
+            "BUDDY",
+            "PLUGIN"
+          ],
+          [
+            "CREATE",
+            "SOURCE"
+          ],
+          [
+            "ENABLE",
+            "BUDDY",
+            "PLUGIN"
+          ],
+          [
+            "DISABLE",
+            "BUDDY",
+            "PLUGIN"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "dollarTags": false,
+        "doubleQuoteBackslashEscapes": true,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "mysql",
+        "hash": "comment",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": true,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [],
+        "decidesAlone": false,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "336b22393e02288c9c39ed1b3769ad0463bfcc101ca15980e3e8b17a73317356",
+        "hostPathFields": [],
+        "languageSha256": null,
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": true,
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": "`"
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
         },
         "uploadKinds": {}
       }
@@ -3679,6 +5382,99 @@
         "sshTunnel": null,
         "statementLanguage": "mqttread",
         "statementRead": true,
+        "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
+  "@libredb/provider-msaccess": {
+    "msaccess": {
+      "confirmation": {
+        "decidesAlone": true,
+        "maxTextBytes": null,
+        "operations": [],
+        "reader": "names-no-operation",
+        "safetyAnalysis": false
+      },
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "quoted-identifier",
+        "completionWords": null,
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "dollarTags": true,
+        "doubleQuoteBackslashEscapes": null,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "comment-unless-operator",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [],
+        "decidesAlone": true,
+        "deniedFileAccessRefusal": "Microsoft Access connections require an administrator",
+        "exposable": false,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "hostPathFields": [],
+        "languageSha256": "c79468a6cc843d598d16cb1621a278f460b411d33bc3036e8e80f9da85c28a9d",
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": true,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": true,
+        "readsSqlText": false,
+        "redaction": {
+          "kind": "none"
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": "Microsoft Access opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
+        "statementLanguage": null,
+        "statementRead": false,
         "writeReach": "none"
       },
       "writes": {
@@ -5170,6 +6966,102 @@
       }
     }
   },
+  "@libredb/provider-pulsar": {
+    "pulsar": {
+      "confirmation": {
+        "decidesAlone": true,
+        "function": "pulsarConfirmation",
+        "maxTextBytes": null,
+        "operations": [
+          "mayOpen"
+        ],
+        "reader": "package-function",
+        "safetyAnalysis": false
+      },
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "quoted-identifier",
+        "completionWords": null,
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "dollarTags": true,
+        "doubleQuoteBackslashEscapes": null,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "comment-unless-operator",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [],
+        "decidesAlone": true,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "hostPathFields": [],
+        "languageSha256": "813948c26864e907beb94847dc7515ebd769044de97be18d6c64de1e86fc0fc3",
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": false,
+        "redaction": {
+          "kind": "none"
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
   "@libredb/provider-qdrant": {
     "qdrant": {
       "confirmation": {
@@ -6229,6 +8121,104 @@
       }
     }
   },
+  "@libredb/provider-rqlite": {
+    "rqlite": {
+      "confirmation": null,
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "quoted-identifier",
+        "completionWords": null,
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [
+          [
+            "REPLACE",
+            "INTO"
+          ],
+          [
+            "INSERT",
+            "OR",
+            "REPLACE"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "dollarTags": true,
+        "doubleQuoteBackslashEscapes": null,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "code",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "trigger-body",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [],
+        "decidesAlone": false,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "02994fd360a30caaa808626f3e06686346951a712ee7e0e4838a88abebaa98a7",
+        "hostPathFields": [],
+        "languageSha256": null,
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": true,
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "gated",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
   "@libredb/provider-s3": {
     "s3": {
       "confirmation": {
@@ -6347,6 +8337,99 @@
         "uploadKinds": {
           "object": 51539607552
         }
+      }
+    }
+  },
+  "@libredb/provider-salesforce": {
+    "salesforce": {
+      "confirmation": {
+        "decidesAlone": true,
+        "maxTextBytes": 400000,
+        "operations": [],
+        "reader": "names-no-operation",
+        "safetyAnalysis": false
+      },
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "quoted-identifier",
+        "completionWords": null,
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "dollarTags": true,
+        "doubleQuoteBackslashEscapes": null,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "comment-unless-operator",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [],
+        "decidesAlone": true,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "hostPathFields": [],
+        "languageSha256": "c5b1a2bd1bb92db6efb0b14ea519c362679378e48c6436090577ae32b283ec22",
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": false,
+        "redaction": {
+          "kind": "none"
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": "Salesforce does not run through an SSH tunnel: it is a public service that is reached by its own name. Turn the tunnel off.",
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
       }
     }
   },
@@ -7170,6 +9253,248 @@
       }
     }
   },
+  "@libredb/provider-spanner": {
+    "spanner": {
+      "confirmation": null,
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": true,
+        "backtickBackslashEscapes": true,
+        "blockComment": "flat",
+        "bracket": "subscript",
+        "completionWords": null,
+        "confirmCodeForms": [
+          [
+            "DELETE"
+          ],
+          [
+            "INSERT",
+            "OR",
+            "UPDATE"
+          ],
+          [
+            "INSERT",
+            "UPDATE"
+          ],
+          [
+            "EXPORT",
+            "DATA"
+          ],
+          [
+            "CALL",
+            "CANCEL_QUERY"
+          ],
+          [
+            "CALL",
+            "COMPACT_ALL"
+          ]
+        ],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [
+          [
+            "CALL"
+          ],
+          [
+            "EXPORT"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "dollarTags": false,
+        "doubleQuoteBackslashEscapes": null,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "comment",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": true,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [
+          {
+            "flags": "i",
+            "source": "\\s+FOR\\s+UPDATE\\s*$"
+          }
+        ],
+        "tripleQuotedStrings": true
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [
+          {
+            "class": "public",
+            "field": "authMethod"
+          },
+          {
+            "class": "public",
+            "field": "project"
+          },
+          {
+            "class": "public",
+            "field": "instance"
+          }
+        ],
+        "decidesAlone": false,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "a266f9a5d2bf3810412c1b110182aca8bc8cd8d24ca0c8fc9e6271d90a61714e",
+        "hostPathFields": [],
+        "languageSha256": null,
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": true,
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": null
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": "Spanner does not run through an SSH tunnel: the package reaches Google's API over TLS. Turn the tunnel off.",
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    },
+    "spannerpg": {
+      "confirmation": null,
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "nesting",
+        "bracket": "subscript",
+        "completionWords": null,
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [
+          [
+            "CALL"
+          ]
+        ],
+        "confirmFormsWhen": [],
+        "dollarTags": true,
+        "doubleQuoteBackslashEscapes": null,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "code",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": true,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [
+          {
+            "flags": "i",
+            "source": "\\s+FOR\\s+UPDATE\\s*$"
+          }
+        ],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [
+          {
+            "class": "public",
+            "field": "authMethod"
+          },
+          {
+            "class": "public",
+            "field": "project"
+          },
+          {
+            "class": "public",
+            "field": "instance"
+          }
+        ],
+        "decidesAlone": false,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "b7412593242a670964a7adf2c4244b38c9189e2d5c5e693261dfda83711a5cf2",
+        "hostPathFields": [],
+        "languageSha256": null,
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": true,
+        "redaction": {
+          "kind": "sql",
+          "nameQuote": "\""
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": "Spanner does not run through an SSH tunnel: the package reaches Google's API over TLS. Turn the tunnel off.",
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
   "@libredb/provider-spark": {
     "spark": {
       "confirmation": null,
@@ -7546,6 +9871,118 @@
           "objectEdit": "open",
           "objectUpload": "absent",
           "transaction": "open"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
+  "@libredb/provider-surrealdb": {
+    "surrealdb": {
+      "confirmation": {
+        "decidesAlone": true,
+        "function": "surrealqlConfirmation",
+        "maxTextBytes": 1048576,
+        "operations": [
+          "ACCESS",
+          "ALTER",
+          "DEFINE",
+          "DELETE",
+          "FUNCTION",
+          "KILL",
+          "OPTION",
+          "REBUILD",
+          "REMOVE",
+          "UNREAD",
+          "UPDATE",
+          "UPSERT"
+        ],
+        "reader": "package-function",
+        "safetyAnalysis": false
+      },
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": true,
+        "blockComment": "flat",
+        "bracket": "subscript",
+        "completionWords": null,
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "dollarTags": false,
+        "doubleQuoteBackslashEscapes": true,
+        "doubleSlashComment": true,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "comment",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": true,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [
+          {
+            "class": "public",
+            "field": "signIn"
+          }
+        ],
+        "decidesAlone": true,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "4d562e3214b40a4dddc524e99ae6aea71e567cbabba48a5a4cc053100eca71a9",
+        "hostPathFields": [],
+        "languageSha256": "4ee4864fde97dfb1947657503f8d930190727dcf1524a56f278f4d6f9c4b7f67",
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": false,
+        "redaction": {
+          "kind": "none"
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
         },
         "uploadKinds": {}
       }
@@ -8427,6 +10864,109 @@
       "writes": {
         "paths": {
           "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
+  "@libredb/provider-zookeeper": {
+    "zookeeper": {
+      "confirmation": {
+        "decidesAlone": true,
+        "function": "zookeeperConfirmation",
+        "maxTextBytes": 1048576,
+        "operations": [
+          "set",
+          "delete",
+          "setAcl"
+        ],
+        "reader": "package-function",
+        "safetyAnalysis": false
+      },
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "quoted-identifier",
+        "completionWords": null,
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "dollarTags": true,
+        "doubleQuoteBackslashEscapes": null,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "comment-unless-operator",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [
+          {
+            "class": "identity",
+            "field": "signIn"
+          }
+        ],
+        "decidesAlone": true,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "hostPathFields": [],
+        "languageSha256": "ddf532b72a34bb3396b4f02118c0f0f790952ab5403feccaf07ce50f07f83085",
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": false,
+        "redaction": {
+          "kind": "none"
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "guarded"
+      },
+      "writes": {
+        "paths": {
+          "editor": "gated",
           "maintenance": "absent",
           "objectEdit": "absent",
           "objectUpload": "absent",

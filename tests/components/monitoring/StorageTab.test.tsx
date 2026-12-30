@@ -751,9 +751,9 @@ describe("StorageTab draws only the panels the engine offers (FND-4)", () => {
   });
 
   test("keeps every table-derived figure where the engine offers table statistics but not indexes", () => {
-    // LibreDB's offer, as its provider package declares it in the published catalog (#3182).
-    expect(publishedEngine("libredb").record.client.monitoring.tables).toBe("offered");
-    expect(publishedEngine("libredb").record.client.monitoring.indexes).toBe("not-offered");
+    // BigQuery's offer, as its provider package declares it in the published catalog.
+    expect(publishedEngine("bigquery").record.client.monitoring.tables).toBe("offered");
+    expect(publishedEngine("bigquery").record.client.monitoring.indexes).toBe("not-offered");
     const data = { ...makeMonitoringData(), indexes: undefined } as MonitoringData;
     const view = render(<StorageTab offer={withheld("indexes")} data={data} loading={false} />);
 

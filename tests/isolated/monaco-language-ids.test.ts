@@ -63,6 +63,10 @@
  * engine is left since LibreDB moved into its provider package (#3182), so the fleet is every shipped engine's committed
  * declaration (tests/helpers/shipped-engines.ts), whose object model states each kind's `sourceLanguage` as the browser
  * is handed it.
+ *
+ * A LANGUAGE THE ENGINE BRINGS. A package may state a tokenizer or a console as data under an id of its own, and a kind
+ * of the same engine may then declare that id. Studio registers it before the source viewer mounts
+ * (`tests/components/object-source/ObjectSourceView.test.tsx` holds that), so it is counted for that engine alone.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -147,14 +151,32 @@ const core = extractCoreLanguageIds(
     .join("\n"),
 );
 
+/** The id `declaration`'s engine brings a tokenizer or a console for as data, which Studio registers; else undefined. */
+function broughtLanguage(declaration: ReturnType<typeof shippedEngines>[number]["declaration"]): string | undefined {
+  const language = declaration.editor.language;
+  return language?.tokenizerData !== undefined || language?.consoleData !== undefined ? language.monacoId : undefined;
+}
+
 /**
  * Every `sourceLanguage` a shipped engine's committed declaration states for a kind of its object model, with the kind
- * it came from.
+ * it came from and whether its own engine brings that language.
  */
-function everyDeclaredSourceLanguage(): readonly { readonly where: string; readonly language: string }[] {
+function everyDeclaredSourceLanguage(): readonly {
+  readonly where: string;
+  readonly language: string;
+  readonly brought: boolean;
+}[] {
   return shippedEngines().flatMap(({ id, declaration }) =>
     (declaration.objects?.objectKinds ?? []).flatMap((kind) =>
-      typeof kind.sourceLanguage === "string" ? [{ where: `${id}/${kind.id}`, language: kind.sourceLanguage }] : [],
+      typeof kind.sourceLanguage === "string"
+        ? [
+            {
+              where: `${id}/${kind.id}`,
+              language: kind.sourceLanguage,
+              brought: kind.sourceLanguage === broughtLanguage(declaration),
+            },
+          ]
+        : [],
     ),
   );
 }
@@ -221,7 +243,7 @@ describe("the installed editor's language ids", () => {
       declared = everyDeclaredSourceLanguage();
     });
 
-    test("every declared sourceLanguage is an id the installed editor registers", () => {
+    test("every declared sourceLanguage is an id the installed editor registers, or one its own engine brings", () => {
       const registered = new Set([...basic, ...rich, ...core]);
 
       // The zero-iteration case of the loop below certifies NOTHING about the fleet, and a fleet
@@ -232,7 +254,7 @@ describe("the installed editor's language ids", () => {
         throw new Error("the language guard inspected 0 declared languages, so it certifies nothing about the fleet");
       }
 
-      const unregistered = declared.filter((entry) => !registered.has(entry.language));
+      const unregistered = declared.filter((entry) => !registered.has(entry.language) && !entry.brought);
       // Named, so a failure says which kind on which engine declared what, rather than false. This
       // is the assertion the whole file exists for, and it is asserted BEFORE the content control
       // below on purpose: MEASURED, with the control first, declaring `plsql` on Oracle died on the
@@ -249,6 +271,7 @@ describe("the installed editor's language ids", () => {
       // other side until the last legacy engine left (#3182).
       const languages = new Set(declared.map((entry) => entry.language));
       for (const language of ["sql", "json", "xml", "plaintext"]) expect([...languages]).toContain(language);
+      expect(declared.filter(({ brought }) => brought).map(({ where }) => where)).toContain("surrealdb/table");
     });
   });
 });

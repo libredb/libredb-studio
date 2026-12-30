@@ -146,17 +146,17 @@ describe("vsixViolations", () => {
     assert.match(one(passing(entries)), /extension\/dist\/backend\.js/);
   });
 
-  it("passes the unpacked content measured with 50 bundled packages with room for one more package as large as the largest bundled one", () => {
-    const entries = totalling(passing().entries, "extension/readme.md", 31_268_976 + 2_864_801);
+  it("passes the unpacked content measured with 74 bundled packages with room for one more package as large as the largest bundled one", () => {
+    const entries = totalling(passing().entries, "extension/readme.md", 37_684_849 + 2_864_801);
     assert.deepEqual(vsixViolations(passing(entries)), []);
   });
 
-  it("passes the packed size measured with 50 bundled packages", () => {
-    assert.deepEqual(vsixViolations({ ...passing(), vsixBytes: 8_652_893 }), []);
+  it("passes the packed size measured with 74 bundled packages", () => {
+    assert.deepEqual(vsixViolations({ ...passing(), vsixBytes: 10_688_056 }), []);
   });
 
-  it("keeps the unpacked budget within what the VSIX budget admits at the packing ratio measured with 50 bundled packages", () => {
-    assert.ok(BUDGET.unpackedBytes * 8_652_893 <= BUDGET.vsixBytes * 31_268_976);
+  it("keeps the unpacked budget within what the VSIX budget admits at the packing ratio measured with 74 bundled packages", () => {
+    assert.ok(BUDGET.unpackedBytes * 10_688_056 <= BUDGET.vsixBytes * 37_684_849);
   });
 
   for (const path of [
