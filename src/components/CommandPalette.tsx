@@ -29,7 +29,8 @@ import {
 import { DatabaseConnection, SavedQuery, QueryHistoryItem } from "@/lib/types";
 import { relationObjects, type DetailedObject } from "@/lib/db/detailed-object";
 import { pathKey } from "@/lib/db/object-path";
-import { offersSchemaDiagram, type ProviderCapabilities } from "@/lib/db/types";
+import { offersSchemaDiagram, type ProviderCapabilities, type ProviderLabels } from "@/lib/db/types";
+import { entityWords, rowNoun } from "@/lib/db/entity-words";
 import { storage } from "@/lib/storage";
 import { engineOf, engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { enginePresentation, UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
@@ -49,6 +50,12 @@ interface CommandPaletteProps {
    * every object until it answered would look like an empty database (#789).
    */
   capabilities?: ProviderCapabilities;
+  /**
+   * The connected provider's own labels, read for what the engine calls the objects and rows listed below
+   * (`entityWords`). Absent while /api/db/provider-meta is in flight or after it failed, and then the palette speaks
+   * of tables and rows.
+   */
+  labels?: ProviderLabels;
   onSelectConnection: (conn: DatabaseConnection) => void;
   onTableClick: (path: readonly string[]) => void;
   /**
@@ -66,8 +73,8 @@ interface CommandPaletteProps {
   onFormatQuery: () => void;
   onSaveQuery: () => void;
   /**
-   * Asks the agent about what the editor is holding (#331 T3). It replaced
-   * `onToggleAI`, which opened an in-editor chat that no longer exists.
+   * Opens the agent with the focus in its box (#3892). It attaches nothing: the palette is opened from anywhere, so it
+   * cannot say what the question is about.
    *
    * Optional, and the item is not rendered without it: the agent runtime is off by
    * default, and an action that could only do nothing is the kind of control this
@@ -84,6 +91,7 @@ export function CommandPalette({
   activeConnection,
   schema,
   capabilities,
+  labels,
   onSelectConnection,
   onTableClick,
   onAddConnection,
@@ -109,6 +117,7 @@ export function CommandPalette({
   // Relations only, by the kind's declared ROLE and never by its id: an item here runs a
   // generated query the moment it is selected (#789).
   const tables = useMemo(() => relationObjects(schema, capabilities), [schema, capabilities]);
+  const words = entityWords(labels);
 
   // Register Cmd+K / Ctrl+K keyboard shortcut
   useEffect(() => {
@@ -165,14 +174,9 @@ export function CommandPalette({
             <CommandShortcut>?</CommandShortcut>
           </CommandItem>
           {onAskAgent && (
-            /*
-              Named for the ask, not for the surface: `MobileNav` has a control
-              called "Agent" that opens the panel and asks nothing, and this one
-              carries the editor's statement in with it (review of #331 T3).
-            */
             <CommandItem onSelect={() => runAction(onAskAgent)}>
               <Bot strokeWidth={1.5} className="w-3.5 h-3.5 text-hue-blue" />
-              <span>Ask the agent about this query</span>
+              <span>Ask the agent</span>
             </CommandItem>
           )}
           {onAddConnection && (
@@ -233,14 +237,14 @@ export function CommandPalette({
 
         {/* Tables */}
         {tables.length > 0 && (
-          <CommandGroup heading="Tables">
+          <CommandGroup heading={words.title}>
             {tables.map((table) => (
               <CommandItem key={pathKey(table.path)} onSelect={() => runAction(() => onTableClick(table.path))}>
                 <Table2 strokeWidth={1.5} className="w-3.5 h-3.5 text-fg-muted" />
                 <span>{table.name}</span>
                 <span className="ml-auto text-xs text-fg-subtle">
                   {table.columns.length} cols
-                  {table.rowCount !== undefined && ` / ${table.rowCount} rows`}
+                  {table.rowCount !== undefined && ` / ${table.rowCount} ${rowNoun(table.rowCount, words)}`}
                 </span>
               </CommandItem>
             ))}

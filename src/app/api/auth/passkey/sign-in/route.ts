@@ -13,6 +13,7 @@ import { logger } from "@/lib/logger";
 import { PASSKEY_BODY_MAX_BYTES } from "@/lib/passkey/policy";
 import { beginPasskeySignIn, completePasskeySignIn, type PasskeySignIn } from "@/lib/passkey/sign-in";
 import { PasskeyRefusal } from "@/lib/passkey/webauthn";
+import { settingsUpToDate } from "@/lib/settings/values";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +81,7 @@ async function verify(body: unknown, ip: string): Promise<NextResponse> {
 }
 
 export async function POST(request: Request) {
+  await settingsUpToDate();
   const ip = clientAddress(request);
   try {
     // Before the body is read, so an address over its budget is refused before any parsing or verification.

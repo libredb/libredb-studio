@@ -208,6 +208,7 @@ const HOST_INPUT_RULES = [
     "the host never bundles connection-secrets; it splits secrets through src/lib/storage/secret-fields.ts",
   ],
   [(path) => path === "src/lib/config/auth-env.ts", "the host never bundles the server's auth environment"],
+  [(path) => path.startsWith("src/lib/settings/"), "the host never bundles the stored settings"],
 ];
 
 const CHILD_INPUT_RULES = [

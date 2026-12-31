@@ -183,9 +183,27 @@ function reachOf(body: Record<string, unknown>): unknown {
   return (body.rows as { reach: unknown }[])[0]?.reach;
 }
 
+// An administrator reaches every file where the server says so; the first case of the next describe reads its default.
+beforeEach(() => {
+  process.env.LIBREDB_ADMIN_FILE_ACCESS = "full";
+});
+afterEach(() => {
+  delete process.env.LIBREDB_ADMIN_FILE_ACCESS;
+});
+
 describe("POST /api/db/query opens a standard user's local file engine with file access denied (non-admin file access)", () => {
   test("a user's query is served by a session opened with file access denied", async () => {
     role = "user";
+    const { status, body } = await queryWith(inlineBody("SELECT 1"));
+
+    expect(status).toBe(200);
+    expect(reachOf(body)).toBe(false);
+    expect(opens).toEqual([false]);
+  });
+
+  test("the same request as an admin is served by a session opened with file access denied by default", async () => {
+    delete process.env.LIBREDB_ADMIN_FILE_ACCESS;
+    role = "admin";
     const { status, body } = await queryWith(inlineBody("SELECT 1"));
 
     expect(status).toBe(200);

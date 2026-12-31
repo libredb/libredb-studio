@@ -437,6 +437,17 @@ describe("the composer of a data-declared language", () => {
     ).toThrow('The statement language "acmeread" states no inventory check and was handed one: a host defect.');
   });
 
+  test("an inventory of what a question covers is handed to a package's check as one that is not complete", () => {
+    const seen: boolean[] = [];
+    const check = composeDeclaredInventoryCheck((_text, { complete }) => {
+      seen.push(complete);
+      return { kind: "answered", answer: { kind: "unread" } };
+    });
+    check.inventoryProblem("GET x", { objects: [] });
+    check.inventoryProblem("GET x", { objects: [], onlyIn: [["erp"]] });
+    expect(seen).toEqual([true, false]);
+  });
+
   test("a declared data-analysis rule is the declared rule, then Studio's presentation contract and report rules", () => {
     const group = { ...acmereadDataAnalysis(), toolRule: [`Head ${randomUUID()} `, "with present_answer."] };
     const text: AgentLanguageText = { ...acmereadText(), dataAnalysis: group };

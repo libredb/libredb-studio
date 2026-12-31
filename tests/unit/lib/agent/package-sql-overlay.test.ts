@@ -239,6 +239,25 @@ describe("a package engine's SQL dialect", () => {
     });
   });
 
+  test("the reading of column values calls the package's two functions, each handed the most values of a column", async () => {
+    const values = new Map([["public.orders", new Map([["status", ["paid", "open"]]])]]);
+    const planted = plantedSqlOverlay({
+      capture: { kinds: ["columns"], kindWords: [{ word: "base", kind: "table" }], build: () => new Map() },
+      columnValues: { compose: (most) => `SELECT listed FROM acme_values WHERE held <= ${most}`, build: () => values },
+    });
+    await withCatalog(planted.catalog, () => {
+      const reading = engineServerDialect(planted.id).columnValues;
+      if (reading === "unsupported") throw new Error("the planted overlay states a reading of column values");
+      const rows = [{ listed: "paid" }];
+      expect(reading.compose(20)).toBe("SELECT listed FROM acme_values WHERE held <= 20");
+      expect(reading.build(rows, 20)).toEqual(values);
+      expect(planted.calls).toEqual([
+        { name: "columnValuesCompose", args: [20] },
+        { name: "columnValuesBuild", args: [rows, 20] },
+      ]);
+    });
+  });
+
   test("a dialect that states only its catalog read composes every other member as unsupported", async () => {
     const planted = plantedSqlOverlay({
       edit: (engine) => {
@@ -257,6 +276,7 @@ describe("a package engine's SQL dialect", () => {
         profileComposition: "unsupported",
         statistics: "unsupported",
         catalogCapture: "unsupported",
+        columnValues: "unsupported",
         planReading: "unverified",
       });
     });
@@ -433,6 +453,7 @@ describe("a package engine's SQL dialect", () => {
         profileComposition: "unsupported",
         statistics: "unsupported",
         catalogCapture: "unsupported",
+        columnValues: "unsupported",
         planReading: "unverified",
       });
       expect(() => composeCatalogRead(ungranted.id, { kind: "columns" })).toThrow(AgentComposedSqlError);

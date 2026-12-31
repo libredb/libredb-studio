@@ -39,12 +39,21 @@ import {
   secretsTextScrub,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
-import { LLMAuthError, LLMContextLengthError, LLMError, LLMRateLimitError } from "@/lib/llm/types";
+import {
+  LLMAuthError,
+  type LLMConfig,
+  LLMConfigError,
+  LLMContextLengthError,
+  LLMError,
+  LLMRateLimitError,
+} from "@/lib/llm/types";
+import { resolveConfig } from "@/lib/llm/utils/config";
 import { type ExecutionProfileDenyCode, ExecutionProfileError, UnknownProviderError } from "@/lib/db/errors";
 import { accountAllowsRun } from "@/lib/local-accounts";
 import { logger } from "@/lib/logger";
 import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
 import { OwnConnectionsUnreadableError, SeedConnectionError } from "@/lib/seed/resolve-connection";
+import { settingsUpToDate } from "@/lib/settings/values";
 import type { QueryResult } from "@/lib/types";
 import { AgentRunDeadline } from "./deadline";
 import { agentEngineDeclarations } from "./engine-view";
@@ -61,6 +70,7 @@ import { assertRunConnectionUnchanged, RunConnectionChangedError } from "./run-c
 import { AgentRunService, AgentRunServiceError } from "./run-service";
 import { runSessions } from "./run-sessions";
 import { AgentRunStore, resolveAgentLedgerWorld } from "./run-store";
+import { type AgentSwitchedOff, switchedOff, unknownSwitch } from "./switches";
 import type { AgentModelWindow, AgentRunFailureReason } from "./types";
 import { ModelWindowTooSmallError, RequestTooLargeError } from "./window-errors";
 
@@ -158,23 +168,31 @@ export function readAgentArtifact(correlationId: string, nowMs: number): Executi
 /**
  * The run service, over the durable backend T1 selected.
  *
- * @throws AgentRunStoreError with `RUNTIME_DISABLED` while the agent flag is off,
- *         which is the default. Routes check the flag first and answer 404, so
- *         reaching this throw means the flag changed under a live request.
+ * `toEndQuestions` is for what can end a run and works while the agent is switched off too: Stop, and a drive.
+ *
+ * @throws AgentRunStoreError with `RUNTIME_DISABLED` while the agent is off for
+ *         another reason than an unknown setting. Routes check that first and answer 404,
+ *         so reaching this throw means it changed under a live request.
  */
-export async function getAgentRunService(): Promise<AgentRunService> {
-  const world = await resolveAgentLedgerWorld();
+export async function getAgentRunService(toEndQuestions = false): Promise<AgentRunService> {
+  const world = await resolveAgentLedgerWorld(toEndQuestions);
   return new AgentRunService({ store: new AgentRunStore({ world }), resources: runResources() });
 }
 
 /**
  * How a drive ended for a caller that answers a body: the run's result, or the failure that ended it after the run's
- * connection resolved, as it was raised, beside the scrub of that connection. The outcome holds the scrub's forms, so
- * it is never logged or spread into a log context; the failure is answered or logged only through the scrub.
+ * connection resolved, as it was raised, beside the scrub of that connection and the model configuration the drive ran
+ * with, absent where the drive ended before it was resolved. The outcome holds the scrub's forms and the model's key, so
+ * it is never logged or spread into a log context; the failure is answered or logged only through the two.
  */
 export type AgentDriveOutcome =
   | { readonly kind: "finished"; readonly result: AgentInvestigationResult }
-  | { readonly kind: "failed"; readonly error: unknown; readonly scrub: ProviderTextScrub };
+  | {
+      readonly kind: "failed";
+      readonly error: unknown;
+      readonly scrub: ProviderTextScrub;
+      readonly modelConfig: LLMConfig | undefined;
+    };
 
 /**
  * Drives one run to its conclusion, for the callers that only log a failure (the start, unpause and resume paths):
@@ -186,7 +204,7 @@ export type AgentDriveOutcome =
 export async function driveAgentRun(runId: string): Promise<AgentInvestigationResult> {
   const outcome = await driveAgentRunOutcome(runId);
   if (outcome.kind === "finished") return outcome.result;
-  throw withholdProviderError(outcome.scrub, loggedModelFailure(outcome.error, outcome.scrub));
+  throw withholdProviderError(outcome.scrub, loggedModelFailure(outcome.error, outcome.scrub, outcome.modelConfig));
 }
 
 /**
@@ -202,7 +220,7 @@ export async function driveAgentRun(runId: string): Promise<AgentInvestigationRe
  * @throws AgentRunServiceError when the run does not exist or has already ended.
  * @throws AgentRunUnavailableError when the run's ledger names a statement language
  *         or goal rule this build does not have, before anything is resolved or
- *         recorded: the store refuses the read, which is this function's first step.
+ *         recorded: the store refuses the read, which is the first step after the settings check.
  * @throws SeedConnectionError when the run's connection is no longer resolvable —
  *         it was removed, or the actor's role no longer reaches it, or the run reads a
  *         database (`catalog`) and the connection no longer serves catalog sessions
@@ -212,7 +230,10 @@ export async function driveAgentRun(runId: string): Promise<AgentInvestigationRe
  *         addresses what the run started on (`assertRunConnectionUnchanged`).
  */
 export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOutcome> {
-  const service = await getAgentRunService();
+  // A process nobody asked anything of can take over a run hours after it last looked at the stored settings.
+  await settingsUpToDate();
+  // The agent may have been switched off since the question was accepted, and its run still has to be ended.
+  const service = await getAgentRunService(true);
   const report = await service.status(runId);
   if (report === null) {
     // Deliberately outside the recording below: a run that does not exist has no
@@ -222,9 +243,15 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
   }
 
   const { actor, connectionId } = report.record;
+  const off = switchedOff(connectionId);
+  if (off !== null) return { kind: "finished", result: await endSwitchedOff(service, runId, off) };
+
   let connection: EngineConnection;
   let engine: EngineRecord;
   try {
+    // While a switch is not known nothing begins. The ledger is open only so that the run can be ended.
+    const unknown = unknownSwitch(connectionId);
+    if (unknown !== null) throw new LLMConfigError(unknown, undefined, "settings_unknown");
     const identity = runActorIdentity(actor);
     // A run on a user's own connection (#3632) outlives the session that started it, so each drive asks the account
     // store again whether the account it acts as may still read, before the connection is read from that account's row.
@@ -251,6 +278,7 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
   // through this scrub (`packageRefusalSentence`). The scrub covers every secret of the connection ("any"):
   // a provider package's read-only sessions open as the agent's credential where the seed states one.
   const scrub = connectionTextScrub(connection, undefined, "any");
+  let modelConfig: LLMConfig | undefined;
   try {
     // One decision answers at both ends: what the start route opened is asked again before the first model turn and
     // before anything opens. Only a run recorded before a change reaches the refusal, recorded `engine-unsupported`
@@ -273,10 +301,15 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     });
     runResources().artifacts.setRunAllowance(runId, ceilings.artifactAllowance);
 
+    // Resolved once: the settings may change while the question runs, and its model, its window and the key taken out of
+    // its error texts have to stay those of one configuration.
+    const resolved = resolveConfig();
+    modelConfig = resolved;
+
     const result = await runInvestigation(runId, {
       service,
-      model: await createAgentModel(),
-      readWindow: windowForQuestion,
+      model: await createAgentModel({ resolved }),
+      readWindow: (loadTimeoutMs) => windowForQuestion(resolved, loadTimeoutMs),
       resources: {
         connection,
         capabilities,
@@ -296,26 +329,51 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     });
     return { kind: "finished", result };
   } catch (error) {
-    await recordUnlessDrivenElsewhere(service, runId, error, { engine, scrub });
-    return { kind: "failed", error, scrub };
+    await recordUnlessDrivenElsewhere(service, runId, error, { engine, scrub, modelConfig });
+    return { kind: "failed", error, scrub, modelConfig };
+  }
+}
+
+/**
+ * Ends a run that a drive finds switched off, as the run loop ends one it is answering. The ending is written under the
+ * claim of the run: a drive that holds it comes to the switch by itself and records its own.
+ */
+async function endSwitchedOff(
+  service: AgentRunService,
+  runId: string,
+  stopReason: AgentSwitchedOff,
+): Promise<AgentInvestigationResult> {
+  await service.claimDrive(runId);
+  try {
+    const { status } = await service.finish(runId, "failed", { stopReason });
+    return status === "cancelled"
+      ? { runId, status, stopReason: "cancelled", turns: 0, text: "" }
+      : { runId, status: "failed", stopReason, turns: 0, text: "" };
+  } finally {
+    await service.releaseDrive(runId);
   }
 }
 
 /**
  * What a drive's failure record may read a provider package's own words through: the run's engine record, whose
  * `grants.ownWords` says whether they reach the client, and core's scrub of the run's connection. Only a failure after
- * the connection resolved has one; a failure before it records no words.
+ * the connection resolved has one; a failure before it records no words. The words of the model's server are read with
+ * `modelConfig`, the configuration the drive ran with, undefined where it ended before that was resolved.
  */
 interface DriveFailureWords {
   readonly engine: EngineRecord;
   readonly scrub: ProviderTextScrub;
+  readonly modelConfig: LLMConfig | undefined;
 }
+
+const isDrivenElsewhere = (error: unknown): boolean =>
+  error instanceof AgentRunServiceError && error.reasonCode === "RUN_ALREADY_DRIVEN";
 
 /**
  * Records a drive's failure on the run, unless the drive was refused because another already owns the run. That is
  * not a failure OF the run: it is healthy and in flight. Recording `failed` here would end the very run the first
  * drive is still carrying, so the refusal is left to the caller and nothing is written
- * to the ledger.
+ * to the ledger. `recordDriveFailure` finds out the same of a drive that failed before it claimed the run.
  */
 async function recordUnlessDrivenElsewhere(
   service: AgentRunService,
@@ -323,7 +381,7 @@ async function recordUnlessDrivenElsewhere(
   error: unknown,
   words?: DriveFailureWords,
 ): Promise<void> {
-  if (!(error instanceof AgentRunServiceError && error.reasonCode === "RUN_ALREADY_DRIVEN")) {
+  if (!isDrivenElsewhere(error)) {
     await recordDriveFailure(service, runId, error, words);
   }
 }
@@ -342,6 +400,11 @@ async function recordUnlessDrivenElsewhere(
  * `words` lets it read one (`packageRefusalSentence`): that sentence states the repair the reason's label can only
  * name the category of. A failure of the model's server records what that server said (`modelErrorOf`).
  *
+ * The ending is written under the claim of the run. A drive can fail before `runInvestigation` claims it, on a
+ * connection or a setting that changed meanwhile, while another drive holds the run and is answering: that one goes on
+ * and records its own ending. A dead process holds the run too until its claim lapses, so a drive that fails before
+ * that leaves the run as it is, with a line in the log, and one that fails later ends it.
+ *
  * Every failure of the recording itself is swallowed, on purpose. The run may have
  * ended between the throw and this call, which makes `finish` throw, and that is not
  * what the caller asked about; an execution still in flight is waited for first. Losing the
@@ -354,18 +417,31 @@ async function recordDriveFailure(
   error: unknown,
   words?: DriveFailureWords,
 ): Promise<void> {
-  const reason = classifyDriveFailure(error, words?.scrub ?? NO_CONNECTION);
+  const reason = classifyDriveFailure(error, words?.scrub ?? NO_CONNECTION, words?.modelConfig);
   const sentence = words === undefined ? undefined : packageRefusalSentence(error, words);
   const modelWindow = modelWindowOf(error);
-  const modelError = words === undefined ? undefined : modelErrorOf(error, words.scrub);
+  const modelError = words === undefined ? undefined : modelErrorOf(error, words.scrub, words.modelConfig);
   try {
-    await service.finish(runId, "failed", {
-      reason,
-      ...(sentence === undefined ? {} : { packageSentence: sentence }),
-      ...(modelWindow === undefined ? {} : { modelWindow }),
-      ...(modelError === undefined ? {} : { modelError }),
-    });
+    await service.claimDrive(runId);
+    try {
+      await service.finish(runId, "failed", {
+        reason,
+        ...(sentence === undefined ? {} : { packageSentence: sentence }),
+        ...(modelWindow === undefined ? {} : { modelWindow }),
+        ...(modelError === undefined ? {} : { modelError }),
+      });
+    } finally {
+      await service.releaseDrive(runId);
+    }
   } catch (recordingError) {
+    if (isDrivenElsewhere(recordingError)) {
+      logger.warn("An agent drive failed and this is not recorded on the run, which has ended or has another drive", {
+        route: "agent/runtime",
+        runId,
+        reason,
+      });
+      return;
+    }
     logger.error("Agent run failed and its ending could not be recorded", recordingError, { runId, reason });
   }
 }
@@ -454,7 +530,11 @@ const NO_CONNECTION = secretsTextScrub([]);
  * one message that also crosses is a provider package's own profile refusal sentence, recorded beside the label under
  * the engine's grant and through core's scrub (`packageRefusalSentence`), never read to choose it.
  */
-function classifyDriveFailure(error: unknown, connection: ProviderTextScrub): AgentRunFailureReason {
+function classifyDriveFailure(
+  error: unknown,
+  connection: ProviderTextScrub,
+  modelConfig: LLMConfig | undefined,
+): AgentRunFailureReason {
   // `instanceof` rather than the marker checks `mapAgentModelError` needs: both of
   // these are this repository's own classes, so there is one copy of each in the
   // bundle. The SDK's errors are the ones that arrive in duplicate.
@@ -504,6 +584,12 @@ function classifyDriveFailure(error: unknown, connection: ProviderTextScrub): Ag
     anyone to the settings. The subclasses are checked before `LLMError` itself, which
     all of them extend.
   */
+  // Nor does an unknown setting say anything of a model: no server was asked. The reader is sent to the server log, and
+  // the sweep that took a run over writes no line of its own there.
+  if (error instanceof LLMConfigError && error.reason === "settings_unknown") {
+    logger.warn("Agent run cannot be driven", { route: "agent/runtime", error: error.name, message: error.message });
+    return "internal";
+  }
   if (error instanceof LLMRateLimitError) return "model-rate-limited";
   if (error instanceof LLMAuthError) return "model-unauthorized";
   // Nor is a request the model has no room for: the provider answered, and the next move is a smaller question or a
@@ -526,7 +612,7 @@ function classifyDriveFailure(error: unknown, connection: ProviderTextScrub): Ag
       refused connection from a model that was pulled mid-run - while the
       reason returned to the run is unchanged. The text is scrubbed before it is cut: a server may repeat the key.
     */
-    const logged = loggedModelFailure(error, connection) as Error;
+    const logged = loggedModelFailure(error, connection, modelConfig) as Error;
     logger.warn("LLMError mapped to model-unavailable", {
       route: "agent/runtime",
       error: error.name,

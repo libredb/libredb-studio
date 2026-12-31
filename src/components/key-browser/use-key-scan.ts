@@ -193,6 +193,13 @@ export interface KeyScanControls {
    * counted. Adding them would push the progress line above its own denominator.
    */
   readonly loadMoreUnder: (path: readonly string[]) => Promise<void>;
+  /**
+   * Take the walk's failed page again, from the cursor it failed at. Asks for nothing where the walk's
+   * last page answered: a folder's own refusal (`nodeFailed`) is not the walk's, though `error` says both.
+   */
+  readonly retryFailed: () => void;
+  /** Read again what the engine says of one held key, whose value was replaced. Nothing else of the walk moves. */
+  readonly rereadKey: (name: string) => Promise<void>;
   /** Ask a running `Scan all` to stop after the page in flight. */
   readonly stop: () => void;
   /** Throw the walk away and start again at cursor `"0"`. */
@@ -574,6 +581,10 @@ export function useKeyScan(options: {
     return true;
   }, [absorb, absorbFolders, absorbTypes, asked, capability, heldEntries, pattern, readPageAt, stillAsked]);
 
+  const retryFailed = useCallback((): void => {
+    if (failure.current !== null) void scanMore();
+  }, [scanMore]);
+
   const scanAll = useCallback(async (): Promise<void> => {
     // A page in flight for the CURRENT walk is one this loop is already waiting on, so a second press
     // is refused. An abandoned walk's page is not: `reset` stopped that loop by flag, and this one is
@@ -765,6 +776,28 @@ export function useKeyScan(options: {
     [absorb, absorbFolders, absorbTypes, asked, capability, heldEntries, readPageAt, shape, stillAsked],
   );
 
+  /**
+   * Reads again what the engine says of one key the panel holds, whose value somebody replaced, and nothing beside it:
+   * the walk, its counts and every other row stay as they are. Under a `prefix` pattern the key is the first entry of
+   * its own range, so one page answers it. A `glob` walk has no such page, and its keys' types are left as they were.
+   */
+  const rereadKey = useCallback(
+    async (name: string): Promise<void> => {
+      if (shape.pattern !== "prefix" || !walked.current.has(name)) return;
+      const mine = walk.current;
+      try {
+        const { types: said } = await readPageAt("0", name, batchSize(capability));
+        const type = said[name];
+        if (type === undefined || !stillAsked(mine, asked)) return;
+        knownTypes.current.set(name, type);
+        setTypes(new Map(knownTypes.current));
+      } catch (thrown) {
+        if (stillAsked(mine, asked)) setError((thrown as Error).message);
+      }
+    },
+    [asked, capability, readPageAt, shape, stillAsked],
+  );
+
   const stop = useCallback((): void => {
     // Read by the loop between pages, so this stops a walk rather than a request: the page already
     // in flight lands, is counted, and is the last one.
@@ -831,6 +864,8 @@ export function useKeyScan(options: {
     scanMore,
     scanAll,
     loadMoreUnder,
+    retryFailed,
+    rereadKey,
     stop,
     reset,
   };

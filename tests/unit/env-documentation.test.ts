@@ -19,8 +19,9 @@
  * make up most of the rest, both of which are string literals in the same file
  * as the read:
  *
- *   1. `const X = "NAME"` (exported or not), then `process.env[X]` -- the
- *      per-name aliases in `src/lib/agent/config.ts`;
+ *   1. `const X = "NAME"` (exported or not), then `process.env[X]`, or `source(X)`
+ *      for a setting that is also read from the stored ones -- the per-name aliases
+ *      in `src/lib/agent/config.ts`;
  *   2. an object field whose value is a bare uppercase string literal, then
  *      `process.env[<identifier>.field]` -- exactly one bare identifier before
  *      the `.field`, as in the rate-limit bucket table's `process.env[spec.maxVar]`
@@ -28,12 +29,17 @@
  *      or `process.env[arr[0].field]` -- is not matched; nothing in `src/` is in
  *      that shape today.
  *
+ * A setting that can also be stored is read by its name through `src/lib/settings/values.ts`, so a third shape counts:
+ *
+ *   3. a literal name handed to one of its readers -- `readSetting("NAME")`, `source("NAME")` or
+ *      `settingText(source, "NAME")`.
+ *
  * What stays out of scope: a name that reaches `process.env[...]` as a function
  * argument or parameter, because resolving it needs a call graph and a regex
  * that faked one would report a name that is not a name. The only remaining
  * read in that position is `process.env[envVar]` in
  * `src/lib/seed/credential-resolver.ts`, leaving `HOSTNAME` and `MY_DB_PASSWORD`
- * undiscovered. The four direct `LLM_*` reads are covered.
+ * undiscovered.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -49,6 +55,8 @@ const ENV_EXAMPLE = readFileSync(path.join(ROOT, ".env.example"), "utf8");
 const ALLOWLIST: Record<string, string> = {
   NEXT_PUBLIC_BASE_PATH:
     "Derived from BASE_PATH by next.config.ts and baked into routes/bundles; not an independent operator setting",
+  NEXT_PUBLIC_BUILT_MONACO_VS_PATH:
+    "Written by next.config.ts from NEXT_PUBLIC_MONACO_VS_PATH at build time; not an independent operator setting",
   NODE_ENV: "Set by the runtime and by `next build`, never by an operator.",
   NEXT_RUNTIME: "Injected by Next.js to distinguish the edge and Node runtimes.",
   PORT: "Supplied by the platform (Docker, systemd, the chart), not by `.env`.",
@@ -68,6 +76,8 @@ const ALLOWLIST: Record<string, string> = {
     'Studio\'s own: the images and the npx and checkout launchers name the installer module the boot install runs (docs/DISTRIBUTION.md, "Provider installer"); not an operator setting.',
   LIBREDB_LAUNCH_DIRECTORY:
     "Studio's own: the npx launcher sets it to the directory it was run from, so a provider variable its manifest declares as a path resolves a relative value there (src/lib/provider-host/launch-directory.ts); not an operator setting.",
+  LIBREDB_MCP_DEFAULT_URL:
+    "Studio's own: the npx launcher sets it to the MCP address of this start, which the server uses while LIBREDB_MCP_URL is not set; not an operator setting.",
 };
 
 /** Every `.ts`/`.tsx` file under `src/`. */
@@ -91,25 +101,30 @@ const IDENT = "[A-Za-z_][A-Za-z0-9_]*";
 
 /**
  * Environment variable names read under `src/`, deduplicated and sorted. Covers
- * literal `process.env.NAME` plus the two static bracket shapes from #609 (see
- * the header comment); a name reached through a function argument stays out.
+ * literal `process.env.NAME`, the two static bracket shapes from #609 and the readers
+ * of the settings (see the header comment); a name reached through a function argument stays out.
  */
 const readNames = (): string[] => {
   const names = new Set<string>();
   // `process.env.NAME` and the optional-chained `process.env?.NAME` logger.ts uses.
   const literalPattern = new RegExp(`process[.]env[?]?[.](${IDENT})`, "g");
-  // Shape 1: `const X = "NAME"` / `export const X = "NAME"`, then `process.env[X]`.
+  // Shape 1: `const X = "NAME"` / `export const X = "NAME"`, then `process.env[X]` or `source(X)`.
   const constDeclPattern = new RegExp(`(?:export\\s+)?const\\s+(${IDENT})\\s*=\\s*"(${ENV_NAME})"`, "g");
-  const constReadPattern = new RegExp(`process[.]env[?]?\\[(${IDENT})\\]`, "g");
+  const constReadPattern = new RegExp(`(?:process[.]env[?]?\\[|\\bsource\\()(${IDENT})[\\])]`, "g");
   // Shape 2: `field: "NAME"`, then `process.env[<identifier>.field]` -- one bare
   // identifier before `.field` (the bucket table); a deeper receiver is not matched.
   const fieldDeclPattern = new RegExp(`(${IDENT})\\s*:\\s*"(${ENV_NAME})"`, "g");
   const fieldReadPattern = new RegExp(`process[.]env[?]?\\[${IDENT}[.](${IDENT})\\]`, "g");
+  // Shape 3: `readSetting("NAME")`, `source("NAME")` and `settingText(source, "NAME")`.
+  const settingReadPattern = new RegExp(`\\b(?:readSetting|source|settingText)\\((?:source,\\s*)?"(${ENV_NAME})"`, "g");
 
   for (const file of sourceFiles(path.join(ROOT, "src"))) {
     const source = readFileSync(file, "utf8");
 
     for (const match of source.matchAll(literalPattern)) {
+      names.add(match[1]);
+    }
+    for (const match of source.matchAll(settingReadPattern)) {
       names.add(match[1]);
     }
 
@@ -157,7 +172,7 @@ describe("environment variable documentation", () => {
     expect(names).toContain("JWT_SECRET");
   });
 
-  test('shape 1 (#609): a same-file `const X = "NAME"` alias read as `process.env[X]`', () => {
+  test('shape 1 (#609): a same-file `const X = "NAME"` alias read as `process.env[X]` or `source(X)`', () => {
     // The six aliases in src/lib/agent/config.ts. Pinned by name, not by a count:
     // a count says nothing about which alias regressed.
     const names = readNames();
@@ -170,6 +185,10 @@ describe("environment variable documentation", () => {
       "WORKFLOW_TARGET_WORLD",
     ]) {
       expect(names).toContain(name);
+    }
+    // Those of src/lib/mcp/config.ts, each read as `source(X)`.
+    for (const name of ["ENABLED", "URL", "TOKEN_LABEL", "TOKEN_TTL_DAYS"]) {
+      expect(names).toContain(`LIBREDB_MCP_${name}`);
     }
   });
 
@@ -194,7 +213,7 @@ describe("environment variable documentation", () => {
     expect(names.has("MY_DB_PASSWORD")).toBe(false);
   });
 
-  test("LLM configuration reads are visible to the documentation guard", () => {
+  test("shape 3: a literal name handed to a reader of the settings", () => {
     const names = new Set(readNames());
     for (const name of [
       "LLM_PROVIDER",
@@ -203,6 +222,8 @@ describe("environment variable documentation", () => {
       "LLM_API_URL",
       "LLM_MODEL_EFFORT",
       "LLM_CONTEXT_WINDOW",
+      "OBJECT_DOWNLOAD_MAX_BYTES",
+      "OBJECT_UPLOAD_MAX_BYTES",
     ]) {
       expect(names.has(name), name).toBe(true);
     }
@@ -232,6 +253,37 @@ describe("environment variable documentation", () => {
     for (const [name, reason] of Object.entries(ALLOWLIST)) {
       expect(names.has(name), `${name} is allowlisted but no longer read`).toBe(true);
       expect(reason.length, `${name} needs a reason`).toBeGreaterThan(20);
+    }
+  });
+
+  test("the shipped files set no model, so a copy of them asks no provider", () => {
+    // `.env` is a copy of the example, and a set variable wins over whatever is set up elsewhere.
+    expect(ENV_EXAMPLE.split("\n").filter((line) => line.startsWith("LLM_"))).toEqual([]);
+
+    const compose = readFileSync(path.join(ROOT, "docker-compose.yml"), "utf8");
+    const passed = [...compose.matchAll(/^ +- (LLM_[A-Z_]+)=(.*)$/gm)].map(([, name, value]) => ({ name, value }));
+    expect(passed.map(({ name }) => name)).toContain("LLM_API_KEY");
+    expect(passed.filter(({ name, value }) => value !== `\${${name}:-}`)).toEqual([]);
+
+    // The lines of the example are comments, and removing the sign must not choose a model either.
+    const example = readFileSync(path.join(ROOT, "docker-compose.example.yml"), "utf8");
+    const offered = [...example.matchAll(/^ +# (LLM_[A-Z_]+): \$\{\1(?::-([^}]*))?\}/gm)];
+    expect(offered.map(([, name]) => name)).toContain("LLM_PROVIDER");
+    expect(offered.filter(([, , byDefault]) => byDefault).map(([line]) => line.trim())).toEqual([]);
+  });
+
+  test("the compose files keep the data in SQLite on a volume, and a copy of the example changes neither", () => {
+    // `.env` is a copy of the example and Compose reads it, so a line that is set there wins over the file's default.
+    expect(ENV_EXAMPLE.split("\n").filter((line) => line.startsWith("STORAGE_"))).toEqual([]);
+
+    for (const [file, line, volume] of [
+      ["docker-compose.yml", /^ +- STORAGE_PROVIDER=\$\{STORAGE_PROVIDER:-sqlite\}$/m, "storage-data"],
+      ["docker-compose.example.yml", /^ +STORAGE_PROVIDER: \$\{STORAGE_PROVIDER:-sqlite\}$/m, "libredb-data"],
+    ] as const) {
+      const compose = readFileSync(path.join(ROOT, file), "utf8");
+      expect(compose, file).toMatch(line);
+      expect(compose, file).toMatch(new RegExp(`^ {4}volumes:\\n(?: +#.*\\n)* +- ${volume}:/app/data$`, "m"));
+      expect(compose, file).toMatch(new RegExp(`^volumes:\\n {2}${volume}:`, "m"));
     }
   });
 

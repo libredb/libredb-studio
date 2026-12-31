@@ -16,6 +16,7 @@ import {
   type TreeRowActionHandlers,
 } from "@/components/object-tree";
 import { ObjectTreeNotOffered } from "@/components/object-tree/not-offered";
+import type { ObjectUploadRequest } from "@/components/object-upload";
 import { KeyBrowser, type KeyPatternRequest } from "@/components/key-browser";
 import { prefixPattern } from "@/components/key-browser/tree";
 import {
@@ -193,6 +194,12 @@ interface SidebarProps {
    * object tree's own row handlers.
    */
   onOpenKey?: (key: string, type: string | null, database: number | null) => void;
+  /** Saves an object's bytes as a file. Offered on a key whose kind states content; absent where the shell saves none. */
+  onDownloadObject?: (object: DatabaseObject) => void;
+  /** Ask for a file to upload into a folder of the Keys panel. Absent in a shell that has no upload. */
+  onUploadObject?: (upload: Omit<ObjectUploadRequest, "connection">) => void;
+  /** The object a file last took the place of, a new value each time, for the row of the Keys panel that shows it. */
+  replacedObject?: { readonly connectionId: string; readonly kind: string; readonly path: readonly string[] };
 }
 
 export const Sidebar = React.memo(function Sidebar({
@@ -232,6 +239,9 @@ export const Sidebar = React.memo(function Sidebar({
   currentContainer,
   onContainerActivate,
   onOpenKey,
+  onDownloadObject,
+  onUploadObject,
+  replacedObject,
 }: SidebarProps) {
   const appVersion = getAppVersion();
   const notChecked = connectionPulse === "not-checked";
@@ -273,6 +283,7 @@ export const Sidebar = React.memo(function Sidebar({
    * walk of the new server that nobody asked for.
    */
   const [keysPanelFor, setKeysPanelFor] = React.useState<string | null>(null);
+  const [objectsPanelFor, setObjectsPanelFor] = React.useState<string | null>(null);
   const connectionId = activeConnection?.id ?? null;
   if (keysPanelFor !== null && keysPanelFor !== connectionId) setKeysPanelFor(null);
 
@@ -310,6 +321,7 @@ export const Sidebar = React.memo(function Sidebar({
    * drawn, since that tab would name a tree the session does not offer, and the reader's choice has nothing to choose.
    */
   const showingKeys = keyScan !== undefined && (view === "keys" || !treeOffered);
+  const showingObjects = activeConnection !== null && treeOffered && !showingKeys;
   /*
    * A SHOWN PANEL IS A LIVE PANEL, recorded here rather than in each handler that can reach it: the
    * id is what keeps the walk mounted after the reader looks at the object tree, and the one place
@@ -318,6 +330,22 @@ export const Sidebar = React.memo(function Sidebar({
    * one render has taken its sample from cursor `"0"` again by the time it comes back.
    */
   if (showingKeys && keysPanelFor !== connectionId) setKeysPanelFor(connectionId);
+  /*
+   * Keep the object tree mounted once it has been shown on this connection so switching to Keys and
+   * back preserves expanded folders, loaded lists, filter, scroll offset and the active row (#3860).
+   * It is NOT mounted before Objects is opened on this connection, so a connection that opens on Keys
+   * starts no catalog reads. Cleared when the connection changes or the session stops offering the
+   * tree (including while metadata is absent), derived during render for the same reason as
+   * `keysPanelFor` above.
+   */
+  const nextObjectsPanelFor = !treeOffered
+    ? null
+    : showingObjects
+      ? connectionId
+      : objectsPanelFor === connectionId
+        ? connectionId
+        : null;
+  if (objectsPanelFor !== nextObjectsPanelFor) setObjectsPanelFor(nextObjectsPanelFor);
   /**
    * The walk's shape, read once through `keyScanShape`, so the handover below builds the pattern the
    * engine's walk reads (spec 3.4, 4.6). Undefined where no walk is shown, which is also where no row
@@ -348,10 +376,12 @@ export const Sidebar = React.memo(function Sidebar({
    * AND IT BELONGS TO THE CONNECTION IT WAS MADE ON. The request used to be held for the whole
    * sidebar, so the Keys panel of the NEXT connection opened on the previous one's pattern -
    * backlog U108, measured on a glob `bulk:*` carried onto two prefix-walk engines, where it read
-   * `Scanned 0`. It was deferred because a reader had to press Keys to meet it; the default above
-   * makes it the FIRST screen after connecting on an engine that enumerates nothing, where a glob matches
-   * nothing in a `prefix` walk, so it is scoped here rather than left for later.
+   * `Scanned 0`. Clear it when leaving that connection (or when the key scan disappears and the
+   * panel unmounts) so returning to the original connection does not replay a stale request (#4002).
    */
+  if (keyPatternRequest !== undefined && (keyPatternRequest.connectionId !== connectionId || keyScan === undefined)) {
+    setKeyPatternRequest(undefined);
+  }
   const patternForThisConnection =
     keyPatternRequest !== undefined && keyPatternRequest.connectionId === connectionId
       ? keyPatternRequest.request
@@ -449,6 +479,22 @@ export const Sidebar = React.memo(function Sidebar({
     keyKind === undefined || runRowAction === undefined
       ? undefined
       : (key: string, actionId: string): void => runRowAction({ path: [key], kind: keyKind.id, name: key }, actionId);
+  const downloadKey =
+    keyKind?.hasContent !== true || onDownloadObject === undefined
+      ? undefined
+      : (key: string): void => onDownloadObject({ path: [key], kind: keyKind.id, name: key });
+  const uploadKey =
+    keyKind?.takesUpload === undefined || onUploadObject === undefined
+      ? undefined
+      : (folder: string, written: (key: string) => void): void =>
+          onUploadObject({ kind: keyKind.id, target: { folder }, onWritten: written });
+  const keyKindId = keyKind?.id;
+  const rewrittenKey = React.useMemo(() => {
+    const key = replacedObject?.kind === keyKindId ? replacedObject?.path[0] : undefined;
+    return key === undefined || replacedObject === undefined
+      ? undefined
+      : { connectionId: replacedObject.connectionId, key };
+  }, [keyKindId, replacedObject]);
 
   return (
     <div className="flex w-full h-full border-r border-border flex-col bg-background select-none">
@@ -554,13 +600,14 @@ export const Sidebar = React.memo(function Sidebar({
         read the counts of a container that does not exist instead of listing its schemas.
 
         THE PANEL IS A COLUMN, AND EACH READING OF IT IS ONE FLEX CHILD. Only one of them occupies
-        it: the key panel is `display:none` whenever the tree is the reading on screen, so the tree
-        still measures the whole box. `ObjectTree` measures its own scroll box against `h-full`, so a
-        tree left as a direct child of this box would be as tall as the box INCLUDING the toggle, and
-        overflow by exactly the toggle's height. `flex-1 min-h-0` on the wrapper is what keeps that
-        measurement answering the height the tree actually has, which is the same reason the
-        sidebar's own comment above refuses to nest it in a ScrollArea. The key panel keeps its
-        wrapper while it is hidden, so a walk it already took survives a look at the tree.
+        it: whichever panel is inactive is `display:none`, so the active one still measures the whole
+        box. `ObjectTree` measures its own scroll box against `h-full`, so a tree left as a direct
+        child of this box would be as tall as the box INCLUDING the toggle, and overflow by exactly
+        the toggle's height. `flex-1 min-h-0` on the wrapper is what keeps that measurement
+        answering the height the tree actually has, which is the same reason the sidebar's own
+        comment above refuses to nest it in a ScrollArea. Both panels keep their wrappers while
+        hidden once opened on the current connection, so a key walk and the object tree's state each
+        survive a look at the other.
 
         A connection whose session offers no object tree (`offersObjectTree`) draws its Keys panel alone where it
         offers a key scan, and Studio's sentence that the engine lists no objects where it offers neither; the tree is
@@ -607,6 +654,7 @@ export const Sidebar = React.memo(function Sidebar({
               {keyScan !== undefined && (showingKeys || keysPanelFor === connectionId) && (
                 <div className={cn("flex-1 min-h-0", !showingKeys && "hidden")} data-testid="key-browser-panel">
                   <KeyBrowser
+                    key={activeConnection.id}
                     connection={activeConnection}
                     capability={keyScan}
                     databaseLevel={databaseLevel}
@@ -614,14 +662,27 @@ export const Sidebar = React.memo(function Sidebar({
                     onOpenKey={onOpenKey}
                     rowActions={keyRowActions}
                     onRowAction={runKeyRowAction}
+                    onDownload={downloadKey}
+                    onUpload={uploadKey}
+                    rewritten={rewrittenKey}
                   />
                 </div>
               )}
-              {/* Anything other than "this engine declares a walk and the reader chose it, or offers no tree" is
-                  the object tree: where the tree is offered, the panel is an addition to it and never a replacement. */}
-              {!showingKeys && (
-                <div className="flex-1 min-h-0">
+              {/*
+                THE OBJECT TREE IS HIDDEN RATHER THAN UNMOUNTED once it has been shown on this
+                connection (#3860), mirroring the key panel above: switching to Keys and back keeps
+                expanded folders, loaded objects, filter text, scroll position and the active row
+                without re-listing. Keyed by `activeConnection.id` so switching connections always
+                starts with fresh tree state even when both connections open on Objects directly.
+              */}
+              {treeOffered && (showingObjects || objectsPanelFor === connectionId) && (
+                <div
+                  className={cn("flex-1 min-h-0", showingKeys && "hidden")}
+                  hidden={showingKeys}
+                  data-testid="object-tree-panel"
+                >
                   <ObjectTree
+                    key={activeConnection.id}
                     ref={treeRef}
                     connection={activeConnection}
                     capabilities={metadata.capabilities}
@@ -636,6 +697,7 @@ export const Sidebar = React.memo(function Sidebar({
                     source={objectSource}
                     readsColumns={objectReadsColumns}
                     refreshToken={objectRefreshToken}
+                    hidden={showingKeys}
                   />
                 </div>
               )}

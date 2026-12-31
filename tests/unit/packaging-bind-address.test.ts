@@ -8,7 +8,8 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell } from "../helpers/posix-tools";
+import { MISSING_POSIX_FILE_MODES, describeIf, missingPosixShell, posixShell, testIf } from "../helpers/posix-tools";
+import { NO_TERMINAL, runFrom, SERVICES, TERMINAL } from "../helpers/systemd-environment";
 
 /*
   Both wrappers are /bin/sh files shipped in the .deb/.rpm and in the Homebrew formula, and each is
@@ -43,24 +44,24 @@ describeIf(NO_SH, "packaging/linux/libredb-studio bind address (#134)", () => {
     for (const root of fixtureRoots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
 
-  function runWrapper(env: Record<string, string> = {}) {
+  function wrapperEnv(env: Record<string, string>) {
     const home = mkdtempSync(join(tmpdir(), "libredb-deb-wrapper-"));
     fixtureRoots.push(home);
     writeStubNode(join(home, "node/bin"));
     writeFileSync(join(home, "server.js"), "");
-    return Bun.spawnSync([SH!, WRAPPER], {
-      env: {
-        ...process.env,
-        LIBREDB_STUDIO_HOME: home,
-        HOME: home,
-        HOSTNAME: "",
-        INVOCATION_ID: "",
-        LIBREDB_BIND: "",
-        ...env,
-      },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    return {
+      ...process.env,
+      LIBREDB_STUDIO_HOME: home,
+      HOME: home,
+      HOSTNAME: "",
+      INVOCATION_ID: "",
+      LIBREDB_BIND: "",
+      ...env,
+    };
+  }
+
+  function runWrapper(env: Record<string, string> = {}) {
+    return Bun.spawnSync([SH!, WRAPPER], { env: wrapperEnv(env), stdout: "pipe", stderr: "pipe" });
   }
 
   test("defaults to loopback when HOSTNAME is unset", () => {
@@ -82,8 +83,22 @@ describeIf(NO_SH, "packaging/linux/libredb-studio bind address (#134)", () => {
     // The unit's own Environment=/EnvironmentFile= lines already resolved
     // HOSTNAME correctly (default or an operator override) before exec'ing
     // this wrapper; INVOCATION_ID is set for every systemd unit process.
-    const result = runWrapper({ HOSTNAME: "0.0.0.0", INVOCATION_ID: "e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2" });
+    const result = runFrom("a service", [SH!, WRAPPER], wrapperEnv({ HOSTNAME: "0.0.0.0" }));
     expect(result.stdout.toString()).toContain("HOSTNAME=0.0.0.0");
+  });
+
+  testIf(NO_TERMINAL, "a terminal of a desktop session, which hands INVOCATION_ID on, is a direct run", () => {
+    const run = (env: Record<string, string>) => runFrom(TERMINAL, [SH!, WRAPPER], wrapperEnv(env)).stdout.toString();
+    expect(run({})).toBe("HOSTNAME=127.0.0.1\n");
+    expect(run({ HOSTNAME: "workstation.lan" })).toBe("HOSTNAME=127.0.0.1\n");
+    expect(run({ HOSTNAME: "workstation.lan", LIBREDB_BIND: "0.0.0.0" })).toBe("HOSTNAME=0.0.0.0\n");
+  });
+
+  testIf(NO_TERMINAL, "keeps the HOSTNAME of a service, also in a terminal of its own and through su", () => {
+    for (const caller of SERVICES) {
+      const result = runFrom(caller, [SH!, WRAPPER], wrapperEnv({ HOSTNAME: "0.0.0.0" }));
+      expect(result.stdout.toString(), caller).toBe("HOSTNAME=0.0.0.0\n");
+    }
   });
 });
 

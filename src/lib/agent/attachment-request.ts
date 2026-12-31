@@ -1,5 +1,6 @@
 /** The check of the `attachments` a request carries (#3890). What does not fit is refused with the number, never cut. */
 import { z } from "zod";
+import { isKindWord } from "@/lib/db/object-kinds";
 import { AGENT_MAX_ATTACHED_CHARACTERS, AGENT_MAX_ATTACHMENTS, type AgentAttachment } from "./attachments";
 
 /** The most of one name: of a tab, or of one step of an object's address. */
@@ -43,21 +44,15 @@ const attachment = z.discriminatedUnion("kind", [
     kind: z.literal("object"),
     address: z.array(name).min(1).max(MAX_ADDRESS),
     // It stands in Studio's own sentence, so it holds nothing but words.
-    objectKind: z
-      .string()
-      .max(100)
-      .regex(/^[\p{L}\p{N}]+(?:[ _-][\p{L}\p{N}]+)*$/u, "must be a word"),
+    objectKind: z.string().refine(isKindWord, "must be a word"),
   }),
   z.strictObject({ kind: z.literal("result"), tab, statement: text }),
 ]);
 const attachments = z.array(attachment).max(AGENT_MAX_ATTACHMENTS);
 
 /** `attachments[1].tab.name`, as the caller wrote it. */
-const pathOf = (path: readonly PropertyKey[]): string =>
-  path.reduce<string>(
-    (out, part) => out + (typeof part === "number" ? `[${part}]` : `.${String(part)}`),
-    "attachments",
-  );
+export const requestPath = (member: string, path: readonly PropertyKey[]): string =>
+  path.reduce<string>((out, part) => out + (typeof part === "number" ? `[${part}]` : `.${String(part)}`), member);
 
 /** The texts of an attachment that are bounded, each with what a refusal calls it. */
 function boundedTexts(attached: AgentAttachment): readonly (readonly [string, string])[] {
@@ -88,7 +83,7 @@ export function attachmentsOf(
   const read = attachments.safeParse(value);
   if (!read.success) {
     const [issue] = read.error.issues;
-    return { refusal: `${pathOf(issue.path)}: ${issue.message}` };
+    return { refusal: `${requestPath("attachments", issue.path)}: ${issue.message}` };
   }
   for (const [at, attached] of read.data.entries()) {
     const long = boundedTexts(attached).find(([, text]) => text.length > AGENT_MAX_ATTACHED_CHARACTERS);

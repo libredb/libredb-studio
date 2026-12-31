@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import * as realAuth from "@/lib/auth";
 import { recordGovernanceSnapshot, resetGovernanceState } from "@/lib/governance/state";
 import { grantedSnapshot } from "../../helpers/governance/granted-snapshot";
+import { settingsChecks, useStoredSettings } from "../../helpers/stored-settings";
 
 const mockGetSession = mock(async (): Promise<{ role: string; username: string } | null> => ({
   role: "user",
@@ -56,6 +57,36 @@ describe("GET /api/connections/policy", () => {
     expect(res.status).toBe(401);
     // The session-required body every route answers (#1484): the code is what sends the browser to sign in.
     expect(await res.json()).toEqual({ error: "Authentication required", code: "AUTH_REQUIRED" });
+  });
+
+  test("has the stored settings checked after the session, before it reads any", async () => {
+    process.env.STORAGE_PROVIDER = "sqlite";
+    const remove = useStoredSettings({}, () => {
+      process.env.LIBREDB_AI_ON_USER_CONNECTIONS = "true";
+    });
+    try {
+      mockGetSession.mockResolvedValue(null);
+      expect((await GET()).status).toBe(401);
+      expect(settingsChecks()).toBe(0);
+      mockGetSession.mockResolvedValue({ role: "user", username: "ada" });
+      expect(await (await GET()).json()).toMatchObject({ ownConnections: { available: true } });
+      expect(settingsChecks()).toBe(1);
+    } finally {
+      remove();
+    }
+  });
+
+  test("says that a stored switch is not known, and never that it is off", async () => {
+    process.env.STORAGE_PROVIDER = "sqlite";
+    const remove = useStoredSettings("refused");
+    try {
+      expect(await (await GET()).json()).toEqual({
+        customConnections: true,
+        ownConnections: { available: false, unmet: ["SETTINGS_UNKNOWN"] },
+      });
+    } finally {
+      remove();
+    }
   });
 
   test("allows custom connections by default", async () => {

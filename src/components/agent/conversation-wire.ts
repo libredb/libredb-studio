@@ -4,14 +4,17 @@
  */
 import { AGENT_MAX_ATTACHED_CHARACTERS, type AgentAttachment } from "@/lib/agent/attachments";
 import { AGENT_MAX_OBJECTIVE_LENGTH } from "@/lib/agent/execution-policy";
+import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
+import type { AgentContainerCounts, AgentContainerListing } from "@/lib/agent/container-lists";
 import type { AgentConversationItem, AgentConversationTurn, AgentConversationView } from "@/lib/agent/conversations";
 import type { AgentPermission } from "@/lib/agent/types";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { appFetch } from "@/lib/config/base-path";
 import { isRecord } from "@/lib/is-record";
-import { refusedWithStatus } from "./failure-copy";
+import type { ContainerChoice } from "./chosen-containers";
+import { describeFailure, refusedWithStatus } from "./failure-copy";
 import { parseLedgerLine } from "./timeline";
-import type { AgentFailureCause, AgentTurnFailure } from "./turn";
+import type { AgentFailureCause, AgentTurnFailure } from "./turn-types";
 import { isNoteLine, type TurnEntry } from "./turn-notes";
 
 /** The database a conversation is about: a connection the server opens, and the one of its databases where it has many. */
@@ -57,11 +60,25 @@ export const isTooLong = (question: string, attachments: readonly AgentAttachmen
 
 const MODEL_REFUSED = 422;
 
+/**
+ * The refusals that say the same of every request, whatever it asked for. Each keeps its own words: the conversation is
+ * not gone, and pressing Stop again does not help.
+ */
+const OF_EVERY_REQUEST: ReadonlySet<AgentFailureCause> = new Set(["session-ended", "agent-off", "model-not-set-up"]);
+
+const isOfEveryRequest = ({ cause }: AgentTurnFailure): boolean => OF_EVERY_REQUEST.has(cause);
+
+/** What a refusal says where no answer stands, or null where the server gave no reason. */
+export const sentenceOf = (refusal: AgentTurnFailure): string | null =>
+  isOfEveryRequest(refusal) ? describeFailure(refusal, { connection: "", model: "" }).sentence : refusal.sentence;
+
 /** What a refusal says. A code this build does not know is not interpreted: the server's own sentence is shown. */
 function refusalOf(status: number, body: unknown): AgentTurnFailure {
   const { code, error, refused, disproved, workingRunId } = isRecord(body) ? body : {};
   const sentence = typeof error === "string" && error.trim() !== "" ? error : null;
   if (status === 401 && code === ApiErrorCode.AUTH_REQUIRED) return failureOfCause("session-ended");
+  if (status === 404 && code === ApiErrorCode.AGENT_OFF) return failureOfCause("agent-off");
+  if (status === 404 && code === ApiErrorCode.LLM_UNCONFIGURED) return failureOfCause("model-not-set-up");
   if (status === 413) return failureOfCause("question-too-long");
   if (status === 409 && typeof workingRunId === "string") return failureOfCause("another-question");
   if (status === 429 && code === ApiErrorCode.RATE_LIMITED) return failureOfCause("asked-too-often", sentence);
@@ -71,6 +88,7 @@ function refusalOf(status: number, body: unknown): AgentTurnFailure {
     return failureOfCause(streams ? "model-cannot-read" : "model-cannot-stream");
   }
   if (refused === "engine-unsupported" || refused === "read-roots-required") return failureOfCause(refused);
+  if (refused === "containers-not-listed") return failureOfCause(refused, sentence);
   return failureOfCause("refused", sentence ?? refusedWithStatus(status));
 }
 
@@ -113,8 +131,8 @@ const isServedConversation = (value: unknown): value is AgentConversationView =>
 export async function readConversation(id: string, signal?: AbortSignal): Promise<Answer<AgentConversationView>> {
   const answer = await answered(`/api/agent/conversations/${encodeURIComponent(id)}`, { signal });
   if ("refusal" in answer) {
+    if (isOfEveryRequest(answer.refusal)) return answer;
     if (answer.status === 404) return { refusal: failureOfCause("conversation-gone") };
-    if (answer.refusal.cause === "session-ended") return answer;
     const cause = answer.status === 409 ? "conversation-of-another-version" : "conversation-not-read";
     return { refusal: failureOfCause(cause, answer.refusal.sentence) };
   }
@@ -127,6 +145,7 @@ const isConversationItem = (value: unknown): value is AgentConversationItem =>
   isRecord(value) &&
   typeof value.id === "string" &&
   typeof value.connectionId === "string" &&
+  (value.catalog === undefined || typeof value.catalog === "string") &&
   typeof value.question === "string" &&
   typeof value.questionCount === "number" &&
   typeof value.updatedAtMs === "number" &&
@@ -137,13 +156,20 @@ export interface ConversationPage {
   readonly nextCursor: string | null;
 }
 
+/** Which conversations are listed: all of them, or those about `place`, or those about every other database. */
+export type WantedConversations = "all" | { readonly place: ConversationPlace; readonly others: boolean };
+
 /** One page of the person's conversations. An item of another shape is left out and the rest stay. */
 export async function listConversations(
+  wanted: WantedConversations,
   cursor: string | null,
   signal?: AbortSignal,
 ): Promise<Answer<ConversationPage>> {
-  const query = cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`;
-  const answer = await answered(`/api/agent/conversations${query}`, { signal });
+  const query = new URLSearchParams({
+    ...(wanted === "all" ? {} : { ...wanted.place, ...(wanted.others ? { others: "true" } : {}) }),
+    ...(cursor === null ? {} : { cursor }),
+  });
+  const answer = await answered(`/api/agent/conversations${query.size === 0 ? "" : `?${query}`}`, { signal });
   if ("refusal" in answer) return answer;
   const { conversations, nextCursor } = isRecord(answer.value) ? answer.value : {};
   return {
@@ -160,11 +186,20 @@ export interface AskedQuestion {
   readonly attachments: readonly AgentAttachment[];
 }
 
-/** Sends a question and answers with the id of its run. Without `conversationId` it starts a conversation. */
+/** A question with what it is limited to, which the store knows for every way of asking. */
+export interface SentQuestion extends AskedQuestion {
+  readonly containers: ContainerChoice;
+}
+
+/**
+ * Sends a question and answers with the id of its run. Without `conversationId` it starts a conversation. Only a
+ * question that may read data asks for `columnValues`.
+ */
 export async function askQuestion(
-  { question, permission, attachments }: AskedQuestion,
+  { question, permission, attachments, containers }: SentQuestion,
   place: ConversationPlace,
   conversationId: string | null,
+  columnValues: AgentColumnValuesRequest | null,
 ): Promise<Answer<string>> {
   const answer = await answered("/api/agent/runs", {
     method: "POST",
@@ -173,9 +208,10 @@ export async function askQuestion(
       permission,
       objective: question,
       ...(attachments.length === 0 ? {} : { attachments }),
-      connectionId: place.connectionId,
-      ...(place.catalog === undefined ? {} : { catalog: place.catalog }),
+      ...(containers === null ? {} : { containers }),
+      ...place,
       ...(conversationId === null ? {} : { conversationId }),
+      ...(permission === "read-data" && columnValues !== null ? { columnValues } : {}),
     }),
   });
   if ("refusal" in answer) {
@@ -187,11 +223,45 @@ export async function askQuestion(
   return typeof runId === "string" ? { value: runId } : { refusal: failureOfCause("internal") };
 }
 
+/** Asks one of the two routes of the lists about `place`, and answers the list it holds under `name`. */
+async function listOf<Item>(
+  path: string,
+  name: string,
+  body: ConversationPlace & Record<string, unknown>,
+  signal: AbortSignal,
+): Promise<Answer<readonly Item[]>> {
+  const answer = await answered(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if ("refusal" in answer) return answer;
+  const list = isRecord(answer.value) ? answer.value[name] : undefined;
+  return Array.isArray(list) ? { value: list as Item[] } : { refusal: failureOfCause("internal") };
+}
+
+/** What a question on `place` can be limited to: below each of `parents`, or the top level for null. */
+export const listContainers = (
+  place: ConversationPlace,
+  parents: readonly (readonly string[])[] | null,
+  signal: AbortSignal,
+): Promise<Answer<readonly AgentContainerListing[]>> =>
+  listOf("/api/agent/containers", "listings", { ...place, ...(parents === null ? {} : { parents }) }, signal);
+
+/** How many tables and views each of `containers` holds. */
+export const countContainers = (
+  place: ConversationPlace,
+  containers: readonly (readonly string[])[],
+  signal: AbortSignal,
+): Promise<Answer<readonly AgentContainerCounts[]>> =>
+  listOf("/api/agent/containers/counts", "counts", { ...place, containers }, signal);
+
 /** Asks for the answer to stop, and says why that was refused, or null. */
 export async function askToStop(runId: string): Promise<AgentTurnFailure | null> {
   const answer = await answered(`/api/agent/runs/${encodeURIComponent(runId)}`, { method: "DELETE" });
   if ("value" in answer) return null;
-  return answer.refusal.cause === "session-ended" ? answer.refusal : failureOfCause("stop-refused");
+  return isOfEveryRequest(answer.refusal) ? answer.refusal : failureOfCause("stop-refused");
 }
 
 function parseLine(line: string): TurnEntry | null {

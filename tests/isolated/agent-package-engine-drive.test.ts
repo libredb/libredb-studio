@@ -59,6 +59,7 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { SeedConnectionError } from "@/lib/seed/resolve-connection";
+import { listedCapture } from "../helpers/captured-inventory";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
 import { offByOneByte } from "../helpers/agent-package-catalog";
 import { acmereadData } from "../helpers/declared-agent-language";
@@ -813,7 +814,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(resolved).toHaveBeenCalledTimes(1);
     expect(resolved).toHaveBeenCalledWith({ connectionId: on.id }, { role: "user", username: "sess_1" });
     // The walk reads what the package answers under the read-only policy that sends no statement: one collection.
-    const captured = run.events.find((event) => event.kind === "context-captured");
+    const captured = await listedCapture(run.events);
     expect(captured).toMatchObject({ tableCount: 1, snapshot: { readVia: "provider-inventory" } });
     expect(JSON.stringify(captured)).toContain("orders");
     expect(JSON.stringify(captured)).not.toContain("users");
@@ -827,7 +828,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     // in the start route's sentence.
     const sentences: Record<string, (label: string) => string> = {
       [BARE]: (label) => noAdapterSentence(label, false, servedExecutingNames()),
-      [EXEC]: (label) => noStatementSessionSentence(label, false),
+      [EXEC]: (label) => noStatementSessionSentence(label),
     };
     for (const engine of [BARE, EXEC]) {
       const seen = hooksFor(engine);
@@ -921,7 +922,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     // The first model turn's system prompt states the declared investigation objective.
     expect(JSON.stringify(run.turns[0]?.body)).toContain(objective);
     // It grounds on the read-only metadata session, where the package withholds one collection.
-    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
+    expect(await listedCapture(run.events)).toMatchObject({
       tableCount: 1,
       snapshot: { readVia: "provider-inventory" },
     });
@@ -933,7 +934,7 @@ describe("an agent run's drive on a provider package's engine", () => {
   });
 
   test("a run on a package engine whose object model states an agent walk scope of none grounds nothing: its package never opens, and the run is told Studio's withheld sentence and its language's ungrounded text", async () => {
-    const withheld = `This server reads no inventory for a ${WITHHELD} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
+    const withheld = `This server reads no inventory for a ${WITHHELD} connection: the engine withholds its object names from the agent, so nothing is listed.`;
     // The declared ungrounded text with its noun filled, built from the planted data, whose parts carry a run-time marker.
     const parts = (WITHHELD_DATA.agent as NonNullable<typeof WITHHELD_DATA.agent>).text.grounding.ungrounded;
     if (typeof parts === "string") throw new Error("acmeread's ungrounded text is written in parts");
@@ -994,7 +995,7 @@ describe("an agent run's drive on a provider package's engine", () => {
   });
 
   test("a statement plan on a never-listed package engine whose language states ungrounded planning sentences is told them and the statement contract in place of the no-inventory refusal, and agent mode is told none of them", async () => {
-    const withheld = `This server reads no inventory for a ${PLANNED} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
+    const withheld = `This server reads no inventory for a ${PLANNED} connection: the engine withholds its object names from the agent, so nothing is listed.`;
     const planningNote =
       "So nothing about this database has been established for you: not its collections, not its columns, not its relations, and not the size of anything. You have no tools and can read nothing further.";
     const toollessRule =
@@ -1100,7 +1101,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(opens.map(({ policy }) => policy)).toEqual([
       expect.objectContaining({ readOnly: true, sendsStatements: true }),
     ]);
-    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
+    expect(await listedCapture(run.events)).toMatchObject({
       tableCount: 2,
       snapshot: { readVia: "provider-inventory" },
     });
@@ -1585,7 +1586,7 @@ describe("an agent run's drive on a provider package's engine", () => {
       expect.objectContaining({ readOnly: true, sendsStatements: true }),
     ]);
     // The grounding walk read the read-only statement session, whose tree withholds one collection, not the editor's.
-    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
+    expect(await listedCapture(run.events)).toMatchObject({
       tableCount: 1,
       snapshot: { readVia: "provider-inventory" },
     });
@@ -1610,7 +1611,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(run.thrown).toBeUndefined();
     expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
     // The walk reads what the package answers under the read-only policy that sends no statement: one collection.
-    const captured = run.events.find((event) => event.kind === "context-captured");
+    const captured = await listedCapture(run.events);
     expect(captured).toMatchObject({ tableCount: 1, snapshot: { readVia: "provider-inventory" } });
     expect(JSON.stringify(captured)).toContain("orders");
     expect(JSON.stringify(captured)).not.toContain("users");
@@ -1688,7 +1689,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     // The grounding walk read the package on a session opened in the run's database, never on a server session.
     expect(seen.filter((call) => call === "open")).toEqual(["open"]);
     expect(handed.map((connection) => [connection.host, connection.database])).toEqual([[on.host, "shop"]]);
-    expect(JSON.stringify(run.events.find((event) => event.kind === "context-captured"))).toContain("orders");
+    expect(JSON.stringify(await listedCapture(run.events))).toContain("orders");
   });
 
   test("the operations workflow reads a package engine's granted readings on its package's read-only metadata session, and refuses every other by name", async () => {
@@ -1992,7 +1993,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
     expect(seen.filter((call) => call === "captureBuild")).toEqual(["captureBuild"]);
     expect([...(handedRows[0] ?? new Map())]).toEqual([["columns", [{ name: "orders", detail: "id int" }]]]);
-    const captured = run.events.find((event) => event.kind === "context-captured");
+    const captured = await listedCapture(run.events);
     expect(captured).toMatchObject({ tableCount: 1 });
     expect(JSON.stringify(captured)).toContain('"kind":"collection"');
     expect(JSON.stringify(captured)).not.toContain("provider-inventory");
@@ -2223,20 +2224,9 @@ describe("an agent run's drive on a provider package's engine", () => {
       expect(transcriptOf(run.turns).includes(words), code).toBe(false);
       expect(opens, code).toBe(1);
 
-      // The rail folds the sentence beside the reason and describes the run by the reason's heading, never by the
-      // sentence the same ending reads without the package's words: each reason the drive records has a heading.
+      // The panel's fold carries the sentence beside the reason, for every reason the drive records one under.
       const timeline = foldLedgerEntries(run.events.map((event): AgentLedgerEntry => ({ kind: "event", event })));
       expect(timeline.packageRefusal, code).toBe(words);
-      const unspoken = foldLedgerEntries(
-        run.events.map((event): AgentLedgerEntry => ({
-          kind: "event",
-          event: event.kind === "run-finished" ? { ...event, packageSentence: undefined } : event,
-        })),
-      );
-      expect(unspoken.packageRefusal, code).toBeNull();
-      const described = timeline.items.at(-1)?.detail;
-      expect(described, code).toBeString();
-      expect(described, code).not.toBe(unspoken.items.at(-1)?.detail);
     }
 
     // Words holding a credential of the run's connection are recorded as the scrub's marker: the connection's own

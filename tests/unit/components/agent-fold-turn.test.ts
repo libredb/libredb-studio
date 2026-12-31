@@ -6,9 +6,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describeFailure } from "@/components/agent/failure-copy";
+import type { ContainerChoice } from "@/components/agent/chosen-containers";
 import { foldTurn, type TurnReading } from "@/components/agent/fold-turn";
 import { parseLedgerLine } from "@/components/agent/timeline";
-import { servedEntries, type TurnEntry } from "@/components/agent/turn-notes";
+import { isNoteLine, servedEntries, type TurnEntry } from "@/components/agent/turn-notes";
 import type { AgentConversationTurn } from "@/lib/agent/conversations";
 import { PLAN_NO_STATEMENT_MARKER } from "@/lib/agent/plan-draft";
 import { INTERRUPTED_ANSWER } from "@/lib/agent/run-state";
@@ -92,7 +93,12 @@ const foldConversationTurn = (turn: AgentConversationTurn, reading: TurnReading 
 
 const fold = (
   entries: readonly TurnEntry[],
-  over: { permission?: AgentPermission | null; state?: "working" | "failed" | "stopped"; stateReason?: string } = {},
+  over: {
+    permission?: AgentPermission | null;
+    state?: "working" | "failed" | "stopped";
+    stateReason?: string;
+    containers?: ContainerChoice;
+  } = {},
   reading: TurnReading = { tablesOf: readStatementTables },
 ) =>
   foldTurn(
@@ -404,6 +410,84 @@ describe("what the server knows and the text does not say", () => {
     ]);
   });
 
+  test("what the reading left out is a fact and the first five of it are steps, of a capture and of a reuse", () => {
+    const table = { label: "Table", labelPlural: "Tables", count: 6_000, held: 0 };
+    const view = { label: "View", labelPlural: "Views", count: 3, held: 0 };
+    const leftOut = {
+      level: { label: "Schema", labelPlural: "Schemas" },
+      containers: [
+        { container: "Sales.erp", kinds: [{ ...table, held: 5_000 }, view, { ...table, held: 6_000 }] },
+        ...Array.from({ length: 6 }, (_unused, at) => ({ container: `Sales.s${at}`, kinds: [table] })),
+      ],
+      notNamed: 3,
+      notNamedInPart: 2,
+      columnsOf: 4,
+      endedAfterMs: 10_000,
+    };
+    const ending = finished({ answerText: "Yes.", answerFacts: [] });
+    const snapshot = { connectionId: "c", fingerprint: "ctx", capturedAtMs: 1, objects: [], objectCount: 8, leftOut };
+    for (const reading of [
+      event({ kind: "context-captured", fingerprint: "ctx", tableCount: 8, snapshot }),
+      event({ kind: "context-reused", fingerprint: "ctx", tableCount: 8, ageMs: 5, leftOut }),
+    ]) {
+      const levels = [leftOut.level];
+      const turn = fold([driver, reading, ending], {}, { levels });
+      const noun = { singular: "table", plural: "tables" };
+      expect(turn.facts).toEqual([{ kind: "schema-left-out", leftOut, noun, levels }]);
+      // An engine whose levels are not known, or that cannot be limited.
+      expect(fold([driver, reading, ending]).facts).toEqual([{ kind: "schema-left-out", leftOut, noun, levels: [] }]);
+      expect(turn.steps).toEqual([
+        { kind: "schema", objectCount: 8 },
+        { kind: "schema-read-in-part", container: "Sales.erp", held: { ...table, held: 5_000 } },
+        { kind: "schema-left-out", container: "Sales.erp", kinds: [view] },
+        ...[0, 1, 2, 3].map((at) => ({ kind: "schema-left-out" as const, container: `Sales.s${at}`, kinds: [table] })),
+        {
+          kind: "schema-left-out-more",
+          counts: [{ count: 5, label: "Schema", labelPlural: "Schemas" }],
+          named: true,
+        },
+        { kind: "schema-more-in-part", count: { count: 2, label: "Schema", labelPlural: "Schemas" } },
+        { kind: "schema-columns-left-out", objectCount: 4 },
+        { kind: "schema-reading-ended", afterMs: 10_000 },
+      ]);
+    }
+  });
+
+  test("an engine without containers has no name for what was left out, and an ended reading may have counts alone", () => {
+    const held = { label: "Collection", labelPlural: "Collections", count: 12_000, held: 10_000 };
+    const steps = (leftOut: unknown) =>
+      fold([driver, event({ kind: "context-reused", fingerprint: "c", tableCount: 8, ageMs: 5, leftOut })]).steps;
+    expect(steps({ containers: [{ kinds: [held] }] }).slice(1)).toEqual([
+      { kind: "schema-read-in-part", container: null, held },
+    ]);
+    const level = { label: "Schema", labelPlural: "Schemas" };
+    const databases = { count: 3, label: "Database", labelPlural: "Databases" };
+    expect(steps({ endedAfterMs: 10_000, level, containers: [], notReached: [databases] }).slice(1)).toEqual([
+      { kind: "schema-left-out-more", counts: [databases], named: false },
+      { kind: "schema-reading-ended", afterMs: 10_000 },
+    ]);
+  });
+
+  test("values of columns that could not be read are a step, and how many were read is none", () => {
+    const captured = (columnValues: unknown) =>
+      fold([driver, event({ kind: "context-captured", fingerprint: "ctx", tableCount: 8, columnValues })]).steps;
+    expect(captured({ unread: "READ_REFUSED" })).toEqual([
+      { kind: "schema", objectCount: 8 },
+      { kind: "column-values-unread" },
+    ]);
+    expect(captured({ columns: 45 })).toEqual([{ kind: "schema", objectCount: 8 }]);
+  });
+
+  test("values a drive that goes on could not read again are a step where it went on", () => {
+    const unread = note({ kind: "column-values-unread", reason: "READ_REFUSED" });
+    expect(isNoteLine({ kind: "column-values-unread", atMs: 1, reason: "READ_REFUSED" })).toBe(true);
+    expect(fold([driver, captured, ...query("a", "select 1", 1), unread]).steps.map(({ kind }) => kind)).toEqual([
+      "schema",
+      "read",
+      "column-values-unread",
+    ]);
+  });
+
   test("a schema that lists nothing until the connection is set up says why, not that it is empty", () => {
     const reason = "Name a cluster in the connection.";
     const kinds = [{ id: "table", labelPlural: "Tables", unavailable: reason }];
@@ -420,6 +504,25 @@ describe("what the server knows and the text does not say", () => {
     expect(turn.facts).toEqual([{ kind: "schema-incomplete", part: "the schema" }]);
     expect(turn.steps).toEqual([{ kind: "schema-unread" }]);
     expect(JSON.stringify(turn)).not.toContain("ORA-1");
+  });
+
+  test("a schema whose reading was refused for its size is a fact of its own, with what the question covered", () => {
+    const none = event({
+      kind: "context-unavailable",
+      reasonCode: "CATALOG_READ_REFUSED",
+      detail: "refused <raw>",
+      tooLarge: true,
+    });
+    const levels = [{ label: "Schema", labelPlural: "Schemas" }];
+    const entries = [driver, none, finished({ answerText: "Yes.", answerFacts: [] })];
+    const turn = fold(entries, {}, { levels });
+    expect(turn.facts).toEqual([{ kind: "schema-too-large", levels }]);
+    expect(turn.steps).toEqual([{ kind: "schema-unread" }]);
+    expect(fold(entries, { containers: [["erp"]] }, { levels }).facts).toEqual([
+      { kind: "schema-too-large", levels, onlyIn: [["erp"]] },
+    ]);
+    // An engine whose levels are not known, or that has none.
+    expect(fold(entries).facts).toEqual([{ kind: "schema-too-large", levels: [] }]);
   });
 
   test("the noun comes from the capture", () => {
@@ -561,6 +664,74 @@ describe("queries nobody ran", () => {
     expect(
       suggested([plan({ identifiers: { kind: "checked", unknownTables: ["paymnts"] } })]).queries[0].facts,
     ).toEqual([{ kind: "names-compared" }, { kind: "unknown-names", names: ["paymnts"] }]);
+  });
+
+  test("an unknown name is called one only where the whole schema was read", () => {
+    const leftOut = { containers: [{ kinds: [{ label: "Table", labelPlural: "Tables", count: 9, held: 2 }] }] };
+    const reused = (left: unknown) =>
+      event({ kind: "context-reused", fingerprint: "c", tableCount: 2, ageMs: 5, leftOut: left });
+    const drafted = plan({ identifiers: { kind: "checked", unknownTables: ["paymnts"] } });
+    expect(suggested([reused(leftOut), drafted]).queries[0].facts).toEqual([
+      { kind: "names-compared" },
+      { kind: "unknown-names", names: ["paymnts"], inPart: true },
+    ]);
+    // Every name was read, and columns were not.
+    expect(suggested([reused({ containers: [], columnsOf: 1 }), drafted]).queries[0].facts).toEqual([
+      { kind: "names-compared" },
+      { kind: "unknown-names", names: ["paymnts"] },
+    ]);
+  });
+
+  test("an unknown name is called one of the part that was read where the question covered a part", () => {
+    const inventory = { connectionId: "c", fingerprint: "ctx", capturedAtMs: 1, objects: [], objectCount: 2 };
+    const onlyIn = [["erp"]];
+    const drafted = plan({ identifiers: { kind: "checked", unknownTables: ["paymnts"] } });
+    for (const reading of [
+      event({ kind: "context-captured", fingerprint: "ctx", tableCount: 2, snapshot: { ...inventory, onlyIn } }),
+      event({ kind: "context-reused", fingerprint: "ctx", tableCount: 2, ageMs: 5, onlyIn }),
+    ]) {
+      const { queries, steps } = suggested([reading, drafted]);
+      expect(queries[0].facts).toEqual([
+        { kind: "names-compared" },
+        { kind: "unknown-names", names: ["paymnts"], inPart: true },
+      ]);
+      expect(steps.at(-1)).toEqual({ kind: "schema", objectCount: 2 });
+    }
+  });
+
+  test("a name the question did not cover is a fact of its own beside an unknown one", () => {
+    const facts = (identifiers: Record<string, unknown>) => suggested([plan({ identifiers })]).queries[0].facts;
+    expect(facts({ kind: "checked", unknownTables: ["paymnts"], outside: ["crm.customer"] })).toEqual([
+      { kind: "names-compared" },
+      { kind: "outside-names", names: ["crm.customer"] },
+      { kind: "unknown-names", names: ["paymnts"] },
+    ]);
+    expect(facts({ kind: "checked", unknownTables: [], outside: ["crm.customer"] })).toHaveLength(2);
+  });
+
+  test("what did not fit is said of the part that the question covered", () => {
+    const table = { label: "Table", labelPlural: "Tables", held: 0 };
+    const leftOut = {
+      level: { label: "Schema", labelPlural: "Schemas" },
+      containers: [{ container: "crm", kinds: [table] }],
+    };
+    const reused = event({
+      kind: "context-reused",
+      fingerprint: "ctx",
+      tableCount: 2,
+      ageMs: 5,
+      leftOut,
+      onlyIn: [["crm"], ["erp"]],
+    });
+    expect(fold([driver, reused, finished({ answerText: "Yes.", answerFacts: [] })]).facts).toEqual([
+      {
+        kind: "schema-left-out",
+        leftOut,
+        noun: { singular: "table", plural: "tables" },
+        levels: [],
+        onlyIn: [["crm"], ["erp"]],
+      },
+    ]);
   });
 
   test("a query that changes data, one that may, and one nobody read are told apart", () => {
@@ -732,6 +903,21 @@ describe("a question that was not answered", () => {
     expect(ended("model-stopped", event({ kind: "closing-statement", text: "I cannot tell." }))).toBeUndefined();
   });
 
+  test.each([
+    "agent-switched-off",
+    "own-connections-switched-off",
+    "deadline-exceeded",
+    "model-timeout",
+    "turn-limit",
+    "model-output-limit",
+  ])("a run that failed is explained by how its loop ended: %s", (stopReason) => {
+    const ended = finished({ status: "failed", stopReason, goalVerdict: { outcome: "unanswered", verifier: "v" } });
+    expect(fold([driver, captured, says(1, "Emma"), ended])).toMatchObject({
+      state: "failed",
+      failure: { cause: stopReason },
+    });
+  });
+
   test("the last words of a model that stopped are the text", () => {
     const stopped = event({ kind: "model-stopped-saying", text: "I could not find it." });
     expect(
@@ -867,8 +1053,8 @@ describe("what was attached", () => {
     expect(turn.attachments).toEqual([
       "Query 1, lines 4 to 9",
       "Query 1",
-      "the error of Query 1, lines 4 to 9",
-      "the error of Query 1",
+      "the error in Query 1, lines 4 to 9",
+      "the error in Query 1",
       "the table public.orders",
       "the result of Query 1",
     ]);

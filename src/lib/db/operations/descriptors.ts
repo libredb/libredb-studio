@@ -136,8 +136,8 @@ export const sqlExplainAnalyzeDescriptor: RegistrableOperationDescriptor = {
  * Why it is not simply `sql.query.read`, which it structurally resembles: a profile
  * aggregates over a whole table by design, and it is the one agent read aimed at
  * columns a deployment may consider personal. Its own id is what lets an operator
- * see profiling in the audit stream, and deny it, without also denying every read
- * the agent makes. The statement is still bounded by the same guard — this widens
+ * tell profiling from every other read the agent makes in the audit stream. No setting
+ * refuses a single operation. The statement is still bounded by the same guard — this widens
  * what can be NAMED, never what can be run.
  */
 export const sqlTableProfileDescriptor: RegistrableOperationDescriptor = {
@@ -227,9 +227,9 @@ const CURATED_OPERATION_READ_ID = "db.operations.read";
  * and a statement can have literal values in it; `ActiveSessionDetails.user` is an
  * identity. That is inherent to the question "which queries are slow" and cannot be
  * redacted without answering a different question, so it is declared here and in
- * `docs/AGENT.md` instead. An operator who does not want it can deny this one
- * operation id in the audit stream without denying any other agent read — which is
- * the same argument the table-profile descriptor makes for having its own id.
+ * `docs/AGENT.md` instead. Its own id lets an operator find these readings in the
+ * audit stream, the argument the table-profile descriptor makes for its own. No
+ * setting refuses this one operation.
  */
 export const dbOperationsReadDescriptor: RegistrableOperationDescriptor = {
   id: CURATED_OPERATION_READ_ID,
@@ -256,8 +256,8 @@ export const dbOperationsReadDescriptor: RegistrableOperationDescriptor = {
  * — so that reading can be audited, budgeted and cited exactly like a statement instead
  * of happening beside the pipeline. It named `provider.getSchema()` until #789 deleted
  * that method, and the descriptor did not move: what it governs is "the product reads
- * this database's schema without composing a statement", which is the same operation an
- * operator means to allow or deny.
+ * this database's schema without composing a statement", which is one operation in
+ * the audit stream whatever answers it.
  *
  * **R0/`metadata-read`, on `db.operations.read`'s own argument.** R1 requires a
  * `RiskVerification` naming the mechanism that bounds the operation (see
@@ -282,9 +282,9 @@ export const dbOperationsReadDescriptor: RegistrableOperationDescriptor = {
  * collection; another's server does the same itself). No value is kept - but
  * the existence of a field is DERIVED FROM DATA, which is a different claim from
  * "read out of a catalog", and this is the only agent reading of which that is true.
- * An operator who does not want it can deny this one operation id in the audit stream
- * without denying any other agent read — the same argument the table-profile and
- * curated-read descriptors make for having ids of their own.
+ * Its own id lets an operator find this reading in the audit stream, the argument the
+ * table-profile and curated-read descriptors make for ids of their own. No setting
+ * refuses this one operation.
  */
 export const dbSchemaReadDescriptor: RegistrableOperationDescriptor = {
   id: "db.schema.read",

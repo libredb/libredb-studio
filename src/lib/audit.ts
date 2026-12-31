@@ -55,6 +55,13 @@ export type AuditEventType =
    * docs/SECURITY_CONTROLS.md rests on.
    */
   | "object_edit"
+  /**
+   * A file put under an object's name (`POST /api/db/objects/upload`): one PLAN decision event before each write, a
+   * whole file, the begin of an upload in parts and its finish, and one outcome event after it (PUT, BEGIN, FINISH), and
+   * one ABORT for an upload given up, all of one upload joined by one correlationId. Never records the bytes, a token,
+   * or the provider's own text for the upload.
+   */
+  | "object_upload"
   // Phase 1 auth events
   | "login_success"
   | "login_failure"
@@ -70,6 +77,16 @@ export type AuditEventType =
    * version and digest. Never a request body, a report, a path, a grant or a connection name.
    */
   | "provider_set"
+  /**
+   * A change on Admin, Settings (src/lib/settings/change.ts), carried out or refused: `save`, `copy` for values taken
+   * from the environment, `revert` for going back to an earlier version, which `details` names, and for a record that is
+   * not in force `start-over` and `discard`. `target` is `version <n>`, the version written or the one the change was made
+   * on; `settings` holds the names of the settings and how many names Studio does not know. Never a value.
+   * Also `model-test`, one question to the AI model with changes nobody saved yet (src/lib/settings/model-test-answer.ts):
+   * `target` is the version they were made on, or `environment` where no settings are stored, `settings` is absent for a
+   * test of what is in force, and `details` is the result. Never an address, or a text of the model's server.
+   */
+  | "settings"
   /**
    * Schema migration applied through Schema Diff (`POST /api/db/schema-migration`): one PLAN decision event before
    * execution and one outcome event afterwards joined by one correlationId. Never records raw SQL, credentials, or
@@ -109,6 +126,19 @@ export type AuditReason =
   | "provider_plan_expired"
   /** A plan applied over a set version that moved since, or one that is gone. */
   | "provider_set_conflict"
+  // A save on Admin, Settings that was not carried out (`settings` events).
+  /** This server stores no settings, or its store did not answer or did not confirm the save. */
+  | "settings_unavailable"
+  /** A new value for a setting a variable of the environment holds. */
+  | "settings_locked"
+  /** A body, a name or a value the page does not take. */
+  | "settings_invalid"
+  /** Another version was saved since, or the stored settings are in force again. */
+  | "settings_conflict"
+  /** A plain save over a record that is not in force, or a row no version can follow. */
+  | "settings_record_refused"
+  /** A decision about a record that is not in force, without a recent sign-in. */
+  | "settings_sign_in_again"
   | "bad_credentials"
   /**
    * A correct password on a TOTP-protected local account, with no code presented yet. Recorded
@@ -310,8 +340,8 @@ export type AuditReason =
   // `Record<AgentDeadlineDenyCode, AuditReason>`.
   | "agent_run_deadline_exceeded"
   | "agent_insufficient_time_remaining"
-  // The MCP endpoint (#246). The first three are its identity refusals, written by src/proxy.ts
-  // or by the route when the proxy was bypassed: a bearer that is missing, malformed, forged,
+  // The MCP endpoint (#246). The first three are its identity refusals, written once, by whichever
+  // of src/proxy.ts and the route refuses the request: a bearer that is missing, malformed, forged,
   // expired, revoked or foreign (one code covers missing and invalid); any bearer while
   // LIBREDB_MCP_TOKEN_LABEL is unset, or a token that verifies while LIBREDB_MCP_URL is unset
   // or invalid; and a Host the loopback-bind check refused.
@@ -363,6 +393,14 @@ export type AuditReason =
   | "object_edit_guard_refused"
   | "object_edit_interrupted"
   | "object_edit_plan_invalid"
+  // The upload path (`POST /api/db/objects/upload`): another file stands there than the one the person was shown, so
+  // nothing was written; the write was sent and its outcome is not known; the provider refused or failed it, so nothing
+  // was written; the connection is in read-only mode; and the token of a look or an upload does not verify.
+  | "object_upload_changed"
+  | "object_upload_unconfirmed"
+  | "object_upload_failed"
+  | "object_upload_refused"
+  | "object_upload_token_invalid"
   // `POST /api/db/maintenance` when the provider's `runMaintenance` THREW (#1091 review, R04 G8).
   // Kept apart from the reasonless failure row an engine's own `success: false` writes: a thrown
   // run may have reached the engine before it failed, so its disposition is not the engine's
@@ -443,6 +481,8 @@ export interface AuditEvent {
    * path and reason, never a value. Set only where an administrator approved leaving them out.
    */
   omitted?: string;
+  /** The names a `settings` event is about, those Studio does not know only counted. A field of its own, on stdout too. */
+  settings?: string;
 }
 
 const MAX_EVENTS = 1000;
@@ -765,6 +805,7 @@ interface AuditLogLine {
   passkey?: string;
   owner?: string;
   omitted?: string;
+  settings?: string;
 }
 
 function toAuditLine(event: AuditEvent): AuditLogLine {
@@ -790,6 +831,8 @@ function toAuditLine(event: AuditEvent): AuditLogLine {
     // Omitted when unset too: only a storage owner decision sets them.
     ...(event.owner ? { owner: event.owner } : {}),
     ...(event.omitted ? { omitted: event.omitted } : {}),
+    // Omitted when unset too: only a save of settings sets it.
+    ...(event.settings ? { settings: event.settings } : {}),
     ...(event.bucket ? { bucket: event.bucket } : {}),
     ...(event.correlationId ? { correlation_id: event.correlationId } : {}),
     // Number.isFinite excludes NaN and +/-Infinity: JSON.stringify(NaN) silently produces `null`,

@@ -3,6 +3,7 @@ import { resetCustomConnectionsWarning } from "@/lib/config/custom-connections";
 import { resetUserConnectionsAiWarning } from "@/lib/config/user-connections-ai";
 import { ownConnectionsAvailability } from "@/lib/own-connections/availability";
 import type { OwnConnectionsUnmet } from "@/lib/own-connections/vocabulary";
+import { useStoredSettings } from "../../../helpers/stored-settings";
 
 const VARIABLES = [
   "STORAGE_PROVIDER",
@@ -88,6 +89,37 @@ describe("ownConnectionsAvailability", () => {
   test("openshift sign-in with the review switch off names the sign-in hold only", () => {
     setEnv({ NEXT_PUBLIC_AUTH_PROVIDER: "openshift", KUBERNETES_ACCESS_REVIEW: "off" });
     expect(ownConnectionsAvailability().unmet.filter((code) => code.endsWith("_HOLD"))).toEqual(["SIGN_IN_MODE_HOLD"]);
+  });
+
+  test("a stored switch that is on lets them in, and one that is not known has a reason of its own", () => {
+    setEnv({ LIBREDB_AI_ON_USER_CONNECTIONS: undefined });
+    for (const [stored, unmet] of [
+      ["true", []],
+      ["false", ["SWITCH_OFF"]],
+      [null, ["SWITCH_OFF"]],
+      [{ unknown: "unread" }, ["SETTINGS_UNKNOWN"]],
+      [{ unknown: "refused" }, ["SETTINGS_UNKNOWN"]],
+      [{ unknown: "invalid" }, ["SETTINGS_UNKNOWN"]],
+    ] as const) {
+      const remove = useStoredSettings({ LIBREDB_AI_ON_USER_CONNECTIONS: stored });
+      try {
+        expect(ownConnectionsAvailability()).toEqual({ available: unmet.length === 0, unmet: [...unmet] });
+      } finally {
+        remove();
+      }
+    }
+  });
+
+  test("an unknown switch stands last among the unmet conditions, and a variable settles it", () => {
+    setEnv({ LIBREDB_AI_ON_USER_CONNECTIONS: undefined, ALLOW_CUSTOM_CONNECTIONS: "false" });
+    const remove = useStoredSettings("unread");
+    try {
+      expect(ownConnectionsAvailability().unmet).toEqual(["CUSTOM_CONNECTIONS_OFF", "SETTINGS_UNKNOWN"]);
+      setEnv({ LIBREDB_AI_ON_USER_CONNECTIONS: "off" });
+      expect(ownConnectionsAvailability().unmet).toEqual(["CUSTOM_CONNECTIONS_OFF", "SWITCH_OFF"]);
+    } finally {
+      remove();
+    }
   });
 
   test("is read on every call, so a changed environment is answered at once", () => {

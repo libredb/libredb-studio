@@ -1,7 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 import { attachmentsOf } from "@/lib/agent/attachment-request";
-import { type AgentAttachment, attachmentPlace, type TextRange } from "@/lib/agent/attachments";
+import {
+  type AgentAttachment,
+  attachmentPlace,
+  containerOf,
+  isOutsideLimit,
+  type TextRange,
+} from "@/lib/agent/attachments";
 import { attachedNames, attachmentBlock, attachmentLine } from "@/lib/agent/context/attachment-blocks";
 import {
   UNTRUSTED_CONTENT_BEGIN,
@@ -31,8 +37,8 @@ describe("where an attachment comes from", () => {
     // The cursor stands before the first character of line 9.
     ["Query 1, lines 4 to 8", { ...TEXT, range: { ...LINES, endColumn: 1 } }],
     ["Query 1, line 4", { ...TEXT, range: { ...LINES, endLine: 5, endColumn: 1 } }],
-    ["the error of Query 1", ERROR],
-    ["the error of Query 1, lines 4 to 9", { ...ERROR, range: LINES }],
+    ["the error in Query 1", ERROR],
+    ["the error in Query 1, lines 4 to 9", { ...ERROR, range: LINES }],
     ["the table public.orders", TABLE],
     ["the result of Query 1", RESULT],
   ])("%s", (place, attachment) => {
@@ -69,6 +75,61 @@ describe("an attachment as the model reads it", () => {
     expect(count(within, UNTRUSTED_CONTENT_BEGIN)).toBe(2);
 
     expect(attachmentBlock({ ...TEXT, whole: true }, 1)).not.toContain("tab is not attached");
+  });
+
+  const TOLD = "When you suggest a replacement, write only the text that takes the place of";
+  const TAB_TEXT = "SELECT 1;\nSELECT id\n  FROM orders;";
+  const chosen = (text: string, range: TextRange, surrounding?: string) =>
+    attachmentBlock({ ...TEXT, text, range, ...(surrounding === undefined ? {} : { surrounding }) }, 1).split("\n")[1];
+
+  test("a selection says which lines a replacement takes the place of", () => {
+    const lines = { startLine: 2, startColumn: 1, endLine: 3, endColumn: 15 };
+    expect(chosen("SELECT id\n  FROM orders;", lines, TAB_TEXT)).toBe(
+      `The person selected lines 2 to 3 of the query below. ${TOLD} those lines, in one fenced block.`,
+    );
+    expect(chosen("SELECT 1;\n", { startLine: 1, startColumn: 1, endLine: 2, endColumn: 1 }, TAB_TEXT)).toBe(
+      `The person selected line 1 of the query below. ${TOLD} that line, in one fenced block.`,
+    );
+    // The indentation before the first character is all that was not selected.
+    expect(chosen("FROM orders;", { ...lines, startLine: 3, startColumn: 3 }, TAB_TEXT)).toContain(
+      "The person selected line 3 of the query below.",
+    );
+  });
+
+  test("a selection inside a line says that the rest of the line stays", () => {
+    const inside = `${TOLD} the selected text, not the whole line, in one fenced block.`;
+    for (const [text, startColumn, endColumn] of [
+      ["id", 8, 10],
+      ["SELECT", 1, 7],
+    ] as const) {
+      expect(chosen(text, { startLine: 2, startColumn, endLine: 2, endColumn }, TAB_TEXT)).toBe(
+        `The person selected a part of line 2 of the query below. ${inside}`,
+      );
+    }
+  });
+
+  test("a whole tab and a failed statement say how much of it a replacement is", () => {
+    expect(
+      attachmentBlock({ ...TEXT, whole: true }, 1)
+        .split("\n")
+        .slice(0, 3),
+    ).toEqual([
+      "Attached by the person: Query 1.",
+      "When you suggest a replacement, write the whole query, in one fenced block.",
+      expect.stringContaining("reference attachment-1]"),
+    ]);
+    expect(attachmentBlock(ERROR, 1).split("\n").slice(0, 3)).toEqual([
+      "Attached by the person: the error in Query 1.",
+      "When you suggest a correction, write the whole statement, in one fenced block.",
+      expect.stringContaining("reference attachment-1]"),
+    ]);
+  });
+
+  test("a selection without its tab, and a whole tab, say no more than is known", () => {
+    expect(chosen(TEXT.text, LINES)).toBe(
+      `The person selected text in lines 4 to 9 of a longer query. ${TOLD} the selected text, in one fenced block.`,
+    );
+    expect(attachmentBlock({ ...TEXT, whole: true }, 1)).not.toContain("The person selected");
   });
 
   test("an error is its statement and its message, and a result is its statement without rows", () => {
@@ -164,5 +225,43 @@ describe("the attachments of a request", () => {
   ])("%s is refused at its place", (_name, value, refusal) => {
     const answer = attachmentsOf(value);
     expect("refusal" in answer ? answer.refusal : "taken").toStartWith(refusal);
+  });
+});
+
+describe("the container an attached object stands in", () => {
+  test.each([
+    ["one level", ["erp", "invoice"], null, 1, ["erp"]],
+    ["two levels", ["Sales", "erp", "invoice"], null, 2, ["Sales", "erp"]],
+    ["a part of a table", ["erp", "invoice", "invoice_audit"], null, 1, ["erp"]],
+    ["an object of an upper level, whose own name is no container", ["Sales", "nightly"], null, 2, ["Sales"]],
+    ["no level", ["invoice"], null, 0, []],
+    ["a whole server: its database is not one of the engine's levels", ["shop", "erp", "invoice"], "shop", 1, ["erp"]],
+    ["a whole server, an object of the database itself", ["shop", "pgcrypto"], "shop", 1, []],
+    ["a whole server, a database the question does not read", ["other", "erp", "invoice"], "shop", 1, null],
+  ] as const)("%s", (_, address, database, depth, container) => {
+    expect(containerOf(address, database, depth)).toEqual(container as never);
+  });
+});
+
+describe("an attached object of a question that covers only a part", () => {
+  const at = (...address: readonly string[]): AgentAttachment => ({ kind: "object", address, objectKind: "table" });
+
+  test.each([
+    ["covered", at("erp", "invoice"), null, 1, false],
+    ["of another schema", at("crm", "customer"), null, 1, true],
+    ["of another database", at("other", "erp", "invoice"), "shop", 1, true],
+    ["of the database the question reads", at("shop", "erp", "invoice"), "shop", 1, false],
+    ["above the schemas, which says nothing about one", at("shop", "pgcrypto"), "shop", 1, false],
+    ["text of a tab, which has no place in the database", TEXT, null, 1, false],
+  ] as const)("%s", (_, attachment, database, depth, outside) => {
+    expect(isOutsideLimit(attachment, [["erp"], ["ods"]], database, depth)).toBe(outside);
+  });
+
+  test("its line says so, and the line of any other is what it was", () => {
+    expect(attachmentLine(at("crm", "customer"), true)).toBe(
+      "Attached by the person: the table crm.customer. This question does not cover it.",
+    );
+    expect(attachmentBlock(at("crm", "customer"), 1, true)).toStartWith(attachmentLine(at("crm", "customer"), true));
+    expect(attachmentLine(at("crm", "customer"))).toBe("Attached by the person: the table crm.customer.");
   });
 });

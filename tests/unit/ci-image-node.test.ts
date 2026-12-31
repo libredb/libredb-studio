@@ -35,6 +35,7 @@ const SHARD_STEPS = JOBS["test-shard"].steps;
 const READ = STEPS.find((step) => step.id === "image-node");
 const RUNTIME_FILES = [
   "tests/unit/lib/shutdown-drain-runtimes.test.ts",
+  "tests/unit/lib/cut-request-runtimes.test.ts",
   "tests/unit/lib/provider-host/node-builtins-runtimes.test.ts",
   "tests/unit/scripts/providers-lock.test.ts",
 ];

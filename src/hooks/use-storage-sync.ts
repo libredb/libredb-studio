@@ -87,6 +87,8 @@ export interface StorageSyncState {
   isServerMode: boolean;
   isSyncing: boolean;
   isReady: boolean;
+  /** Whether this page read the server's rows, which a failed pull leaves false. Always true outside server mode. */
+  hasServerRows: boolean;
   lastSyncedAt: Date | null;
   syncError: string | null;
   hold: StorageHold | null;
@@ -128,6 +130,7 @@ export function useStorageSync(): StorageSyncState {
   const [isSyncing, setIsSyncing] = useState(false);
   // Outside server mode nothing is read before the copy is used.
   const [isReady, setIsReady] = useState(!isServerMode);
+  const [hasServerRows, setHasServerRows] = useState(!isServerMode);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [hold, setHold] = useState<StorageHold | null>(null);
@@ -436,6 +439,7 @@ export function useStorageSync(): StorageSyncState {
       pendingCollectionsRef.current = new Set(unsentCollections());
       keptCollectionsRef.current = new Set(unsentCollections());
       setLastSyncedAt(new Date());
+      setHasServerRows(true);
       return true;
     } finally {
       setIsSyncing(false);
@@ -467,6 +471,7 @@ export function useStorageSync(): StorageSyncState {
         writeCollection(collection, value);
       }
       setLastSyncedAt(new Date());
+      setHasServerRows(true);
       // A refusal of a push before this pull (a sign-in pushes kept collections first) stays shown.
       setSyncError(firstBlockedMessage(blockedCollectionsRef.current));
     } catch (err) {
@@ -650,7 +655,18 @@ export function useStorageSync(): StorageSyncState {
     return () => window.removeEventListener("libredb-storage-change", handleStorageChange);
   }, [isServerMode, schedulePush]);
 
-  return { isServerMode, isSyncing, isReady, lastSyncedAt, syncError, hold, refusedKeys, checkHold, flush };
+  return {
+    isServerMode,
+    isSyncing,
+    isReady,
+    hasServerRows,
+    lastSyncedAt,
+    syncError,
+    hold,
+    refusedKeys,
+    checkHold,
+    flush,
+  };
 }
 
 // ── Helpers ──

@@ -9,6 +9,7 @@ import { defaultClientCatalog, renderWithEngineCatalog as render } from "../../h
 import { withClientConnection, withGrants } from "../../helpers/planted-client-catalog";
 import { ConnectionAiAccess } from "@/components/agent/ConnectionAiAccess";
 import { type ConnectionForm, useConnectionForm } from "@/hooks/use-connection-form";
+import type { MaskingRules } from "@/lib/agent/column-values-masking";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import type { OwnConnectionsKnown } from "@/lib/connection-policy";
 import {
@@ -19,8 +20,11 @@ import {
   ownAgentFieldNotTextSentence,
   ownMcpCredentialRequiredSentence,
   ownNoAgentCredentialSentence,
+  SEED_COLUMN_VALUES_OFF_SENTENCE,
+  SEED_COLUMN_VALUES_ON_SENTENCE,
   SEED_CONNECTION_AI_ACCESS_SENTENCE,
 } from "@/lib/own-connections/sentences";
+import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
@@ -38,6 +42,15 @@ const LABEL = defaultClientCatalog().engines.find((engine) => engine.id === ENGI
 /** The published catalog with `grants` over the engine's own. */
 const catalogWith = (grants: Parameters<typeof withGrants>[2]): ClientCatalog =>
   withGrants(defaultClientCatalog(), ENGINE, grants);
+
+/** The published catalog whose engine declares a reading of its columns' values, or none. */
+const declaringValues = (declaredColumnValues: boolean): ClientCatalog => {
+  const { engines, unavailable } = catalogWith({ agentCredential: { form: "pair", supersededBy: [] } });
+  return {
+    engines: engines.map((engine) => (engine.id === ENGINE ? { ...engine, declaredColumnValues } : engine)),
+    unavailable,
+  };
+};
 
 const AVAILABLE: OwnConnectionsKnown = { state: "answered", availability: { available: true, unmet: [] } };
 
@@ -57,13 +70,14 @@ interface PanelProps {
   readonly fromSeedFile?: boolean;
   readonly ownConnections?: OwnConnectionsKnown;
   readonly catalog?: ClientCatalog;
+  readonly masking?: MaskingRules;
   readonly onConnect?: (connection: DatabaseConnection) => void;
 }
 
 /** The form the last render drew the panel over. */
 let latestForm: ConnectionForm | undefined;
 
-function Harness({ edit, fromSeedFile, ownConnections, onConnect }: Omit<PanelProps, "catalog">) {
+function Harness({ edit, fromSeedFile, ownConnections, onConnect, masking }: Omit<PanelProps, "catalog">) {
   const form = useConnectionForm({
     isOpen: true,
     onClose: () => {},
@@ -75,7 +89,12 @@ function Harness({ edit, fromSeedFile, ownConnections, onConnect }: Omit<PanelPr
     latestForm = form;
   });
   return (
-    <ConnectionAiAccess form={form} fromSeedFile={fromSeedFile ?? false} ownConnections={ownConnections ?? AVAILABLE} />
+    <ConnectionAiAccess
+      form={form}
+      fromSeedFile={fromSeedFile ?? false}
+      ownConnections={ownConnections ?? AVAILABLE}
+      readMasking={() => masking ?? DEFAULT_MASKING_CONFIG}
+    />
   );
 }
 
@@ -185,8 +204,8 @@ describe("ConnectionAiAccess", () => {
       ownConnectionsUnavailableSentence("STORAGE_LOCAL"),
       ownConnectionsUnavailableSentence("SWITCH_OFF"),
     ]);
-    expect(controls().length).toBe(3);
-    expect(controls().map((control) => control.disabled)).toEqual([false, false, false]);
+    expect(controls().length).toBe(4);
+    expect(controls().map((control) => control.disabled)).toEqual([false, false, false, false]);
   });
 
   test("an unread policy is named, and the controls stay editable", () => {
@@ -194,18 +213,18 @@ describe("ConnectionAiAccess", () => {
     expect(screen.getByTestId("connection-ai-access-state").textContent).toBe(
       ownConnectionsUnavailableSentence("POLICY_UNREAD"),
     );
-    expect(controls().map((control) => control.disabled)).toEqual([false, false, false]);
+    expect(controls().map((control) => control.disabled)).toEqual([false, false, false, false]);
   });
 
   test("before the first policy read settles no state line is drawn, and the controls stay editable", () => {
     renderOpen({ ownConnections: { state: "pending" } });
     expect(screen.queryByTestId("connection-ai-access-state")).toBeNull();
     expect(screen.queryByText(ownConnectionsUnavailableSentence("POLICY_UNREAD"))).toBeNull();
-    expect(controls().map((control) => control.disabled)).toEqual([false, false, false]);
+    expect(controls().map((control) => control.disabled)).toEqual([false, false, false, false]);
   });
 
   test("a connection from the seed file shows one line and no controls", () => {
-    renderOpen({ fromSeedFile: true });
+    renderOpen({ fromSeedFile: true, catalog: declaringValues(false) });
     const panel = screen.getByTestId("connection-ai-access");
     expect(panel.textContent).toBe(SEED_CONNECTION_AI_ACCESS_SENTENCE);
     expect(panel.querySelectorAll("input").length).toBe(0);
@@ -282,6 +301,68 @@ describe("ConnectionAiAccess", () => {
     fireEvent.click(box);
     expect(latestForm?.mcp).toBe(true);
     expect(box.checked).toBe(true);
+  });
+
+  test("ticking the column values sets the form's setting and says what is sent", () => {
+    renderOpen({ catalog: declaringValues(true) });
+    const box = screen.getByLabelText("Send the values of columns with few different values") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect([latestForm?.agentColumnValues, box.checked]).toEqual([true, true]);
+    expect(
+      screen.getByText(
+        "With Can read data, the agent's model is sent the values of text columns that hold few different ones, such as an order's statuses, so it can compare with them as they are stored. A value that repeats can be sent whatever it is, a person's name among them. Masked columns are left out.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("connection-ai-access-column-values-refusal")).toBeNull();
+  });
+
+  test("an engine that declares no such reading draws no tick for the column values", () => {
+    renderOpen({ catalog: declaringValues(false), edit: { ...OWN, agentColumnValues: true } });
+    expect(screen.queryByTestId("connection-ai-access-column-values")).toBeNull();
+  });
+
+  test("while the setting is on, a masking rule that is a pattern is named as what keeps the values back", () => {
+    const names = {
+      id: "custom-1",
+      name: "Names",
+      columnPatterns: [".*name"],
+      maskType: "full",
+      enabled: true,
+      isBuiltin: false,
+    } as const;
+    const masking: MaskingRules = {
+      ...DEFAULT_MASKING_CONFIG,
+      patterns: [...DEFAULT_MASKING_CONFIG.patterns, { ...names, columnPatterns: [...names.columnPatterns] }],
+    };
+    const refusal = () => screen.queryByTestId("connection-ai-access-column-values-refusal")?.textContent ?? null;
+    renderOpen({ catalog: declaringValues(true), masking });
+    expect(refusal()).toBeNull();
+    fireEvent.click(screen.getByTestId("connection-ai-access-column-values"));
+    const sentence =
+      "No values are sent, because your masking rule Names is a pattern, and only plain column names can be left out.";
+    expect(refusal()).toBe(sentence);
+    cleanup();
+    renderOpen({
+      catalog: declaringValues(true),
+      masking,
+      fromSeedFile: true,
+      edit: { ...OWN, agentColumnValues: true },
+    });
+    expect(refusal()).toBe(sentence);
+  });
+
+  test.each([
+    [true, SEED_COLUMN_VALUES_ON_SENTENCE],
+    [undefined, SEED_COLUMN_VALUES_OFF_SENTENCE],
+  ])("a connection from the seed file with the setting %p says so, with no control", (agentColumnValues, sentence) => {
+    renderOpen({ fromSeedFile: true, catalog: declaringValues(true), edit: { ...OWN, agentColumnValues } });
+    const panel = screen.getByTestId("connection-ai-access");
+    expect([...panel.querySelectorAll("p")].map((line) => line.textContent)).toEqual([
+      SEED_CONNECTION_AI_ACCESS_SENTENCE,
+      sentence,
+    ]);
+    expect(panel.querySelectorAll("input").length).toBe(0);
   });
 
   test("typing a secret sets the form's agent password", () => {

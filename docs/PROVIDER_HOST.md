@@ -1,7 +1,7 @@
 # Provider host
 
 Studio serves every database engine through a provider package.
-The provider SDK, `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/@libredb/provider-sdk@0.8.0/sdk)), states what a package is and what it must do; this page is Studio's side: where Studio reads packages from, what it checks before it runs one, and what a package's code is handed once it runs.
+The provider SDK, `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/@libredb/provider-sdk@0.21.0/sdk)), states what a package is and what it must do; this page is Studio's side: where Studio reads packages from, what it checks before it runs one, and what a package's code is handed once it runs.
 The code is [`src/lib/provider-host/`](../src/lib/provider-host/) and the loader [`src/lib/provider-loader/`](../src/lib/provider-loader/).
 The SDK and the packages are released from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), and Studio takes a release by bumping its exact pin ([TOOLCHAIN.md](TOOLCHAIN.md#the-provider-sdk-and-the-bundled-set)).
 
@@ -69,7 +69,7 @@ A lock refused as a whole, the bundled one or the operator's, a directory that i
 
 ## Claims and grants
 
-A manifest's policy, MCP, connection, agent mode and SQL text members are claims: requests, never facts Studio believes as stated.
+A manifest's policy, MCP, connection, agent and SQL text members are claims: requests, never facts Studio believes as stated.
 Each claim is granted as the more restrictive of the engine's request and Studio's grant row for it, and at its restrictive value where no row exists ([`claim-grants.ts`](../src/lib/db/claim-grants.ts)).
 Where a grant comes from depends on the directory a package was admitted from:
 
@@ -168,7 +168,7 @@ The first run of each set was the slowest, the registry's responses not yet cach
 Unset, empty, `off`, `false` and `0` are off, where the set, if any, comes from values (the chart's `providers.install`, a derived image or a mounted directory); any other value stops the boot by name.
 [`install-mode.ts`](../src/lib/provider-install/install-mode.ts) is the only reader of the switch and of the four variables read with it.
 
-Store mode stops the boot, naming every problem at once, when the storage provider is not `sqlite` or `postgres`, when `GOVERNANCE_SOURCE` is set, when `LIBREDB_PROVIDERS_DIR` is set, when `LIBREDB_PROVIDER_INSTALL_DIR` is unset, not absolute, missing or not writable by the server, when `LIBREDB_PROVIDER_GRANTS_FILE` is set and is not an absolute path to a file, when the distribution ships no installer or its installer has no `providers-admit.mjs` beside it, and when the server has no bundled providers directory (`LIBREDB_BUNDLED_PROVIDERS_DIR`, which every launcher sets), since the installer checks a set against the bundled packages.
+Store mode stops the boot, naming every problem at once, when the storage provider is not `sqlite`, `libredb` or `postgres`, when `GOVERNANCE_SOURCE` is set, when `LIBREDB_PROVIDERS_DIR` is set, when `LIBREDB_PROVIDER_INSTALL_DIR` is unset, not absolute, missing or not writable by the server, when `LIBREDB_PROVIDER_GRANTS_FILE` is set and is not an absolute path to a file, when the distribution ships no installer or its installer has no `providers-admit.mjs` beside it, and when the server has no bundled providers directory (`LIBREDB_BUNDLED_PROVIDERS_DIR`, which every launcher sets), since the installer checks a set against the bundled packages.
 `LIBREDB_PROVIDER_INSTALLER` names the installer module, and only Studio's launchers set it: the images, `npx @libredb/studio` and `bun dev` and `bun start` in a checkout ([DISTRIBUTION.md](DISTRIBUTION.md#provider-installer)).
 The desktop, Windows and Linux packages ship none, so store mode does not start there.
 On Kubernetes the chart's `providers.screen` writes these variables and refuses the values store mode cannot work with ([HELM_CHART.md](HELM_CHART.md#17-provider-install-screen)).

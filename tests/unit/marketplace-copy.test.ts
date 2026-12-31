@@ -107,6 +107,9 @@ describe("no listing claims the agent never runs what it recommends", () => {
  * checkable against `values.yaml` in a way the other five listings' are not: the Azure and
  * DigitalOcean images configure SQLite themselves, and a chart-derived rule applied to them
  * would fail true copy.
+ *
+ * The chart's fourth mode, libredb, is left out: the checker ignores case, so it would read
+ * the product's own name in "LibreDB Studio ... by default" as that mode.
  */
 const STORAGE_MODES = ["local", "sqlite", "postgres"];
 
@@ -172,7 +175,7 @@ describe("the Rancher file's own accuracy gate audits against the corrected clai
 
   test("it records why 'executes nothing it recommends' is an overclaim", () => {
     expect(gate).toContain("turn-queries.ts");
-    expect(gate).toContain("posture.ts");
+    expect(gate).toContain("permission-labels.ts");
     expect(gate).toMatch(/drafts/);
   });
 });

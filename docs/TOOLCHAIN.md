@@ -266,7 +266,7 @@ Each Dockerfile copies the loader's directory before its install, since without 
 
 ## The host page benchmark
 
-`bun run bench:host-page` ([`scripts/host-page-benchmark.ts`](../scripts/host-page-benchmark.ts)) answers generated pages of results through the provider host's in-process path and checks two owner-signed thresholds: T4, the longest event-loop slice while the host's execute runs, at most 50 ms in every case, and T5, the live heap the host adds beside the rows at the largest page, at most 160 MiB.
+`bun run bench:host-page` ([`scripts/host-page-benchmark.ts`](../scripts/host-page-benchmark.ts)) answers generated pages of results through the provider host's in-process path and checks two owner-signed thresholds: T4, the longest event-loop slice while the host's execute runs, at most 50 ms in every case, and T5, the live memory the host adds beside the rows at the largest page, in the heap and in buffers outside it, at most 160 MiB.
 It runs one fresh Node.js child per case, one at a time, and exits 1 when a threshold or a case fails.
 It is never part of `bun run test`, since its timings hold only on an idle reference machine.
 A failed threshold is the owner's decision, never a silent change of the number.

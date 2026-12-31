@@ -27,7 +27,7 @@ Passkeys are off until an operator sets `PASSKEY_ORIGIN`.
 
 ## Quick start
 
-Passkeys need three things on the server: local sign-in (`NEXT_PUBLIC_AUTH_PROVIDER` unset or `local`), a server store (`STORAGE_PROVIDER=sqlite` or `postgres`), and `PASSKEY_ORIGIN` set to the address people open Studio at.
+Passkeys need three things on the server: local sign-in (`NEXT_PUBLIC_AUTH_PROVIDER` unset or `local`), a server store (`STORAGE_PROVIDER=sqlite`, `libredb` or `postgres`), and `PASSKEY_ORIGIN` set to the address people open Studio at.
 With none of them set, which is the default, the login page shows no passkey button and the settings page says why.
 
 For local development:
@@ -66,6 +66,8 @@ Both need an image from a release that includes passkey sign-in (#785): release 
 | `RATE_LIMIT_PASSKEY_MAX` | `10` | Failed passkey sign-ins allowed per client address per window |
 | `RATE_LIMIT_PASSKEY_WINDOW_SEC` | `300` | The window of that budget, in seconds |
 
+With server storage, an administrator can also change the last two on Admin, Settings; a variable in the environment wins.
+
 `PASSKEY_ORIGIN` is read on every request, and nothing derives it from a request's `Host`, `X-Forwarded-Host` or URL.
 The expected origin of every ceremony is exactly this value, and the relying party ID (RP ID) is its host name, so passkeys belong to that one host and never to a parent domain.
 The value is checked in this order, and the first rule it breaks is reported:
@@ -85,7 +87,7 @@ TLS terminated at an ingress or a reverse proxy still means `https://`, because 
 `PASSKEY_ORIGIN`, `ALLOWED_ORIGINS` (when a proxy in front rewrites `Host`) and `LIBREDB_MCP_URL` all name the same public origin, so they change together.
 Changing the host name means everyone registers their passkeys again: a passkey belongs to the host it was created on, and Studio lists passkeys from the old host as "Not usable on this server" so they can be removed.
 
-Passkeys need `STORAGE_PROVIDER=sqlite` or `postgres` because the server store keeps the passkey records next to the accounts; `STORAGE_PROVIDER=local` has no account registry, and passkeys stay unavailable there.
+Passkeys need `STORAGE_PROVIDER=sqlite`, `libredb` or `postgres` because the server store keeps the passkey records next to the accounts; `STORAGE_PROVIDER=local` has no account registry, and passkeys stay unavailable there.
 Under `NEXT_PUBLIC_AUTH_PROVIDER=oidc` Studio offers no passkeys of its own, because the identity provider is where OIDC users keep them.
 `GET /api/auth/passkey` answers 200 with `{"available": false, "mode": "oidc"}` and the reason, so the settings page can say so.
 Every action on `POST /api/auth/passkey` (`register-options`, `register-verify`, `rename`, `remove`) and both actions on `POST /api/auth/passkey/sign-in` refuse with 409.
@@ -160,6 +162,7 @@ Admins cannot see or add another account's passkeys; they can remove all of them
 The row menu offers **Remove passkeys** when the account has any.
 It asks you to type the account's email, removes every passkey of the account, and ends every session and MCP token the account holds; its password and authenticator stay.
 On your own row, your other sessions and MCP tokens end and the session you act from continues, which the dialog says.
+That session keeps its time of sign-in and its end, also when you set your own role or password here or remove one passkey of your own.
 The API is `PATCH /api/admin/accounts/<email>` with `{"clearPasskeys": true}`, audited as `account` / `passkey_clear` with you as the actor.
 
 **Set password removes passkeys unless you keep them.**
@@ -209,7 +212,7 @@ The one store write an anonymous verify can cause is the first seeding of an emp
 
 **Replicas.**
 On PostgreSQL every replica completes any ceremony: the token verifies anywhere with the same `JWT_SECRET`, and the credentials and the spent challenges live in the database.
-SQLite remains single-replica, as for every other stored row.
+SQLite and LibreDB remain single-replica, as for every other stored row.
 
 **Writes are conditional.**
 Every account write applies only while the account row still has the session version and update time the writer read, and every write that touches both an account and its passkeys changes the account row first.
@@ -232,21 +235,20 @@ Studio's `Permissions-Policy` denies `publickey-credentials-get` except while pa
 ## Deploying with Docker
 
 ```bash
-docker run -d -p 3000:3000 \
+docker run -d -p 3000:3000 --memory 1g \
   -v libredb-data:/app/data \
   -e STORAGE_PROVIDER=sqlite \
   -e PASSKEY_ORIGIN=http://localhost:3000 \
   ghcr.io/libredb/libredb-studio:latest
 ```
 
-**The recipe needs an image from a release that includes passkey sign-in (#785).**
-Release 0.17.0, which `latest` names until the next release, does not read `PASSKEY_ORIGIN`, so its banner prints no passkey line and its settings page has no Passkeys section.
-Until that release is out, run the `main` tag instead, which every push to `main` rebuilds.
+**The recipe needs an image of 0.18.0 or later.**
+An earlier one does not read `PASSKEY_ORIGIN`, so its banner prints no passkey line and its settings page has no Passkeys section.
 
 Open exactly `http://localhost:3000` on the machine that runs the container, not the `127.0.0.1` URL in `docker logs`.
 Behind a reverse proxy, set the public `https://` origin instead, such as `-e PASSKEY_ORIGIN=https://studio.example.com`.
 `docker-compose.example.yml` carries the same setting as a commented block.
-A first run without `STORAGE_PROVIDER` uses local storage, where the settings page says passkeys need `sqlite` or `postgres`.
+The image without `STORAGE_PROVIDER` uses local storage, where the settings page says passkeys need `sqlite`, `libredb` or `postgres`.
 
 ---
 
@@ -267,7 +269,7 @@ helm install libredb-studio oci://ghcr.io/libredb/charts/libredb-studio \
 ```
 
 `config.passkeyOrigin` is written to `PASSKEY_ORIGIN` only when it is non-empty.
-Passkeys also need an effective storage provider of `sqlite` or `postgres` (`config.storageProvider`, or `postgresql.enabled=true`) and `authProvider: local`; the install notes warn when either is missing, and suggest a value from the first ingress host when the ingress has TLS and the value is empty.
+Passkeys also need an effective storage provider of `sqlite`, `libredb` or `postgres` (`config.storageProvider`, or `postgresql.enabled=true`) and `authProvider: local`; the install notes warn when either is missing, and suggest a value from the first ingress host when the ingress has TLS and the value is empty.
 
 **The value needs an application image that includes passkey sign-in (#785).**
 The chart value was published before an application release reads it: chart 0.1.72 pins `appVersion` 0.17.0, which ignores `PASSKEY_ORIGIN`, so the value acts only once `appVersion`, or your `image.tag`, names a release that includes passkey sign-in.
@@ -302,7 +304,7 @@ Admin → Audit shows the same events with their reason and passkey id, searchab
 
 The button appears only when all four hold:
 
-1. local sign-in with a server store (`NEXT_PUBLIC_AUTH_PROVIDER` not `oidc`, `STORAGE_PROVIDER` `sqlite` or `postgres`);
+1. local sign-in with a server store (`NEXT_PUBLIC_AUTH_PROVIDER` not `oidc`, `STORAGE_PROVIDER` `sqlite`, `libredb` or `postgres`);
 2. a valid `PASSKEY_ORIGIN`;
 3. WebAuthn in this browser;
 4. the page open at exactly that origin: scheme, host and port.
@@ -325,8 +327,8 @@ Open Studio by its host name.
 The page is not a secure context, as on a plain-HTTP LAN address.
 Serve Studio over https, or open it at `http://localhost` on the machine itself.
 
-**"Passkeys need STORAGE_PROVIDER=sqlite or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in."**
-Set `STORAGE_PROVIDER=sqlite` or `postgres`; see [STORAGE.md](STORAGE.md).
+**"Passkeys need STORAGE_PROVIDER=sqlite, libredb or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in."**
+Set `STORAGE_PROVIDER=sqlite`, `libredb` or `postgres`; see [STORAGE.md](STORAGE.md).
 
 **"Passkeys are off on this server. An administrator turns them on by setting PASSKEY_ORIGIN to the address people open Studio at, such as https://studio.example.com."**
 `PASSKEY_ORIGIN` is unset or empty.

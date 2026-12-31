@@ -3,7 +3,8 @@
  *
  * Each reader asks its sources in order and stops at the first that answers. `served` means that the running server
  * said it and `declared` that a catalogue did. The lengths a model was trained for stand beside these numbers in
- * several answers (`n_ctx_train`, Ollama's `model_info`, LM Studio's `max_context_length`) and are never read.
+ * several answers (`n_ctx_train`, Ollama's `model_info`, LM Studio's `max_context_length`) and are never read, except
+ * from Ollama Cloud, which serves a model with all of it.
  *
  * The answers these readers were written against are in `tests/fixtures/agent/window/server-answers.ts`.
  */
@@ -78,6 +79,7 @@ export async function readCompatibleWindow(
   options: WindowReadOptions,
 ): Promise<WindowReading> {
   const source = new WindowSource(endpoint, options);
+  if (source.address === OLLAMA_CLOUD_ADDRESS) return ollamaCloudReading(source, endpoint.model);
 
   const entries = recordsIn(await source.get(`${source.basePath}/models`), "data") ?? [];
   const listed = entries.find(
@@ -149,12 +151,26 @@ async function ollamaReading(
 /** The reader of `ollama`. */
 export async function readOllamaWindow(endpoint: WindowEndpoint, options: WindowReadOptions): Promise<WindowReading> {
   const source = new WindowSource(endpoint, options);
+  if (source.address === OLLAMA_CLOUD_ADDRESS) return ollamaCloudReading(source, endpoint.model);
   const inMemory = recordsIn(await source.get(OLLAMA_MODELS_IN_MEMORY), "models");
   if (inMemory === undefined) return source.reading("silent", "not-stated");
   return ollamaReading(source, endpoint.model, options, inMemory);
 }
 
 // ─── Hosted providers ───────────────────────────────────────────────────────
+
+const OLLAMA_CLOUD_ADDRESS = "https://ollama.com";
+
+/**
+ * The window of a model on Ollama Cloud, whatever kind the address is configured as. The service lists no model as in
+ * memory. It serves each with the whole length `/api/show` states, and refuses a request that does not fit.
+ */
+async function ollamaCloudReading(source: WindowSource, model: string): Promise<WindowReading> {
+  const answer = await source.post("/api/show", { model });
+  const info = isRecord(answer) && isRecord(answer.model_info) ? answer.model_info : {};
+  const tokens = tokenCount(info[`${info["general.architecture"]}.context_length`]);
+  return source.reading("error", tokens === undefined ? "not-stated" : { tokens, basis: "declared" });
+}
 
 /** OpenAI's own API: its host, and the regional ones below it (`eu.api.openai.com`). */
 const OPENAI_ADDRESS = /^https:\/\/([a-z0-9-]+\.)*api\.openai\.com$/;

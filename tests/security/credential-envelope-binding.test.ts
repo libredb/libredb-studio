@@ -13,6 +13,7 @@ import { UNDECRYPTABLE_WARNING_PREFIX, withCredentialEncryption } from "@/lib/st
 import * as encryption from "@/lib/storage/encryption";
 import { closeStorageProvider, getStorageProvider } from "@/lib/storage/factory";
 import { ResealRefused, resealStore } from "@/lib/storage/reseal";
+import { openSetting, sealSetting } from "@/lib/storage/settings-record";
 import type { ServerStorageProvider } from "@/lib/storage/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { MemoryStorageProvider } from "../helpers/memory-storage-provider";
@@ -23,11 +24,12 @@ import { parseSources } from "../../scripts/typescript-syntax.mjs";
 /**
  * Property: a credential the server store seals opens only in the place it was sealed for: the row's owner, the
  * connection (or account), the field, and the connection's identity fields (docs/STORAGE.md, "Where a sealed value
- * opens"). Anywhere else it is omitted and named, as an undecryptable value is, and never returned raw.
+ * opens"). Anywhere else it is omitted and named, as an undecryptable value is, and never returned raw. A sealed setting
+ * opens only for its name and destination, so neither kind opens in the other's place.
  *
  * The first describe edits a real SQLite store with raw SQL, as an operator's tool or a restored backup would, and reads
  * it back through the provider the storage factory hands out. The second holds that no seal or open site bypasses the
- * binding: only the three storage modules that need the key import ./encryption.ts, and every seal or open it exports
+ * binding: only the four storage modules that need the key import ./encryption.ts, and every seal or open it exports
  * takes a binding. The third holds that the operator re-seal never retires version 1 while it leaves a value only an
  * engine the server does not serve could seal for its place (docs/STORAGE.md, "Re-sealing the store"): run while the
  * engine is away, it either refuses and changes nothing, or completes, and once the engine is served every credential
@@ -285,6 +287,30 @@ describe("control 3.1: a sealed credential opens only where it was stored", () =
     );
   });
 
+  test("a sealed setting put into a connection's password does not open", async () => {
+    const value = randomUUID();
+    const { sealed } = sealSetting({ name: "LLM_API_KEY", value, destination: { provider: "openai", address: "" } });
+    editRow("alice", (list) => {
+      list[0].password = sealed;
+    });
+
+    const { list, warnings } = await read("alice");
+
+    expect("password" in list[0]).toBe(false);
+    expect(JSON.stringify(list)).not.toContain(value);
+    expect(JSON.stringify(list)).not.toContain(sealed);
+    expect(warnings).toEqual([expect.stringContaining("c1 password (unopenable)")]);
+  });
+
+  test("a connection's sealed password put into a setting does not open", () => {
+    const sealed = String(storedList("alice")[0].password);
+
+    expect(sealed).toStartWith("v2:");
+    for (const name of ["LLM_API_KEY", "password", "c1"]) {
+      expect(openSetting(name, sealed, { provider: "openai", address: "" })).toBeNull();
+    }
+  });
+
   test("a factor moved to another account reads as unusable", async () => {
     const db = new Database(path);
     try {
@@ -365,13 +391,14 @@ describe("control 3.1: no seal or open site bypasses the binding", () => {
     return found;
   }
 
-  test("only the three storage modules that seal or open import the storage key code", async () => {
+  test("only the four storage modules that seal, open or sign import the storage key code", async () => {
     const files = sources();
     const trees = await parse(files);
     expect(files.filter((file, index) => importsEncryption(file, trees[index])).sort()).toEqual([
       "src/lib/storage/connection-secrets.ts",
       "src/lib/storage/encrypting-provider.ts",
       "src/lib/storage/reseal.ts",
+      "src/lib/storage/settings-record.ts",
     ]);
   }, 60_000);
 
@@ -382,7 +409,14 @@ describe("control 3.1: no seal or open site bypasses the binding", () => {
     expect(carriers).toEqual(["src/lib/storage/encryption.ts"]);
   }, 60_000);
 
-  test("encryption.ts exports exactly the version, the binding-taking seal and opens, the version 1 and version 2 shape checks, the read rule, the key check and reset, and its messages", () => {
+  test("no other source carries the derivation string of the settings record's key", () => {
+    const carriers = sources().filter((file) =>
+      readFileSync(join(ROOT, file), "utf8").includes("libredb-studio/settings-record/v1"),
+    );
+    expect(carriers).toEqual(["src/lib/storage/encryption.ts"]);
+  }, 60_000);
+
+  test("encryption.ts exports exactly the version, the binding-taking seal and opens, the version 1 and version 2 shape checks, the read rule, the settings signature and its check, the key check and reset, and its messages", () => {
     expect(Object.keys(encryption).sort()).toEqual(
       [
         "ENVELOPE_VERSION",
@@ -395,6 +429,8 @@ describe("control 3.1: no seal or open site bypasses the binding", () => {
         "requireStorageEncryptionKey",
         "resetStorageEncryptionKey",
         "sealSecret",
+        "settingsRecordHolds",
+        "signSettingsRecord",
         "storedSecretRead",
       ].sort(),
     );

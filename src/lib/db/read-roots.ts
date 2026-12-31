@@ -47,8 +47,8 @@ export function readRootsShapeRefusal(value: unknown): string | null {
 /**
  * The read roots an open of `engine` for `connection` under `execution` is handed, in this order:
  * 1. where the engine's grant does not state `readRootsRequired`, none, and the connection's member is never read;
- * 2. where the session is not read-only (`execution.readOnly` is not true: the editor's session, Test Connection, an
- *    embedder's plain open), none, and the member is never read;
+ * 2. where the session is not read-only (`execution.readOnly` is not true: the editor's session, Test Connection, the
+ *    listing of a typed connection's names, an embedder's plain open), none, and the member is never read;
  * 3. where the connection's member is undefined, none for a session that is sent no statement (the read-only metadata
  *    session), and a refusal for one that is sent statements (`execution.sendsStatements`), since nothing would bound
  *    what it reads;

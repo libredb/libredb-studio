@@ -395,6 +395,83 @@ describe("Ollama", () => {
   });
 });
 
+describe("Ollama Cloud", () => {
+  const at = (baseUrl: string, model = "gpt-oss:120b"): WindowEndpoint => ({
+    model,
+    baseUrl,
+    headers: { authorization: "Bearer secret" },
+  });
+  /** What stands in for the network: it answers `answer` to everything and keeps what it was asked. */
+  function network(answer: unknown, status = 200) {
+    const asked: { method?: string; url: string; body: unknown }[] = [];
+    const fetch = async (url: string, init: RequestInit) => {
+      asked.push({ method: init.method, url, body: init.body });
+      return Response.json(answer, { status });
+    };
+    return { asked, fetch };
+  }
+
+  test.each([
+    ["ollama", readOllamaWindow],
+    ["custom", readCompatibleWindow],
+    ["openai", readOpenAIWindow],
+  ])("configured as `%s`, a model has the window the service states for it", async (_kind, read) => {
+    const { asked, fetch } = network(answers.OLLAMA_CLOUD_MODEL);
+
+    expect(await read(at("https://ollama.com/v1"), { fetch, loadTimeoutMs: 5_000 })).toEqual({
+      address: "https://ollama.com",
+      asked: ["/api/show"],
+      overflow: "error",
+      outcome: { tokens: 131_072, basis: "declared" },
+    });
+    // One request, and nothing is loaded: the service has every model it lists ready.
+    expect(asked).toEqual([
+      { method: "POST", url: "https://ollama.com/api/show", body: JSON.stringify({ model: "gpt-oss:120b" }) },
+    ]);
+  });
+
+  test.each(["https://ollama.com/v1/", "https://Ollama.com/v1", "https://ollama.com:443/v1"])(
+    "%s is the same service",
+    async (baseUrl) => {
+      const { fetch } = network(answers.OLLAMA_CLOUD_MODEL);
+
+      const reading = await readOllamaWindow(at(baseUrl), { fetch });
+
+      expect(reading.asked).toEqual(["/api/show"]);
+      expect(reading.outcome).toEqual({ tokens: 131_072, basis: "declared" });
+    },
+  );
+
+  test("a model whose architecture has no name has its window all the same", async () => {
+    const { fetch } = network(answers.OLLAMA_CLOUD_UNNAMED_MODEL);
+
+    const reading = await readOllamaWindow(at("https://ollama.com/v1", "nemotron-3-ultra"), { fetch });
+
+    expect(reading.outcome).toEqual({ tokens: 262_144, basis: "declared" });
+  });
+
+  test("a model the service does not know has no window", async () => {
+    const { fetch } = network({ error: "model 'gpt-oss:1b' not found" }, 404);
+
+    const reading = await readOllamaWindow(at("https://ollama.com/v1", "gpt-oss:1b"), { fetch });
+
+    expect(reading.outcome).toBe("not-stated");
+    expect(reading.overflow).toBe("error");
+  });
+
+  test.each(["https://ollama.com.gateway.internal/v1", "https://notollama.com/v1", "http://ollama.com/v1"])(
+    "%s is not the service, so it is read as a server of one's own",
+    async (baseUrl) => {
+      const { fetch } = network(answers.OLLAMA_CLOUD_MODEL);
+
+      const reading = await readOllamaWindow(at(baseUrl), { fetch });
+
+      expect(reading.asked).toEqual(["/api/ps"]);
+      expect(reading.overflow).toBe("silent");
+    },
+  );
+});
+
 describe("Gemini", () => {
   test("the input limit is the total and the input limit, asked with the key header of the model call", async () => {
     const key = randomUUID();

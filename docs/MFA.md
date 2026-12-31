@@ -112,7 +112,7 @@ password alone if that is what you need.
 
 ### When accounts live in the server store
 
-`STORAGE_PROVIDER=sqlite` or `postgres` copies `ADMIN_TOTP_SECRET` and `USER_TOTP_SECRET` onto the account row once, while the table is empty.
+`STORAGE_PROVIDER=sqlite`, `libredb` or `postgres` copies `ADMIN_TOTP_SECRET` and `USER_TOTP_SECRET` onto the account row once, while the table is empty.
 After that the row is the secret: changing the environment variable does not change an account that already exists, and blanking it does not turn the factor off.
 `ADMIN_PASSWORD_RESET=true` is the exception for the env admin, and applies `ADMIN_TOTP_SECRET` (or no factor) along with the password; see [STORAGE.md](./STORAGE.md#accounts).
 
@@ -143,7 +143,7 @@ Require the second factor at the identity provider.
 ## Deploying with Docker
 
 ```bash
-docker run -d -p 3000:3000 \
+docker run -d -p 3000:3000 --memory 1g \
   -e JWT_SECRET="$(openssl rand -base64 32)" \
   -e ADMIN_TOTP_SECRET="$ADMIN_TOTP_SECRET" \
   ghcr.io/libredb/libredb-studio:latest
@@ -219,7 +219,7 @@ password for the *other* account from that same address, answers `429` for the r
 This matters for the common split of protecting the admin and leaving an automation-owned account
 on a password alone: behind one NAT or one ingress they draw on the same bucket, so an admin whose
 phone clock has drifted can stall the automation for five minutes. Give the automation its own
-egress address, or raise `RATE_LIMIT_LOGIN_MAX`, if that coupling is unacceptable.
+egress address, or raise `RATE_LIMIT_LOGIN_MAX`, in the environment or on Admin, Settings, if that coupling is unacceptable.
 
 Locked out of your own account? The secret is an environment variable, so recovery is the same as
 for a lost password: blank `ADMIN_TOTP_SECRET` and restart. There are no recovery codes, and none

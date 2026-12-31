@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { LIVE_CHANNELS, LIVE_PLATFORMS } from "../src/lib/distribution/channels.generated";
 import { DEPLOY_GROUP_LABELS, DEPLOY_GROUP_ORDER } from "../src/lib/distribution/deploy-groups";
 import { publishedRelativeNames } from "./helpers/published-relatives";
@@ -97,6 +97,43 @@ test.describe("Login Flow", () => {
     // Should redirect away from admin
     await expect(page).not.toHaveURL(/\/admin/);
   });
+});
+
+test("a sign-in tried before the page's scripts have arrived keeps what was typed, and works once they have", async ({
+  page,
+}) => {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/*.js*", async (route) => {
+    await released;
+    await route.continue();
+  });
+  const pageLoads: string[] = [];
+  page.on("request", (request) => {
+    if (request.isNavigationRequest()) pageLoads.push(request.url());
+  });
+
+  // The load event waits for the scripts, so only the first bytes are waited for.
+  await page.goto("/login", { waitUntil: "commit" });
+  const email = page.locator('input[type="email"]');
+  const password = page.locator('input[type="password"]');
+  const signIn = page.getByRole("button", { name: /sign in/i });
+  await email.fill("admin@libredb.org");
+  await password.fill("test-admin");
+  await expect(signIn).toBeDisabled();
+  await signIn.click({ force: true });
+  await password.press("Enter");
+
+  release();
+  await expect(signIn).toBeEnabled();
+  await expect(email).toHaveValue("admin@libredb.org");
+  await expect(password).toHaveValue("test-admin");
+  expect(pageLoads).toHaveLength(1);
+
+  await signIn.click();
+  await page.waitForURL("**/admin**");
 });
 
 /**
@@ -241,6 +278,68 @@ test.describe("Login showcase", () => {
       expect(emailBox?.y, `${viewport.width}x${viewport.height}`).toBeLessThan(viewport.height);
     }
   });
+
+  // More engines and relatives than Studio serves, cloned from the page's own, so that the next engines have their room
+  // before they come.
+  const GROWN_ENGINES = 100;
+  const GROWN_RELATIVES = 60;
+
+  async function growShowcase(page: Page) {
+    await page.evaluate(
+      ({ engines, relatives }) => {
+        const list = document.querySelector('[data-testid="database-showcase-desktop"]');
+        const line = document.querySelector('[data-testid="wire-compatible-desktop"]');
+        if (!list || !line) throw new Error("the hero has no engine list or no line of relatives");
+        const items = [...list.children];
+        for (let at = items.length; at < engines; at++) list.append(items[at % items.length].cloneNode(true));
+        const names = [...line.querySelectorAll("[data-relative-name]")];
+        let last = names[names.length - 1];
+        for (let at = names.length; at < relatives; at++) {
+          const name = names[at % names.length].cloneNode(true) as Element;
+          last.after(", ", name);
+          last = name;
+        }
+      },
+      { engines: GROWN_ENGINES, relatives: GROWN_RELATIVES },
+    );
+    await expect(page.locator('[data-testid="database-showcase-desktop"] > li')).toHaveCount(GROWN_ENGINES);
+    await expect(page.locator('[data-testid="wire-compatible-desktop"] [data-relative-name]')).toHaveCount(
+      GROWN_RELATIVES,
+    );
+  }
+
+  test("hero still fits at those sizes with 100 engines and 60 relatives", async ({ page }) => {
+    await growShowcase(page);
+    for (const viewport of NO_SCROLL_DESKTOP_VIEWPORTS) {
+      await page.setViewportSize(viewport);
+      const scrollHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+      expect(scrollHeight, `${viewport.width}x${viewport.height}`).toBeLessThanOrEqual(viewport.height);
+    }
+  });
+
+  test("hero cuts no engine's name through, whatever the list leaves out", async ({ page }) => {
+    for (const grown of [false, true]) {
+      if (grown) await growShowcase(page);
+      for (const viewport of NO_SCROLL_DESKTOP_VIEWPORTS) {
+        await page.setViewportSize(viewport);
+        const { shown, cut } = await page.getByTestId("database-showcase-desktop").evaluate((list) => {
+          const box = list.getBoundingClientRect();
+          const items = [...list.children].map((item) => ({
+            name: item.textContent,
+            box: item.getBoundingClientRect(),
+          }));
+          // Half a pixel for a fractional position; an item that starts at the list's end or below it is not shown.
+          const visible = items.filter((item) => item.box.top < box.bottom - 0.5);
+          const whole = visible.filter((item) => item.box.top >= box.top - 0.5 && item.box.bottom <= box.bottom + 0.5);
+          return { shown: whole.length, cut: visible.filter((item) => !whole.includes(item)).map((item) => item.name) };
+        });
+        const size = `${viewport.width}x${viewport.height}, ${grown ? "grown" : "as served"}`;
+        expect(cut, size).toEqual([]);
+        expect(shown, size).toBeGreaterThan(0);
+      }
+    }
+  });
+
   // Issue #553: every pixel number above is measured in whatever face the page actually renders,
   // so those numbers only mean something if that face is Geist. Before the @theme inline fix,
   // globals.css mapped --font-sans inside a plain @theme block, which Tailwind emits at :root,

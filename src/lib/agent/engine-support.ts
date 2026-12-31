@@ -2,8 +2,8 @@
  * Names, joined the way a sentence joins them: `a`, `a and b`, `a, b and c`.
  *
  * It lives here because the review record it joins is printed in three places: the login hero
- * (`src/components/login/hero-proof.tsx`), which prints its count from the page's server props, the agent posture
- * popover (`src/lib/agent/posture.ts`), which reads it from the engine catalog's entries
+ * (`src/components/login/hero-proof.tsx`), which prints its count from the page's server props, the refusal of a
+ * run on an engine the agent cannot run on (`src/lib/agent/posture.ts`), which reads it from the engine catalog's entries
  * (`agentExecutionEngineNames`), and the MCP `run_read_query` description
  * (`src/lib/mcp/tools/statement-arms.ts`), which reads each engine record's `agentExecution` grant. The first two
  * had each written `join(" and ")`, which was indistinguishable from correct while the array held two

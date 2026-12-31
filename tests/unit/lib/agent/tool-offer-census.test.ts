@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import {
+  AGENT_RESERVED_TOOL_NAMES,
   AGENT_STUDIO_CARD_CHANGES,
   AGENT_STUDIO_EVENT_KINDS,
   AGENT_STUDIO_READING_REFUSAL_CODES,
@@ -126,6 +127,10 @@ const namesOf = (tools: readonly { readonly name: string }[]): string[] => tools
 
 describe("what Studio offers beside a workflow's own list", () => {
   const schemaTools = ["search_schema", "describe_tables"];
+
+  test("the SDK keeps a package from taking exactly these names", () => {
+    expect([...STUDIO_OFFERED_TOOL_NAMES]).toEqual([...AGENT_RESERVED_TOOL_NAMES]);
+  });
 
   test("the schema tools go to every agent run that holds an inventory, and to no operations run, and read_result to every agent run", () => {
     for (const language of LANGUAGES) {

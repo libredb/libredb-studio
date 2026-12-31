@@ -48,8 +48,8 @@ CapRover dashboard → **Apps → One-Click Apps/Databases** → select
   and redeploys.
 - Sets `TRUSTED_PROXY_HOPS=1`, because CapRover's nginx is one proxy hop in front of the app.
   With the default of 0 the login rate limiter keys on the leftmost `X-Forwarded-For` entry, which the client writes.
-- Exposes optional AI/LLM fields (Gemini, OpenAI, Ollama, custom) — leave blank
-  to disable.
+- Exposes optional AI/LLM fields (Gemini, OpenAI, Ollama, custom): leave them blank
+  to keep AI off, or to set the model on **Admin, Settings**.
 
 ## Auto-connect variant
 
@@ -140,6 +140,8 @@ Set these under the app's **App Configs** tab to extend the deployment:
   `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ROLE_CLAIM`, `OIDC_ADMIN_ROLES`.
 - **PostgreSQL storage backend** (multi-node) — `STORAGE_PROVIDER=postgres`,
   `STORAGE_POSTGRES_URL=...`.
+- **AI**: `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` and `LLM_API_URL`.
+  From image 2.7.0 on, an administrator can set the model on **Admin, Settings** instead, without a restart; a variable that has a value wins and locks its field.
 
 ## Maintaining this template
 

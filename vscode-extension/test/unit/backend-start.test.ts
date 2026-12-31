@@ -398,7 +398,10 @@ describe("the child entry", () => {
     const core = hostCore();
     assert.deepEqual(Object.keys(core).sort(), [
       "agentReadingCall",
+      "answerBudget",
       "cancelCall",
+      "contentCall",
+      "descriptions",
       "editCall",
       "endScopeCall",
       "executeCall",
@@ -408,10 +411,12 @@ describe("the child entry", () => {
       "maintenanceRunCall",
       "panelCall",
       "poolStatsCall",
+      "rowBudget",
       "sourceCall",
       "testConnectionCheckCall",
       "transactionCall",
       "treeCall",
+      "uploadCall",
     ]);
     assert.equal(core.cancelCall, cancelCall);
     assert.ok(Object.isFrozen(core));

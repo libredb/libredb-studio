@@ -13,7 +13,7 @@
  * value that changed.
  *
  * Three of the ids are not models. `some-model-released-tomorrow:70b` is an unmeasured release
- * and must resolve to the defaults; `QWEN3:8B` proves the register is matched case-insensitively;
+ * and must resolve to the defaults; `GEMMA4:26B` proves the register is matched case-insensitively;
  * and the bare `qwen3.8` records something the code does NOT do — `qwen3.8:latest` finds its
  * profile and `qwen3.8` does not, though `index.ts` describes itself as tolerating tags. That is
  * a real defect, and pinning it here is how the fix becomes visible when it is measured. It is
@@ -55,11 +55,7 @@ interface ResolvedRow {
   readonly id: string;
   readonly unreportedCallCeiling: number;
   readonly reportReminderLimit: number;
-  readonly planStatementRetries: number;
-  readonly presentReminderLimit: number;
   readonly retriesEmptyTurn: boolean;
-  /** Optional: every row measured before this switch existed resolves it to false. */
-  readonly retriesUnreadStop?: boolean;
   /** Optional, and PLAN-only; see the field's own note in `profile.ts`. */
   readonly suppressesPlanReasoning?: boolean;
   /** Optional, and AGENT-only; its sibling above does not imply it. */
@@ -67,11 +63,6 @@ interface ResolvedRow {
   readonly refusalExamples: boolean;
   /** Optional: two everywhere, because no model has been measured recovering on a third hold. */
   readonly verdictHoldLimit?: number;
-  /**
-   * Optional: one everywhere but the model that asked for it. The compare-before-report hold was a
-   * literal in the loop until `laguna-xs-2.1:latest` optimize was measured against it.
-   */
-  readonly compareHoldLimit?: number;
   readonly turnTimeoutMs: number | undefined;
   /**
    * The model's OWN sampling, which every surface inherits and which a run with no surface yet
@@ -80,8 +71,6 @@ interface ResolvedRow {
    * the turn word for word and every loss in its optimize cell is answered with a notice.
    */
   readonly sampling?: { temperature: number; topP: number };
-  /** Only the surfaces that differ from the row's own sampling; every other surface resolves to it. */
-  readonly samplingOverrides?: Readonly<Partial<Record<AgentRunWorkflowType, { temperature: number; topP: number }>>>;
 }
 
 // Mutable by type only: `test.each` refuses a readonly array, and nothing here writes to it.
@@ -90,8 +79,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "gemini-3.5-flash-lite",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: true,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -102,8 +89,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "gemma4:12b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     suppressesPlanReasoning: true,
@@ -119,8 +104,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "gemma4:31b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     suppressesPlanReasoning: true,
@@ -130,8 +113,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "gemma4:26b",
     unreportedCallCeiling: 10,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: true,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -140,8 +121,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "granite4.1:30b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -150,8 +129,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "granite4.1:8b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: true,
     refusalExamples: true,
     turnTimeoutMs: undefined,
@@ -160,8 +137,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "ornith:9b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 1,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -172,10 +147,7 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3.5:27b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
-    retriesUnreadStop: true,
     refusalExamples: false,
     turnTimeoutMs: undefined,
   },
@@ -183,8 +155,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3.5:9b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: true,
     refusalExamples: false,
     turnTimeoutMs: 150_000,
@@ -196,8 +166,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3.6:27b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     suppressesPlanReasoning: true,
@@ -210,10 +178,7 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3.6:35b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
-    retriesUnreadStop: true,
     refusalExamples: false,
     suppressesPlanReasoning: true,
     suppressesAgentReasoning: true,
@@ -223,8 +188,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3.8:latest",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -233,8 +196,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3:14b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 1,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -243,8 +204,14 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3:4b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
+    retriesEmptyTurn: false,
+    refusalExamples: false,
+    turnTimeoutMs: undefined,
+  },
+  {
+    id: "nemotron-3.5-bolt:74b",
+    unreportedCallCeiling: 12,
+    reportReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -255,8 +222,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "nemotron-3.5-lightning:30b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: 150_000,
@@ -269,8 +234,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "nemotron-3-nano:30b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: 150_000,
@@ -284,8 +247,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "granite4.2:8b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -301,8 +262,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3.5:4b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     suppressesPlanReasoning: true,
@@ -317,8 +276,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "muse-glimmer:latest",
     unreportedCallCeiling: 12,
     reportReminderLimit: 2,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     suppressesPlanReasoning: true,
@@ -328,11 +285,7 @@ const RESOLVED: ResolvedRow[] = [
     id: "nemotron3:33b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
-    // The one value this model does not share with the defaults, and the reason it has an entry.
-    retriesUnreadStop: true,
     refusalExamples: true,
     turnTimeoutMs: undefined,
   },
@@ -340,12 +293,9 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3:8b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
-    samplingOverrides: { "query-optimization": { temperature: 0.8, topP: 0.9 } },
   },
   // The nineteenth, and Mistral's first entry: the roster before it came from six vendors and
   // none of them was Mistral. All four rows this branch adds are identical because all four
@@ -356,8 +306,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "ministral-3:8b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -369,8 +317,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "ministral-3:14b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -382,8 +328,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "cogito:14b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -395,17 +339,11 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen2.5:14b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
   },
-  // The five measured after the run-loop fixes, and the only five rows here that state
-  // `planStatementRetries: 1` without a plan cell that lost. They were driven with no entry of
-  // their own, so the drive answered its own 1 and every plan run of the thirty had the ask
-  // available; three of them spent it. The number records what they ran under. Writing the 0
-  // their sweeps call "the default" would remove the ask from a model that passed with it.
+  // The five measured after the run-loop fixes.
   {
     // Twenty-five weeks recorded as unsupported for one cell, and the cell was the server's:
     // planning read 0/5 across five configurations because the notice for `no-statement` was
@@ -413,8 +351,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "cogito:32b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 1,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -425,8 +361,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen2.5-coder:14b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 1,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -437,8 +371,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen2.5:32b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 1,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -450,8 +382,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen2.5:7b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 1,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -464,8 +394,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "ornith:35b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 1,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     suppressesPlanReasoning: true,
@@ -478,50 +406,39 @@ const RESOLVED: ResolvedRow[] = [
     id: "some-model-released-tomorrow:70b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
   },
-  // The same weights under a different casing, and it must resolve to the same settings —
-  // including the one sampled surface, which is what makes this row worth having.
+  // The same weights under a different casing, and it must resolve to the same settings,
+  // two of which are not the defaults, which is what makes this row worth having.
   {
-    id: "QWEN3:8B",
-    unreportedCallCeiling: 12,
+    id: "GEMMA4:26B",
+    unreportedCallCeiling: 10,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
-    retriesEmptyTurn: false,
+    retriesEmptyTurn: true,
     refusalExamples: false,
     turnTimeoutMs: undefined,
-    samplingOverrides: { "query-optimization": { temperature: 0.8, topP: 0.9 } },
   },
   // Today's behaviour, not the wanted one: the tag is dropped, so this finds no profile.
   {
     id: "qwen3.8",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
   },
   /*
     The five this branch adds, and five vendors rather than one: Mistral's reasoning model, two
-    from Alibaba, OpenAI's first entry on this roster and Zhipu's first. Four of the five resolve
-    to the compiled defaults with `retryUnreadStop` stated; only `glm-4.7-flash` asks for more than
-    that, and each of its three settings answers a cell that could not close without it.
+    from Alibaba, OpenAI's first entry on this roster and Zhipu's first. Only
+    `magistral`, `gpt-oss` and `glm-4.7-flash` ask for more than the compiled defaults.
   */
   {
     id: "magistral:24b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 2,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
-    retriesUnreadStop: true,
     refusalExamples: false,
     turnTimeoutMs: undefined,
   },
@@ -529,10 +446,7 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwq:32b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
-    retriesUnreadStop: true,
     refusalExamples: false,
     turnTimeoutMs: undefined,
   },
@@ -540,10 +454,7 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3-coder:30b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
-    retriesUnreadStop: true,
     refusalExamples: false,
     turnTimeoutMs: undefined,
   },
@@ -551,23 +462,16 @@ const RESOLVED: ResolvedRow[] = [
     id: "gpt-oss:20b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
-    retriesUnreadStop: true,
     refusalExamples: false,
     suppressesAgentReasoning: true,
     turnTimeoutMs: undefined,
-    samplingOverrides: { "query-optimization": { temperature: 0.8, topP: 0.9 } },
   },
   {
     id: "glm-4.7-flash:latest",
     unreportedCallCeiling: 12,
     reportReminderLimit: 2,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
-    retriesUnreadStop: true,
     refusalExamples: false,
     suppressesPlanReasoning: true,
     turnTimeoutMs: 150_000,
@@ -578,8 +482,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "granite4.1:3b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -590,8 +492,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "phi4-mini:3.8b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -601,8 +501,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "ministral-3:3b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -613,8 +511,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3:30b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -625,8 +521,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "granite4.2:3b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -640,8 +534,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "ornith-1.5:35b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -650,8 +542,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "ornith-1.5:9b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     suppressesPlanReasoning: true,
@@ -664,8 +554,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3:32b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -678,28 +566,20 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3.5:35b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     suppressesPlanReasoning: true,
     turnTimeoutMs: undefined,
   },
   // The forty-fifth, and the first row this table has carried with a per-model reminder bound on
-  // it. Its optimize cell closed on `compareHoldLimit`, which did not exist until this model was
-  // measured against it: the compare-before-report hold was a literal `1` in the loop, so a run
-  // holding two plans heard "compare them" once and was never asked again. At one the cell held
-  // 4/5 across five rolls; at five it read 5/5.
+  // it.
   {
     id: "laguna-xs-2.1:latest",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: true,
     verdictHoldLimit: 5,
-    compareHoldLimit: 5,
     turnTimeoutMs: undefined,
     // Global rather than per-surface: the five locked cells were measured under it too.
     sampling: { temperature: 0.3, topP: 1 },
@@ -712,8 +592,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "qwen3.8:27b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -727,12 +605,9 @@ const RESOLVED: ResolvedRow[] = [
     id: "bonsai-2:2b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: true,
     verdictHoldLimit: 5,
-    compareHoldLimit: 5,
     turnTimeoutMs: undefined,
     sampling: { temperature: 0.3, topP: 1 },
   },
@@ -740,12 +615,9 @@ const RESOLVED: ResolvedRow[] = [
     id: "bonsai-2:4b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: true,
     verdictHoldLimit: 5,
-    compareHoldLimit: 5,
     turnTimeoutMs: undefined,
     sampling: { temperature: 0.3, topP: 1 },
   },
@@ -755,8 +627,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "bonsai-2:9b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: true,
     suppressesAgentReasoning: true,
@@ -769,8 +639,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "gemma4:e4b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -779,8 +647,6 @@ const RESOLVED: ResolvedRow[] = [
     id: "lfm3:1.7b",
     unreportedCallCeiling: 12,
     reportReminderLimit: 1,
-    planStatementRetries: 0,
-    presentReminderLimit: 1,
     retriesEmptyTurn: false,
     refusalExamples: false,
     turnTimeoutMs: undefined,
@@ -789,29 +655,26 @@ const RESOLVED: ResolvedRow[] = [
 
 describe("every resolver's answer, pinned before the profiles moved", () => {
   test.each(RESOLVED)("$id resolves to the settings it was measured under", (row) => {
-    // A model with no entry is asked once and answered on an unread stop: the two resolvers read an absent entry
-    // apart from a stated value, so the row's stated value holds only where the model has an entry.
-    const measured = activeTuning().models[row.id.toLowerCase()] !== undefined;
     expect(ceilingFor(row.id)).toBe(row.unreportedCallCeiling);
     expect(reportReminderLimitFor(row.id)).toBe(row.reportReminderLimit);
-    expect(planStatementAsksFor(row.id)).toBe(measured ? row.planStatementRetries : 1);
-    expect(presentReminderLimitFor(row.id)).toBe(row.presentReminderLimit);
     expect(retriesEmptyTurn(row.id)).toBe(row.retriesEmptyTurn);
-    expect(answersUnreadStop(row.id)).toBe(measured ? (row.retriesUnreadStop ?? false) : true);
     expect(suppressesPlanReasoning(row.id)).toBe(row.suppressesPlanReasoning ?? false);
     expect(suppressesAgentReasoning(row.id)).toBe(row.suppressesAgentReasoning ?? false);
     expect(offersRefusalExamples(row.id)).toBe(row.refusalExamples);
     expect(verdictHoldLimitFor(row.id)).toBe(row.verdictHoldLimit ?? 2);
-    expect(compareHoldLimitFor(row.id)).toBe(row.compareHoldLimit ?? 1);
+    // No question reaches these four, so no entry states them and every model gets the same.
+    expect(planStatementAsksFor(row.id)).toBe(1);
+    expect(presentReminderLimitFor(row.id)).toBe(1);
+    expect(answersUnreadStop(row.id)).toBe(true);
+    expect(compareHoldLimitFor(row.id)).toBe(1);
     expect(turnTimeoutMsFor(row.id)).toBe(row.turnTimeoutMs);
   });
 
   test.each(RESOLVED)("$id samples every surface as measured", (row) => {
-    // A row may state the model's OWN sampling, which every surface inherits unless that surface is
-    // named. Absent means `PINNED`, which is what every row meant before one of them differed.
+    // A row may state the model's OWN sampling, which every surface inherits. Absent means `PINNED`, which is what every row meant before one of them differed.
     const own = row.sampling ?? PINNED;
     for (const workflow of WORKFLOWS) {
-      expect(samplingFor(row.id, workflow)).toEqual(row.samplingOverrides?.[workflow] ?? own);
+      expect(samplingFor(row.id, workflow)).toEqual(own);
     }
     // A caller that names no surface takes the model's own
     // sampling and never a surface's.
@@ -827,7 +690,7 @@ describe("every resolver's answer, pinned before the profiles moved", () => {
     // would assert 43 against 40 and deriving from the profiles would assert nothing at all. The
     // loop above is what guarantees coverage; this is the second half, that the roster is the size
     // the change intended. `bun run models:docs` writes the same count into the docs.
-    expect(Object.keys(activeTuning().models)).toHaveLength(51);
+    expect(Object.keys(activeTuning().models)).toHaveLength(52);
   });
 });
 
@@ -875,7 +738,7 @@ describe("what each model records about the runs that earned its settings", () =
     "cogito:32b": "5564b00061b8615b9d25778ac1d69924e43c24e85dbe7d33c2ea98c99a1c1306",
     "gemini-3.5-flash-lite": "89aef5e8cfbd07486ada13760bd88adceb33e530841ca0df0447509796637c91",
     "gemma4:12b": "9a49a9323c21ffe507698ca2ca852cc1b59647a206e73c448afeea7f1a0a674b",
-    "gemma4:26b": "6eea57063d3068df932914705f09ecd9f4532fc8eb2ae8f3826d767e7b174841",
+    "gemma4:26b": "9b49dff655c61b37332ffe7bbf0d1b084bb9e223b2df877fe96f35a78aa02cb3",
     "gemma4:31b": "430cdba51e7b09167b2fa59971fa033830595458d54c1272f6424341923fda54",
     "granite4.1:30b": "dbe72320892e8aa06fbaab7ad378a7240018b5be9731c840e0dda0ccb7e61558",
     "granite4.1:8b": "28716e56e8c68edcba156aedd7df0692366bad7a15f1465370ca7be59ae676b8",
@@ -896,7 +759,7 @@ describe("what each model records about the runs that earned its settings", () =
     "qwen3.5:27b": "d83ddd506de32534c2b705b05ec2d44bef6ec19199094e86ec77ffbd2b38f59b",
     "qwen3.5:9b": "1b2b562e671f123e4c0de5f93a296421477231952d52ff3be1f6eb4af2dd1558",
     "qwen3.6:27b": "fa173b9f32ff905ad0ae706342ccc9293036ea83ae0f59ccc7453c7a2a9f8053",
-    "qwen3.6:35b": "3b35d7070adca4f15fcc95bd522fd0ca0d5d77e5d4306be8f400da09c6899e25",
+    "qwen3.6:35b": "9696afc5b6534cebf3737e8667f0f2e26c752a96bf91d4198b5925735e0ca4e5",
     "qwen3.8:latest": "320b23876f8e4012d73ed875d3b0c7ee1a99eb1c2279ddc4888c7c6fa0e2145d",
     "qwen3:14b": "b22d4dc4b3708a4765e630bdbfd390904e37e2e27d0751be54dc4a31b901a14a",
     "qwen3:4b": "39c6dc6c06fb3b6f534ea53e764585ab45bc1608c2e94bf122a51b3415c3f5cd",
@@ -904,7 +767,7 @@ describe("what each model records about the runs that earned its settings", () =
     "magistral:24b": "b76df1e6d916d87e50b2b70169ca95c2774e037143b68251aeab6a3b94e62ded",
     "qwq:32b": "3f85581b7a6ed2d052e4066258021a99e776a00c4eed98a95e4d1cbce948d8cf",
     "qwen3-coder:30b": "bcf4ade23a0dab26370f0da178af8630025620510a4d239d237407f404bfe655",
-    "gpt-oss:20b": "289cbda6c810233c189f2cfb7984bc61a86b29009d4edf6c99eeb547194d3034",
+    "gpt-oss:20b": "28a860698d3e0574a6151b57528a5b0ae58a84648843f629a1c2ac087799a9f6",
     "glm-4.7-flash:latest": "36f84723b7d527a9276900bb97c84653fbe5d1862ecc49efdbd5dd3d5f8b95bb",
     "granite4.1:3b": "e2e79d196bee1ded7cfde8843a6c4bec0827d6008f2f4a5f72e88e8052a249b4",
     "phi4-mini:3.8b": "7ad1bb63606df67d3e3973afd885bef62156eb3f47ebc7c40bb8285901149f9b",
@@ -922,6 +785,7 @@ describe("what each model records about the runs that earned its settings", () =
     "bonsai-2:9b": "c3c3caee39d8a7ef4fa4e2df8dde23783ba87b979e7060c20b7fc9b94d7c64d5",
     "gemma4:e4b": "1a5c88487024a7cb5b3d0020ff97e2b808d79f3e94a62a071493e5f3f2a27803",
     "lfm3:1.7b": "6c77f982b76f7405f6a4555ee4e9dbdcb52f7233382ace689c6a6dadc4b1eed5",
+    "nemotron-3.5-bolt:74b": "ba1a377f576e23392e4bd7ee513703ec2bb9a6349f6a45937f67b60cb2f91932",
   };
 
   test("every model's record survives the move, character for character", () => {

@@ -7,7 +7,6 @@ import {
   readPlanStatement,
 } from "@/lib/agent/plan-draft";
 import { type PlanDraftRequestCheck, validatePlanStatement } from "@/lib/agent/plan-statement";
-import { readStatementTables } from "@/lib/agent/statement-tables";
 import { languageServer } from "@/lib/agent/languages/server";
 import type { AgentInventory } from "@/lib/agent/types";
 import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
@@ -412,78 +411,6 @@ describe("the drafted statement is read out of the closing prose", () => {
   });
 });
 
-describe("the tables a statement names are read from its own code", () => {
-  test("a join names both of its tables", () => {
-    expect(readStatementTables("SELECT * FROM public.film f JOIN actor a ON a.id = f.actor_id")).toEqual([
-      "public.film",
-      "actor",
-    ]);
-  });
-
-  test("a comma-separated FROM list names every table in it", () => {
-    expect(readStatementTables("SELECT * FROM film f, actor AS a, category")).toEqual(["film", "actor", "category"]);
-  });
-
-  /*
-    A quoted alias is not a word, so the alias step walked off it and never reached the
-    comma — the list ended at the first table and every later name escaped the
-    unknown-table finding entirely. An invented table hidden behind a quoted alias is
-    precisely what this validation exists to catch (#396 review).
-  */
-  test("a quoted alias does not end the list that follows it", () => {
-    expect(readStatementTables('SELECT * FROM film AS "f", payments')).toEqual(["film", "payments"]);
-    expect(readStatementTables('SELECT * FROM film "f", payments')).toEqual(["film", "payments"]);
-  });
-
-  /*
-    `replace` with a string pattern rewrites ONE occurrence, so a name with two doubled
-    delimiters came back still holding one and never matched the inventory — a real
-    table reported as unknown (#396 review).
-  */
-  test("every doubled delimiter in a quoted name is one literal character", () => {
-    expect(readStatementTables('SELECT * FROM "a""b""c"')).toEqual(['a"b"c']);
-  });
-
-  test("a name a statement merely mentions in a literal or a comment is not a table it reads", () => {
-    expect(readStatementTables("SELECT 'FROM ghosts' AS note -- FROM spectres\nFROM film")).toEqual(["film"]);
-  });
-
-  test("a subquery in the FROM position names no table of its own", () => {
-    expect(readStatementTables("SELECT * FROM (SELECT id FROM film) t")).toEqual(["film"]);
-  });
-
-  test("a table-valued function is not a table", () => {
-    expect(readStatementTables("SELECT * FROM generate_series(1, 10)")).toEqual([]);
-  });
-
-  test("a CTE is defined by the statement, so it is not one of the tables it names", () => {
-    expect(readStatementTables("WITH recent AS (SELECT id FROM film) SELECT * FROM recent")).toEqual(["film"]);
-  });
-
-  test("a CTE declaring its columns is still recognised as defined by the statement", () => {
-    expect(readStatementTables("WITH recent (id) AS (SELECT id FROM film) SELECT * FROM recent")).toEqual(["film"]);
-  });
-
-  test("a quoted name is read as the name it quotes", () => {
-    expect(readStatementTables('SELECT * FROM "public"."odd name"')).toEqual(["public.odd name"]);
-  });
-
-  test("a write names the table it writes to", () => {
-    expect(readStatementTables("INSERT INTO film (title) VALUES ('x')")).toEqual(["film"]);
-    expect(readStatementTables("UPDATE film SET title = 'x'")).toEqual(["film"]);
-    expect(readStatementTables("DROP TABLE film")).toEqual(["film"]);
-  });
-
-  test("the same table named twice is reported once", () => {
-    expect(readStatementTables("SELECT * FROM film JOIN film ON true")).toEqual(["film"]);
-  });
-
-  test("a keyword that is not a name ends the reading rather than becoming one", () => {
-    expect(readStatementTables("SELECT * FROM ONLY film")).toEqual([]);
-    expect(readStatementTables("SELECT 1 FROM")).toEqual([]);
-  });
-});
-
 describe("a drafted statement is validated before anything offers it", () => {
   test("a read carrying an executable comment is not labelled read-only", () => {
     for (const sql of [
@@ -531,6 +458,63 @@ describe("a drafted statement is validated before anything offers it", () => {
       kind: "checked",
       unknownTables: [],
     });
+  });
+
+  test("a missing table is recorded wherever the statement names it", () => {
+    expect(
+      validatePlanStatement("SELECT * FROM generate_series(1, 3) g, payments", INVENTORY, "sql").identifiers,
+    ).toEqual({ kind: "checked", unknownTables: ["payments"] });
+    expect(
+      validatePlanStatement("SELECT * FROM generate_series(1, 3) g, public.film f, (actor a)", INVENTORY, "sql")
+        .identifiers,
+    ).toEqual({ kind: "checked", unknownTables: [] });
+  });
+
+  test("the case of the inventory and of the statement does not matter", () => {
+    const inventory: AgentInventory = { objects: [{ name: "SHOP.FILM", columns: [], indexes: [] }] };
+    expect(validatePlanStatement("SELECT * FROM film, shop.film, `x.shop.film`", inventory, "sql").identifiers).toEqual(
+      { kind: "checked", unknownTables: [] },
+    );
+  });
+
+  test("a name of very many parts is compared in linear time", () => {
+    const name = "a.".repeat(100_000) + "payments";
+    const began = performance.now();
+    const { identifiers } = validatePlanStatement(`SELECT * FROM ${name}`, INVENTORY, "sql");
+    const elapsed = performance.now() - began;
+
+    expect(identifiers).toEqual({ kind: "checked", unknownTables: [name] });
+    // Milliseconds on any machine; a text for each part of the name takes many seconds.
+    expect(elapsed).toBeLessThan(3_000);
+  });
+
+  test("a name that holds a dot is compared as one name, not from its last dot on", () => {
+    const table = { kind: "table", columns: [], indexes: [] };
+    const inventory: AgentInventory = {
+      ...INVENTORY,
+      objects: [{ ...table, name: "public.odd.name", path: ["public", "odd.name"] }],
+    };
+    const unknown = (from: string, held: AgentInventory = inventory) =>
+      validatePlanStatement(`SELECT * FROM ${from}`, held, "sql").identifiers;
+
+    expect(unknown('"odd.name", public."odd.name", shop.public."ODD.name", `shop.public.odd.name`')).toEqual({
+      kind: "checked",
+      unknownTables: [],
+    });
+    expect(unknown('name, "other.name"')).toEqual({ kind: "checked", unknownTables: ["name", "other.name"] });
+    // Some engines take a whole address in one pair of quotes.
+    const deep: AgentInventory = {
+      ...INVENTORY,
+      objects: [{ ...table, name: "main.public.film", path: ["main", "public", "film"] }],
+    };
+    expect(unknown("`main.public.film`, `public.film`, `shop.main.public.film`", deep)).toEqual({
+      kind: "checked",
+      unknownTables: [],
+    });
+    expect(unknown("`main.other.film`", deep)).toEqual({ kind: "checked", unknownTables: ["main.other.film"] });
+    // Without its path the inventory cannot say where the name begins, so no reading of it is reported as missing.
+    const pathless: AgentInventory = { ...INVENTORY, objects: [{ ...table, name: "public.odd.name" }] };
+    expect(unknown('"odd.name", name', pathless)).toEqual({ kind: "checked", unknownTables: [] });
   });
 
   /*
@@ -582,6 +566,37 @@ describe("a drafted statement is validated before anything offers it", () => {
   */
   test("an ungrounded run reports no identifier check rather than an empty one", () => {
     expect(validatePlanStatement("SELECT * FROM anything", null, "sql").identifiers).toEqual({ kind: "no-inventory" });
+  });
+
+  test("a name the question did not cover is told apart from an unknown one", () => {
+    const covered = { chosen: { containers: [["public"]], others: [["crm"]], session: ["public"] }, depth: 1 };
+    const identifiersOf = (sql: string, of: typeof covered | undefined = covered) =>
+      validatePlanStatement(sql, INVENTORY, "sql", undefined, undefined, of).identifiers;
+    const sql = "SELECT * FROM film JOIN crm.customer c ON true JOIN payments p ON true";
+
+    expect(identifiersOf(sql)).toEqual({ kind: "checked", unknownTables: ["payments"], outside: ["crm.customer"] });
+    // One that has the name of a covered table is outside all the same.
+    expect(identifiersOf("SELECT * FROM crm.film")).toEqual({
+      kind: "checked",
+      unknownTables: [],
+      outside: ["crm.film"],
+    });
+    expect(identifiersOf("SELECT * FROM film")).toEqual({ kind: "checked", unknownTables: [] });
+    const all = validatePlanStatement(sql, INVENTORY, "sql").identifiers;
+    expect(all).toEqual({ kind: "checked", unknownTables: ["crm.customer", "payments"] });
+    expect(validatePlanStatement(sql, null, "sql", undefined, undefined, covered).identifiers).toEqual({
+      kind: "no-inventory",
+    });
+  });
+
+  test("so is one that the language's own reader names", () => {
+    const covered = { chosen: { containers: [["shop"]], others: [["crm"]] }, depth: 1 };
+    const names = () => ({ kind: "checked", unknownTables: ["crm.customer", "gone"] }) as const;
+    expect(validatePlanStatement("find", INVENTORY, "json", names, undefined, covered).identifiers).toEqual({
+      kind: "checked",
+      unknownTables: ["gone"],
+      outside: ["crm.customer"],
+    });
   });
 
   /*

@@ -6,7 +6,7 @@
  */
 import type { AgentRunEvent, AgentSuggestedQuery } from "@/lib/agent/types";
 import type { AgentTimelineItem } from "./timeline";
-import type { AgentQueryEffect, AgentTurnFact, AgentTurnQuery } from "./turn";
+import type { AgentQueryEffect, AgentTurnFact, AgentTurnQuery } from "./turn-types";
 
 type EventOf<K extends AgentRunEvent["kind"]> = Extract<AgentRunEvent, { kind: K }>;
 
@@ -27,12 +27,23 @@ function plannedEffect({ readOnly, guardApplicable, guardViolation }: EventOf<"p
 function plannedFacts(
   { identifiers, requestCheck }: EventOf<"plan-statement-drafted">,
   effect: AgentQueryEffect,
+  schemaInPart: boolean,
 ): readonly AgentTurnFact[] {
   switch (identifiers.kind) {
     case "checked":
-      return identifiers.unknownTables.length === 0
-        ? [{ kind: "names-compared" }]
-        : [{ kind: "names-compared" }, { kind: "unknown-names", names: identifiers.unknownTables }];
+      return [
+        { kind: "names-compared" },
+        ...(identifiers.outside === undefined ? [] : [{ kind: "outside-names", names: identifiers.outside } as const]),
+        ...(identifiers.unknownTables.length === 0
+          ? []
+          : [
+              {
+                kind: "unknown-names",
+                names: identifiers.unknownTables,
+                ...(schemaInPart ? { inPart: true as const } : {}),
+              } as const,
+            ]),
+      ];
     case "no-inventory":
       return notRun(effect);
     case "not-applicable":
@@ -40,7 +51,8 @@ function plannedFacts(
   }
 }
 
-export function plannedQuery(event: EventOf<"plan-statement-drafted">): AgentTurnQuery {
+/** `schemaInPart` is whether the schema its names were compared with left names out. */
+export function plannedQuery(event: EventOf<"plan-statement-drafted">, schemaInPart: boolean): AgentTurnQuery {
   const effect = plannedEffect(event);
   return {
     statement: event.sql,
@@ -48,7 +60,7 @@ export function plannedQuery(event: EventOf<"plan-statement-drafted">): AgentTur
     reason: null,
     refusal: event.requestCheck?.verdict === "refused" ? event.requestCheck.sentence : null,
     opens: true,
-    facts: plannedFacts(event, effect),
+    facts: plannedFacts(event, effect, schemaInPart),
   };
 }
 

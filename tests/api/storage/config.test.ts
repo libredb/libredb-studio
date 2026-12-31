@@ -41,6 +41,12 @@ describe("GET /api/storage/config", () => {
     expect(json.serverMode).toBe(true);
   });
 
+  test("returns libredb config when STORAGE_PROVIDER=libredb", async () => {
+    process.env.STORAGE_PROVIDER = "libredb";
+    const res = await GET();
+    expect(await res.json()).toEqual({ provider: "libredb", serverMode: true });
+  });
+
   test("returns 500 when config resolution fails", async () => {
     const configSpy = spyOn(storageFactory, "getStorageConfig").mockImplementation(() => {
       throw new Error("Config read failed");

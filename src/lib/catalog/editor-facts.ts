@@ -103,6 +103,24 @@ export function editorLanguageOfTabType(catalog: EditorFactsCatalog, type: unkno
   return (monacoId ?? SQL) as EditorLanguage;
 }
 
+/** What the dialects of SQL that Studio reads start a line comment with. */
+const SQL_COMMENT_MARKS = ["--", "#", "//"] as const;
+
+/**
+ * The marks a line comment can start with in the text of an engine's query tab (#3892): those its language states, or
+ * every mark of SQL's where it states none. For a reader that has to be safe and not exact: a dialect may not know one of
+ * them, and in a language without line comments they are ordinary characters.
+ */
+export function lineCommentMarks({ client }: ClientEngine): readonly [string, ...string[]] {
+  const { tokenizerData, consoleData } = client.editor.language;
+  const [first, ...others] = [
+    ...(tokenizerData?.lineComment === undefined ? [] : [tokenizerData.lineComment]),
+    ...(consoleData?.dialect.commentMarkers ?? []),
+    ...(consoleData?.dialect.bodyComments === true ? ["//"] : []),
+  ];
+  return first === undefined ? SQL_COMMENT_MARKS : [first, ...others];
+}
+
 /** The execution UI the active engine's entry states, or `NO_CONNECTION_EXECUTION_UI` with no connection open. */
 export function executionUiOf(engine: ClientEngine | null): ExecutionUiSpec {
   return engine === null ? NO_CONNECTION_EXECUTION_UI : engine.client.editor.executionUi;

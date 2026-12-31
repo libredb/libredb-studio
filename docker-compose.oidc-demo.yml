@@ -111,6 +111,8 @@ services:
     restart: unless-stopped
     # Studio's shutdown takes up to 25 s (docs/DISTRIBUTION.md, "Stopping the server"); Compose's default is 10 s.
     stop_grace_period: 30s
+    # The server's heap follows this limit; without one it follows the whole machine (docs/MEMORY.md).
+    mem_limit: 1g
     depends_on:
       ca-export:
         condition: service_completed_successfully

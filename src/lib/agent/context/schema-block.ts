@@ -9,9 +9,12 @@
  * server can reuse what it computed for them. The described tables are a part of their own, because the earlier
  * questions of a conversation stand between the two in a request (#3887).
  *
+ * The values of columns, where a question has them, never cost a table its name or a line its columns.
+ *
  * Names are written by whoever can write to the database, so everything read from it stands inside the untrusted
  * content fence, and the fence is counted inside the share.
  */
+import type { AgentColumnValues } from "@libredb/provider-sdk/agent";
 import { fenceUntrustedContent, neutraliseUntrustedMarkers, oneLineForPrompt } from "@/lib/ai/untrusted-content";
 import type { AgentInventoryNoun } from "../inventory-noun";
 import { addressSegments } from "../inventory-address";
@@ -19,7 +22,7 @@ import type { AgentContextSnapshot, AgentInventory, AgentInventoryObject } from 
 import type { ContextBudget } from "./budget";
 import { tokenWeight, weightWithin } from "./estimate";
 import { questionWords, rankTables, type RankedQuestion } from "./rank";
-import { LINE_END_WEIGHT, tableLines } from "./table-line";
+import { LINE_END_WEIGHT, tableLines, VALUES_NOTE } from "./table-line";
 import { byName, tableNames, type TableNames } from "./tables";
 
 /** A family is folded to its count only when it is larger than this: a smaller one saves next to nothing. */
@@ -27,6 +30,9 @@ const SMALLEST_FAMILY_KEPT = 3;
 
 /** Notes about a reading that failed in many places must leave room for what it did read. */
 const NOTES_DIVISOR = 3;
+
+/** A note about a reading, or its forms from the longest to the shortest, of which the first that fits is written. */
+export type SchemaBlockNote = string | readonly string[];
 
 export interface SchemaBlockOptions {
   readonly budget: Pick<ContextBudget, "schema" | "names">;
@@ -38,12 +44,14 @@ export interface SchemaBlockOptions {
   /** Studio's own sentence before the fence, such as how to cite the inventory. */
   readonly preface?: string;
   /** What the reading could not read and what its rows mean, one line each, before the first name. */
-  readonly notes?: readonly string[];
+  readonly notes?: readonly SchemaBlockNote[];
   /**
    * What the run's language says about the tables that are not described, after the closing sentence. It names a tool of
    * the language, so a run without tools is not told.
    */
   readonly advice?: string;
+  /** The values of columns this drive read (`column-values.ts`). */
+  readonly values?: AgentColumnValues;
   /** Tables that earlier statements of the conversation used. */
   readonly forced?: readonly string[];
   /** What was written about the schema beside this block, in tokens: it is paid from the same share, before the columns. */
@@ -242,19 +250,33 @@ function namesList(inventory: AgentInventory, names: TableNames, noun: AgentInve
 
 /**
  * The notes that fit `weight`, and how many do not. A note is kept or left out whole, because half of a sentence about
- * what was not read can say the opposite.
+ * what was not read can say the opposite. None takes a longer form at the cost of a later one.
  */
-function notesWithin(notes: readonly string[], weight: number): readonly string[] {
+function notesWithin(notes: readonly SchemaBlockNote[], weight: number): readonly string[] {
   const costOf = (note: string): number => tokenWeight(neutraliseUntrustedMarkers(note)) + LINE_END_WEIGHT;
-  if (notes.reduce((sum, note) => sum + costOf(note), 0) <= weight) return notes;
+  const written = notes.map((note) => {
+    const forms = typeof note === "string" ? [note] : note;
+    const shortest = forms[forms.length - 1];
+    return { forms, shortest, least: costOf(shortest) };
+  });
+  // What the shortest forms of the notes not written yet take.
+  let later = written.reduce((sum, { least }) => sum + least, 0);
+  if (later <= weight) {
+    let left = weight;
+    return written.map(({ forms, shortest, least }) => {
+      later -= least;
+      const form = forms.find((text) => costOf(text) <= left - later) ?? shortest;
+      left -= costOf(form);
+      return form;
+    });
+  }
   const leftOut = (count: number): string =>
     `${formatCount(count)} more ${count === 1 ? "note" : "notes"} about this reading ${count === 1 ? "is" : "are"} left out here, so do not read an absence below as an absence in the database.`;
   let left = weight - costOf(leftOut(notes.length));
-  const kept = notes.filter((note) => {
-    const cost = costOf(note);
-    if (cost > left) return false;
-    left -= cost;
-    return true;
+  const kept = written.flatMap(({ shortest, least }) => {
+    if (least > left) return [];
+    left -= least;
+    return [shortest];
   });
   return [...kept, leftOut(notes.length - kept.length)];
 }
@@ -267,7 +289,7 @@ export function schemaBlock(
 ): SchemaBlock {
   const { noun, tools } = options;
   const names = tableNames(snapshot);
-  const lines = tableLines(snapshot, names);
+  const lines = tableLines(snapshot, names, options.values);
   const form = { types: true, indexes: false };
   const share = weightWithin(Math.max(0, options.budget.schema - (options.taken ?? 0)));
   const compose = (preface: string | undefined, body: readonly string[], closing: string): string =>
@@ -283,8 +305,9 @@ export function schemaBlock(
     ].join("\n");
 
   const lead = [
-    // The time is said because an inventory can be used again hours after it was read.
-    `Schema of this database, fingerprint ${snapshot.fingerprint}, read at epoch ${snapshot.capturedAtMs}ms and not read again since.`,
+    // Without the time of the reading: this text opens every request, and a model server reads again everything from
+    // the first character that differs, so a time would make each question pay for the whole schema once more.
+    `Schema of this database, fingerprint ${snapshot.fingerprint}.`,
     ...notesWithin(options.notes ?? [], share / NOTES_DIVISOR),
     ...(names.home === undefined ? [] : [`A name written without a prefix is in ${oneLineForPrompt(names.home)}.`]),
   ];
@@ -294,12 +317,36 @@ export function schemaBlock(
 
   const count = countOf(snapshot, snapshot.objects, noun);
   const only = snapshot.objects.length === 1;
-  const all = compose(
-    options.preface,
-    [...lead, ...snapshot.objects.map((table) => lines.whole(table, form))],
-    `${count}. ${only ? "It is" : "All of them are"} described above.`,
-  );
-  if (tokenWeight(all) <= share) return { names: all, tables: null, described: snapshot.objects };
+  /** The line of every table, or nothing once they weigh more than the share: weights add up, so the rest is not written. */
+  const everyLine = (valuesWithin?: number): readonly string[] | undefined => {
+    const written: string[] = [];
+    let left = share + LINE_END_WEIGHT;
+    for (const table of snapshot.objects) {
+      const line = lines.whole(table, form, valuesWithin);
+      left -= tokenWeight(line) + LINE_END_WEIGHT;
+      if (left < 0) return undefined;
+      written.push(line);
+    }
+    return written;
+  };
+  const plain = everyLine();
+  if (plain !== undefined) {
+    const valued = everyLine(share);
+    // With the values where every line fits with them, and otherwise without any.
+    for (const described of [
+      ...(valued !== undefined && valued.some((line, at) => line !== plain[at]) ? [[VALUES_NOTE, ...valued]] : []),
+      plain,
+    ]) {
+      // "Described" would be false of a line that says its columns were not read.
+      const told = snapshot.objects.some((table) => table.columnsUnread === true) ? "listed" : "described";
+      const all = compose(
+        options.preface,
+        [...lead, ...described],
+        `${count}. ${only ? "It is" : "All of them are"} ${told} above.`,
+      );
+      if (tokenWeight(all) <= share) return { names: all, tables: null, described: snapshot.objects };
+    }
+  }
 
   const ranked = rankTables(snapshot, question, options.forced);
   const closing = (described: number): string =>
@@ -315,21 +362,23 @@ export function schemaBlock(
             ranked.anyReference ? `the ones most other ${noun.plural} refer to` : "in the order of their names"
           }.${tools ? " Search with the words the schema uses." : ""}`,
         ];
-  const heading = [
+  const headingOf = (withValues: boolean): readonly string[] => [
     ...unmatched,
+    ...(withValues ? [VALUES_NOTE] : []),
     unmatched.length > 0 ? "With their columns:" : "With their columns, the closest to the question first:",
   ];
   const named = (list: string): string => compose(options.preface, [...lead, list], "");
-  const chosen = (described: readonly string[], count: number): string =>
-    compose(undefined, [...heading, ...described], closing(count));
+  const chosen = (described: readonly string[], count: number, withValues: boolean): string =>
+    compose(undefined, [...headingOf(withValues), ...described], closing(count));
   // The frame is measured with the widest count, so the counts written at the end never pass the share.
-  const frame = tokenWeight(named("")) + tokenWeight(chosen([""], snapshot.objects.length));
+  const frame =
+    tokenWeight(named("")) + tokenWeight(chosen([""], snapshot.objects.length, (options.values?.size ?? 0) > 0));
   const list = namesList(snapshot, names, noun, Math.min(weightWithin(options.budget.names), share - frame));
   const words = new Set(questionWords(question).keys());
   const filled = lines.fill(ranked.tables, form, words, share - frame - tokenWeight(neutraliseUntrustedMarkers(list)));
   return {
     names: named(list),
-    tables: chosen(filled.lines, filled.described.length),
+    tables: chosen(filled.lines, filled.described.length, filled.valued),
     described: filled.described,
   };
 }

@@ -488,6 +488,106 @@ describe("requirepassEnvOf - the one parsing rule", () => {
   test("answers null when there is no container spec", () => {
     expect(requirepassEnvOf(undefined, FORWARDING)).toBeNull();
   });
+
+  const pw = crypto.randomUUID();
+  const otherPw = crypto.randomUUID();
+  const dollarPw = `$${crypto.randomUUID()}`;
+  const varShapedPw = "$ECRET";
+  const otherVarPw = "$POSTGRES_DB";
+  const quotedPw = `a'b c=${crypto.randomUUID()}`;
+  const overLimitPw = "a".repeat(1025);
+  const dflyPw = crypto.randomUUID();
+
+  test.each([
+    ["today's template in Args", { Args: ["--requirepass", pw], Env: [`REDIS_PASSWORD=${pw}`] }],
+    ["today's template in Command", { Command: ["redis-server", "--requirepass", pw], Env: [`REDIS_PASSWORD=${pw}`] }],
+    [
+      "flag at the end of Command and value at the start of Args",
+      { Command: ["redis-server", "--requirepass"], Args: [pw], Env: [`REDIS_PASSWORD=${pw}`] },
+    ],
+    [
+      "a literal password starting with a dollar sign",
+      { Args: ["--requirepass", dollarPw], Env: [`REDIS_PASSWORD=${dollarPw}`] },
+    ],
+    [
+      "a literal password that looks like another variable",
+      {
+        Args: ["--requirepass", otherVarPw],
+        Env: [`POSTGRES_DB=${otherPw}`, `REDIS_PASSWORD=${otherVarPw}`],
+      },
+    ],
+    [
+      "a literal password that looks like an undeclared variable",
+      { Args: ["--requirepass", varShapedPw], Env: [`REDIS_PASSWORD=${varShapedPw}`] },
+    ],
+    [
+      "a literal password containing quotes and spaces",
+      { Args: ["--requirepass", quotedPw], Env: [`REDIS_PASSWORD=${quotedPw}`] },
+    ],
+  ])("matches a literal value against declared env: %s", (_label, containerSpec) => {
+    expect(requirepassEnvOf(containerSpec, FORWARDING)).toBe("REDIS_PASSWORD");
+  });
+
+  test("scopes literal matches to the flag's own engines' keys and picks the first in sorted order", () => {
+    expect(
+      requirepassEnvOf(
+        {
+          Args: ["--requirepass", pw],
+          Env: [`POSTGRES_PASSWORD=${pw}`, `REDIS_PASSWORD=${pw}`],
+        },
+        FORWARDING,
+      ),
+    ).toBe("REDIS_PASSWORD");
+    expect(
+      requirepassEnvOf(
+        {
+          Args: ["--requirepass", pw],
+          Env: [`REDIS_PASSWORD=${pw}`, `KEYDB_PASSWORD=${pw}`],
+        },
+        FORWARDING,
+      ),
+    ).toBe("KEYDB_PASSWORD");
+  });
+
+  test.each([
+    [
+      "a literal word no declared key holds",
+      { Command: ["redis-server", "--requirepass", otherPw], Env: [`REDIS_PASSWORD=${pw}`] },
+    ],
+    [
+      "a literal word only an undeclared key holds",
+      { Command: ["redis-server", "--requirepass", otherPw], Env: [`APP_OTHER=${otherPw}`] },
+    ],
+    ["an empty password", { Command: ["redis-server", "--requirepass", ""], Env: ["REDIS_PASSWORD="] }],
+    ["the flag as the last word", { Command: ["redis-server", "--requirepass"], Env: [`REDIS_PASSWORD=${pw}`] }],
+    [
+      "a value over the env size limit that projectEnv drops",
+      {
+        Command: ["redis-server", "--requirepass", overLimitPw],
+        Env: [`REDIS_PASSWORD=${overLimitPw}`],
+      },
+    ],
+    [
+      "a non-string item between the flag and a matching word",
+      { Args: ["--requirepass", 7, pw], Env: [`REDIS_PASSWORD=${pw}`] },
+    ],
+    [
+      "a mixed-case key that requirepassEnv cannot carry",
+      { Command: ["dragonfly", "--requirepass", dflyPw], Env: [`DFLY_requirepass=${dflyPw}`] },
+    ],
+  ])("answers null for literal %s", (_label, containerSpec) => {
+    expect(requirepassEnvOf(containerSpec, FORWARDING)).toBeNull();
+  });
+
+  test("uses the projected env passed by selectServices when deciding a literal match", () => {
+    const spec = { Command: ["redis-server", "--requirepass", pw], Env: [`REDIS_PASSWORD=${pw}`] };
+    expect(requirepassEnvOf(spec, FORWARDING, {})).toBeNull();
+    expect(
+      requirepassEnvOf({ Command: ["redis-server", "--requirepass", pw] }, FORWARDING, {
+        REDIS_PASSWORD: pw,
+      }),
+    ).toBe("REDIS_PASSWORD");
+  });
 });
 
 describe("declaredForwarding - what the bundled packages declare", () => {
@@ -558,7 +658,7 @@ describe("declaredForwarding - what the bundled packages declare", () => {
     const forwarding = declaredExporterForwarding([
       plantedPackage("@planted/widget", "widget", { envKeys: ["REDIS_PASSWORD"] }),
     ]);
-    expect(forwarding).toEqual({ envKeys: ["REDIS_PASSWORD"], commandPassword: null });
+    expect(forwarding).toEqual({ envKeys: ["REDIS_PASSWORD"], commandPassword: null, commandPasswordFlags: {} });
     const env = [`REDIS_PASSWORD=${crypto.randomUUID()}`];
     const [service] = selectServices(
       [commandService("--requirepass", "REDIS_PASSWORD", env)],
@@ -568,7 +668,49 @@ describe("declaredForwarding - what the bundled packages declare", () => {
     ).services;
     expect(Object.keys(service?.env ?? {})).toEqual(["REDIS_PASSWORD"]);
     expect(service?.requirepassEnv).toBeNull();
-    expect(declaredExporterForwarding([])).toEqual({ envKeys: [], commandPassword: null });
+    expect(declaredExporterForwarding([])).toEqual({ envKeys: [], commandPassword: null, commandPasswordFlags: {} });
+  });
+
+  test("matches a literal value only after a declared flag", () => {
+    const forwarding = declaredExporterForwarding([
+      plantedPackage("@planted/widget", "widget", {
+        envKeys: ["WIDGET_PASSWORD"],
+        commandPasswordFlag: "--custom-pass",
+      }),
+    ]);
+    expect(forwarding.commandPasswordFlags).toEqual({ "--custom-pass": ["WIDGET_PASSWORD"] });
+    const widgetPw = crypto.randomUUID();
+    const env = [`WIDGET_PASSWORD=${widgetPw}`];
+    const matched = selectServices(
+      [
+        dockerService({
+          id: "s-lit-ok",
+          name: "lit-ok",
+          image: "widget:1",
+          env,
+          args: ["--custom-pass", widgetPw],
+        }),
+      ],
+      NETWORK,
+      new Set(),
+      forwarding,
+    );
+    expect(matched.services[0]?.requirepassEnv).toBe("WIDGET_PASSWORD");
+    const wrongFlag = selectServices(
+      [
+        dockerService({
+          id: "s-lit-no",
+          name: "lit-no",
+          image: "widget:1",
+          env,
+          args: ["--requirepass", widgetPw],
+        }),
+      ],
+      NETWORK,
+      new Set(),
+      forwarding,
+    );
+    expect(wrongFlag.services[0]?.requirepassEnv).toBeNull();
   });
 
   test.each([
@@ -753,6 +895,32 @@ describe("selectServices", () => {
       droppedValues: 0,
       truncated: false,
     });
+  });
+
+  test("a literal command password exports only the matching key name, keeping the value once", () => {
+    const fakePw = crypto.randomUUID();
+    const result = selectServices(
+      [
+        dockerService({
+          id: "s-redis-lit",
+          name: "shop-redis",
+          image: "redis:7",
+          env: [`REDIS_PASSWORD=${fakePw}`, "OTHER_VAR=unrelated"],
+          command: ["redis-server", "--requirepass", fakePw],
+        }),
+      ],
+      NETWORK,
+      new Set(),
+      FORWARDING,
+    );
+    expect(result.services).toHaveLength(1);
+    const [service] = result.services;
+    expect(service?.requirepassEnv).toBe("REDIS_PASSWORD");
+    expect(service?.env).toEqual({ REDIS_PASSWORD: fakePw });
+    const serialized = JSON.stringify(result);
+    expect(serialized.split(fakePw)).toHaveLength(2);
+    expect(serialized).not.toContain("--requirepass");
+    expect(serialized).not.toContain("unrelated");
   });
 
   test("the exclude list matches the app name, so a legacy app is excluded by its short name", () => {

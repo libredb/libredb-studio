@@ -6,7 +6,8 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { encodedRowBytes, envReader, PAGE_MAX_BYTES, rowsSource } from "@libredb/provider-sdk/calls";
-import { packagePageBody, type PackagePage } from "@/lib/api/editor-query";
+import { packagePage, packagePageBody, type PackagePage } from "@/lib/api/editor-query";
+import { VALUE_ROWS } from "@/lib/api/page-rows";
 import { entryConsoleTarget } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
 import type { EngineConnection } from "@/lib/db/server-catalog";
@@ -14,6 +15,7 @@ import type { PageRecord } from "@/lib/provider-host/core/console";
 import { splitExecutionUnits } from "@/lib/sql/statement-splitter";
 import type { JsonCellText, QueryResult } from "@/lib/types";
 import { committedPackageGrammar } from "../../../helpers/committed-package-catalog";
+import { valuePage } from "../../../helpers/package-cells";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 const COLUMNS = [{ name: "id" }, { name: "doc" }];
@@ -45,7 +47,7 @@ function pageRecord(
 /** The editor's page body of `record` under `page`. */
 function editorBody(record: PageRecord, page: Partial<PackagePage> = {}) {
   const asked = { limit: 100, offset: 0, holds: 100, nextPage: true, ...page };
-  return packagePageBody(record, COLUMNS, asked, "code-only", scrub, "/api/db/query").body;
+  return packagePageBody(record, valuePage(record, COLUMNS), asked, "code-only", scrub, "/api/db/query").body;
 }
 
 /** One document cell whose row with its text takes `share` of a page: the document half of it, the text the other. */
@@ -77,6 +79,25 @@ describe("the JSON texts of the editor's page", () => {
     const plain = editorBody(pageRecord(rows, undefined));
     expect("jsonTexts" in plain).toBe(false);
     expect({ ...body, jsonTexts: undefined }).toEqual({ ...plain, jsonTexts: undefined });
+  });
+
+  test("the texts are counted with the rows by what holds them, and said to whoever asked", () => {
+    const record = pageRecord([[1, DOCUMENT]], [{ row: 0, column: 1, text: TEXT }]);
+    const read = valuePage(record, COLUMNS);
+    const counted: [rows: number, beside: number][] = [];
+    const rows = {
+      ...read.rows,
+      first(count: number, beside: number) {
+        counted.push([count, beside]);
+        return read.rows.first(count, beside);
+      },
+    };
+    const page = { limit: 100, offset: 0, holds: 100, nextPage: true };
+
+    const { textBytes } = packagePage(record, { ...read, rows }, page, []);
+
+    expect(textBytes).toBeGreaterThanOrEqual(TEXT.length);
+    expect(counted).toEqual([[1, textBytes]]);
   });
 
   test("the row read only to prove a next page, and a row the page never held, send no text", () => {
@@ -157,8 +178,10 @@ describe("the JSON texts of the editor's page", () => {
     // Each row takes 0.6 of a page with both its texts and 0.4 with one.
     const texts = [0, 1].flatMap((row) => [1, 2].map((column) => ({ row, column, text })));
     const page = { limit: 2, offset: 0, holds: 2, nextPage: true };
-    const bodyOf = (jsonTexts: readonly JsonCellText[]) =>
-      packagePageBody(pageRecord(rows, jsonTexts), columns, page, "code-only", scrub, "/api/db/query").body;
+    const bodyOf = (jsonTexts: readonly JsonCellText[]) => {
+      const record = pageRecord(rows, jsonTexts);
+      return packagePageBody(record, valuePage(record, columns), page, "code-only", scrub, "/api/db/query").body;
+    };
     expect(bodyOf(texts).rows).toHaveLength(1);
     expect(bodyOf(texts).jsonTexts).toEqual(texts.slice(0, 2));
 
@@ -259,7 +282,7 @@ describe("the JSON texts of the editor's page", () => {
   });
 });
 
-describe("the JSON texts of a result that cannot say it is cut", () => {
+describe("the JSON texts of a script's unit", () => {
   const rows = [
     [1, DOCUMENT],
     [2, null],
@@ -277,13 +300,15 @@ describe("the JSON texts of a result that cannot say it is cut", () => {
       lastUsed: 0,
     } as unknown as CachedSession;
     const target = entryConsoleTarget(entry, { id: randomUUID() } as unknown as EngineConnection);
-    return [target.scriptUnit({ unit, scrub, route: "json-texts-test" }), target.transactionScriptUnit({ unit })].map(
-      (form) => {
-        const answer = { results: [rowsSource(COLUMNS, [])], warnings: [], executionTimeMs: 0, pageApplied: false };
-        form.pumpLimits(answer);
-        return form.answered(record) as QueryResult;
-      },
-    );
+    const read = { rows: 500 };
+    return [
+      target.scriptUnit({ unit, read, rows: VALUE_ROWS, scrub, route: "json-texts-test" }),
+      target.transactionScriptUnit({ unit, read, rows: VALUE_ROWS }),
+    ].map((form) => {
+      const answer = { results: [rowsSource(COLUMNS, [])], warnings: [], executionTimeMs: 0, pageApplied: false };
+      form.pumpLimits(answer);
+      return form.answered(record).body;
+    });
   }
 
   test("a script's unit answers its texts, and no member where it has none", () => {

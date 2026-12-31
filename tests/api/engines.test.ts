@@ -78,6 +78,7 @@ const CLIENT_GRANT_KEYS = [
   "readRootsRequired",
   "readsSqlText",
   "reviewedGrammar",
+  "serverLevelAtCatalogChoice",
   "sshTunnel",
   "statementLanguage",
   "writeReach",
@@ -352,7 +353,19 @@ describe("GET /api/engines", () => {
     for (const engine of body.engines) {
       expect([engine.id, Object.keys(engine).sort()]).toEqual([
         engine.id,
-        ["agentRail", "client", "declaredCatalogCapture", "grants", "id", "presentation", "relatives", "sqlText"],
+        [
+          "agentContainers",
+          "agentRail",
+          "client",
+          "declaredCatalogCapture",
+          "declaredColumnValues",
+          "declaredObjectTree",
+          "grants",
+          "id",
+          "presentation",
+          "relatives",
+          "sqlText",
+        ],
       ]);
       expect([engine.id, Object.keys(engine.grants).sort()]).toEqual([engine.id, CLIENT_GRANT_KEYS]);
     }

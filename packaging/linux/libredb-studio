@@ -51,16 +51,26 @@ case "$LIBREDB_STUDIO_HOME" in
   *) LIBREDB_STUDIO_HOME="$(CDPATH= cd -- "$LIBREDB_STUDIO_HOME" && pwd -P)" ;;
 esac
 
+# Whether a systemd unit started this command. INVOCATION_ID alone does not say
+# so: a desktop session is a unit too, and a terminal in it can hand the variable
+# on, as Ptyxis does. A run there has a controlling terminal, and it is in a
+# scope, the unit of processes that systemd did not start itself. What a service
+# starts stays in the service, however deep, unless a tool moves it: su can open
+# a scope for its session, which without su's -P has no terminal.
+started_by_unit=${INVOCATION_ID:+1}
+if [ -n "$started_by_unit" ] && (: </dev/tty) 2>/dev/null; then
+  case "$(cat /proc/self/cgroup)" in *.scope) started_by_unit= ;; esac
+fi
+
 # Local-first bind (issue #134): a direct run must not leak whatever HOSTNAME
 # the calling shell happens to have - Docker exports HOSTNAME=<container-id>
 # to every process, which Next.js would then bind to instead of loopback (a
 # plain "is it unset" check misses this, since the inherited value is
 # non-empty). Systemd already resolves HOSTNAME correctly before this script
 # execs, via the unit's Environment=/EnvironmentFile= (libredb-studio.service
-# plus /etc/libredb-studio/env); INVOCATION_ID is set for every systemd unit
-# process since systemd 232, so that path is left untouched. Direct runs
+# plus /etc/libredb-studio/env), so that path is left untouched. Direct runs
 # default to loopback unless LIBREDB_BIND opts in to a different address.
-if [ -z "${INVOCATION_ID:-}" ]; then
+if [ -z "$started_by_unit" ]; then
   HOSTNAME="${LIBREDB_BIND:-127.0.0.1}"
   export HOSTNAME
 fi
@@ -68,6 +78,32 @@ fi
 if [ -z "${STORAGE_SQLITE_PATH:-}" ]; then
   STORAGE_SQLITE_PATH="${XDG_STATE_HOME:-${HOME:-/root}/.local/state}/libredb-studio/libredb-storage.db"
   export STORAGE_SQLITE_PATH
+fi
+
+# A direct run keeps its data in that file, as the systemd unit does, so an
+# administrator can change the settings on Admin, Settings. An operator's value,
+# STORAGE_PROVIDER=local included, is kept.
+if [ -z "${STORAGE_PROVIDER:-}" ]; then
+  STORAGE_PROVIDER=sqlite
+  export STORAGE_PROVIDER
+fi
+
+# A direct run serves the person who started it, who owns the files a statement
+# would reach, so an administrator's SQL may open them. Under a systemd unit an
+# unset or empty value stays so, the server's own default, database: an empty
+# line in /etc/libredb-studio/env or an operator's own unit that names no value
+# never widens it. An operator's value is kept.
+if [ -z "$started_by_unit" ] && [ -z "${LIBREDB_ADMIN_FILE_ACCESS:-}" ]; then
+  LIBREDB_ADMIN_FILE_ACCESS=full
+  export LIBREDB_ADMIN_FILE_ACCESS
+fi
+
+# The agent's run history lies beside the storage database: the server's own
+# default, .workflow-data, would resolve inside the read-only payload, and the
+# agent would stay off (docs/AGENT.md, LEDGER_UNAVAILABLE).
+if [ -z "${WORKFLOW_LOCAL_DATA_DIR:-}" ]; then
+  WORKFLOW_LOCAL_DATA_DIR="$(dirname -- "$STORAGE_SQLITE_PATH")/workflow-data"
+  export WORKFLOW_LOCAL_DATA_DIR
 fi
 
 # Studio's bundled providers directory ships in the payload

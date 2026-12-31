@@ -12,8 +12,8 @@ import type { AgentToolDefinition } from "./tools";
 /**
  * The names Studio offers beside a workflow's own list, which a provider package may not take for a tool of its own.
  *
- * To be compared with the SDK's `AGENT_RESERVED_TOOL_NAMES` once Studio takes the SDK that exports it
- * (libredb/libredb-studio-plugins#200).
+ * The SDK refuses a package that takes one of them (`AGENT_RESERVED_TOOL_NAMES`), and
+ * `tests/unit/lib/agent/tool-offer-census.test.ts` holds the two lists equal.
  */
 export const STUDIO_OFFERED_TOOL_NAMES = Object.freeze(["search_schema", "describe_tables", "read_result"] as const);
 
@@ -37,7 +37,7 @@ export const describeTablesInput = z.strictObject({
 export const SCHEMA_TOOL_DEFINITIONS = Object.freeze({
   search_schema: Object.freeze({
     name: "search_schema",
-    description: `Find tables by words in their names and in the names of their columns. Pass the words the schema would use, in the language of its names, for example ["invoice", "customer"]. Answers with the names and their columns, the best match first. It reads the schema inventory of this run and sends nothing to the database.`,
+    description: `Find tables by words in their names and in the names of their columns. Pass the words the schema would use, in the language of its names, for example ["invoice", "customer"]. Where the schema inventory has several schemas, the name of one counts too, and alone it finds the tables in it, unless as many tables carry that word themselves. Answers with the names and their columns, the best match first. It reads the schema inventory of this run and sends nothing to the database.`,
     inputSchema: searchSchemaInput,
   }),
   describe_tables: Object.freeze({

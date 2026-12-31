@@ -8,7 +8,8 @@ import { cleanup, render } from "@testing-library/react";
 import { StorageTab } from "@/components/monitoring/tabs/StorageTab";
 import type { MonitoringPanel, MonitoringPanelOffer } from "@/lib/db/engine-facets/types";
 import { publishedEngine } from "../../helpers/planted-client-catalog";
-import type { MonitoringData } from "@/lib/db/types";
+import type { MonitoringData, ProviderLabels } from "@/lib/db/types";
+import { TABLE_LABELS } from "../../fixtures/provider-labels";
 
 /**
  * PostgreSQL's offer, which offers all seven panels, as its package declares it and the published catalog serves it to
@@ -751,9 +752,9 @@ describe("StorageTab draws only the panels the engine offers (FND-4)", () => {
   });
 
   test("keeps every table-derived figure where the engine offers table statistics but not indexes", () => {
-    // LibreDB's offer, as its provider package declares it in the published catalog (#3182).
-    expect(publishedEngine("libredb").record.client.monitoring.tables).toBe("offered");
-    expect(publishedEngine("libredb").record.client.monitoring.indexes).toBe("not-offered");
+    // BigQuery's offer, as its provider package declares it in the published catalog.
+    expect(publishedEngine("bigquery").record.client.monitoring.tables).toBe("offered");
+    expect(publishedEngine("bigquery").record.client.monitoring.indexes).toBe("not-offered");
     const data = { ...makeMonitoringData(), indexes: undefined } as MonitoringData;
     const view = render(<StorageTab offer={withheld("indexes")} data={data} loading={false} />);
 
@@ -776,5 +777,89 @@ describe("StorageTab draws only the panels the engine offers (FND-4)", () => {
 
     expect(view.getByTestId("panel-unavailable-message").textContent).toBe(reason);
     expect(view.queryByText("Storage Breakdown")).toBeNull();
+  });
+});
+
+describe("StorageTab speaks the engine's own words (#3866)", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  const DOCUMENT_LABELS: ProviderLabels = {
+    ...TABLE_LABELS,
+    entityName: "Collection",
+    entityNamePlural: "Collections",
+    rowName: "document",
+    rowNamePlural: "documents",
+  };
+
+  test("uses document-engine labels for headings, column header, and empty state while keeping Tablespaces", () => {
+    const view = render(
+      <StorageTab offer={ALL_PANELS} data={makeMonitoringData()} loading={false} labels={DOCUMENT_LABELS} />,
+    );
+
+    // Stat card and Storage Breakdown both read "Collections".
+    expect(view.queryAllByText("Collections")).toHaveLength(2);
+    expect(view.queryByText("Largest Collections")).not.toBeNull();
+    expect(
+      view
+        .getAllByRole("columnheader")
+        .slice(-3)
+        .map((head) => head.textContent),
+    ).toEqual(["Collection", "Size", "% of DB"]);
+    expect(view.queryByText("Tablespaces")).not.toBeNull();
+    expect(view.queryByText("Tables")).toBeNull();
+    expect(view.queryByText("Largest Tables")).toBeNull();
+    cleanup();
+
+    const emptyData = { ...makeMonitoringData(), storage: [], tables: [], indexes: [] } as MonitoringData;
+    const empty = render(<StorageTab offer={ALL_PANELS} data={emptyData} loading={false} labels={DOCUMENT_LABELS} />);
+
+    expect(empty.queryByText("No collection information available.")).not.toBeNull();
+    expect(empty.queryByText("No table information available.")).toBeNull();
+    expect(empty.queryByText("No tablespace information available.")).not.toBeNull();
+  });
+
+  test("heading-cases lowercase provider labels", () => {
+    const lowerLabels: ProviderLabels = {
+      ...DOCUMENT_LABELS,
+      entityName: "graph object",
+      entityNamePlural: "graph objects",
+    };
+    const view = render(
+      <StorageTab offer={ALL_PANELS} data={makeMonitoringData()} loading={false} labels={lowerLabels} />,
+    );
+
+    expect(view.queryAllByText("Graph objects")).toHaveLength(2);
+    expect(view.queryByText("Largest Graph objects")).not.toBeNull();
+    expect(view.getAllByRole("columnheader").at(-3)?.textContent).toBe("Graph object");
+    cleanup();
+
+    const emptyData = { ...makeMonitoringData(), storage: [], tables: [], indexes: [] } as MonitoringData;
+    const empty = render(<StorageTab offer={ALL_PANELS} data={emptyData} loading={false} labels={lowerLabels} />);
+    expect(empty.queryByText("No graph object information available.")).not.toBeNull();
+  });
+
+  test("uses relational labels and falls back to relational words when labels are undefined", () => {
+    const emptyData = { ...makeMonitoringData(), storage: [], tables: [], indexes: [] } as MonitoringData;
+
+    for (const labels of [TABLE_LABELS, undefined]) {
+      const populated = render(
+        <StorageTab offer={ALL_PANELS} data={makeMonitoringData()} loading={false} labels={labels} />,
+      );
+      expect(populated.queryAllByText("Tables")).toHaveLength(2);
+      expect(populated.queryByText("Largest Tables")).not.toBeNull();
+      expect(
+        populated
+          .getAllByRole("columnheader")
+          .slice(-3)
+          .map((head) => head.textContent),
+      ).toEqual(["Table", "Size", "% of DB"]);
+      cleanup();
+
+      const empty = render(<StorageTab offer={ALL_PANELS} data={emptyData} loading={false} labels={labels} />);
+      expect(empty.queryByText("No table information available.")).not.toBeNull();
+      cleanup();
+    }
   });
 });

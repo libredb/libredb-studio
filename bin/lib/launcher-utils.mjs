@@ -27,10 +27,10 @@ export function startupUrl(hostname, port) {
 }
 
 /**
- * The canonical MCP address the launcher hands the server when the operator set none (#246): the
- * startup URL of the address and port the server binds, plus /api/mcp. Every MCP token is bound to
- * it, so a changed --host or --port invalidates the tokens minted before. A prebuilt payload
- * cannot be relocated under a basePath at runtime, so none is added.
+ * The canonical MCP address the server uses when the operator set none (#246): the startup URL of
+ * the address and port the server binds, plus /api/mcp. Every MCP token is then bound to it, so a
+ * changed --host or --port invalidates the tokens minted before. A prebuilt payload cannot be
+ * relocated under a basePath at runtime, so none is added.
  *
  * @param {string | null | undefined} hostname
  * @param {string | number | null | undefined} port
@@ -38,6 +38,25 @@ export function startupUrl(hostname, port) {
  */
 export function mcpUrlFor(hostname, port) {
   return `${startupUrl(hostname, port)}/api/mcp`;
+}
+
+/**
+ * The variable that states the MCP address of this start (src/lib/settings/values.ts reads it). It is a copy of
+ * `MCP_DEFAULT_URL_ENV` in that module, which tests/unit/launcher-utils.test.ts holds equal to this one.
+ */
+export const MCP_DEFAULT_URL_VARIABLE = "LIBREDB_MCP_DEFAULT_URL";
+
+/**
+ * The MCP address the launcher hands the server: that of the host and port the server binds, always, over any value
+ * the caller set, since it states a fact about this start. It has a variable of its own, so LIBREDB_MCP_URL holds only
+ * what the operator set, and the server uses the launcher's address while that one is not set. Pure.
+ *
+ * @param {string | null | undefined} hostname
+ * @param {string | number | null | undefined} port
+ * @returns {Record<string, string>}
+ */
+export function mcpDefaultUrlEnv(hostname, port) {
+  return { [MCP_DEFAULT_URL_VARIABLE]: mcpUrlFor(hostname, port) };
 }
 
 /**
@@ -49,7 +68,7 @@ export function mcpUrlFor(hostname, port) {
  *
  * - SEED_CONFIG_PATH: src/lib/seed/sources/file.ts
  * - SEED_DISCOVERY_PATH: src/lib/seed/discovery-loader.ts
- * - STORAGE_SQLITE_PATH: src/lib/data-dir.ts, which the sqlite storage provider reads it through
+ * - STORAGE_SQLITE_PATH, STORAGE_LIBREDB_PATH: src/lib/data-dir.ts, which the storage providers read them through
  * - every built-in sample's path override, `<ENGINE>_EMBEDDED_SAMPLE_PATH`: src/lib/seed/samples.ts, classified by
  *   SAMPLE_PATH_VARIABLE_FORM rather than listed here
  * - VAULT_K8S_TOKEN_PATH: src/lib/seed/vault-client.ts
@@ -78,6 +97,7 @@ export const PATH_VARIABLES = Object.freeze([
   "SEED_CONFIG_PATH",
   "SEED_DISCOVERY_PATH",
   "STORAGE_SQLITE_PATH",
+  "STORAGE_LIBREDB_PATH",
   "VAULT_K8S_TOKEN_PATH",
   "WORKFLOW_LOCAL_DATA_DIR",
   "AGENT_MODEL_TUNING_PATH",
@@ -526,6 +546,34 @@ export function storagePathEnv(homeDir, current) {
 }
 
 /**
+ * The storage the launcher has the server use: the file `storagePathEnv` names, when the operator set no
+ * STORAGE_PROVIDER or an empty one, so an administrator can change the settings on Admin, Settings from the first
+ * start; otherwise nothing, so the operator's value, `local` included, reaches the server as given. The server's own
+ * default stays `local` (src/lib/storage/provider-type.ts). Every other launcher follows the same rule. Pure.
+ *
+ * @param {string | undefined} current the operator's STORAGE_PROVIDER, read from process.env
+ * @returns {Record<string, string>}
+ */
+export function storageProviderEnv(current) {
+  if (typeof current === "string" && current !== "") return {};
+  return { STORAGE_PROVIDER: "sqlite" };
+}
+
+/**
+ * The administrator file access the launcher starts the server with: `full` when the operator set no
+ * LIBREDB_ADMIN_FILE_ACCESS or an empty one, since the person who runs npx on their machine owns the files a statement
+ * would reach. The server's own default keeps an administrator to the connection's own database. Any value the
+ * operator set reaches the server as it is.
+ *
+ * @param {string | undefined} current the operator's LIBREDB_ADMIN_FILE_ACCESS, read from process.env
+ * @returns {{ LIBREDB_ADMIN_FILE_ACCESS?: string }}
+ */
+export function adminFileAccessEnv(current) {
+  if (typeof current === "string" && current !== "") return {};
+  return { LIBREDB_ADMIN_FILE_ACCESS: "full" };
+}
+
+/**
  * Parse `sha256sum` output (the SHA256SUMS release asset): one
  * "<hex>  <name>" line per file, with an optional "*" binary marker before
  * the name. Returns a Map of file name to lowercase hex digest; malformed
@@ -653,7 +701,7 @@ export function assessNodeRuntime(version) {
       message: [
         `LibreDB Studio requires Node.js ${MINIMUM_NODE.major}.${MINIMUM_NODE.minor} or newer; this is Node ${version}.`,
         "Install Node 24 LTS (https://nodejs.org) or run Studio with Docker:",
-        "  docker run -p 3000:3000 ghcr.io/libredb/libredb-studio:latest",
+        "  docker run -p 3000:3000 --memory 1g -v libredb-data:/app/data -e STORAGE_PROVIDER=sqlite ghcr.io/libredb/libredb-studio:latest",
       ].join("\n"),
     };
   }

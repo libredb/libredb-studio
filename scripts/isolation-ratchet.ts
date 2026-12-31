@@ -63,10 +63,10 @@
  * - Lines of a file: the number of newlines, plus one when the text is non-empty and does not end with one.
  * - Exceptions: `EXCEPTIONS`, a closed list of reviewed lines that name an id but carry no engine knowledge, each with
  *   its file, its ids, the exact trimmed text of the line and the reason. The kinds are: a `STORAGE_PROVIDER` value
- *   (`postgres`, `sqlite`) in a file under `src/lib/storage/` or in the two that read the storage setting; the product
- *   name `libredb` where it is not the engine; the deployment platform `kubernetes`; the agent run ledger's backend; the
- *   governance source's store; the pg driver's TLS negotiation value in `src/lib/pg-ssl.ts`; the sample values of the
- *   published governance contract; the overview card's preview
+ *   (`postgres`, `sqlite`, `libredb`) in a file under `src/lib/storage/` or in the two that read the storage setting;
+ *   the product name `libredb` where it is not the engine; the deployment platform `kubernetes`; the agent run ledger's
+ *   backend; the governance source's store; the pg driver's TLS negotiation value in `src/lib/pg-ssl.ts`; the sample
+ *   values of the published governance contract; the overview card's preview
  *   list, the one registry the branch guard allows; the tab type Studio stores for the JSON query language; and the VS
  *   Code channel's packing policy. The exceptions test holds this closed table. An entry removes only its ids, only
  *   from lines of its file whose trimmed text equals its text, and only from the hand-written core naming counters;
@@ -345,12 +345,21 @@ const VSCODE_PACKING =
   "HELD_BACK, the VS Code channel's packing policy for the packages a VSIX cannot carry (#3257, scope 3)";
 
 export const EXCEPTIONS: readonly Exception[] = [
+  {
+    file: "bin/lib/launcher-utils.mjs",
+    ids: ["sqlite"],
+    line: 'return { STORAGE_PROVIDER: "sqlite" };',
+    reason: STORAGE_VALUE,
+  },
   { file: "src/lib/storage/factory.ts", ids: ["sqlite"], line: 'case "sqlite": {', reason: STORAGE_VALUE },
   { file: "src/lib/storage/factory.ts", ids: ["postgres"], line: 'case "postgres": {', reason: STORAGE_VALUE },
+  { file: "src/lib/storage/factory.ts", ids: ["libredb"], line: 'case "libredb": {', reason: STORAGE_VALUE },
+  { file: "src/lib/storage/store-file.ts", ids: ["sqlite"], line: 'case "sqlite":', reason: STORAGE_VALUE },
+  { file: "src/lib/storage/store-file.ts", ids: ["libredb"], line: 'case "libredb":', reason: STORAGE_VALUE },
   {
     file: "src/lib/storage/provider-type.ts",
-    ids: ["sqlite", "postgres"],
-    line: 'export const SERVER_STORE_PROVIDERS = Object.freeze(["sqlite", "postgres"] as const);',
+    ids: ["sqlite", "libredb", "postgres"],
+    line: 'export const SERVER_STORE_PROVIDERS = Object.freeze(["sqlite", "libredb", "postgres"] as const);',
     reason: STORAGE_VALUE,
   },
   {
@@ -420,9 +429,9 @@ export const EXCEPTIONS: readonly Exception[] = [
     reason: STORAGE_VALUE,
   },
   {
-    file: "src/lib/storage/types.ts",
-    ids: ["sqlite", "postgres"],
-    line: 'provider: "local" | "sqlite" | "postgres";',
+    file: "src/lib/storage/providers/libredb.ts",
+    ids: ["libredb"],
+    line: 'const LOG = { provider: "libredb" } as const;',
     reason: STORAGE_VALUE,
   },
   {
@@ -496,12 +505,6 @@ export const EXCEPTIONS: readonly Exception[] = [
     file: "src/lib/config/auth-preflight.ts",
     ids: ["postgres"],
     line: 'if (getStorageProviderType() !== "postgres") return true;',
-    reason: STORAGE_VALUE,
-  },
-  {
-    file: "src/lib/passkey/config.ts",
-    ids: ["postgres"],
-    line: '"Passkeys need STORAGE_PROVIDER=sqlite or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in.";',
     reason: STORAGE_VALUE,
   },
   {
@@ -735,6 +738,7 @@ const PLATFORM_PATH = "the deployment platform Kubernetes in a file path, not th
 export const PATH_EXCEPTIONS: readonly PathException[] = [
   { file: "src/lib/storage/providers/postgres.ts", reason: STORAGE_VALUE },
   { file: "src/lib/storage/providers/sqlite.ts", reason: STORAGE_VALUE },
+  { file: "src/lib/storage/providers/libredb.ts", reason: STORAGE_VALUE },
   { file: "src/lib/query-events/postgres-sink.ts", reason: GOVERNANCE_STORE },
   { file: "src/components/libredb-logo.tsx", reason: PRODUCT_NAME },
   { file: "src/lib/kubernetes-access/config.ts", reason: PLATFORM_PATH },

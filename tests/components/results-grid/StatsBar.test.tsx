@@ -64,6 +64,28 @@ describe("results-grid/StatsBar", () => {
     expect(onClearFilters).toHaveBeenCalledTimes(1);
   });
 
+  test("both rows wrap, so a narrow panel shows every control of the strip (#3892)", () => {
+    const { getByRole } = render(
+      <StatsBar
+        result={makeResult()}
+        filteredRowCount={2}
+        activeFilterCount={0}
+        onClearFilters={mock(() => {})}
+        viewMode="card"
+        onSetViewMode={mock(() => {})}
+        wrapText={false}
+        onToggleWrapText={mock(() => {})}
+        hasSensitive={false}
+        effectiveMaskingEnabled={false}
+        userCanToggle={false}
+        onAskAgent={mock(() => {})}
+      />,
+    );
+    const controls = getByRole("button", { name: "Ask about this result" }).parentElement!;
+    const strip = controls.parentElement!;
+    for (const row of [strip, strip.firstElementChild!, controls]) expect(row.classList).toContain("flex-wrap");
+  });
+
   /**
    * The filtered count names what it counted whenever rows are still unfetched (#870).
    *

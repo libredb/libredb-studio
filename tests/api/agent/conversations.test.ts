@@ -136,10 +136,11 @@ describe("whose conversations a caller sees", () => {
     for (const id of [running, finished, foreignLanguage, "../../etc/passwd", "a".repeat(400)]) {
       expect(await bytes(await one(id)), id).toEqual(missing);
     }
-    // And with the runtime off, which must not tell the two apart either.
+    // And with the agent off, which says so and must not tell the two apart either.
     process.env[AGENT_ENABLED_ENV] = "false";
-    expect(await bytes(await one(running))).toEqual(missing);
-    expect(await bytes(await one("arun_nobody"))).toEqual(missing);
+    const off = await bytes(await one("arun_nobody"));
+    expect(JSON.parse(off.body)).toMatchObject({ code: "AGENT_OFF" });
+    expect(await bytes(await one(running))).toEqual(off);
 
     delete process.env[AGENT_ENABLED_ENV];
     expect(await listed()).toEqual({ conversations: [], nextCursor: null });
@@ -182,7 +183,11 @@ describe("whose conversations a caller sees", () => {
     process.env[AGENT_ENABLED_ENV] = "false";
     const response = await list();
     expect(response.status).toBe(404);
-    expect(await response.json()).toEqual({ error: "The agent runtime is not enabled on this server" });
+    expect(await response.json()).toEqual({
+      error: "The agent runtime is not enabled on this server",
+      code: "AGENT_OFF",
+      statusCode: 404,
+    });
   });
 });
 
@@ -277,6 +282,43 @@ describe("the list", () => {
     }
   });
 
+  test("names the database of each, and lists those of one database or those of every other one", async () => {
+    const sales = await ask({ ago: 5_000, catalog: "sales" });
+    const eu = await ask({ ago: 4_000, catalog: "eu/west" });
+    const unnamed = await ask({ ago: 3_000 });
+    await ask({ who: "grace", catalog: "sales" });
+    const ids = async (query: string) => (await listed(query)).conversations.map(({ id }) => id);
+
+    const { conversations } = await listed();
+    expect(conversations.map((item) => ("catalog" in item ? item.catalog : "not said"))).toEqual([
+      "not said",
+      "eu/west",
+      "sales",
+    ]);
+    expect(await ids("?connectionId=seed%3Asales&catalog=sales")).toEqual([sales]);
+    expect(await ids("?connectionId=seed%3Asales&catalog=eu%2Fwest")).toEqual([eu]);
+    expect(await ids("?connectionId=seed%3Asales")).toEqual([unnamed]);
+    expect(await ids("?connectionId=seed%3Asales&catalog=sales&others=true")).toEqual([unnamed, eu]);
+    expect(await ids("?connectionId=seed%3Acrm")).toEqual([]);
+    expect(await ids("?connectionId=seed%3Acrm&others=true")).toEqual([unnamed, eu, sales]);
+    const first = await listed("?connectionId=seed%3Asales&catalog=sales&others=true&limit=1");
+    expect(first.conversations.map(({ id }) => id)).toEqual([unnamed]);
+    expect(await ids(`?connectionId=seed%3Asales&catalog=sales&others=true&cursor=${first.nextCursor}`)).toEqual([eu]);
+  });
+
+  test.each([
+    ["?connectionId=", "connectionId must not be empty"],
+    ["?connectionId=seed%3Asales&catalog=", "catalog must not be empty"],
+    ["?catalog=sales", "catalog and others need a connectionId"],
+    ["?others=true", "catalog and others need a connectionId"],
+    ["?connectionId=seed%3Asales&others=false", "others must be true where it is given"],
+    ["?connectionId=seed%3Asales&others=", "others must be true where it is given"],
+  ])("refuses %s", async (query, error) => {
+    const response = await list(query);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error });
+  });
+
   test("a ledger that cannot be read is a server error, not an empty answer", async () => {
     const runId = await ask();
     await world.streams.write(runId, realRunStore.ledgerStreamName(runId), "not json\n");
@@ -286,6 +328,12 @@ describe("the list", () => {
 });
 
 describe("one conversation", () => {
+  test("names its database also where this Studio can read none of its runs", async () => {
+    const runId = await ask({ statementLanguage: "cobol", catalog: "sales" });
+    expect(await opened(runId)).toMatchObject({ connectionId: "seed:sales", catalog: "sales" });
+    expect(await at().service.conversationHead("ada", runId)).toMatchObject({ catalog: "sales", last: null });
+  });
+
   test("has every question with what the run recorded, oldest first, a capture's objects counted", async () => {
     const first = await ask({ ago: 9_000, question: "How many orders?", catalog: "shop" });
     const { store, service } = at(8_000);

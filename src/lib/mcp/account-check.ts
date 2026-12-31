@@ -2,7 +2,7 @@ import type { AuthInfo } from "@modelcontextprotocol/server";
 import { authProvider } from "@/lib/config/auth-provider";
 import { storedAccountAllows } from "@/lib/local-accounts";
 import { logger } from "@/lib/logger";
-import { MCP_PATH } from "./config";
+import { MCP_PATH } from "./setting-rules";
 
 /**
  * Whether the account behind a verified MCP token still backs it (#784). A token lives for days,

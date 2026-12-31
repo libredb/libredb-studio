@@ -6,6 +6,9 @@
  * channel by name, and a Compose file added with a Studio service is found by the scan. The platform defaults that
  * already give 30 s or more (Kubernetes, snapd, Render, the distributions' systemd) are stated in the documentation's
  * table, and their files are read for a shorter grace of their own.
+ *
+ * The scan of the Compose files also holds each Studio service to a memory limit, since a container without one takes its
+ * size from the whole machine (docs/MEMORY.md).
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -63,6 +66,7 @@ type ComposeService = {
   image?: string;
   build?: string | { context?: string; dockerfile?: string };
   stop_grace_period?: unknown;
+  mem_limit?: unknown;
 };
 
 /**
@@ -162,6 +166,10 @@ describe("Compose files", () => {
 
   test.each(studioServices)("%s's %s service waits stop_grace_period", (file, name, service) => {
     expect(composeGrace(file, name, service)).toBeGreaterThanOrEqual(FLOOR_SECONDS);
+  });
+
+  test.each(studioServices)("%s's %s service states a memory limit", (_file, _name, service) => {
+    expect(service.mem_limit).toMatch(/^[1-9]\d*[mg]$/);
   });
 });
 

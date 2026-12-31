@@ -1447,7 +1447,7 @@ function StudioWorkspaceView({
                               <QueryEditor
                                 ref={queryEditorRef}
                                 value={tabMgr.currentTab.query}
-                                documentId={tabMgr.currentDocumentId}
+                                documentId={tabMgr.currentTab.id}
                                 onContentChange={(val) => tabMgr.updateTabById(tabMgr.currentTab.id, { query: val })}
                                 // RUN's path, handed the statement the editor resolved at the caret.
                                 onExecute={(query) => queryExec.executeQuery(query)}
@@ -1455,6 +1455,7 @@ function StudioWorkspaceView({
                                 databaseType={conn.activeConnection?.type}
                                 schemaContext={conn.schemaContext}
                                 capabilities={conn.metadata?.capabilities}
+                                labels={conn.metadata?.labels}
                               />
                             </div>
                           </>

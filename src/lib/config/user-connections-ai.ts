@@ -1,12 +1,14 @@
 import { switchValue } from "@/lib/config/switch-value";
 import { logger } from "@/lib/logger";
+import { readSetting, type SettingSource } from "@/lib/settings/values";
 
 /**
  * Whether Agent, Plan and MCP may use a connection a signed-in user keeps in Studio's server storage
  * (`LIBREDB_AI_ON_USER_CONNECTIONS`, #3632). Off by default: an operator turns it on.
  *
- * Read on every call, never cached, so a test or a supervisor that changes the environment is
- * answered at once. The spellings are those of `ALLOW_CUSTOM_CONNECTIONS`, read by the same parser
+ * Read on every call, never cached, from the environment and then the stored settings, so a change
+ * is answered at once. A stored value that is not known keeps the switch off; availability names that
+ * apart from a switch that is off. The spellings are those of `ALLOW_CUSTOM_CONNECTIONS`, read by the same parser
  * (`switchValue`), with the opposite default: unset or empty is off; "true", "1", "on" and "yes"
  * turn it on; "false", "0", "off" and "no" keep it off. Anything else FAILS CLOSED: it keeps the
  * switch off and logs an error once per process naming the accepted values.
@@ -31,8 +33,10 @@ export function resetUserConnectionsAiWarning(): void {
 const unrecognizedValueMessage = (raw: string): string =>
   `Unrecognized LIBREDB_AI_ON_USER_CONNECTIONS value "${raw}"; Agent, Plan and MCP stay off for user connections. Accepted values: "true", "1", "on" or "yes" to turn them on, "false", "0", "off" or "no" to keep them off`;
 
-export function aiOnUserConnectionsEnabled(): boolean {
-  const raw = process.env[USER_CONNECTIONS_AI_ENV] ?? "";
+export function aiOnUserConnectionsEnabled(source: SettingSource = readSetting): boolean {
+  const reading = source(USER_CONNECTIONS_AI_ENV);
+  if (!("text" in reading)) return false;
+  const raw = reading.text;
   const value = switchValue(raw);
   if (value !== "unrecognized") return value === "on";
   if (!unrecognizedValueLogged) {

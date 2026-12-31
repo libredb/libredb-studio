@@ -6,7 +6,7 @@
  * A bundled package states its own grants and confirmation records in its manifest, and the grant census
  * (tests/unit/db/register-package-row-census.test.ts) holds each grant only to the digests of its own manifest, so a
  * self-consistent bump passes it. `distribution/bundled-review.json` is Studio's readable copy of every bundled engine's
- * composed grants and confirmation records (scripts/bundled-review.ts), written by `bun run bundled:review`; this file
+ * composed grants, confirmation records and write paths (scripts/bundled-review.ts), written by `bun run bundled:review`; this file
  * holds the installed set equal to it, so a bump that drops a confirmation record or widens a grant fails by package,
  * engine and record until the review is rewritten and committed in the same pull request, where its diff is what the
  * reviewer reads. A package's own confirmation function is code no record states, so each engine whose reader is its
@@ -84,21 +84,45 @@ type Outcome = "refused" | "asks" | "runs";
 const PACKAGE_FUNCTION_CORPUS: Readonly<
   Record<string, { readonly write: string; readonly outcome: "refused" | "asks"; readonly read: string }>
 > = {
+  chromadb: {
+    write: '{"delete": {"collection": "docs", "ids": ["a"]}}',
+    outcome: "asks",
+    read: '{"get": {"collection": "docs", "limit": 50}}',
+  },
+  consul: { write: "kv delete app/config", outcome: "asks", read: "kv get app/config" },
+  couchdb: {
+    write: '{"delete": {"db": "shop", "id": "order-1", "rev": "1-0123"}}',
+    outcome: "asks",
+    read: '{"find": {"db": "shop", "selector": {}}}',
+  },
+  dynamodb: { write: "DELETE FROM orders WHERE id = '1'", outcome: "asks", read: '{"Scan": {"TableName": "orders"}}' },
   etcd: { write: "del /a", outcome: "asks", read: "get /a" },
   firestore: {
     write: "db.collection('users').doc('a').delete()",
     outcome: "refused",
     read: "db.collection('users').get()",
   },
+  hbase: { write: "deleteall 'orders', 'r1'", outcome: "asks", read: "scan 'orders'" },
   influxdb: { write: "DROP MEASUREMENT cpu", outcome: "refused", read: "SHOW DATABASES" },
   kubernetes: { write: "delete pod web -n shop", outcome: "refused", read: "get pods -n shop" },
   libredb: { write: "delete users:1", outcome: "asks", read: "get users:1" },
+  meilisearch: {
+    write: '{"delete": {"index": "movies", "ids": [1]}}',
+    outcome: "asks",
+    read: '{"documents": {"index": "movies", "limit": 50}}',
+  },
   mongodb: {
     write: '{"collection": "orders", "operation": "deleteMany", "filter": {}}',
     outcome: "asks",
     read: '{"collection": "orders", "operation": "find", "filter": {}}',
   },
   oxia: { write: "delete /a", outcome: "refused", read: "get /admin/policies/public" },
+  // Opening a topic lets the server delete messages by the topic's own settings.
+  pulsar: {
+    write: '{"messages": {"topic": "acme/shop/orders", "mayOpen": true}}',
+    outcome: "asks",
+    read: '{"messages": {"topic": "acme/shop/orders"}}',
+  },
   // A peek takes messages and puts them back, which the broker counts as a delivery of each.
   rabbitmq: {
     write: '{"vhost": "/", "queue": "orders", "peek": true}',
@@ -106,7 +130,14 @@ const PACKAGE_FUNCTION_CORPUS: Readonly<
     read: '{"read": "queues"}',
   },
   redis: { write: "FLUSHALL", outcome: "asks", read: "DBSIZE" },
-  s3: { write: "aws s3api delete-bucket --bucket sales", outcome: "refused", read: "aws s3api list-buckets" },
+  s3: { write: "aws s3 rm s3://sales/2026.csv", outcome: "asks", read: "aws s3api list-buckets" },
+  solr: {
+    write: '{"delete": {"collection": "orders", "ids": ["1"], "commit": true}}',
+    outcome: "asks",
+    read: '{"query": {"collection": "orders", "limit": 10}}',
+  },
+  surrealdb: { write: "DELETE orders:1", outcome: "asks", read: "SELECT * FROM orders" },
+  zookeeper: { write: "delete /app", outcome: "asks", read: "get /app" },
 };
 
 /**
@@ -129,6 +160,8 @@ interface EditedEngine {
   statementLanguageData?: { confirmation: { operations: unknown[]; reader: string } & Record<string, unknown> };
   grants?: { grants: Record<string, unknown> };
   editor?: { language?: { consoleData?: unknown } };
+  safeguards?: { writePaths?: Record<string, unknown> };
+  objects?: { objectKinds: ({ id: string } & Record<string, unknown>)[] };
 }
 
 /** One bundled package as the review reads it: its name and its parsed manifest. */
@@ -179,6 +212,15 @@ function enginesGrantedFalse(member: string): readonly (readonly [string, string
   );
 }
 
+/** `<package> <engine>` of each engine of the committed review that has none of the write paths `names`. */
+function enginesWithoutPaths(...names: readonly string[]): readonly (readonly [string, string])[] {
+  return Object.entries(HELD).flatMap(([name, engines]) =>
+    Object.entries(engines)
+      .filter(([, { writes }]) => names.every((path) => writes.paths?.[path] === "absent"))
+      .map(([id]) => [name, id] as const),
+  );
+}
+
 const roots: string[] = [];
 
 afterAll(() => {
@@ -186,12 +228,12 @@ afterAll(() => {
 });
 
 describe("the bundled review", () => {
-  test("the installed set's grants and confirmation records are the committed review's", () => {
+  test("the installed set's grants, confirmation records and write paths are the committed review's", () => {
     const differences = reviewDifferences(HELD, readBundledReview(ROOT));
     if (differences.length > 0) {
       throw new Error(
         [
-          `The bundled set's grants or confirmation records differ from ${BUNDLED_REVIEW}:`,
+          `The bundled set's grants, confirmation records or write paths differ from ${BUNDLED_REVIEW}:`,
           ...differences,
           `Review each change, then run \`${REVIEW_COMMAND}\` and commit ${BUNDLED_REVIEW} in this pull request.`,
         ].join("\n"),
@@ -237,6 +279,33 @@ describe("the bundled review", () => {
         `${name} ${id}: grants.${member} is true, the review holds false`,
       ]);
     }
+  });
+
+  test("a bump that opens a write path or lets a kind take files fails by path and kind, though no digest moves", () => {
+    const [[name, id]] = nonEmptySubjects(
+      "the bundled engines with neither maintenance nor an upload",
+      enginesWithoutPaths("maintenance", "objectUpload"),
+    );
+    const set = installedSet();
+    const engine = engineOf(set, name, id);
+    const { writePaths = {} } = engine.safeguards ?? {};
+    writePaths.objectUpload = { reach: "gated", gate: { module: "src/upload.ts", symbol: "refuseWrite" } };
+    writePaths.maintenance = { reach: "open" };
+    const [kind] = engine.objects?.objectKinds ?? [];
+    if (kind === undefined) throw new Error(`the installed ${id} states no object kind`);
+    kind.takesUpload = { maxBytes: 1024 };
+    expect(reviewDifferences(HELD, bundledReview(set))).toEqual([
+      `${name} ${id}: writes.paths.maintenance is "open", the review holds "absent"`,
+      `${name} ${id}: writes.paths.objectUpload is "gated", the review holds "absent"`,
+      `${name} ${id}: writes.uploadKinds.${kind.id} is 1024, the review holds absent`,
+    ]);
+
+    // A record that states no paths is one Studio reads as open on every path.
+    const silent = installedSet();
+    delete engineOf(silent, name, id).safeguards?.writePaths;
+    expect(reviewDifferences(HELD, bundledReview(silent))).toEqual([
+      expect.stringContaining(`${name} ${id}: writes.paths is null, the review holds {`),
+    ]);
   });
 
   test("a package or an engine added or gone, a part gone and a reordered record are each named", () => {
@@ -407,7 +476,7 @@ describe("each engine whose package reads its confirmation", () => {
       expect([id, write, corpusOutcome(record, write)]).toEqual([id, write, outcome]);
       expect([id, read, corpusOutcome(record, read)]).toEqual([id, read, "runs"]);
     }
-  }, 30_000); // Ten packages' code imported once.
+  }, 30_000); // Each package's code imported once.
 
   test("a reader that stops refusing a write is told from one that refuses it", async () => {
     const { catalog } = await packageFunctionEngines();
@@ -417,7 +486,7 @@ describe("each engine whose package reads its confirmation", () => {
     if (row === null) throw new Error("firestore's record holds no statement language row");
     const planted: EngineRecord = { ...record, statementLanguageRow: { ...row, refuse: () => undefined } };
     expect([corpusOutcome(record, write), corpusOutcome(planted, write)]).toEqual(["refused", "asks"]);
-  }, 30_000); // Ten packages' code imported once.
+  }, 30_000); // Each package's code imported once.
 });
 
 describe("the write confirmation set", () => {

@@ -14,10 +14,11 @@ import {
 } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { packSnapshot } from "@/lib/agent/packed-snapshot";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { assertPersistableState } from "@/lib/agent/state-guard";
 import type { AgentEngineSessions, AgentToolContext } from "@/lib/agent/tools";
-import type { AgentContextSnapshot, AgentRunEvent } from "@/lib/agent/types";
+import type { AgentContextSnapshot, AgentInventoryObject, AgentRunEvent } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
 import {
   ConnectionError,
@@ -50,6 +51,7 @@ import type {
 } from "@/lib/db/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { SAMPLED_MARKER } from "../../../fixtures/sampled-schema";
+import { rankingSchema } from "../../../helpers/schema-ranking";
 import type { ColumnSchema, DatabaseConnection, ForeignKeySchema, IndexSchema, QueryResult } from "@/lib/types";
 import {
   type EngineRecord,
@@ -89,7 +91,9 @@ import {
   plantedOverlayRun,
   plantedSqlOverlay,
 } from "../../../helpers/planted-sql-overlay";
-import { AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
+import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
+import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
+import { leftOutNote } from "@/lib/agent/left-out-note";
 import { schemaMessageOf } from "../../../helpers/schema-message";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 import { nonEmptySubjects } from "../../../helpers/served-subjects";
@@ -809,6 +813,31 @@ describe("captureContextSnapshot — the fingerprint", () => {
     }
   });
 
+  /**
+   * Values the code of 2.7.0 gave. A record keeps the fingerprint its inventory had, so a way of hashing that changed one
+   * would make every run of an earlier release read its schema again.
+   */
+  test("is the value an earlier release gave", async () => {
+    expect((await captured("postgres")).fingerprint).toBe("ctx_4e66754d2faf109d8d8220e1cf14e8da");
+    expect(fingerprintInventory(rankingSchema("gitlab"))).toBe("ctx_03eb21d0561621dac3e8add1c649f4cc");
+    expect(fingerprintInventory(rankingSchema("ofbiz"))).toBe("ctx_943011236eb6fa4d4ceba510e7db907d");
+    expect(fingerprintInventory({ objects: [] })).toBe("ctx_4f53cda18c2baa0c0354bb5f9a3ecbe5");
+    const everyField: AgentInventoryObject = {
+      name: 'a "b"\n\u{1F600}\uD83D',
+      label: "b",
+      path: ["a", "b"],
+      kind: "view",
+      columns: [{ name: "id", type: "integer", nullable: true, isPrimary: true }],
+      indexes: { unavailable: "not read" },
+      foreignKeys: [{ columnName: "id", referencedTable: "c", referencedColumn: "id" }],
+      rowCount: 4,
+      partlyReadable: true,
+    };
+    expect(fingerprintInventory({ objects: [everyField, { ...everyField, kind: undefined, indexes: [] }] })).toBe(
+      "ctx_f603532562810027c4988d04efacfada",
+    );
+  });
+
   test("does not change when only the reading time does", async () => {
     const first = await captured("postgres");
     const later = harness("postgres");
@@ -1031,7 +1060,7 @@ describe("captureContextSnapshot — an environment failure on the composed path
     expect(capture.kind).toBe("unavailable");
     if (capture.kind !== "unavailable") throw new Error("unreachable");
     expect(capture.detail).toContain(
-      "This connection declares no read roots, so agent mode cannot read it. An operator adds agentReadRoots to its seed entry; plan mode still drafts requests for the editor.",
+      'This connection declares no read roots, so the agent cannot read it. An operator adds agentReadRoots to its seed entry; "Only suggests queries" still writes requests for the editor.',
     );
     expect(capture.detail).not.toContain("refused before any socket");
   });
@@ -1233,7 +1262,7 @@ describe("captureContextSnapshot — an environment failure on the composed path
 
     if (capture.kind !== "unavailable") throw new Error("unreachable");
     expect(capture.detail.split("so its schema was not read for this run. ")[1]).toBe(
-      "Studio has not reviewed this engine's read-only statement path, so the profile is not granted on it, whatever its provider implements. Plan mode drafts here, and the operations workflow still runs.",
+      'Studio has not reviewed this engine\'s read-only statement path, so the profile is not granted on it, whatever its provider implements. "Only suggests queries" works here, and so does "Reads server activity" where the engine gives the agent a reading.',
     );
   });
 
@@ -1569,8 +1598,8 @@ describe("captureContextSnapshot — the provider's own inventory", () => {
 
     if (capture.kind !== "captured") throw new Error("unreachable");
     const identity = connectionIdentity(h.context.connection, []);
-    holdSnapshotForConnection(capture.snapshot, identity);
-    expect(heldSnapshotForConnection(identity)).toEqual(capture.snapshot);
+    holdSnapshotForConnection(await packSnapshot(capture.snapshot), identity);
+    expect((await heldSnapshotForConnection(identity))?.snapshot).toEqual(capture.snapshot);
     assertPersistableState(capture.snapshot);
   });
 
@@ -2048,6 +2077,9 @@ describe("captureContextSnapshot — the object surface that says what each entr
   test("each entry carries the kind it was listed under, and the columns the other reading held", async () => {
     const snapshot = await inventoryOf(objectHarness());
 
+    // The value the code of 2.7.0 gave this walked inventory.
+    expect(snapshot.fingerprint).toBe("ctx_2688bd2073c680a47ffbfca2cc3f5bfe");
+
     expect(snapshot.objects.map((object) => [object.name, object.kind])).toEqual([
       ["public.order_summary", "view"],
       ["public.orders", "table"],
@@ -2440,9 +2472,8 @@ describe("captureContextSnapshot — the object surface that says what each entr
 
   /**
    * A provider whose listing of its first kind is capped, and whose bulk read past the cap reports the cap as
-   * `truncated`, as the contract requires. This walk stops at the first truncated batch, so past the cap plan mode
-   * grounds that kind and nothing else: a stated limit, not one the declaration order can fix without reordering the
-   * tree. The provider is planted: its kinds, cap and columns are this file's, its sentences generated at run time.
+   * `truncated`, as the contract requires. That bound concerns the one folder, so the walk records it and goes on with
+   * the other kinds. The provider is planted: its kinds, cap and columns are this file's, its sentences generated at run time.
    */
   const CAPPED_KINDS: readonly ObjectKindSpec[] = [
     { id: "acmeitem", role: "relation", label: "Item", labelPlural: "Items", hasColumns: true },
@@ -2494,17 +2525,19 @@ describe("captureContextSnapshot — the object surface that says what each entr
     return { harness, sampledFrom, reason };
   }
 
-  test("past its listing cap: the walk grounds the first kind only and says why, in the provider's sentence", async () => {
+  test("past its listing cap: the walk says why in the provider's sentence and grounds the other kinds as well", async () => {
     const { harness, sampledFrom, reason } = cappedHarness(LISTING_CAP + 1);
 
     const snapshot = await inventoryOf(harness);
 
-    expect(snapshot.objects).toHaveLength(LISTING_CAP);
-    expect(new Set(snapshot.objects.map((object) => object.kind))).toEqual(new Set(["acmeitem"]));
+    const byKind = Object.groupBy(snapshot.objects, (object) => object.kind ?? "");
+    expect(byKind.acmeitem).toHaveLength(LISTING_CAP);
+    expect(byKind.acmegroup).toHaveLength(1);
+    expect(byKind.acmenode).toHaveLength(2);
     expect(snapshot.truncated).toEqual({ limit: LISTING_CAP, reason });
     expect(snapshot.kinds?.find((kind) => kind.id === "acmeitem")?.sampledFrom).toBe(sampledFrom);
-    // The walk stopped at the first kind's folder: the other kinds were counted but never listed.
-    expect(harness.listObjects.mock.calls.map((call) => call[1])).toEqual(["acmeitem"]);
+    expect(harness.listObjects.mock.calls.map((call) => call[1])).toEqual(["acmeitem", "acmegroup", "acmenode"]);
+    expect(snapshot.leftOut).toBeUndefined();
   });
 
   test("below its listing cap: the walk also grounds the other kinds, each object addressed by its name and shown by its label", async () => {
@@ -2527,7 +2560,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
 
   /**
    * A provider whose count of a kind is a floor (`sampledFrom`) while its bulk read cuts nothing, as a key-value store's
-   * capped prefix walk is (#1089 4.3, R12 CIC-3): the walk stops only at a batch the read marks truncated, so it goes on
+   * capped prefix walk is (#1089 4.3, R12 CIC-3): the walk goes on
    * to every other kind, and plan mode carries the floor note in the provider's sentence.
    */
   test("a kind counted as a floor whose bulk read cut nothing does not stop the walk, and its floor is packed", async () => {
@@ -2548,41 +2581,6 @@ describe("captureContextSnapshot — the object surface that says what each entr
     expect(schemaMessageOf(snapshot, "Which items are there?", RELAYED_BY)).toContain(
       `they were counted from ${sampledFrom}.`,
     );
-  });
-
-  test("more container and kind pairs than the read may issue is reported as truncated too", async () => {
-    const snapshot = await inventoryOf(
-      objectHarness({
-        containers: () =>
-          Array.from({ length: 1_200 }, (_unused, index) => ({ path: [`s_${index}`], name: `s_${index}`, level: 0 })),
-        counts: () => ({ table: { count: 1 }, view: { count: 0 }, function: { count: 0 } }),
-        objects: (container, kind) =>
-          kind === "table" ? [{ path: [...container, "orders"], name: "orders", kind }] : [],
-      }),
-    );
-
-    expect(snapshot.truncated).toEqual({ limit: 1_000, reason: "container and kind pair limit reached" });
-    expect(snapshot.objects.filter((object) => object.kind !== undefined)).toHaveLength(1_000);
-  });
-
-  test("more objects than the inventory may hold stops the listing at the object limit, and says so", async () => {
-    const snapshot = await inventoryOf(
-      objectHarness({
-        containers: () => [{ path: ["app"], name: "app", level: 0 }],
-        counts: () => ({ table: { count: 5_200 }, view: { count: 0 }, function: { count: 0 } }),
-        objects: (container, kind) =>
-          kind === "table"
-            ? Array.from({ length: 5_200 }, (_unused, index) => ({
-                path: [...container, `t_${index}`],
-                name: `t_${index}`,
-                kind,
-              }))
-            : [],
-      }),
-    );
-
-    expect(snapshot.truncated).toEqual({ limit: 5_000, reason: "inventory limit reached" });
-    expect(snapshot.objects.filter((object) => object.kind === "table")).toHaveLength(5_000);
   });
 
   /**
@@ -2621,7 +2619,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
 
       expect(capture.kind).toBe("unavailable");
       if (capture.kind !== "unavailable") throw new Error("unreachable");
-      const withheld = `This server reads no inventory for a ${type} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
+      const withheld = `This server reads no inventory for a ${type} connection: the engine withholds its object names from the agent, so nothing is listed.`;
       expect(capture.reasonCode).toBe("CATALOG_READ_REFUSED");
       expect(capture.detail).toBe(withheld);
       expect(capture.modelText.startsWith(`${withheld}\nNo schema inventory was captured for this run`)).toBe(true);
@@ -3367,6 +3365,10 @@ describe("an inventory that knows what its objects ARE", () => {
     expect(packed).toContain("The Users could not be read: refused.");
     expect(packed).toContain("This database reported no tables.");
     expect(packed).not.toContain("Nothing was listed");
+    // Of a limited question it is said of what the question covers only.
+    expect(schemaMessageOf({ ...partly, onlyIn: [["erp"]] }, "summarise the orders", RELAYED_BY)).toContain(
+      "This database reported no tables in the part that the question covers.",
+    );
   });
 
   test("the operations packing names the kinds and the incompleteness too", () => {
@@ -3422,6 +3424,17 @@ describe("packOperationsInventory", () => {
     // A blank right-hand side would read as "the indexes were not captured", and a run
     // asked about an unused index cannot tell those two apart.
     expect(packed).toContain('"public.events": no indexes');
+  });
+
+  test("a table that stands by name only never reads as one without indexes, and the mark is no part of the identity", () => {
+    const table = { name: "public.events", columns: [], indexes: [], foreignKeys: [] };
+    const held = { connectionId: "conn-1", capturedAtMs: 1_000, objects: [{ ...table, columnsUnread: true as const }] };
+    const fingerprint = fingerprintInventory(held);
+
+    expect(packOperationsInventory({ ...held, fingerprint }, RELAYED_BY)).toContain(
+      '"public.events": columns and indexes not read',
+    );
+    expect(fingerprint).toBe(fingerprintInventory({ objects: [table] }));
   });
 
   test("a table whose indexes are unavailable states the refusal sentence", () => {
@@ -3560,6 +3573,12 @@ describe("packOperationsInventory", () => {
     expect(packed).toContain("no tables");
   });
 
+  test("the operations inventory does not change when the same schema is read again", () => {
+    const first = wide(4);
+    const again = { ...first, capturedAtMs: first.capturedAtMs + 60_000 };
+    expect(packOperationsInventory(again, RELAYED_BY)).toBe(packOperationsInventory(first, RELAYED_BY));
+  });
+
   /*
     #414, second finding. The operations packing writes the same header, so it makes the
     same claim and takes the same noun. It is also the packing a plan-mode Operate run on
@@ -3569,7 +3588,7 @@ describe("packOperationsInventory", () => {
     const noun = { singular: "key pattern", plural: "key patterns" };
 
     const packed = packOperationsInventory(wide(400), RELAYED_BY, { noun });
-    expect(packed).toContain("400 key pattern(s) read at epoch");
+    expect(packed).toContain("400 key pattern(s). Names and the indexes on each");
     expect(packed).toMatch(/\d+ further key pattern\(s\) exist in this database and are not named here/);
 
     const empty = packOperationsInventory(
@@ -3595,25 +3614,66 @@ describe("reusableSnapshot — the refresh that reads nothing", () => {
   test("answers from the run's own ledger, with no database anywhere near it", async () => {
     const snapshot = await captured("postgres");
 
-    expect(reusableSnapshot([captureEvent(snapshot)], "conn-1")).toEqual(snapshot);
+    expect(await reusableSnapshot([captureEvent(snapshot)], "conn-1")).toEqual({
+      snapshot,
+      packed: await packSnapshot(snapshot),
+    });
   });
 
   test("a run that captured nothing has nothing to reuse", async () => {
-    expect(reusableSnapshot([], "conn-1")).toBeNull();
-    expect(reusableSnapshot([{ kind: "run-started", atMs: 1, mode: "agent" }], "conn-1")).toBeNull();
+    expect(await reusableSnapshot([], "conn-1")).toBeNull();
+    expect(await reusableSnapshot([{ kind: "run-started", atMs: 1, mode: "agent" }], "conn-1")).toBeNull();
   });
 
   test("an entry recording only the summary is not enough", async () => {
     const snapshot = await captured("postgres");
     const summaryOnly = { kind: "context-captured", atMs: 5, fingerprint: snapshot.fingerprint, tableCount: 2 };
 
-    expect(reusableSnapshot([summaryOnly as AgentRunEvent], "conn-1")).toBeNull();
+    expect(await reusableSnapshot([summaryOnly as AgentRunEvent], "conn-1")).toBeNull();
+  });
+
+  /** The entry of the release after 2.7.0: the objects packed, under a field of its own. */
+  const packedEvent = async (
+    snapshot: AgentContextSnapshot,
+    overrides: Record<string, unknown> = {},
+  ): Promise<AgentRunEvent> =>
+    captureEvent(snapshot, { snapshot: undefined, packedSnapshot: await packSnapshot(snapshot), ...overrides });
+
+  test("an entry with its objects packed answers the same, and hands its packed form on", async () => {
+    const snapshot = await captured("postgres");
+    const event = await packedEvent(snapshot);
+
+    const kept = await reusableSnapshot([event], "conn-1");
+
+    expect(kept?.snapshot).toEqual(snapshot);
+    expect(event.kind === "context-captured" && kept?.packed === event.packedSnapshot).toBe(true);
+  });
+
+  test("a packed entry is refused for the same reasons, and where its text is damaged", async () => {
+    const snapshot = await captured("postgres");
+    const packed = await packSnapshot(snapshot);
+    const damaged = { ...packed.objects, deflated: packed.objects.deflated.slice(0, 40) };
+    const otherObjects = { ...snapshot, objects: snapshot.objects.map((table) => ({ ...table, columns: [] })) };
+    // JSON, and no object of an inventory.
+    const noObjects = await packSnapshot({ ...snapshot, objects: [1, 2] as never });
+
+    expect(await reusableSnapshot([await packedEvent(snapshot)], "conn-other")).toBeNull();
+    for (const overrides of [
+      { fingerprint: "ctx_something_else" },
+      { tableCount: 99 },
+      { packedSnapshot: { ...packed, objects: damaged } },
+      { packedSnapshot: { ...packed, objects: { ...packed.objects, deflated: "" } } },
+      { packedSnapshot: await packSnapshot(otherObjects) },
+      { packedSnapshot: noObjects },
+    ]) {
+      expect(await reusableSnapshot([await packedEvent(snapshot, overrides)], "conn-1")).toBeNull();
+    }
   });
 
   test("an inventory read from another connection is never reused", async () => {
     const snapshot = await captured("postgres");
 
-    expect(reusableSnapshot([captureEvent(snapshot)], "conn-other")).toBeNull();
+    expect(await reusableSnapshot([captureEvent(snapshot)], "conn-other")).toBeNull();
   });
 
   /**
@@ -3624,8 +3684,10 @@ describe("reusableSnapshot — the refresh that reads nothing", () => {
   test("an entry whose summary disagrees with its inventory is refused", async () => {
     const snapshot = await captured("postgres");
 
-    expect(reusableSnapshot([captureEvent(snapshot, { fingerprint: "ctx_something_else" })], "conn-1")).toBeNull();
-    expect(reusableSnapshot([captureEvent(snapshot, { tableCount: 99 })], "conn-1")).toBeNull();
+    expect(
+      await reusableSnapshot([captureEvent(snapshot, { fingerprint: "ctx_something_else" })], "conn-1"),
+    ).toBeNull();
+    expect(await reusableSnapshot([captureEvent(snapshot, { tableCount: 99 })], "conn-1")).toBeNull();
   });
 
   test("an inventory edited after it was recorded no longer fingerprints as itself", async () => {
@@ -3635,7 +3697,9 @@ describe("reusableSnapshot — the refresh that reads nothing", () => {
       objects: snapshot.objects.map((table) => ({ ...table, columns: [] })),
     };
 
-    expect(reusableSnapshot([captureEvent(tampered, { fingerprint: snapshot.fingerprint })], "conn-1")).toBeNull();
+    expect(
+      await reusableSnapshot([captureEvent(tampered, { fingerprint: snapshot.fingerprint })], "conn-1"),
+    ).toBeNull();
   });
 
   /**
@@ -3648,16 +3712,20 @@ describe("reusableSnapshot — the refresh that reads nothing", () => {
     const snapshot = await captured("postgres");
     const summaryOnly = { kind: "context-captured", atMs: 9, fingerprint: snapshot.fingerprint, tableCount: 2 };
 
-    expect(reusableSnapshot([captureEvent(snapshot), summaryOnly as AgentRunEvent], "conn-1")).toBeNull();
-    expect(reusableSnapshot([captureEvent(snapshot), captureEvent(snapshot, { tableCount: 99 })], "conn-1")).toBeNull();
-    expect(reusableSnapshot([captureEvent(snapshot), captureEvent(snapshot)], "conn-other")).toBeNull();
+    expect(await reusableSnapshot([captureEvent(snapshot), summaryOnly as AgentRunEvent], "conn-1")).toBeNull();
+    expect(
+      await reusableSnapshot([captureEvent(snapshot), captureEvent(snapshot, { tableCount: 99 })], "conn-1"),
+    ).toBeNull();
+    expect(await reusableSnapshot([captureEvent(snapshot), captureEvent(snapshot)], "conn-other")).toBeNull();
   });
 
   test("the run's latest capture is the one reused", async () => {
     const first = await captured("postgres");
     const second: AgentContextSnapshot = { ...first, fingerprint: first.fingerprint, capturedAtMs: 9_999 };
 
-    expect(reusableSnapshot([captureEvent(first), captureEvent(second)], "conn-1")?.capturedAtMs).toBe(9_999);
+    expect((await reusableSnapshot([captureEvent(first), captureEvent(second)], "conn-1"))?.snapshot.capturedAtMs).toBe(
+      9_999,
+    );
   });
 });
 
@@ -3677,38 +3745,38 @@ describe("the inventories a process holds", () => {
 
   test("what was held for a connection is what comes back", async () => {
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection(snapshot, "identity-1");
+    holdSnapshotForConnection(await packSnapshot(snapshot), "identity-1");
 
-    expect(heldSnapshotForConnection("identity-1")).toEqual(snapshot);
+    expect((await heldSnapshotForConnection("identity-1"))?.snapshot).toEqual(snapshot);
   });
 
   test("a process that has read nothing for a connection holds nothing", async () => {
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection(snapshot, "identity-1");
+    holdSnapshotForConnection(await packSnapshot(snapshot), "identity-1");
 
     // Not "no inventory anywhere": one is held, for another database entirely, and
     // that is exactly the answer a run on this connection must not be given.
-    expect(heldSnapshotForConnection("identity-other")).toBeNull();
+    expect(await heldSnapshotForConnection("identity-other")).toBeNull();
   });
 
-  test("an inventory that does not fingerprint as itself is not held", async () => {
+  test("an inventory that does not fingerprint as itself is not handed to a run", async () => {
     const snapshot = await captured("postgres");
     const tampered: AgentContextSnapshot = {
       ...snapshot,
       objects: snapshot.objects.map((table) => ({ ...table, columns: [] })),
     };
 
-    holdSnapshotForConnection(tampered, "identity-1");
+    holdSnapshotForConnection(await packSnapshot(tampered), "identity-1");
 
-    expect(heldSnapshotForConnection("identity-1")).toBeNull();
+    expect(await heldSnapshotForConnection("identity-1")).toBeNull();
   });
 
   test("the newest reading of a connection replaces the one before it", async () => {
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection(snapshot, "identity-1");
-    holdSnapshotForConnection({ ...snapshot, capturedAtMs: 9_999 }, "identity-1");
+    holdSnapshotForConnection(await packSnapshot(snapshot), "identity-1");
+    holdSnapshotForConnection(await packSnapshot({ ...snapshot, capturedAtMs: 9_999 }), "identity-1");
 
-    expect(heldSnapshotForConnection("identity-1")?.capturedAtMs).toBe(9_999);
+    expect((await heldSnapshotForConnection("identity-1"))?.snapshot.capturedAtMs).toBe(9_999);
   });
 
   /**
@@ -3721,10 +3789,10 @@ describe("the inventories a process holds", () => {
    */
   test("an older reading never replaces a newer one", async () => {
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection({ ...snapshot, capturedAtMs: 9_999 }, "identity-1");
-    holdSnapshotForConnection({ ...snapshot, capturedAtMs: 1 }, "identity-1");
+    holdSnapshotForConnection(await packSnapshot({ ...snapshot, capturedAtMs: 9_999 }), "identity-1");
+    holdSnapshotForConnection(await packSnapshot({ ...snapshot, capturedAtMs: 1 }), "identity-1");
 
-    expect(heldSnapshotForConnection("identity-1")?.capturedAtMs).toBe(9_999);
+    expect((await heldSnapshotForConnection("identity-1"))?.snapshot.capturedAtMs).toBe(9_999);
   });
 
   /**
@@ -3736,15 +3804,33 @@ describe("the inventories a process holds", () => {
    */
   test("re-holding an older reading still refreshes the connection's place in the bound", async () => {
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection({ ...snapshot, capturedAtMs: 9_999 }, "identity-kept");
+    holdSnapshotForConnection(await packSnapshot({ ...snapshot, capturedAtMs: 9_999 }), "identity-kept");
 
     for (let index = 0; index < 17; index += 1) {
-      holdSnapshotForConnection(snapshot, `identity-${index}`);
-      holdSnapshotForConnection({ ...snapshot, capturedAtMs: 1 }, "identity-kept");
+      holdSnapshotForConnection(await packSnapshot(snapshot), `identity-${index}`);
+      holdSnapshotForConnection(await packSnapshot({ ...snapshot, capturedAtMs: 1 }), "identity-kept");
     }
 
-    expect(heldSnapshotForConnection("identity-kept")?.capturedAtMs).toBe(9_999);
-    expect(heldSnapshotForConnection("identity-0")).toBeNull();
+    expect((await heldSnapshotForConnection("identity-kept"))?.snapshot.capturedAtMs).toBe(9_999);
+    expect(await heldSnapshotForConnection("identity-0")).toBeNull();
+  });
+
+  test("a reading its time cut short is not held, and the one before it stays and keeps its place", async () => {
+    const snapshot = await captured("postgres");
+    const short = {
+      ...snapshot,
+      capturedAtMs: 9_999,
+      leftOut: { endedAfterMs: 10_000, containers: [], columnsOf: 1 },
+    };
+    holdSnapshotForConnection(await packSnapshot(short), "identity-short");
+    expect(await heldSnapshotForConnection("identity-short")).toBeNull();
+
+    holdSnapshotForConnection(await packSnapshot(snapshot), "identity-kept");
+    for (let index = 0; index < 17; index += 1) {
+      holdSnapshotForConnection(await packSnapshot(snapshot), `identity-${index}`);
+      holdSnapshotForConnection(await packSnapshot(short), "identity-kept");
+    }
+    expect((await heldSnapshotForConnection("identity-kept"))?.snapshot).toEqual(snapshot);
   });
 
   /**
@@ -3755,21 +3841,21 @@ describe("the inventories a process holds", () => {
   test("holding many connections evicts the least recently held, not the newest", async () => {
     const snapshot = await captured("postgres");
     for (let index = 0; index < 17; index += 1) {
-      holdSnapshotForConnection(snapshot, `identity-${index}`);
+      holdSnapshotForConnection(await packSnapshot(snapshot), `identity-${index}`);
       // Re-held on every pass, so it stays the most recent and outlives 16 others.
-      holdSnapshotForConnection(snapshot, "identity-kept");
+      holdSnapshotForConnection(await packSnapshot(snapshot), "identity-kept");
     }
 
-    expect(heldSnapshotForConnection("identity-0")).toBeNull();
-    expect(heldSnapshotForConnection("identity-16")).not.toBeNull();
-    expect(heldSnapshotForConnection("identity-kept")).not.toBeNull();
+    expect(await heldSnapshotForConnection("identity-0")).toBeNull();
+    expect(await heldSnapshotForConnection("identity-16")).not.toBeNull();
+    expect(await heldSnapshotForConnection("identity-kept")).not.toBeNull();
   });
 
   test("forgetting empties the hold, which is what a restart does to it", async () => {
-    holdSnapshotForConnection(await captured("postgres"), "identity-1");
+    holdSnapshotForConnection(await packSnapshot(await captured("postgres")), "identity-1");
     forgetHeldSnapshots();
 
-    expect(heldSnapshotForConnection("identity-1")).toBeNull();
+    expect(await heldSnapshotForConnection("identity-1")).toBeNull();
   });
 });
 
@@ -4008,10 +4094,10 @@ describe("the identity a held inventory is filed under", () => {
     const fields = publishedAgentIdentityFields("bigquery");
     const at = (location: string) =>
       connectionIdentity({ ...CONNECTION, type: "bigquery", location } as DatabaseConnection, fields);
-    holdSnapshotForConnection(snapshot, at("EU"));
+    holdSnapshotForConnection(await packSnapshot(snapshot), at("EU"));
 
-    expect(heldSnapshotForConnection(at("US"))).toBeNull();
-    expect(heldSnapshotForConnection(at("EU"))).toEqual(snapshot);
+    expect(await heldSnapshotForConnection(at("US"))).toBeNull();
+    expect((await heldSnapshotForConnection(at("EU")))?.snapshot).toEqual(snapshot);
   });
 
   test("a rotated Snowflake key or passphrase is the SAME identity, on the password rule", () => {
@@ -4023,19 +4109,19 @@ describe("the identity a held inventory is filed under", () => {
   test("a reading held under one role is not served under another", async () => {
     forgetHeldSnapshots();
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection(snapshot, repointed({ role: "A" }));
+    holdSnapshotForConnection(await packSnapshot(snapshot), repointed({ role: "A" }));
 
-    expect(heldSnapshotForConnection(repointed({ role: "B" }))).toBeNull();
-    expect(heldSnapshotForConnection(repointed({ role: "A" }))).toEqual(snapshot);
+    expect(await heldSnapshotForConnection(repointed({ role: "B" }))).toBeNull();
+    expect((await heldSnapshotForConnection(repointed({ role: "A" })))?.snapshot).toEqual(snapshot);
   });
 
   test("a re-pointed connection is not served the previous reading", async () => {
     forgetHeldSnapshots();
     const snapshot = await captured("postgres");
-    holdSnapshotForConnection(snapshot, connectionIdentity(CONNECTION, []));
+    holdSnapshotForConnection(await packSnapshot(snapshot), connectionIdentity(CONNECTION, []));
 
-    expect(heldSnapshotForConnection(repointed({ database: "staging" }))).toBeNull();
-    expect(heldSnapshotForConnection(connectionIdentity(CONNECTION, []))).toEqual(snapshot);
+    expect(await heldSnapshotForConnection(repointed({ database: "staging" }))).toBeNull();
+    expect((await heldSnapshotForConnection(connectionIdentity(CONNECTION, [])))?.snapshot).toEqual(snapshot);
   });
 });
 
@@ -4329,7 +4415,13 @@ describe("the reads a walk could not make, as each packing tells them", () => {
     }
     for (const packed of packings(described)) {
       expect(packed).toContain(
-        `The columns and indexes of the Tables of the Database "shop" were not read: describing them failed with "slow". They are listed below by name only. ${CLOSING_ONE}`,
+        `The columns and indexes of the Tables of the Database "shop" were not read: describing them failed with "slow". This inventory holds them by name only. ${CLOSING_ONE}`,
+      );
+    }
+    const [slow] = described.unreadParts!;
+    for (const packed of packings({ ...described, unreadParts: [{ ...slow, described: 500 }] })) {
+      expect(packed).toContain(
+        `The columns and indexes of 500 of the Tables of the Database "shop" were read, and those of the others were not: describing them failed with "slow". This inventory holds the others by name only. ${CLOSING_ONE}`,
       );
     }
     // A part of an engine with no container level is named by its kind alone.
@@ -4425,5 +4517,234 @@ describe("the reads a walk could not make, as each packing tells them", () => {
     const small = schemaMessageOf(held, "which orders", RELAYED_BY, { window: AGENT_TESTED_WINDOW / 4 });
     expect(small).toContain("\norders: ");
     expect(small).toMatch(/\d more notes? about this reading (is|are) left out here, so do not read an absence below/);
+  });
+});
+
+/** The first note of every packing, in one form per number of names there is room for. */
+describe("what a walk left out, as each packing tells it", () => {
+  const tables = (count: number, held = 0) => ({ label: "Table", labelPlural: "Tables", count, held });
+  const views = (count: number, held = 0) => ({ label: "View", labelPlural: "Views", count, held });
+  const SCHEMAS = { label: "Schema", labelPlural: "Schemas" };
+  const DATABASES = { label: "Database", labelPlural: "Databases" };
+  const ABSENCE = "Do not read an absence below as an absence in the database.";
+  const snapshot = (
+    leftOut: NonNullable<AgentContextSnapshot["leftOut"]>,
+    inventory: Partial<AgentContextSnapshot> = {},
+  ): AgentContextSnapshot => ({
+    connectionId: "conn-1",
+    fingerprint: "ctx_" + "7".repeat(32),
+    capturedAtMs: 1_000,
+    objects: [{ path: ["Sales", "erp", "orders"], name: "Sales.erp.orders", kind: "table", columns: [], indexes: [] }],
+    kinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
+    leftOut,
+    ...inventory,
+  });
+  const packings = (held: AgentContextSnapshot): readonly string[] => [
+    schemaMessageOf(held, "which orders", RELAYED_BY, { sampledFields: true }),
+    packOperationsInventory(held, RELAYED_BY),
+  ];
+  /** The line after the header, inside the fence. */
+  const firstNote = (packed: string): string => {
+    const lines = packed.split("\n");
+    return lines[lines.indexOf(UNTRUSTED_CONTENT_BEGIN) + 2];
+  };
+  const expectFirstNote = (held: AgentContextSnapshot, note: string): void => {
+    for (const packed of packings(held)) expect(firstNote(packed)).toBe(note);
+  };
+
+  test("the containers left out with what they hold, the ones only counted, and the part that was read", () => {
+    expectFirstNote(
+      snapshot({
+        level: SCHEMAS,
+        containers: [
+          { container: "Accounting.dbo", kinds: [tables(5_200), views(310)] },
+          { container: "Accounting.audit", kinds: [tables(40)] },
+          { container: "Sales.erp", kinds: [tables(6_000, 5_000)] },
+        ],
+        notNamed: 10,
+        notNamedInPart: 2,
+        notReached: [
+          { count: 2, ...SCHEMAS },
+          { count: 3, ...DATABASES },
+        ],
+        columnsOf: 2_200,
+      }),
+      `This inventory does not hold the whole database. Not in it: the Schema "Accounting.dbo" (5,200 Tables, 310 Views); the Schema "Accounting.audit" (40 Tables); 12 more Schemas; 3 more Databases. It holds 5,000 of the 6,000 Tables of the Schema "Sales.erp". 2 more Schemas are in it only in part. The columns of 2,200 of its tables were not read, and each of those says so: do not guess them. ${ABSENCE}`,
+    );
+  });
+
+  test("a kind left out of a container that was read, a floor, one of a kind, and a count nobody gave", () => {
+    expectFirstNote(
+      snapshot({
+        level: SCHEMAS,
+        containers: [
+          { container: "Sales.erp", kinds: [tables(20, 20), views(310)] },
+          { container: "Sales.crm", kinds: [{ ...tables(700, 500), atLeast: true }, views(1)] },
+          {
+            container: "Sales.ods",
+            kinds: [
+              { label: "Table", labelPlural: "Tables", held: 0 },
+              { ...views(9), atLeast: true },
+            ],
+          },
+          {
+            container: "Sales.old",
+            kinds: [tables(2, 2), { label: "Procedure", labelPlural: "Procedures", held: 0 }],
+          },
+        ],
+        notNamed: 1,
+      }),
+      `This inventory does not hold the whole database. Not in it: the 310 Views of the Schema "Sales.erp"; the 1 View of the Schema "Sales.crm"; the Schema "Sales.ods" (Tables that were not counted, at least 9 Views); the Procedures of the Schema "Sales.old", which were not counted; 1 more Schema. It holds 500 of at least 700 Tables of the Schema "Sales.crm". ${ABSENCE}`,
+    );
+  });
+
+  test("where the time ended that is the second sentence, and what was not reached is called that", () => {
+    expectFirstNote(
+      snapshot({
+        endedAfterMs: 10_000,
+        level: SCHEMAS,
+        containers: [{ container: "Sales.crm", kinds: [tables(700)] }],
+        notReached: [
+          { count: 12, ...SCHEMAS },
+          { count: 1, ...DATABASES },
+        ],
+      }),
+      `This inventory does not hold the whole database. Its reading ended after 10 seconds. Not in it: the Schema "Sales.crm" (700 Tables); 12 more Schemas, not reached; 1 more Database, not reached. ${ABSENCE}`,
+    );
+  });
+
+  test("where nothing but columns is missing, no name is said to be", () => {
+    const COLUMNS = "The columns of 1 of its tables were not read, and each of those says so: do not guess them.";
+    expectFirstNote(snapshot({ level: SCHEMAS, containers: [], columnsOf: 1 }), COLUMNS);
+    expectFirstNote(
+      snapshot({ endedAfterMs: 10_000, level: SCHEMAS, containers: [], columnsOf: 1 }),
+      `Its reading ended after 10 seconds. ${COLUMNS}`,
+    );
+  });
+
+  test("an engine without containers has none to name", () => {
+    expectFirstNote(
+      snapshot({
+        containers: [{ kinds: [{ label: "Collection", labelPlural: "Collections", count: 12_000, held: 10_000 }] }],
+      }),
+      `This inventory does not hold the whole database. It holds 10,000 of the 12,000 Collections. ${ABSENCE}`,
+    );
+  });
+
+  test("fewer are named where there is no room for thirty, and the others are still counted", () => {
+    const held = snapshot({
+      level: SCHEMAS,
+      containers: Array.from({ length: 30 }, (_unused, at) => ({
+        container: `Sales.department_${at}`,
+        kinds: [tables(9_000)],
+      })),
+      notNamed: 2,
+    });
+
+    expect(firstNote(schemaMessageOf(held, "which orders", RELAYED_BY))).toContain(
+      '"Sales.department_29" (9,000 Tables); 2 more Schemas.',
+    );
+    const five = '"Sales.department_4" (9,000 Tables); 27 more Schemas.';
+    const small = schemaMessageOf(held, "which orders", RELAYED_BY, { window: AGENT_TESTED_WINDOW / 4 });
+    expect(firstNote(small)).toContain(five);
+    expect(small).not.toContain("left out here");
+    const operations = packOperationsInventory(held, RELAYED_BY);
+    expect(firstNote(operations)).toContain(five);
+    expect(operations).toContain("Sales.erp.orders");
+  });
+
+  test("names too long for any of them leave the numbers", () => {
+    const held = snapshot({
+      level: SCHEMAS,
+      containers: Array.from({ length: 6 }, (_unused, at) => ({
+        container: `${at}`.repeat(3_000),
+        kinds: [tables(9_000, at === 0 ? 1 : 0)],
+      })),
+    });
+
+    expect(firstNote(schemaMessageOf(held, "which orders", RELAYED_BY, { window: AGENT_TESTED_WINDOW / 4 }))).toBe(
+      `This inventory does not hold the whole database. Not in it: 5 Schemas. 1 Schema is in it only in part. ${ABSENCE}`,
+    );
+  });
+
+  test("others are more than something only where something was named before them", () => {
+    const told = (leftOut: NonNullable<AgentContextSnapshot["leftOut"]>, named: number): string =>
+      leftOutNote(leftOut, named, TABLE_INVENTORY_NOUN);
+    const crm = { container: "Sales.crm", kinds: [tables(700)] };
+    const erp = { container: "Sales.erp", kinds: [tables(6_000, 5_000)] };
+
+    expect(told({ level: SCHEMAS, containers: [crm] }, 0)).toContain("Not in it: 1 Schema. Do not");
+    expect(
+      told({ level: SCHEMAS, endedAfterMs: 10_000, containers: [crm], notReached: [{ count: 12, ...SCHEMAS }] }, 0),
+    ).toContain("Not in it: 1 Schema; 12 Schemas, not reached. Do not");
+    expect(told({ level: SCHEMAS, containers: [erp], notNamed: 2, notNamedInPart: 1 }, 1)).toContain(
+      'Not in it: 2 Schemas. It holds 5,000 of the 6,000 Tables of the Schema "Sales.erp". 1 more Schema is in it only in part.',
+    );
+    expect(told({ level: SCHEMAS, containers: [crm], notNamedInPart: 1 }, 1)).toContain(
+      'Not in it: the Schema "Sales.crm" (700 Tables). 1 more Schema is in it only in part.',
+    );
+  });
+
+  test("the shortest form still says what an engine without containers misses", () => {
+    const collections = { label: "Collection", labelPlural: "Collections", count: 12_000, held: 10_000 };
+    expect(leftOutNote({ containers: [{ kinds: [collections, views(3)] }] }, 0, TABLE_INVENTORY_NOUN)).toBe(
+      `This inventory does not hold the whole database. Not in it: the 3 Views. It holds 10,000 of the 12,000 Collections. ${ABSENCE}`,
+    );
+  });
+
+  test("at the smallest window the names of thirty push out no note about the reading", () => {
+    const held = snapshot(
+      {
+        level: SCHEMAS,
+        containers: Array.from({ length: 30 }, (_unused, at) => ({
+          container: `SalesWarehouse.reporting_region_${at}`,
+          kinds: [tables(6_000)],
+        })),
+        notNamed: 40,
+      },
+      {
+        truncated: { limit: 5_000, reason: "the package caps a description" },
+        unreadParts: [1, 2, 3].map((at) => ({
+          read: "describeMany" as const,
+          kind: "table",
+          container: `Sales.s${at}`,
+          containerLabel: "Schema",
+          reason: "permission denied on catalog view for this user",
+        })),
+      },
+    );
+    const packed = schemaMessageOf(held, "which orders", RELAYED_BY, {
+      window: AGENT_MINIMUM_WINDOW,
+      relations: { engineDeclares: true },
+    });
+
+    expect(firstNote(packed)).toContain('"SalesWarehouse.reporting_region_4" (6,000 Tables); 65 more Schemas.');
+    expect(packed).toContain("the package caps a description");
+    expect(packed.split("permission denied on catalog view for this user")).toHaveLength(4);
+    expect(packed).not.toContain("left out here");
+  });
+
+  test("an empty inventory that left something out never says the database reported none", () => {
+    const held = snapshot(
+      { level: SCHEMAS, containers: [{ container: "Sales.crm", kinds: [tables(700)] }] },
+      { objects: [] },
+    );
+
+    for (const packed of packings(held)) {
+      expect(packed).not.toContain("reported no");
+      expect(packed).toContain("Nothing was listed, so this inventory says nothing about which tables");
+    }
+  });
+
+  test("the identity of the schema and the scrub of a provider's sentences leave it alone", () => {
+    const held = snapshot({ level: SCHEMAS, containers: [{ container: "Sales.crm", kinds: [tables(700)] }] });
+    const { leftOut, ...whole } = held;
+
+    expect(fingerprintInventory(held)).toBe(fingerprintInventory(whole));
+    const scrub = providerTextScrub(
+      { id: "c1", name: "c", type: "postgres", password: crypto.randomUUID(), createdAt: new Date(0) },
+      "profiled",
+    );
+    expect(scrubSnapshotSentences(held, scrub).leftOut).toEqual(leftOut);
   });
 });

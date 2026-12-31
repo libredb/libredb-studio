@@ -327,13 +327,13 @@ describe("the guard refuses only what is actually broken", () => {
     expect(run.exitCode).not.toBe(0);
   });
 
-  test("an HPA ignored by SQLite storage does not fire the guard", () => {
+  test.each(["sqlite", "libredb"])("an HPA ignored by %s storage does not fire the guard", (provider) => {
     // autoscalingEnabled is already false there (single-writer), so the deployment
     // stays at replicaCount: refusing that render would be a false failure.
     const run = helmTemplate([
       ...MODEL,
       "--set",
-      "config.storageProvider=sqlite",
+      `config.storageProvider=${provider}`,
       "--set",
       "autoscaling.enabled=true",
       ...JWT,

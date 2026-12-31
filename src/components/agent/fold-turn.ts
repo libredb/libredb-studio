@@ -8,7 +8,7 @@
 import { type AgentAttachment, attachmentPlace } from "@/lib/agent/attachments";
 import { readTextSoFar } from "@/lib/agent/answer-markers";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import { TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
+import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "@/lib/agent/inventory-noun";
 import { type AgentQuestionState, stateOfEnding } from "@/lib/agent/run-state";
 import type {
   AgentAnswerFact,
@@ -17,7 +17,8 @@ import type {
   AgentRunEvent,
   AgentRunNote,
 } from "@/lib/agent/types";
-import type { ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
+import type { ClientAgentContainers, ClientAgentReadingWords } from "@/lib/catalog/client-catalog";
+import type { ContainerChoice } from "./chosen-containers";
 import { type AgentRunTimeline, foldLedgerEntries } from "./timeline";
 import type {
   AgentFailureCause,
@@ -27,7 +28,8 @@ import type {
   AgentTurnModel,
   AgentTurnQuery,
   AgentTurnResult,
-} from "./turn";
+  EndedWithoutAnswer,
+} from "./turn-types";
 import { inTheirPlace, isNote, type TurnEntry } from "./turn-notes";
 import { plannedQuery, recommendedQuery, sameQuery, suggestedQuery } from "./turn-queries";
 import { isFailedQuery, resultOf, TurnSteps } from "./turn-steps";
@@ -39,6 +41,7 @@ export interface TurnSource {
   readonly runId: string;
   readonly question: string;
   readonly attachments: readonly AgentAttachment[];
+  readonly containers?: ContainerChoice;
   readonly permission: AgentPermission | null;
   readonly askedAtMs: number;
   /** The state the server gave the question, which only entries that say more can change. */
@@ -51,6 +54,8 @@ export interface TurnSource {
 export interface TurnReading {
   /** The words of the readings the engine's package declares. */
   readonly words?: ClientAgentReadingWords;
+  /** The levels a question can be limited by, the outer one first. Left out where it cannot be. */
+  readonly levels?: ClientAgentContainers["levels"];
   /** Reads the tables of a query. Left out where nothing reads the engine's language, and then no table is named. */
   readonly tablesOf?: (statement: string) => readonly string[];
 }
@@ -86,11 +91,27 @@ function takeNote(found: Gathered, note: AgentRunNote): void {
     case "request-shortened":
       steps.working = { kind: "shortening" };
       break;
+    case "column-values-unread":
+      steps.list.push({ kind: "column-values-unread" });
+      break;
   }
 }
 
-function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, words?: ClientAgentReadingWords) {
-  const steps = new TurnSteps();
+const nounOf = ({ capture }: AgentRunTimeline): AgentInventoryNoun => capture?.noun ?? TABLE_INVENTORY_NOUN;
+
+/** Why there is no schema, for the reader of the answer. */
+const unreadSchema = (
+  { tooLarge }: EventOf<"context-unavailable">,
+  { containers }: TurnSource,
+  { levels = [] }: TurnReading,
+): AgentTurnFact =>
+  tooLarge === true
+    ? { kind: "schema-too-large", levels, ...(containers ? { onlyIn: containers } : {}) }
+    : { kind: "schema-incomplete", part: "the schema" };
+
+function gather(source: TurnSource, timeline: AgentRunTimeline, reading: TurnReading) {
+  const { entries, askedAtMs } = source;
+  const steps = new TurnSteps(nounOf(timeline), reading.levels ?? []);
   const found: Gathered = {
     steps,
     queries: [],
@@ -137,10 +158,10 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
         steps.captured(event);
         break;
       case "context-reused":
-        steps.schema(event.tableCount, event.unread ?? { named: [], notNamed: 0 });
+        steps.schema(event.tableCount, event.unread ?? { named: [], notNamed: 0 }, event);
         break;
       case "context-unavailable":
-        steps.schemaUnread();
+        steps.schemaUnread(unreadSchema(event, source, reading));
         break;
       case "statement-drafted":
         steps.drafted(event);
@@ -158,7 +179,7 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
         steps.profiled(event);
         break;
       case "declared-evidence":
-        steps.declared(event, item, words);
+        steps.declared(event, item, reading.words);
         break;
       case "plan-comparison":
         steps.list.push({ kind: "plans-compared", statement: event.after.sql });
@@ -171,7 +192,7 @@ function gather({ entries, askedAtMs }: TurnSource, timeline: AgentRunTimeline, 
         break;
       }
       case "plan-statement-drafted":
-        found.queries.push(plannedQuery(event));
+        found.queries.push(plannedQuery(event, steps.schemaInPart));
         break;
       case "answer-composed":
         found.answer = event;
@@ -276,28 +297,33 @@ function derivedFacts(found: Gathered, opened: AgentTurnResult | null, answers: 
   return facts;
 }
 
+/** The endings of the loop that say themselves why there is no answer. A new one does not compile until it is here. */
+const SAYS_WHY: Readonly<Record<EndedWithoutAnswer, true>> = {
+  "agent-switched-off": true,
+  "own-connections-switched-off": true,
+  "deadline-exceeded": true,
+  "model-timeout": true,
+  "turn-limit": true,
+  "model-output-limit": true,
+};
+const saysWhy = (stopReason: string): stopReason is EndedWithoutAnswer => Object.hasOwn(SAYS_WHY, stopReason);
+
 /** Why a question that ended has no whole answer, or null where it has one or the person stopped it. */
 function causeOf(
   state: AgentQuestionState,
   { ending, modelId }: Gathered,
   answered: boolean,
 ): AgentFailureCause | null {
+  const stopReason = ending?.stopReason;
+  const why = stopReason !== undefined && saysWhy(stopReason) ? stopReason : null;
   if (state === "failed") {
     const reason = ending?.reason;
     if (reason === "model-unavailable") return modelId === null ? "model-not-set-up" : "model-unreachable";
-    return reason ?? "unexplained";
+    return reason ?? why ?? "unexplained";
   }
   if (state !== "not-answered") return null;
-  switch (ending?.stopReason) {
-    case "deadline-exceeded":
-    case "model-timeout":
-    case "turn-limit":
-      return ending.stopReason;
-    case "model-output-limit":
-      return answered ? null : "model-output-limit";
-    default:
-      return answered ? null : "no-answer";
-  }
+  if (answered && (why === null || why === "model-output-limit")) return null;
+  return why ?? "no-answer";
 }
 
 function failureOf(
@@ -336,13 +362,14 @@ function tablesIn(statements: readonly string[], tablesOf: (statement: string) =
   return [...tables.values()];
 }
 
-export function foldTurn(asked: TurnSource, { words, tablesOf }: TurnReading = {}): AgentTurn {
+export function foldTurn(asked: TurnSource, reading: TurnReading = {}): AgentTurn {
+  const { words, tablesOf } = reading;
   const source = { ...asked, entries: inTheirPlace(asked.entries) };
   const recorded = source.entries.flatMap((entry) =>
     isNote(entry) || entry.kind === "answer-text" || entry.kind === "answer-text-end" ? [] : [entry],
   );
   const timeline = foldLedgerEntries(recorded, words);
-  const found = gather(source, timeline, words);
+  const found = gather(source, timeline, reading);
   const { steps, ending } = found;
   const state = stateOf(source, timeline, ending);
   const ended = state !== "working";
@@ -373,6 +400,7 @@ export function foldTurn(asked: TurnSource, { words, tablesOf }: TurnReading = {
     runId: source.runId,
     question: source.question,
     attachments: source.attachments.map((attachment) => attachmentPlace(attachment)),
+    containers: source.containers ?? null,
     permission: source.permission,
     state,
     text,
@@ -394,6 +422,6 @@ export function foldTurn(asked: TurnSource, { words, tablesOf }: TurnReading = {
     lastNewsAtMs: found.lastNewsAtMs,
     model: modelOf(found),
     earlierShortened: (ending?.contextUse?.earlierShortened ?? 0) > 0,
-    noun: timeline.capture?.noun ?? TABLE_INVENTORY_NOUN,
+    noun: nounOf(timeline),
   };
 }

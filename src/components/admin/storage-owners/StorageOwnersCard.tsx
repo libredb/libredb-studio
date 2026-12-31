@@ -1,8 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import { AdminLink } from "@/components/admin/AdminLink";
 import { ArrowRight, FolderKey } from "lucide-react";
-import { adminSectionPath } from "@/lib/admin-sections";
 import { useStorageOwners } from "./use-storage-owners";
 
 /**
@@ -24,13 +23,13 @@ export function StorageOwnersCard() {
           <FolderKey className="h-4 w-4 text-brand" aria-hidden="true" />
           Storage owners
         </h3>
-        <Link
-          href={adminSectionPath("storage-owners")}
+        <AdminLink
+          to="storage-owners"
           className="inline-flex items-center gap-1 text-xs text-fg-subtle hover:text-fg-tertiary transition-colors"
         >
           Storage owners
           <ArrowRight className="h-3 w-3" aria-hidden="true" />
-        </Link>
+        </AdminLink>
       </div>
       {view.kind === "failed" ? (
         <p className="text-sm text-danger">{`The storage owners could not be read (${view.message}).`}</p>

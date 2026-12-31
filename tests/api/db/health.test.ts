@@ -533,7 +533,7 @@ describe("the health route on the metadata session", () => {
     expect(asAdmin.status).toBe(200);
     expect(await parseResponseJSON(asAdmin)).toMatchObject({ databaseSize });
     expect(mockGetOrCreateMetadataProvider.mock.calls).toEqual([
-      [validConnection, {}, { allowExternalFileAccess: true }],
+      [validConnection, {}, { allowExternalFileAccess: false, confinedAdministrator: true }],
     ]);
 
     // The pulse runs for every role, so a user's inline connection reads on its metadata session too, under the

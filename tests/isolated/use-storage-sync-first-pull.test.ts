@@ -297,6 +297,35 @@ test("a copy that has held the server's rows is held as one whose changes are al
   expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [] });
 });
 
+describe("whether the page has the server's rows", () => {
+  test("a copy that has held them has them once they are pulled again, not once a push landed", async () => {
+    heldCopy();
+    storage.saveQuery(query("kept") as never);
+    localStorage.setItem(UNSAVED_KEY, JSON.stringify(["saved_queries"]));
+    server.pullAnswer = down;
+    const failed = (await load()).current;
+    expect(serverIds()).toEqual(["kept"]);
+    expect(failed.lastSyncedAt).not.toBeNull();
+    expect([failed.isReady, failed.hold, failed.hasServerRows]).toEqual([true, null, false]);
+
+    server.pullAnswer = null;
+    expect((await load()).current.hasServerRows).toBe(true);
+  });
+
+  test("a copy that never held them has them once it took them", async () => {
+    server.pullAnswer = down;
+    expect((await load()).current.hasServerRows).toBe(false);
+    const pull = late(() => ({ json: server.rows }));
+    server.pullAnswer = pull.answer;
+    const result = open();
+    await waitFor(() => expect(server.requests).toContain("GET /api/storage"));
+    expect(result.current.hasServerRows).toBe(false);
+    await pull.release();
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(result.current.hasServerRows).toBe(true);
+  });
+});
+
 describe("a pull whose answer is older than the copy", () => {
   /** Loads a copy that has held the rows, with the answer of its pull still out. */
   async function openHeld() {

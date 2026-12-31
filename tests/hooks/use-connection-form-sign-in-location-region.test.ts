@@ -224,7 +224,7 @@ describe("a connection the browser cached before the three fields moved", () => 
       },
     ],
   ])(
-    "a %s connection holding its field loads into the form with it and saves back as it was cached",
+    "a %s connection holding its field loads into the form with it and saves back as it was cached, a choice its engine declared since at its default",
     async (type, fields) => {
       const cached = {
         id: `conn-${randomUUID()}`,
@@ -242,7 +242,9 @@ describe("a connection the browser cached before the three fields moved", () => 
       ];
       expect(view.result.current.declaredValues[field]).toBe((fields as unknown as Record<string, string>)[field]);
       const saved = await save(view);
-      expect(saved).toEqual(cached as unknown as Record<string, unknown>);
+      // Fields the S3 package gained later: the form writes the default it shows, which is what their absence means.
+      const since = type === "s3" ? { sharingLinks: "refuse", writes: "refuse" } : {};
+      expect(saved).toEqual({ ...(cached as unknown as Record<string, unknown>), ...since });
     },
   );
 });

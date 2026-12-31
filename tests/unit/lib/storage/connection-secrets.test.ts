@@ -108,6 +108,7 @@ describe("control 3.1: the classification is exhaustive by construction", () => 
 
     expect(classified).toEqual(
       [
+        "agentColumnValues",
         "agentPassword",
         "agentReadRoots",
         "agentUser",

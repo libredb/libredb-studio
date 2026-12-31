@@ -10,6 +10,7 @@ import { uniqueFieldNames } from "@/lib/db/utils/result-fields";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
+import { cellOf } from "@/lib/export/csv";
 import { downloadText } from "@/lib/export/download";
 import { pivotTableText } from "@/lib/export/pivot-table";
 import {
@@ -74,7 +75,8 @@ const AGG_LABELS: Record<AggFunction, string> = {
 };
 
 export function aggregate(values: unknown[], fn: AggFunction): string {
-  const nums = values.map((v) => Number(v)).filter((n) => !isNaN(n));
+  // Number(null) is zero, but a missing value should not contribute to a numeric aggregate.
+  const nums = values.map((v) => (v === null ? NaN : Number(v))).filter((n) => !isNaN(n));
 
   switch (fn) {
     case "count":
@@ -177,17 +179,17 @@ export function PivotTable({
     const colKeyLabels = new Map<string, string>();
 
     for (const row of rows) {
-      const rowKey = String(row[rowField] ?? "NULL");
-      const colKey = colField ? String(row[colField] ?? "NULL") : "__all__";
-      const value = effectiveValueField ? row[effectiveValueField] : 1;
+      const rowKey = String(cellOf(row, rowField) ?? "NULL");
+      const colKey = colField ? String(cellOf(row, colField) ?? "NULL") : "__all__";
+      const value = effectiveValueField ? cellOf(row, effectiveValueField) : 1;
 
       if (colField) {
         colValues.add(colKey);
-        if (!colKeyLabels.has(colKey)) colKeyLabels.set(colKey, labelFor(colField, row[colField]));
+        if (!colKeyLabels.has(colKey)) colKeyLabels.set(colKey, labelFor(colField, cellOf(row, colField)));
       }
 
       if (!groups.has(rowKey)) groups.set(rowKey, new Map());
-      if (!rowKeyLabels.has(rowKey)) rowKeyLabels.set(rowKey, labelFor(rowField, row[rowField]));
+      if (!rowKeyLabels.has(rowKey)) rowKeyLabels.set(rowKey, labelFor(rowField, cellOf(row, rowField)));
       const colMap = groups.get(rowKey)!;
       if (!colMap.has(colKey)) colMap.set(colKey, []);
       colMap.get(colKey)!.push(value);

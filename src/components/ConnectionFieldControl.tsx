@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Database, Globe, Key, Server, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -185,7 +185,7 @@ function PrivateKeyBox({
   );
 }
 
-interface ConnectionFieldControlProps<Field extends DrawnField> {
+export interface ConnectionFieldControlProps<Field extends DrawnField> {
   readonly config: ConnectionFormSpec;
   readonly field: Field;
   /**
@@ -200,6 +200,15 @@ interface ConnectionFieldControlProps<Field extends DrawnField> {
   readonly className?: string;
   /** The credential warning, drawn under the field whose descriptor carries it; a caution that blocks nothing. */
   readonly credentialWarning?: string;
+  /**
+   * Drawn to the right of the field's box, such as a button that fills it. The Advanced accordion's smaller box draws
+   * neither this nor the two below.
+   */
+  readonly beside?: ReactNode;
+  /** Drawn right under the field's box, above its hint. */
+  readonly below?: ReactNode;
+  /** The id of what `below` says, which the box names in `aria-describedby` after its hint. */
+  readonly describedBy?: string;
 }
 
 /** One connection field, drawn as its descriptor says. */
@@ -211,6 +220,9 @@ export function ConnectionFieldControl<Field extends DrawnField>({
   onChange,
   className,
   credentialWarning,
+  beside,
+  below,
+  describedBy,
 }: ConnectionFieldControlProps<Field>) {
   const { control } = descriptor;
   const label = connectionFieldLabel(config, field, descriptor.label);
@@ -219,6 +231,8 @@ export function ConnectionFieldControl<Field extends DrawnField>({
       ? undefined
       : connectionFieldPlaceholder(config, field, descriptor.placeholder);
   const change = (next: string) => onChange(field, next);
+  const describedByAll =
+    [describedByHint(config, field), describedBy].filter((id) => id !== undefined).join(" ") || undefined;
 
   if (control.kind === "text" && control.compact === true) {
     // The Advanced accordion's smaller box, typed and masked as the descriptor says, so a field Studio stores as secret
@@ -255,7 +269,7 @@ export function ConnectionFieldControl<Field extends DrawnField>({
         onChange={(e) => change(e.target.value)}
         placeholder={placeholder}
         {...(control.numeric === true ? { inputMode: "numeric" as const } : {})}
-        aria-describedby={describedByHint(config, field)}
+        aria-describedby={describedByAll}
         className={cn(BOX_CLASS, control.monospace === true && "font-mono")}
       />
     );
@@ -265,7 +279,7 @@ export function ConnectionFieldControl<Field extends DrawnField>({
         id={field}
         value={value}
         onChange={(e) => change(e.target.value)}
-        aria-describedby={describedByHint(config, field)}
+        aria-describedby={describedByAll}
         className="h-10 w-full rounded-md bg-panel border border-hairline focus:border-brand-tint/50 transition-all text-xs text-fg px-3"
       >
         {control.offerNone && <option value="">None</option>}
@@ -285,7 +299,7 @@ export function ConnectionFieldControl<Field extends DrawnField>({
         placeholder={placeholder}
         {...TYPING_PROPS.verbatim}
         rows={control.rows}
-        aria-describedby={describedByHint(config, field)}
+        aria-describedby={describedByAll}
         className="w-full rounded-md bg-panel border border-hairline focus:border-brand-tint/50 transition-all text-xs font-mono text-fg p-3"
       />
     );
@@ -301,7 +315,17 @@ export function ConnectionFieldControl<Field extends DrawnField>({
           {label}
         </Label>
       </div>
-      {box}
+      {beside === undefined ? (
+        box
+      ) : (
+        <div>
+          <div className="flex gap-2">
+            {box}
+            {beside}
+          </div>
+          {below}
+        </div>
+      )}
       <DeclaredFieldHint config={config} field={field} />
       {descriptor.note !== undefined && config.fieldPlaceholders?.[field] === undefined && (
         <p className="text-xs text-fg-muted">{descriptor.note}</p>

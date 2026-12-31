@@ -119,10 +119,10 @@ describe("the grounding walk reads each container's own kinds", () => {
     const read = await readObjectInventoryForGrounding(agentContext(provider));
 
     if (read.kind !== "completed") throw new Error(`the inventory read did not complete: ${read.kind}`);
-    expect(listed).toEqual(["Cluster/nodes", "shop/pods"]);
+    expect(listed).toEqual(["shop/pods", "Cluster/nodes"]);
     expect(read.inventory.objects.map((object) => object.path)).toEqual([
-      ["Cluster", "nodes-one"],
       ["shop", "pods-one"],
+      ["Cluster", "nodes-one"],
     ]);
     expect(read.defaultContainer).toEqual(["shop"]);
     // The kinds of the inventory are still every enumerable kind: what a container holds narrows the

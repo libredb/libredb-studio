@@ -1,9 +1,11 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { formatCellValue, renderContextFor } from "@/components/results-grid/utils";
 import { Button } from "@/components/ui/button";
+import { CARD_ROWS } from "@/lib/agent/run-answer";
 import { type MaskingConfig, maskValueByPattern } from "@/lib/data-masking";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { cellOf } from "@/lib/export/csv";
 import type { QueryResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import {
@@ -22,7 +24,7 @@ import { Fold } from "./Fold";
 import { FactLines } from "./Notice";
 import { QueryButtons, QueryText } from "./QueryCard";
 import { visibleColumns, WIDEST_COLUMN_PX } from "./result-columns";
-import type { AgentTurnFact, AgentTurnResult } from "./turn";
+import type { AgentTurnFact, AgentTurnResult } from "./turn-types";
 
 /** Where the rows of a result are: the page reads them from the server, which holds them for a while only. */
 export type AgentResultRows =
@@ -40,8 +42,6 @@ export type AgentResultRows =
   | { readonly state: "released" }
   /** `sentence` is the server's own, where it said why. */
   | { readonly state: "unreadable"; readonly sentence: string | null };
-
-const ROWS_SHOWN = 5;
 
 /** The width of a card in a panel of 400 px, until the page has measured it. */
 const ASSUMED_WIDTH_PX = 350;
@@ -69,9 +69,9 @@ function cellsOf(
   masking: MaskingConfig | null,
 ): Cell[][] {
   const masked = masking === null ? undefined : splitMaskedColumns(fields, masking, exempt).masked;
-  return rows.slice(0, ROWS_SHOWN).map((row) =>
+  return rows.slice(0, CARD_ROWS).map((row) =>
     fields.map((field): Cell => {
-      const value: unknown = row[field];
+      const value = cellOf(row, field);
       const pattern = masked?.get(field);
       if (pattern !== undefined)
         return { text: maskValueByPattern(value, pattern), className: "italic text-fg-tertiary" };
@@ -102,7 +102,7 @@ function Rows({
     width,
   );
   const hidden = fields.slice(shown);
-  const showAll = total > ROWS_SHOWN ? showAllRows(total) : hidden.length > 0 ? showAllColumns(fields.length) : null;
+  const showAll = total > CARD_ROWS ? showAllRows(total) : hidden.length > 0 ? showAllColumns(fields.length) : null;
   const buttons = [...(showAll === null ? [] : [showAll]), ...(chart ? [BUTTONS.showChart] : [])];
 
   return (

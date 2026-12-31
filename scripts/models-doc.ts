@@ -2,18 +2,20 @@
 /**
  * The model roster generator: writes the marked block of `docs/llms/README.md` (`MODELS_DOC`) from the profiles
  * Studio ships, `src/lib/agent/model-tuning/measured-profiles.json` (`PROFILES`), so the models a reader is told
- * about, and their count, are the models the product drives with a measured entry.
+ * about are the models the product drives with a measured entry.
  *
  * What it reads: the profiles document, which the tuning contract (`parseTuning`) must accept; a refusal is one line
  * naming the file. Then the README, which must hold the lines `BLOCK_START` and `BLOCK_END` once each, start before end.
  *
- * What it writes: the lines from `BLOCK_START` to `BLOCK_END`, both included: the generated note; the roster's size;
- * the defaults the document records, each as a `path: value` leaf; then one heading for each of the two protocols, with
+ * What it writes: the lines from `BLOCK_START` to `BLOCK_END`, both included: the generated note; how many models each
+ * protocol measured, and with both that their results do not compare; the defaults the document records, each as a `path: value` leaf; then one heading for each of the two protocols, with
  * its text and the turn limit, over one table row per entry in code unit order of its id, naming the settings that
  * differ from those defaults. An entry that names no protocol stands under the first. A row of protocol 2 also names
  * the served window and the model server, and each larger window of an entry is one more row below it. A second table
- * has the same rows with how many runs of each task passed, and under it the notes on the tasks. An entry of protocol 2
- * of which a task did not pass stands under "Known limits" instead, in the same two tables, and is not in the count.
+ * has the same rows with how many runs of each task passed, under a sentence on what the tasks ask, and says that no
+ * model passed the question on the sample while none did. Under it stands one sentence for each larger window, against
+ * the smallest window of the same model, and then the notes on the tasks. An entry of protocol 2
+ * of which a task did not pass stands under "Known limits" instead, in the same two tables.
  * With no entry of protocol 2 the block says so in one sentence over the one table, without a heading for a protocol, and
  * with none of protocol 1 that heading is left out. A stated leaf differs when the defaults record a value for it and the
  * two are not equal, or when the defaults record none and the leaf is not `false`, which is what an absent switch means. A
@@ -201,6 +203,31 @@ function renderMeasured(measured: readonly MeasuredRow[]): string[] {
   ];
 }
 
+/** One sentence for each larger window of a model: how its tasks went there against the smallest one. */
+function renderComparisons(measured: readonly MeasuredRow[]): string[] {
+  return measured.flatMap((row) => {
+    const base = measured.find(({ id }) => id === row.id)!;
+    if (base === row) return [];
+    const passedAt = ({ tasks }: ServedAt) => PROTOCOL_2_TASKS.filter((task) => protocol2Result(task, tasks) === "yes");
+    const [here, there] = [passedAt(row), passedAt(base)];
+    const against = base.contextWindow.toLocaleString("en-US");
+    const same = here.length > 0 && here.join() === there.join();
+    const differences = PROTOCOL_2_TASKS.flatMap((task) => {
+      const [now, then] = [row.tasks[task], base.tasks[task]];
+      // The shares now.passed / now.runs and then.passed / then.runs, compared without dividing: runs can be 0.
+      const more = now.passed * then.runs - then.passed * now.runs;
+      if (now.runs === 0 || then.runs === 0 || more === 0) return [];
+      const head = TASK_HEADS[task];
+      return [
+        `; the ${head[0].toLowerCase()}${head.slice(1)} was right ${more > 0 ? "more" : "less"} often, in ${now.passed} of ${now.runs} runs against ${then.passed} of ${then.runs}`,
+      ];
+    });
+    return [
+      `With a window of ${row.contextWindow.toLocaleString("en-US")} tokens \`${row.id}\` passed ${same ? `the same tasks as with ${against}` : `${here.length} of ${PROTOCOL_2_TASKS.length} tasks, against ${there.length} with ${against}`}${differences.join("")}.`,
+    ];
+  });
+}
+
 /** The table of the tasks with the notes under it, one row for each window a model was measured at. */
 function renderTasks(measured: readonly MeasuredRow[]): string[] {
   const window = ({ contextWindow }: ServedAt): string => contextWindow.toLocaleString("en-US");
@@ -213,7 +240,18 @@ function renderTasks(measured: readonly MeasuredRow[]): string[] {
         : [`- \`${row.id}\` at ${window(row)} tokens, ${head[0].toLowerCase()}${head.slice(1)}: ${note}`];
     }),
   );
+  const comparisons = renderComparisons(measured);
+  // Derived and not written down once: the day a model passes it, the sentence goes.
+  const nonePassedTheFirst = measured.every(({ tasks }) => tasks["cost on sample"].passed === 0);
   return [
+    "",
+    "The tasks are a question about salaries, a follow-up to it, a slow query, a query to write and the state of the server ([Protocol 2](#protocol-2)).",
+    ...(nonePassedTheFirst
+      ? [
+          "On the sample the question needs the model to leave out past salaries and past departments by itself, or say that it counted all years: none of these models did.",
+        ]
+      : []),
+    "A follow-up is judged only after a right answer to its question.",
     "",
     `The next table says for each task whether ${PROTOCOL_2_PASSES_IN_A_ROW} runs in a row passed, and how many of all its runs did.`,
     "",
@@ -223,7 +261,22 @@ function renderTasks(measured: readonly MeasuredRow[]): string[] {
       (row) =>
         `| \`${row.id}\` | ${window(row)} | ${PROTOCOL_2_TASKS.map((task) => taskCell(task, row.tasks)).join(" | ")} |`,
     ),
+    ...(comparisons.length === 0 ? [] : ["", ...comparisons]),
     ...(notes.length === 0 ? [] : ["", ...notes]),
+  ];
+}
+
+/** How many models each protocol measured, and what a reader may not conclude from the two together. */
+function renderOpening(before: number, again: number): string[] {
+  const all = before + again;
+  const measured = all === 1 ? "1 model was measured" : `${all} models were measured`;
+  if (before === 0 || again === 0) {
+    return [`${measured}, ${all === 1 ? "" : "all "}with protocol ${again === 0 ? 1 : 2}.`];
+  }
+  return [
+    `${measured}: ${again} with protocol 2, the current one, and ${before} with protocol 1, the one before it.`,
+    "The two protocols ask different questions, so their results do not compare: a model that passed protocol 1 is not shown to be better than one that missed a task of protocol 2.",
+    `Only the ${again === 1 ? "model of protocol 2 was" : `${again} models of protocol 2 were`} asked with a known context window.`,
   ];
 }
 
@@ -239,7 +292,6 @@ function renderBlock(profiles: Profiles): string {
   const again = models.filter((model) => model.protocol === 2);
   const passed = again.filter(passesAll);
   const limited = again.filter((model) => !passesAll(model));
-  const supported = before.length + passed.length;
   const rowsOf = (entries: readonly SecondEntry[]): MeasuredRow[] =>
     entries.flatMap((model) =>
       [model, ...[...(model.largerWindows ?? [])].sort((a, b) => a.contextWindow - b.contextWindow)].map(
@@ -252,23 +304,26 @@ function renderBlock(profiles: Profiles): string {
         }),
       ),
     );
-  const limit = `The turn limit was ${turnTimeoutMs / 1000} seconds unless a row sets \`turnTimeoutMs\`.`;
+  const unless = `${turnTimeoutMs / 1000} seconds unless a row sets \`turnTimeoutMs\`.`;
+  // The runs of protocol 1 had this limit. Those of protocol 2 state theirs in `measured`.
+  const measuredLimit = `The turn limit was ${unless}`;
+  const limit = `Studio's turn limit is ${unless}`;
   return [
     BLOCK_START,
     GENERATED_NOTE,
     "",
-    `**${supported} ${supported === 1 ? "model is" : "models are"} supported.**`,
+    ...renderOpening(before.length, again.length),
     `Each row names the settings that differ from the defaults the measurement recorded: ${recorded.map(leaf).join(", ")}.`,
     `What each model was measured at, and why each setting is there, is its entry's \`measured\` and \`rationale\` text in [\`measured-profiles.json\`](${PROFILES_LINK}).`,
     ...(again.length === 0
       ? []
       : [
           "",
-          "## Measured with protocol 2, at 32K",
+          "## Measured with protocol 2",
           "",
           `The protocol: ${second.text}.`,
           ...(passed.length === 0
-            ? ["No model has passed every task yet."]
+            ? ["No model has passed every task yet; the known limits say which tasks each one passed."]
             : [limit, ...renderMeasured(rowsOf(passed))]),
         ]),
     ...(limited.length === 0
@@ -277,7 +332,8 @@ function renderBlock(profiles: Profiles): string {
           "",
           "## Known limits",
           "",
-          "These models were measured with protocol 2 and did not pass every task, so they are not counted as supported.",
+          "These models were measured with protocol 2 and did not pass every task.",
+          "Studio runs them with the settings below, and the second table says which tasks each one passed.",
           limit,
           ...renderMeasured(rowsOf(limited)),
         ]),
@@ -289,8 +345,9 @@ function renderBlock(profiles: Profiles): string {
           ...(again.length === 0
             ? [`These models were measured with protocol 1: ${first.text}.`]
             : ["## Measured before it", "", `The protocol: ${first.text}.`]),
+          "Each model below passed all six surfaces.",
           "The window these models were served with was not recorded.",
-          limit,
+          measuredLimit,
           ...(again.length === 0 ? [`No model has been measured with protocol 2 yet: ${second.text}.`] : []),
           "",
           "| Model | Settings that differ from the defaults |",

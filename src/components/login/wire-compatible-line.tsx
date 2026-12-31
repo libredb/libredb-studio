@@ -36,9 +36,11 @@ interface WireCompatibleLineProps {
  * an unauthenticated page, which is the rule the rest of the hero already follows.
  *
  * `leading-snug` rather than the hero's usual `leading-relaxed`, and the lead sentence is as
- * short as it can be while still claiming a measurement rather than parity. Both are height
- * budget: the hero column measured exactly 800px at a 1280x800 viewport before this line
- * existed, so this is the one block on the page that has to earn its lines.
+ * short as it can be while still claiming a measurement rather than parity: both are height
+ * budget. The desktop line is clamped for the same reason the engine list above it is bounded
+ * (database-showcase.tsx, where the measurement is): 60 relatives take nine lines at a width of
+ * 1280, which only a viewport of 1000px and more has room for. Below that it ends in an ellipsis
+ * after five, and the sentence's own count still states them all.
  */
 export function WireCompatibleLine({ variant, names }: WireCompatibleLineProps) {
   const isDesktop = variant === "desktop";
@@ -47,7 +49,7 @@ export function WireCompatibleLine({ variant, names }: WireCompatibleLineProps) 
       data-testid={`wire-compatible-${variant}`}
       className={
         isDesktop
-          ? "text-xs text-fg-tertiary leading-snug pointer-events-none select-none"
+          ? "text-xs text-fg-tertiary leading-snug line-clamp-5 [@media(height>=1000px)]:line-clamp-9 pointer-events-none select-none"
           : "text-[10px] text-center text-muted-foreground leading-snug pointer-events-none select-none"
       }
     >

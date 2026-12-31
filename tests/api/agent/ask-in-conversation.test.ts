@@ -506,6 +506,24 @@ describe("what a person attaches to a question", () => {
   });
 });
 
+describe("the values of columns a question asks for", () => {
+  test("are kept with it, and a question without them has none", async () => {
+    const columnValues = { except: ["city", "Notes"] };
+    expect((await recordOf(await asked({ columnValues }))).columnValues).toEqual(columnValues);
+    expect(await recordOf(await asked())).not.toHaveProperty("columnValues");
+  });
+
+  test("are refused where they do not fit, and nothing is opened", async () => {
+    const malformed = await ask({ permission: "read-data", columnValues: { except: "city" } });
+    expect(malformed.status).toBe(400);
+    expect(((await malformed.json()) as { error: string }).error).toStartWith("columnValues.except: ");
+    const other = await ask({ permission: "suggest-only", columnValues: { except: [] } });
+    expect(other.status).toBe(400);
+    expect(await other.json()).toEqual({ error: "columnValues goes only with the permission read-data" });
+    expect(await runCount()).toBe(0);
+  });
+});
+
 /**
  * What only reads what is stored, Stop and a statement that is run again are counted with the queries, and starting model
  * work with the questions, so that opening old conversations never uses up the questions of a person.

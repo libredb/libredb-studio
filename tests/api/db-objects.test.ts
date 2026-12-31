@@ -279,6 +279,7 @@ beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
 
 const containersRoute = await import("@/app/api/db/objects/containers/route");
+const contentRoute = await import("@/app/api/db/objects/content/route");
 const countsRoute = await import("@/app/api/db/objects/counts/route");
 const listRoute = await import("@/app/api/db/objects/list/route");
 const describeRoute = await import("@/app/api/db/objects/describe/route");
@@ -288,6 +289,7 @@ const sourceRoute = await import("@/app/api/db/objects/source/route");
 const editPlanRoute = await import("@/app/api/db/objects/edit-plan/route");
 const editApplyRoute = await import("@/app/api/db/objects/edit-apply/route");
 const requestRoute = await import("@/app/api/db/objects/request/route");
+const uploadRoute = await import("@/app/api/db/objects/upload/route");
 
 /**
  * The NINE handlers KEYED BY THE DIRECTORY each one lives in, so the census can be checked
@@ -305,6 +307,7 @@ const requestRoute = await import("@/app/api/db/objects/request/route");
  */
 const objectRoutes: Record<string, { POST: (req: never) => Promise<Response> }> = {
   containers: containersRoute,
+  content: contentRoute,
   counts: countsRoute,
   list: listRoute,
   describe: describeRoute,
@@ -314,6 +317,7 @@ const objectRoutes: Record<string, { POST: (req: never) => Promise<Response> }> 
   "edit-plan": editPlanRoute,
   "edit-apply": editApplyRoute,
   request: requestRoute,
+  upload: uploadRoute,
 };
 
 const OBJECT_ROUTE_DIR = path.resolve(import.meta.dir, "../..", "src/app/api/db/objects");
@@ -387,6 +391,15 @@ const emptyDetail = (path: readonly string[]): ObjectDetail => ({
   indexes: [],
   foreignKeys: [],
 });
+
+/** Gives the event loop turns until `holds` does. */
+async function untilTrue(holds: () => boolean): Promise<void> {
+  for (let turns = 0; !holds(); turns += 1) {
+    if (turns === 10_000) throw new Error("What the test waited for did not come.");
+    // oxlint-disable-next-line no-await-in-loop -- one turn at a time.
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
 
 beforeEach(() => {
   clearRateLimitState();
@@ -1786,6 +1799,90 @@ describe("POST /api/db/objects/inventory", () => {
     expect(body.objects.map((entry) => entry.path)).toEqual([["app", "orders"]]);
     expect(body.details.map((detail) => detail.path)).toEqual([["app", "orders"]]);
     expect(body.details[0].columns).toHaveLength(1);
+  });
+
+  test("a large inventory is sent in pieces, and is the same text as in one", async () => {
+    const wide = (path: readonly string[]): ObjectDetail => ({
+      ...emptyDetail(path),
+      columns: Array.from({ length: 20 }, (_unused, index) => ({
+        name: `warehouse_${index}`,
+        type: "text",
+        nullable: true,
+        isPrimary: false,
+      })),
+    });
+    const kinds = [TABLE_KIND, VIEW_KIND];
+    const objects = kinds.map((kind) =>
+      Array.from({ length: 600 }, (_unused, index) => object(["app", `${kind.id}_${index}`], kind.id)),
+    );
+    const listed = (kind: string) => objects[kinds.findIndex(({ id }) => id === kind)];
+    activeProvider = objectProvider({
+      objectKinds: kinds,
+      listContainers: mock(async () => [{ path: ["app"], name: "app", level: 0, isSessionDefault: true }]),
+      listObjects: mock(async (_container: readonly string[], kind: string) => listed(kind)),
+      describeObjects: mock(async (_container: readonly string[], kind: string) => ({
+        details: listed(kind).map(({ path: at }) => wide(at)),
+      })),
+    });
+
+    const response = await inventoryRoute.POST(
+      createMockRequest("/api/db/objects/inventory", {
+        method: "POST",
+        body: { connection, includeColumns: true },
+      }) as never,
+    );
+
+    expect(response.headers.get("content-type")).toBe("application/json");
+    const pieces: Uint8Array[] = [];
+    for await (const piece of response.body as unknown as AsyncIterable<Uint8Array>) pieces.push(piece);
+    expect(pieces.length).toBeGreaterThan(10);
+    expect(Buffer.concat(pieces).toString()).toBe(
+      JSON.stringify({
+        objects: objects.flat(),
+        details: objects.flat().map(({ path: at }) => wide(at)),
+        defaultContainer: ["app"],
+      }),
+    );
+  });
+
+  test("a folder is described once the host has room for as many objects, which its read gives back however it ends", async () => {
+    const { descriptions } = hostCore();
+    const { objects: whole } = descriptions.state().large;
+    const tables = Array.from({ length: 600 }, (_unused, index) => object(["app", `t${index}`], "table"));
+    let fails = false;
+    const describeObjects = mock(async () => {
+      // The room of the objects this read describes, and no other.
+      expect(descriptions.state().large.described).toBe(tables.length);
+      if (fails) throw new QueryError("the catalog went away");
+      return { details: tables.map(({ path: at }) => emptyDetail(at)) };
+    });
+    activeProvider = objectProvider({
+      objectKinds: [TABLE_KIND],
+      listContainers: mock(async () => [{ path: ["app"], name: "app", level: 0 }]),
+      listObjects: mock(async () => tables),
+      describeObjects,
+    });
+    const read = () =>
+      inventoryRoute.POST(
+        createMockRequest("/api/db/objects/inventory", {
+          method: "POST",
+          body: { connection, includeColumns: true },
+        }) as never,
+      );
+
+    const others = await descriptions.take(whole, new AbortController().signal);
+    const answering = read();
+    await untilTrue(() => descriptions.state().large.waiting === 1);
+    expect(describeObjects).not.toHaveBeenCalled();
+    others.release();
+    const body = await parseResponseJSON<{ details: ObjectDetail[] }>(await answering);
+    expect(body.details).toHaveLength(tables.length);
+    expect(descriptions.state().large).toEqual({ objects: whole, described: 0, waiting: 0 });
+
+    fails = true;
+    expect((await read()).status).toBe(400);
+    expect(describeObjects).toHaveBeenCalledTimes(2);
+    expect(descriptions.state().large).toEqual({ objects: whole, described: 0, waiting: 0 });
   });
 
   test("a pair that named nothing buys no round trip", async () => {
@@ -3749,6 +3846,61 @@ describe("the tree routes on the host core", () => {
     }
   });
 
+  test("an inventory whose request leaves while it waits for room answers 499 not-sent and describes nothing", async () => {
+    const { descriptions } = hostCore();
+    const { objects: whole } = descriptions.state().large;
+    const others = await descriptions.take(whole, new AbortController().signal);
+    const tables = Array.from({ length: 600 }, (_unused, index) => object(["app", `t${index}`], "table"));
+    const describeObjects = mock(async () => ({ details: [] }));
+    activeProvider = objectProvider({
+      objectKinds: [TABLE_KIND],
+      listContainers: mock(async () => [{ path: ["app"], name: "app", level: 0 }]),
+      listObjects: mock(async () => tables),
+      describeObjects,
+    });
+    const caller = new AbortController();
+
+    const answering = postWith(inventoryRoute, "inventory", { includeColumns: true }, caller.signal);
+    await untilTrue(() => descriptions.state().large.waiting === 1);
+    caller.abort(new DOMException("The request went away.", "AbortError"));
+    const response = await answering;
+
+    expect(response.status).toBe(499);
+    expect(await parseResponseJSON<Record<string, unknown>>(response)).toMatchObject({
+      code: "QUERY_CANCELLED",
+      kind: "cancelled",
+      outcome: "not-sent",
+    });
+    expect(describeObjects).not.toHaveBeenCalled();
+    expect(descriptions.state().large).toEqual({ objects: whole, described: whole, waiting: 0 });
+    others.release();
+  });
+
+  test("an inventory whose request leaves while its folder is described keeps the room until the package ended that", async () => {
+    const { descriptions } = hostCore();
+    const { objects: whole } = descriptions.state().large;
+    const tables = Array.from({ length: 600 }, (_unused, index) => object(["app", `t${index}`], "table"));
+    const answer = Promise.withResolvers<{ details: ObjectDetail[] }>();
+    const describeObjects = mock(() => answer.promise);
+    activeProvider = objectProvider({
+      objectKinds: [TABLE_KIND],
+      listContainers: mock(async () => [{ path: ["app"], name: "app", level: 0 }]),
+      listObjects: mock(async () => tables),
+      describeObjects,
+    });
+    const caller = new AbortController();
+
+    const answering = postWith(inventoryRoute, "inventory", { includeColumns: true }, caller.signal);
+    await untilTrue(() => describeObjects.mock.calls.length === 1);
+    caller.abort(new DOMException("The request went away.", "AbortError"));
+    expect((await answering).status).toBe(499);
+    // The package still makes the whole description, which stands in memory once it did.
+    expect(descriptions.state().large).toEqual({ objects: whole, described: tables.length, waiting: 0 });
+
+    answer.resolve({ details: [] });
+    await untilTrue(() => descriptions.state().large.described === 0);
+  });
+
   test("a tree route past its deadline answers 504 studio-timeout-refusal naming the read", async () => {
     const stopAt = (action: string) => (real: HostCore) => ({
       ...real,
@@ -3923,10 +4075,15 @@ describe("the tree routes on the metadata session", () => {
     ["search", searchRoute, { term: "orders" }, "metadata"],
     ["inventory", inventoryRoute, {}, "metadata"],
     ["source", sourceRoute, { path: ["app", "f"], kind: "function" }, "editor"],
+    // This engine's package hands over no content, so its record refuses the read before any open
+    // (tests/api/db/objects-content-package-engine.test.ts holds an engine whose package does).
+    ["content", contentRoute, { path: ["app", "f"], kind: "function", action: "stat" }, "none"],
     ["edit-plan", editPlanRoute, { path: ["app", "f"], kind: "function", partId: "body", text: "SELECT 2" }, "editor"],
     ["edit-apply", editApplyRoute, {}, "editor"],
     // The request route reads the engine's record alone and opens neither session.
     ["request", requestRoute, { form: "table", path: ["app", "orders"] }, "none"],
+    // As with content: this engine's package takes no upload, so its record refuses the look before any open.
+    ["upload", uploadRoute, { path: ["app", "f"], kind: "function", action: "look" }, "none"],
   ];
 
   const post = (name: string, route: { POST: (req: never) => Promise<Response> }, body: Record<string, unknown>) =>
@@ -3934,7 +4091,7 @@ describe("the tree routes on the metadata session", () => {
       createMockRequest(`/api/db/objects/${name}`, { method: "POST", body: { connection, ...body } }) as never,
     );
 
-  test("each tree route reads on the connection's metadata session, the source and edit routes on the editor's, and the request route on neither", async () => {
+  test("each tree route reads on the connection's metadata session, the source and edit routes on the editor's, and a content read or an upload its engine does not offer and the request route on neither", async () => {
     // Every route on the file's census, so a tenth route is placed here too.
     expect(ROUTES.map(([name]) => name).sort()).toEqual(Object.keys(objectRoutes).sort());
     activeProvider = editableProvider();
@@ -3951,6 +4108,7 @@ describe("the tree routes on the metadata session", () => {
         expect([name, response.status, planned.built]).toEqual([name, 200, true]);
         sealed = { plan: planned.plan, planToken: planned.planToken };
       }
+      if (name === "content" || name === "upload") expect([name, response.status]).toEqual([name, 400]);
       if (session === "none") {
         const opened = mockGetOrCreateProvider.mock.calls.length + mockGetOrCreateMetadataProvider.mock.calls.length;
         expect([name, opened]).toEqual([name, 0]);

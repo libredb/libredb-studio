@@ -56,7 +56,7 @@ The template exposes these:
 | `JWT_SECRET` | generated on first start when empty; your own needs 32+ chars |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | admin login; the password is generated when empty |
 | `USER_EMAIL` / `USER_PASSWORD` | standard user login; no user account until the password is set |
-| `STORAGE_PROVIDER` | `sqlite` (default here); `postgres` for an external backend |
+| `STORAGE_PROVIDER` | `sqlite` (default here); `libredb` for a LibreDB file on the same volume; `postgres` for an external backend |
 
 ## Post-install options
 
@@ -71,6 +71,7 @@ Add these variables on the app to extend the deployment:
   `LLM_MODEL_EFFORT` (`none` through `max`; unset keeps the model's default).
   `LLM_CONTEXT_WINDOW` sets how many tokens the agent may count on; unset uses
   what the model server states.
+  From image 2.7.0 on, an administrator can set the model on **Admin, Settings** instead, without a restart; a variable set here wins and locks its field.
 
 ## Version bumps
 

@@ -263,6 +263,20 @@ export const OVERFLOW_ANSWERS: readonly OverflowAnswer[] = [
     ...BOTH,
   },
   {
+    // Ollama Cloud, gemma4:31b, on 2026-12-25.
+    server: "Ollama, cloud models, by how much",
+    status: 400,
+    body: {
+      error: {
+        message:
+          "prompt too long; exceeded max context length by 7244 tokens (ref: 00000000-0000-0000-0000-000000000000)",
+        type: "invalid_request_error",
+        param: null,
+        code: null,
+      },
+    },
+  },
+  {
     // The body quoted in BerriAI/litellm issue 43014.
     server: "Gemini",
     status: 400,

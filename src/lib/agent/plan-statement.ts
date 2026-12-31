@@ -45,10 +45,13 @@
  */
 
 import { type AgentStatementViolation, inspectAgentStatement } from "@/lib/db/operations/statement-guard";
+import { addressKeys } from "@/lib/db/object-address";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { addressSegments } from "./inventory-address";
 import { addressableObjects } from "./inventory-objects";
-import { readStatementTables } from "./statement-tables";
-import type { AgentInventory } from "./types";
+import { outsideNames } from "./statement-containers";
+import { readStatementNames } from "./statement-tables";
+import type { AgentChosenContainers, AgentInventory } from "./types";
 
 // ============================================================================
 // Validation
@@ -72,7 +75,15 @@ import type { AgentInventory } from "./types";
  * #414 can carry it.
  */
 export type PlanStatementIdentifiers =
-  | { readonly kind: "checked"; readonly unknownTables: readonly string[] }
+  | {
+      readonly kind: "checked";
+      readonly unknownTables: readonly string[];
+      /**
+       * Those the statement names in a schema or database the question did not cover. They are in no inventory of it and
+       * are not in `unknownTables`. Absent where there is none.
+       */
+      readonly outside?: readonly string[];
+    }
   | { readonly kind: "no-inventory" }
   | { readonly kind: "not-applicable" };
 
@@ -148,12 +159,6 @@ export interface PlanStatementValidation {
   readonly requestCheck?: PlanDraftRequestCheck;
 }
 
-/** The last dot-separated part of a name, lower-cased. */
-const leafOf = (name: string): string => {
-  const lower = name.toLowerCase();
-  return lower.slice(lower.lastIndexOf(".") + 1);
-};
-
 /**
  * The tables this statement names that the captured inventory does not hold AS SOMETHING A
  * STATEMENT CAN NAME.
@@ -165,9 +170,9 @@ const leafOf = (name: string): string => {
  * entry. A bare `FROM film_summary` matching a FUNCTION called `film_summary` would tell
  * the run the object it named exists - and the engine resolves no such relation, which is
  * the #414 class stated in an affirmative. A function CALL never reaches here:
- * `readStatementTables` drops a name followed by an open parenthesis in a table position.
+ * `readStatementNames` drops a name followed by an open parenthesis in a table position.
  *
- * Matching is on the whole name OR on its last part, and the leniency is deliberate
+ * Matching is on the whole name OR on its last part, a part in quotes keeping its dots, and the leniency is deliberate
  * and bounded: the engines qualify their inventories differently - one records
  * `public.film` and another records `film` - so a strict comparison would report every
  * statement's tables on the second as unknown, which is a false alarm on every run of one of
@@ -177,10 +182,43 @@ const leafOf = (name: string): string => {
  * model invented, not adjudicating schema resolution, which only the engine can do.
  */
 function unknownTables(sql: string, inventory: AgentInventory): readonly string[] {
-  const named = addressableObjects(inventory);
-  const whole = new Set(named.map((table) => table.name.toLowerCase()));
-  const leaves = new Set(named.map((table) => leafOf(table.name)));
-  return readStatementTables(sql).filter((name) => !whole.has(name.toLowerCase()) && !leaves.has(leafOf(name)));
+  const addresses = addressableObjects(inventory).map((table) =>
+    addressSegments(table).map((segment) => segment.toLowerCase()),
+  );
+  const whole = new Set(addresses.map((address) => address.join(".")));
+  // Every suffix of an address and not its last segment alone: some engines take `shop.film` in one pair of quotes, and
+  // an entry without a path does not say whether a dot in its name separates two.
+  const suffixes = new Set(addresses.flatMap((address) => addressKeys(address)));
+  const deepest = addresses.reduce((depth, address) => Math.max(depth, address.join(".").split(".").length), 1);
+  const isHeld = (parts: readonly string[]): boolean => {
+    const name = parts.map((part) => part.toLowerCase());
+    if (suffixes.has(name[name.length - 1])) return true;
+    // The same quotes may also hold more than the inventory lists, as the project before `shop.film`.
+    return addressKeys(name.join(".").split(".").slice(-deepest)).some((key) => whole.has(key));
+  };
+  return readStatementNames(sql)
+    .filter((parts) => !isHeld(parts))
+    .map((parts) => parts.join("."));
+}
+
+/** What a question was limited to, on an engine with `depth` levels of containers. */
+export interface PlanCovered {
+  readonly chosen: AgentChosenContainers;
+  readonly depth: number;
+}
+
+/** `identifiers` with the names a limited question does not cover taken out of the unknown ones and told apart. */
+function withOutside(
+  identifiers: PlanStatementIdentifiers,
+  namesOf: (unknown: readonly string[]) => readonly (readonly string[])[],
+  covered: PlanCovered | undefined,
+): PlanStatementIdentifiers {
+  if (identifiers.kind !== "checked" || covered === undefined) return identifiers;
+  const { unknownTables: unknown } = identifiers;
+  const outside = outsideNames(namesOf(unknown), covered.chosen, covered.depth).map((name) => name.join("."));
+  return outside.length === 0
+    ? identifiers
+    : { kind: "checked", unknownTables: unknown.filter((name) => !outside.includes(name)), outside };
 }
 
 /**
@@ -208,6 +246,8 @@ function unknownTables(sql: string, inventory: AgentInventory): readonly string[
  * it hands the draft, as written, to the check the engine's provider package states, once,
  * and records its answer as `requestCheck`. A SQL draft is never handed to it, and with no
  * reader the validation is what it was.
+ *
+ * `covered` is what the question was limited to, where it was: a name outside it is told as that and not as unknown.
  */
 export function validatePlanStatement(
   sql: string,
@@ -215,6 +255,7 @@ export function validatePlanStatement(
   language: ProviderCapabilities["queryLanguage"],
   draftIdentifiers?: (text: string, inventory: AgentInventory | null) => PlanStatementIdentifiers,
   requestReader?: PlanDraftRequestReader,
+  covered?: PlanCovered,
 ): PlanStatementValidation {
   if (draftIdentifiers !== undefined) {
     // The run's statement language reads its own drafts' names (`planDraftIdentifiers` in `languages/pack.ts`).
@@ -222,7 +263,7 @@ export function validatePlanStatement(
     return {
       readOnly: false,
       guardApplicable: false,
-      identifiers: draftIdentifiers(sql, inventory),
+      identifiers: withOutside(draftIdentifiers(sql, inventory), (unknown) => unknown.map((name) => [name]), covered),
       ...(requestReader === undefined ? {} : { requestCheck: requestReader(sql) }),
     };
   }
@@ -243,6 +284,12 @@ export function validatePlanStatement(
     guardApplicable: true,
     ...(violation === null ? {} : { guardViolation: violation }),
     identifiers:
-      inventory === null ? { kind: "no-inventory" } : { kind: "checked", unknownTables: unknownTables(sql, inventory) },
+      inventory === null
+        ? { kind: "no-inventory" }
+        : withOutside(
+            { kind: "checked", unknownTables: unknownTables(sql, inventory) },
+            () => readStatementNames(sql),
+            covered,
+          ),
   };
 }

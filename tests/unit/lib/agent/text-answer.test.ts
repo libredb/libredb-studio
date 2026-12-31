@@ -261,6 +261,16 @@ describe("the facts beside an answer", () => {
     expect((await compose("Ninety.", [silent])).answerFacts).toBeUndefined();
   });
 
+  test("a model that was shown the first rows and the last one and read on to the end read them all", async () => {
+    // Rows 1 to 51 and row 200, then what the text told it to read: from row 52.
+    const events = [read("r1", 200, 52)];
+    const facts = async (...parts: readonly { from: number; rows: number }[]) =>
+      (await compose("Two hundred.", events, { readAgain: new Map([["r1", parts]]) })).answerFacts;
+    const limit = { kind: "row-limit" as const, rowCount: 200 };
+    expect(await facts()).toEqual([limit, { kind: "part-read", shown: 52, rowCount: 200 }]);
+    expect(await facts({ from: 52, rows: 60 }, { from: 112, rows: 89 })).toEqual([limit]);
+  });
+
   test("a named result does not exist, and the answer opens as if it had named none", async () => {
     const answer = await compose("It is so [r9].", [read("r1", 5)]);
     expect(answer).toEqual({

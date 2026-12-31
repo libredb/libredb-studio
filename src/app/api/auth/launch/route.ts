@@ -13,6 +13,7 @@ import { readLaunchConfig } from "@/lib/launch/config";
 import { type LaunchClaims, LaunchTokenError, verifyLaunchToken } from "@/lib/launch/verify";
 import { AccountError, provisionLaunchAccount, sameEmail } from "@/lib/local-accounts";
 import { logger } from "@/lib/logger";
+import { settingsUpToDate } from "@/lib/settings/values";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +81,7 @@ function accountRefusal(status: number): AuditReason {
  * because it creates the session.
  */
 export async function POST(request: Request) {
+  await settingsUpToDate();
   const ip = clientAddress(request);
   // Governance mode has no launch sign-in (docs/GOVERNANCE.md): the route answers as if launch sign-in were off,
   // before the launch configuration is read, whatever LAUNCH_TOKEN_SECRET says.

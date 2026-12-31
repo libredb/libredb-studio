@@ -2,8 +2,8 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.140
-appVersion: "2.5.0"
+version: 0.1.152
+appVersion: "2.9.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
 icon: https://raw.githubusercontent.com/libredb/libredb-studio/main/public/logo.svg
@@ -129,6 +129,69 @@ keywords:
   # evaluator searches for. Its transport is MQTT, whose keyword is already above, so a search
   # for the transport finds Studio either way; this is the keyword that finds the payload.
   - sparkplug
+  # One keyword, like netconf above: `gnmi` is the type-id and the protocol an evaluator looking for a
+  # network device's configuration browser types.
+  - gnmi
+  # Two network servers of one protocol: `chirpstack` and `thethingsstack` are the type-ids and the products, and
+  # `lorawan` is what an evaluator looking for a LoRaWAN client types.
+  - chirpstack
+  - thethingsstack
+  - lorawan
+  # Two keywords, like the db2 pair above: `d1` is the type-id, and `cloudflare-d1` is what an evaluator who searches
+  # by vendor types, since the product is Cloudflare D1.
+  - d1
+  - cloudflare-d1
+  # One keyword each, like milvus and qdrant above: `dynamodb`, `solr` and `couchdb` are the type-ids and the words an
+  # evaluator looking for a client of them types.
+  - dynamodb
+  - solr
+  - couchdb
+  # One package and two type-ids, `hive` and `impala`, each the word an evaluator types.
+  - hive
+  - impala
+  # The type-id `saphana`, and `hana`, the name the product is searched by.
+  - saphana
+  - hana
+  # One keyword each, like dynamodb above: the type-ids, each the word an evaluator types. `chroma` is ChromaDB's product
+  # name, which its type-id does not equal.
+  - chromadb
+  - chroma
+  - questdb
+  - tdengine
+  - presto
+  - redshift
+  - athena
+  - meilisearch
+  - nats
+  - surrealdb
+  - databricks
+  - zookeeper
+  # One package and two type-ids, one for each SQL dialect of the service.
+  - spanner
+  - spannerpg
+  - consul
+  # The type-id `msaccess`, and `microsoft-access`, the product's own name.
+  - msaccess
+  - microsoft-access
+  - pulsar
+  - rqlite
+  - hbase
+  # One package and two type-ids, one for each data model of the server.
+  - iotdb
+  - iotdbtable
+  - iris
+  - ignite
+  - manticore
+  - dremio
+  - salesforce
+  - exasol
+  # The type-id `googlesheets`, and `google-sheets`, the product's own name.
+  - googlesheets
+  - google-sheets
+  - harper
+  - greptimedb
+  - timeplus
+  - cubrid
   - web-ide
 maintainers:
   - name: cevheri
@@ -399,10 +462,52 @@ annotations:
   # False: 0.1.140 adds one value, config.llmContextWindow, which writes LLM_CONTEXT_WINDOW only
   # when set, so an install that does not set it renders as before. It takes effect with an
   # application image that reads the variable: appVersion 2.5.0 does not.
-  artifacthub.io/containsSecurityUpdates: "false"
+  # True: 0.1.141 tracks app release 2.6.0, whose bundled PostgreSQL and SQL Server packages hold
+  # an agent's read-only statement to stricter rules. An operator checks two things before the
+  # upgrade: Studio stops at boot on a storage or governance PostgreSQL URL whose TLS or host it
+  # cannot settle itself (docs/STORAGE.md), and the agent needs a model served with a window of
+  # at least 16,384 tokens. config.llmContextWindow (0.1.140) takes effect with this image.
+  # Beyond the default image, no template, value or default moves.
+  # True: 0.1.142 tracks app release 2.7.0, whose image hardens sessions, the redirects of a model
+  # server and the error texts of the AI routes. With server storage (config.storageProvider sqlite or
+  # postgres, or postgresql.enabled) an administrator changes the AI model, the agent, AI on users'
+  # connections, MCP and the limits in Studio, on Admin, Settings;
+  # a value this chart writes wins there and locks its field, and LIBREDB_STORED_SETTINGS=false in
+  # extraEnv leaves the environment alone in charge. An operator checks two things before the upgrade:
+  # Studio stops at boot on a STORAGE_POSTGRES_URL that sets connectionTimeoutMillis (docs/STORAGE.md),
+  # and config.llmApiUrl names the model server itself, since a redirect elsewhere is followed without the key.
+  # With more than one replica, set agent.enabled=false: a model saved on that page turns the agent on,
+  # and its ledger is each pod's own. The chart's own edits are comments, schema descriptions and the
+  # README, and what it renders does not move.
+  # False: 0.1.143 adds the libredb value of config.storageProvider and config.storageLibredbPath,
+  # which writes STORAGE_LIBREDB_PATH only with that provider, so an install that does not choose it
+  # renders as before. It takes effect with an application image that knows the value: appVersion
+  # 2.7.0 does not, and keeps the data in the browser.
+  # True: 0.1.144 tracks app release 2.8.0, whose image hardens how the MongoDB and Oracle packages
+  # read a typed database or service name. An operator checks two things before the upgrade. A MongoDB
+  # or Oracle connection, saved or in a seed file, with options after that name, such as
+  # shop?authSource=admin, is refused until only the name stands there: MongoDB's options go into its
+  # connection string or its own fields, Oracle's into SSL / TLS or a connectionString in a seed file.
+  # An administrator's SQL on a SQLite or DuckDB connection now reaches that connection's own database
+  # file and no other file of the pod; LIBREDB_ADMIN_FILE_ACCESS=full in extraEnv keeps the reach of 2.7.0.
+  # config.storageProvider=libredb and config.storageLibredbPath (0.1.143) take effect with this image.
+  # Beyond the default image, no template, value or default moves.
+  # False: 0.1.146 raises two defaults, resources.limits.memory from 512Mi to 1Gi and
+  # maxOldSpaceSizeMiB from 384 to 640. The memory request stays 384Mi, so the pods are scheduled as
+  # before; a namespace with a quota on limits.memory needs 512 MiB more for each replica before the
+  # upgrade. The render now fails for a heap that is not below the limit, so an install that sets only
+  # a limit of 640Mi or less sets the heap with it. One that sets both from the table in
+  # docs/HELM_CHART.md renders as before.
+  # True: 0.1.152 tracks app release 2.9.0, whose image hardens how a large result is read. A provider
+  # read a whole result into memory before its first page, so a single large statement could take the
+  # server to its memory limit and end it, ending every request in flight; a result is now read from the
+  # database as it is asked for and held outside the heap within one budget, for the engines docs name.
+  # The server's heap follows the container's memory (docs/MEMORY.md), and no chart template or value
+  # moves beyond the default image and the heap defaults already shipped in 0.1.146.
+  artifacthub.io/containsSecurityUpdates: "true"
   artifacthub.io/images: |
     - name: libredb-studio
-      image: ghcr.io/libredb/libredb-studio:2.5.0
+      image: ghcr.io/libredb/libredb-studio:2.9.0
       platforms:
         - linux/amd64
         - linux/arm64
@@ -419,7 +524,10 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "New value config.llmContextWindow writes LLM_CONTEXT_WINDOW, how many tokens the agent may count on; unset, the default, writes nothing"
+    - "The default image is 2.9.0, which reads a large result from the database as it is asked for and holds answers outside the JavaScript heap within one budget, so the server keeps to its memory under a large result or many reads at once"
+    - "The server's heap follows the container's memory; docs/MEMORY.md advises 1 GiB for a server many people use, and 512 MiB stays enough for a light one"
+    - "The image adds new connection types, each named in its pull request; no chart template, value or default moves beyond the image tag"
+    - "Track app release 2.9.0 (appVersion bump; default image tag follows)"
 dependencies:
   - name: postgresql
     version: "16.x.x"

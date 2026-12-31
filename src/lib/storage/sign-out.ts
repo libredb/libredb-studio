@@ -10,7 +10,9 @@
  * refused while the session goes on leaves the copy in place. In local mode the browser copy is
  * the only one and stays, except for the agent's last conversation, which only the account that signed out can open.
  *
- * Every sign-out path goes through `releaseAccountWorkspace()` with its POST /api/auth/logout.
+ * Every sign-out path goes through `releaseAccountWorkspace()` with its POST /api/auth/logout, except
+ * `endSessionInPlace()` (src/components/admin/end-session.ts): its page stays open because something typed on it is not
+ * saved, and the copy stays too, as after a session that ran out.
  * Only the Studio page mounts `useStorageSync`, which registers itself here while it is mounted;
  * the admin dashboard and the launch page push nothing, and keep a copy that holds what the server has not taken.
  */

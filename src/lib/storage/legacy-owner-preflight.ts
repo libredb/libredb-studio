@@ -8,9 +8,9 @@
  */
 import { legacyOwnerProof } from "./legacy-owner";
 import { ownerClaimsApply } from "./owner-key";
+import { SERVER_STORES } from "./provider-type";
 
-const NOT_APPLIED =
-  "STORAGE_LEGACY_OWNER_PROOF is set, but it is read only with NEXT_PUBLIC_AUTH_PROVIDER=oidc, STORAGE_PROVIDER=sqlite or postgres and no GOVERNANCE_SOURCE; unset it";
+const NOT_APPLIED = `STORAGE_LEGACY_OWNER_PROOF is set, but it is read only with NEXT_PUBLIC_AUTH_PROVIDER=oidc, STORAGE_PROVIDER=${SERVER_STORES} and no GOVERNANCE_SOURCE; unset it`;
 
 function problem(): string | null {
   try {

@@ -22,6 +22,9 @@ import React from "react";
 
 let definedThemes: string[] = [];
 
+/** The language ids registered on the Monaco double before the editor mounted. */
+let registeredLanguages: string[] = [];
+
 /**
  * What the ONE mounted editor double recorded (#789 Phase 3).
  *
@@ -80,6 +83,15 @@ mock.module("@monaco-editor/react", () => ({
           defineTheme: (id: string) => {
             definedThemes.push(id);
           },
+        },
+        languages: {
+          getLanguages: () => registeredLanguages.map((id) => ({ id })),
+          register: ({ id }: { id: string }) => {
+            registeredLanguages.push(id);
+          },
+          setTokensProvider: () => {},
+          setLanguageConfiguration: () => {},
+          registerCompletionItemProvider: () => ({ dispose: () => {} }),
         },
       });
       probe.mounted = true;
@@ -276,6 +288,7 @@ function readerFor(answer: unknown): ObjectSourceReader & { calls: number } {
 
 beforeEach(() => {
   definedThemes = [];
+  registeredLanguages = [];
   resetProbe();
   window.localStorage.clear();
   document.documentElement.classList.remove("dark");
@@ -656,6 +669,14 @@ describe("ObjectSourceView", () => {
     await waitFor(() => expect(definedThemes).toContain(STUDIO_THEME_DARK));
     expect(definedThemes).toContain(STUDIO_THEME_LIGHT);
     expect(screen.getByTestId("source-editor").getAttribute("data-theme")).toBe(STUDIO_THEME_LIGHT);
+  });
+
+  test("registers the languages the served engines bring on its own mount, so a Source tab restored after a reload is coloured", async () => {
+    // Nothing else registers them there: the query editor, which registers them too, is not mounted beside it.
+    render(<Harness reader={readerFor(oneReadablePart)} />);
+    await waitFor(() => expect(screen.getByTestId("source-editor")).toBeTruthy());
+
+    await waitFor(() => expect(registeredLanguages).toContain("surrealql"));
   });
 
   test("applies the dark studio theme when the document is in dark mode", async () => {
@@ -1780,6 +1801,7 @@ function EditHarness(props: {
   readonly appliedPatch?: ObjectSourcePatch;
   /** The reader the RE-READ gets, so a test may hang it or fail it. Defaults to the document. */
   readonly reader?: ObjectSourceReader;
+  readonly onReplace?: () => void;
 }) {
   const [state, setState] = React.useState<ObjectSourcePatch>(props.seed ?? {});
   const record = props.onPatch;
@@ -1802,6 +1824,7 @@ function EditHarness(props: {
       path={[...EDIT_PATH]}
       kind="function"
       kindLabel="Function"
+      onReplace={props.onReplace}
       displayName={props.displayName ?? "app.f(integer)"}
       /*
        * `in` and not `??`: an explicit `document: undefined` is a CLEAR and must reach the pane,
@@ -2122,15 +2145,19 @@ describe("ObjectSourceView edit mode", () => {
         applier={applier}
         document={withPart(READABLE)}
         reader={reader}
+        onReplace={() => undefined}
         onPatch={(patch) => {
           patches.push(patch);
         }}
       />,
     );
     await enterEditMode();
+    expect((screen.getByTestId("object-source-replace") as HTMLButtonElement).disabled).toBe(false);
 
     await type(`${READABLE.text}a`);
     await waitFor(() => expect((screen.getByTestId("object-source-refresh") as HTMLButtonElement).disabled).toBe(true));
+    // A file would take the place of what is being edited.
+    expect((screen.getByTestId("object-source-replace") as HTMLButtonElement).disabled).toBe(true);
 
     await userEvent.click(screen.getByTestId("object-source-refresh"));
     // The click is a no-op on a disabled button: no re-read went out, so the draft that read is

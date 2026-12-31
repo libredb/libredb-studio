@@ -47,6 +47,7 @@ import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
+import { listedCapture } from "../helpers/captured-inventory";
 import { type EditableEngine, plantedAgentCredential } from "../helpers/package-catalog";
 import { CONSOLE_ROUTE_DATA, CONSOLE_ROUTE_MONACO_ID } from "../helpers/console-route-engine";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
@@ -356,7 +357,7 @@ describe("an agent run's grounding on a provider package's engine", () => {
     const closing = "Read the orders collection.\n\n```sql\nSELECT * FROM main.orders\n```";
     const run = await planRun(connectionOf(TREE), closing);
 
-    const captured = run.events.find((event) => event.kind === "context-captured");
+    const captured = await listedCapture(run.events);
     expect(captured).toMatchObject({
       kind: "context-captured",
       tableCount: 2,
@@ -386,7 +387,7 @@ describe("an agent run's grounding on a provider package's engine", () => {
     hooksFor(SPELLED);
     const run = await planRun(connectionOf(SPELLED));
 
-    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
+    expect(await listedCapture(run.events)).toMatchObject({
       kind: "context-captured",
       tableCount: 2,
       snapshot: {
@@ -453,7 +454,7 @@ describe("an agent run's grounding on a provider package's engine", () => {
         // oxlint-disable-next-line no-await-in-loop -- one engine at a time, so each case's log spy reads only its run.
         const run = await planRun(connectionOf(engine));
         const granted = engine === WORDS;
-        const captured = run.events.find((event) => event.kind === "context-captured");
+        const captured = await listedCapture(run.events);
         expect(captured).toMatchObject({
           snapshot: { kinds: [{ id: "collection", sampledFrom: granted ? own : PACKAGE_SENTENCE_WITHHELD }] },
         });
@@ -483,7 +484,7 @@ describe("an agent run's grounding on a provider package's engine", () => {
     const run = await planRun(connectionOf(WORDS));
 
     expect(asked).toEqual(["containers"]);
-    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
+    expect(await listedCapture(run.events)).toMatchObject({
       tableCount: 0,
       snapshot: { objects: [], kinds: [{ id: "collection", unavailable: why }] },
     });

@@ -43,6 +43,7 @@
  * persisted mode.
  */
 
+import type { AgentColumnValues } from "@libredb/provider-sdk/agent";
 import { createHash } from "node:crypto";
 import {
   type AgentLanguageCopy,
@@ -72,6 +73,7 @@ import {
   holdSnapshotForConnection,
   packOperationsInventory,
   reusableSnapshot,
+  LEFT_OUT_NAMED,
   schemaNotes,
   scrubSnapshotSentences,
 } from "./context-snapshot";
@@ -92,12 +94,13 @@ import {
 } from "./context/assemble";
 import { attachedNames, attachmentBlock } from "./context/attachment-blocks";
 import { contextBudget } from "./context/budget";
+import { calendarNote } from "./context/calendar";
 import { cutAtCharacter } from "./context/estimate";
 import { closedTurn, earlierResultsRule, filingRule, type ReadForm } from "./context/history";
 import type { RankedQuestion } from "./context/rank";
-import { rememberedSchemaBlock } from "./context/schema-block";
+import { rememberedSchemaBlock, type SchemaBlockNote } from "./context/schema-block";
 import { ASSUMED_WINDOW_TOKENS, type ModelWindow } from "./context/window/model-window";
-import { inventoryGaps, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
+import { holdsAllItCovers, inventoryGaps, leavesNamesOut, UNREAD_CATALOG_PART_NAMES } from "./inventory-objects";
 import { windowRange } from "./context/window/ranges";
 import { agentModelTurnTimeoutMs, isThreadContextEnabled } from "./config";
 import { tuningProvenance } from "./model-tuning";
@@ -136,15 +139,24 @@ import {
 import { PLAN_NO_STATEMENT_MARKER } from "./plan-draft";
 import { planDraftRequestReader } from "./plan-draft-request-check";
 import { validatePlanStatement } from "./plan-statement";
+import { circlesReader } from "./repetition";
 import { readServedPlanStatement } from "./served-plan-draft";
+import { readColumnValues } from "./column-values";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
 import { type AgentSchemaToolName, SCHEMA_TOOLS_RULE, SCHEMA_TOOLS_USE } from "./schema-tools";
+import { statementAround } from "./replacement";
+import { coveredNames } from "./statement-containers";
 import { suggestedQueryEffect } from "./suggested-query";
+import { AgentSwitchedOffError, refuseSwitchedOff } from "./switches";
+import { answerLanguage } from "./answer-language";
 import { readAnswerText } from "./answer-markers";
+import { type AgentAttachment, isFromEditor, isOutsideLimit } from "./attachments";
+import { chosenNote } from "./chosen-note";
 import { composeTextAnswer, type ShownRows } from "./text-answer";
 import {
   announcesACall,
   JSON_AGAIN,
+  isOnlyBrackets,
   isOnlyJson,
   resultNameText,
   POINT_AT_RESULT,
@@ -208,9 +220,10 @@ import {
   schemaToolAnswer,
   stepContext,
 } from "./tools";
+import { packSnapshot } from "./packed-snapshot";
 import { NO_RATIONALE } from "./run-answer";
 import { lastResultNumber, resultNameOf, rowsAgain, type StoredResult, withCorrelationIds } from "./result-ids";
-import { AGENT_EVIDENCE_CONTRACT, capturedSnapshot, CITE_RESULT, citeSnapshot, handoverText } from "./tool-contracts";
+import { AGENT_EVIDENCE_CONTRACT, CITE_RESULT, citeSnapshot, handoverText } from "./tool-contracts";
 import { statementFamilyOf } from "./languages/client";
 import { agentLanguagePack, type DeclaredReadingTool, declaredReadingTool } from "./languages/index";
 import type { AgentLanguageGrounding, ShortfallAdvice, ShortfallContext, ShortfallNotice } from "./languages/pack";
@@ -252,9 +265,12 @@ import {
   oneLineForPrompt,
   quoteIdentifierForPrompt,
 } from "@/lib/ai/untrusted-content";
+import { containerDepth } from "@/lib/db/object-kinds";
+import { pathKey } from "@/lib/db/object-path";
 import { isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { scrubProviderText } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
+import { servedEngine } from "@/lib/catalog/client-catalog";
 import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
 import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { servedEditorLanguageOf } from "@/lib/catalog/served-editor-language";
@@ -512,11 +528,15 @@ interface PlanningEngine {
 }
 
 /**
- * The identity a held snapshot of `connection` is kept under (`connectionIdentity`), with the fields its engine
- * declares for the agent identity.
+ * The identity a held snapshot of a run is kept under: its connection's (`connectionIdentity`, with the fields its
+ * engine declares for the agent identity) and what the question was limited to, in an order of its own. An inventory of
+ * one schema is never handed to a question about another, or about everything.
  */
-function heldIdentity(connection: EngineConnection): string {
-  return connectionIdentity(connection, servedEngineRecord(connection.type).connection.agentIdentityFields);
+function heldIdentity({ connection, chosen }: AgentToolContext): string {
+  const identity = connectionIdentity(connection, servedEngineRecord(connection.type).connection.agentIdentityFields);
+  if (chosen === undefined) return identity;
+  const names = chosen.containers.map(pathKey).toSorted((one, other) => (one < other ? -1 : 1));
+  return `${identity} ${JSON.stringify(names)}`;
 }
 
 /** The engine facts a run's prose needs, taken from what its engine declared (`AgentToolContext.capabilities`). */
@@ -1856,6 +1876,26 @@ const snapshotHandoverText = (fingerprint: string): string =>
 /** What stands before the inventory of a run that ends in text, which has no claim to cite it in. */
 const INVENTORY_PREFACE = "This is the schema inventory of the database.";
 
+/** The part a limited question covers and how a name of it is written, where the first note of its schema names it. */
+const NOTED_PART = {
+  part: "the part of the database that the first note of the schema names",
+  inFull: "in full, as it is listed",
+};
+
+/**
+ * What a question that covers only a part of the database is told in Studio's voice. The names stand in the first note
+ * of its schema, inside the fence, and in the sentence itself where no schema could be read. A run that sends no query
+ * is not told that one is refused.
+ */
+const limitedSentence = ({ mode, permission }: AgentRunRecord, { part, inFull } = NOTED_PART): string => {
+  const first = `The person limited this question to ${part}.`;
+  const last =
+    "The other parts were not read. If you do not find the answer, say that you looked only in this part and that another one can hold it.";
+  return mode === "agent" && permission !== "suggest-only"
+    ? `${first} A query that reads another part is not sent. Write every table name ${inFull}. ${last}`
+    : `${first} Suggest queries on that part only, and write every table name ${inFull}. ${last}`;
+};
+
 /**
  * What the tables are ranked by: the objective, and the question before it, because a follow-up often leaves out what
  * that one named. A conversation that was not continued has no steps.
@@ -1886,9 +1926,12 @@ function schemaInput(
     readonly preface: string;
     readonly grounding: AgentLanguageGrounding;
     readonly capabilities: AgentEngineCapabilities;
+    readonly values?: AgentColumnValues;
+    /** What the question is limited to (`chosenNote`), the first note. */
+    readonly limitedTo?: SchemaBlockNote;
   },
 ): NonNullable<RequestInput["schema"]> {
-  const { relayedBy, noun, mode, preface, grounding, capabilities } = options;
+  const { relayedBy, noun, mode, preface, grounding, capabilities, values, limitedTo } = options;
   const agent = mode === "agent";
   return {
     snapshot,
@@ -1899,6 +1942,7 @@ function schemaInput(
       tools: agent,
       preface,
       notes: [
+        ...(limitedTo === undefined ? [] : [limitedTo]),
         ...schemaNotes(snapshot, {
           noun,
           sampledFields: grounding.sampledFields === true,
@@ -1911,6 +1955,7 @@ function schemaInput(
           : [`Indexes are not shown here. Do not say that a ${noun.singular} has none.`]),
       ],
       ...(grounding.omissionAdvice === undefined ? {} : { advice: grounding.omissionAdvice }),
+      ...(values === undefined ? {} : { values }),
     },
   };
 }
@@ -1920,9 +1965,8 @@ function schemaInput(
  *
  * A plan run is given no citation form, because it has no `compose_report` to cite
  * into; what it is given instead is the one sentence that keeps its plan honest —
- * who read this. The fenced header already carries when it was read and that it has
- * not been re-read since, so the preface says the part the header cannot: whose
- * reading it was.
+ * who read this. The fenced header says which inventory it is, so the preface says the
+ * part the header does not: whose reading it was.
  *
  * Two prefaces because there are now two truths, and the wrong one is a false
  * self-description of exactly the kind this repository keeps finding. Since the
@@ -1993,7 +2037,7 @@ const partialInventorySentence = (snapshot: AgentContextSnapshot): string | unde
   const count = gaps.named.length + gaps.notNamed;
   if (count === 0) return undefined;
   return count === 1
-    ? "This inventory is partial: one part of this database could not be read. The note at the top of the inventory says which and why. You were not given it, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part was not read."
+    ? "This inventory is partial: one part of this database could not be read. A note at the top of the inventory says which and why. You were not given it, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part was not read."
     : `This inventory is partial: ${count} parts of this database could not be read. The notes at the top of the inventory say which and why. You were not given them, so an object in one of them is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part was not read.`;
 };
 
@@ -2004,10 +2048,24 @@ const partialInventorySentence = (snapshot: AgentContextSnapshot): string | unde
  *
  * "Read" and not "listed below", because a large inventory is packed to a bound and counts what it leaves out.
  */
-const unreadCatalogPartsSentence = (parts: readonly AgentUnreadCatalogPart[], noun: AgentInventoryNoun): string => {
+const unreadCatalogPartsSentence = (
+  snapshot: AgentContextSnapshot,
+  parts: readonly AgentUnreadCatalogPart[],
+  noun: AgentInventoryNoun,
+): string => {
   const names = parts.map(({ part }) => UNREAD_CATALOG_PART_NAMES[part]).join(" and ");
-  return `Every ${noun.singular} was read. ${names.charAt(0).toUpperCase()}${names.slice(1)} were not read: the inventory's notes say why. Do not say that this database has none, and where the objective needs them, say that they were not read.`;
+  const which = snapshot.onlyIn === undefined ? "" : " that the question covers";
+  const all = holdsAllItCovers(snapshot) ? `Every ${noun.singular}${which} was read. ` : "";
+  return `${all}${names.charAt(0).toUpperCase()}${names.slice(1)} were not read: the inventory's notes say why. Do not say that this database has none, and where the objective needs them, say that they were not read.`;
 };
+
+/**
+ * What a Plan run is told, in the server's voice, of an inventory that does not hold every name of the database. Those it
+ * lacks are database content and stand in a note of the inventory, inside the fence: the first one, unless a note of what
+ * the question covers comes before it.
+ */
+const leftOutSentence = ({ onlyIn }: AgentContextSnapshot): string =>
+  `This inventory does not hold ${onlyIn === undefined ? "the whole database: its first note" : "all that the question covers: a note at its top"} says what is missing. You were not given that part, so an object in it is neither listed below nor shown to be absent: do not call such an object missing or invented, and where the objective needs one, say which part it needs.`;
 
 /** Which of the four sentences this snapshot has earned, and what it says of a partial reading. */
 const planningSnapshotPreface = (
@@ -2016,12 +2074,16 @@ const planningSnapshotPreface = (
   noun: AgentInventoryNoun,
 ): string => {
   const preface = PLANNING_SNAPSHOT_PREFACE[readBy][snapshot.readVia ?? "composed-catalog"](noun);
-  // Only a composed reading leaves a catalog part unread, and it leaves no listing unread.
-  const partial =
-    snapshot.unreadCatalogParts === undefined
-      ? partialInventorySentence(snapshot)
-      : unreadCatalogPartsSentence(snapshot.unreadCatalogParts, noun);
-  return partial === undefined ? preface : `${preface} ${partial}`;
+  // Of a question about everything a composed reading leaves no table unread. Of chosen schemas it can leave out one.
+  const { unreadCatalogParts, ...objects } = snapshot;
+  return [
+    preface,
+    snapshot.leftOut !== undefined && leavesNamesOut(snapshot.leftOut) ? leftOutSentence(snapshot) : undefined,
+    partialInventorySentence(objects),
+    unreadCatalogParts === undefined ? undefined : unreadCatalogPartsSentence(snapshot, unreadCatalogParts, noun),
+  ]
+    .filter((sentence) => sentence !== undefined)
+    .join(" ");
 };
 
 /** Step id → the tool that was invoked under it, so an outcome can name its tool. */
@@ -2511,13 +2573,16 @@ const unknownToolText = (name: string): string =>
 // ============================================================================
 
 /** What one model turn produced. */
-/** A turn with its text as it may be shown and recorded; `text` is only read for the calls written in it. */
-type SaidTurn = ModelTurn & { readonly said: string };
+/**
+ * A turn with its text as it may be shown and recorded; `text` is only read for the calls written in it. `repeats`: the
+ * call was cut because the reply wrote in circles, and the model can be asked again.
+ */
+type SaidTurn = ModelTurn & { readonly said: string; readonly repeats?: true };
 
 interface ModelTurn {
   readonly text: string;
   readonly toolCalls: readonly { readonly toolCallId: string; readonly toolName: string; readonly input: unknown }[];
-  /** The run's own deadline cut the call short. */
+  /** This server cut the call short: a time limit, Stop, or a reply that wrote in circles. */
   readonly aborted: boolean;
   /*
     Why the model stopped talking, as the SDK mapped it off the provider's own field.
@@ -2979,6 +3044,7 @@ export function guidanceDelivered(events: readonly AgentRunEvent[]): Readonly<Re
     "report-reminder": 0,
     "plan-statement": 0,
     "turn-cut-off": 0,
+    "reply-repeats": 0,
     "model-output-limit": 0,
     "report-reserve": 0,
     "plan-bar": 0,
@@ -3096,6 +3162,7 @@ export async function runInvestigation(
       mode: record.mode,
       workflowType: record.workflowType,
       ...(record.statementLanguage === undefined ? {} : { statementLanguage: record.statementLanguage }),
+      ...(record.chosen === undefined ? {} : { chosen: record.chosen }),
       ...(record.engine === undefined ? {} : { engine: record.engine }),
       actor: record.actor,
       // Created here, with the drive's own context, and never taken from the caller: the allowance is
@@ -3173,6 +3240,13 @@ export async function runInvestigation(
     */
     let schema: RequestInput["schema"] = null;
     const preface: ContextNote[] = [];
+    /*
+      The day the question was asked on, also where the run is resumed on a later one. It stands in the message of the
+      question itself. Measured on qwen3.6:35b with 13 questions about dates, four samples each: as a message of its own
+      before the question it left 14 of 52 first statements wrong without an error, "this month" dropped among them, and
+      in the question's message 6. Without a day it was 22.
+    */
+    const today = calendarNote(record.createdAtMs);
     let openSteps = priorSteps(record, resources.connection);
     let notices: readonly StepNotice[] = [];
     const say = (content: string, standing?: true): void => {
@@ -3198,6 +3272,8 @@ export async function runInvestigation(
      * there is none. The two schema tools answer from it, so what they say is what the schema block says.
      */
     let inventory: AgentContextSnapshot | null = null;
+    /** The values of columns this drive read. Beside the inventory and never in it, because the inventory is kept. */
+    let columnValues: AgentColumnValues | undefined;
     /** Fixes the offer for the rest of the drive. */
     const declareOffer = (): void => {
       offer = offeredTools(record, inventory);
@@ -3217,6 +3293,24 @@ export async function runInvestigation(
     let room: number | undefined;
     let calibration = INITIAL_CALIBRATION;
     const blockOf = rememberedSchemaBlock();
+    /**
+     * The first note of the schema where the question covers only a part of the database, in the forms a note has. A
+     * question about server activity is never limited: the route takes no choice with that permission.
+     */
+    const { chosen } = record;
+    const limitedTo =
+      chosen === undefined
+        ? undefined
+        : LEFT_OUT_NAMED.map((named) => chosenNote(chosen, context.capabilities.containerLevels ?? [], named));
+    const prefaceOf = (said: string): string => (chosen === undefined ? said : `${said} ${limitedSentence(record)}`);
+    /** What is said where no schema could be read. It can end in a fence, so the sentence stands on a line of its own. */
+    const ungrounded = (said: string): string =>
+      chosen === undefined
+        ? said
+        : `${said}\n${limitedSentence(record, { part: coveredNames(chosen.containers), inFull: "in full" })}`;
+    const isOutside = (attachment: AgentAttachment): boolean =>
+      chosen !== undefined &&
+      isOutsideLimit(attachment, chosen.containers, record.catalog ?? null, containerDepth(context.capabilities));
     let measured: RequestInput["measured"];
     /** What the last request took of the window, for the panel. Absent until a request was answered. */
     let contextUse: AgentContextUse | undefined;
@@ -3433,6 +3527,7 @@ export async function runInvestigation(
         reasonCode: capture.reasonCode,
         detail: capture.detail,
         ...(capture.rowBudget === undefined ? {} : { rowBudget: capture.rowBudget }),
+        ...(capture.tooLarge === undefined ? {} : { tooLarge: capture.tooLarge }),
         // The profile's own code, where the profile is what refused: the direction of the
         // repair (narrow the user, grant it one privilege, turn the server's authorization
         // on) in the closed vocabulary rather than only in the sentence.
@@ -3445,9 +3540,9 @@ export async function runInvestigation(
     };
 
     const establishPlanningContext = async (): Promise<void> => {
-      const recorded = reusableSnapshot(record.events, record.connectionId);
-      const held = recorded === null ? heldSnapshotForConnection(heldIdentity(context.connection)) : null;
-      let snapshot = recorded ?? held;
+      const recorded = await reusableSnapshot(record.events, record.connectionId);
+      const held = recorded === null ? await heldSnapshotForConnection(heldIdentity(context)) : null;
+      let kept = recorded ?? held;
       // Only the process-held reading is somebody else's. A recorded one is this run's
       // own earlier drive, and telling the model otherwise would be a false
       // self-description of exactly the kind this mode keeps being caught in.
@@ -3471,36 +3566,38 @@ export async function runInvestigation(
         */
         // What the reused reading did not read, through core's scrub as the prompt is shown it: the entry carries no
         // snapshot, so this is how the panel can say which parts the run was not given (#3377).
-        const unread = inventoryGaps(scrubSnapshotSentences(held, runTextScrub(context)));
+        const unread = inventoryGaps(scrubSnapshotSentences(held.snapshot, runTextScrub(context)));
         await service.recordEvent(runId, {
           kind: "context-reused",
-          fingerprint: held.fingerprint,
-          tableCount: held.objects.length,
-          ageMs: Math.max(0, (context.clock?.() ?? Date.now()) - held.capturedAtMs),
+          fingerprint: held.snapshot.fingerprint,
+          tableCount: held.snapshot.objects.length,
+          ageMs: Math.max(0, (context.clock?.() ?? Date.now()) - held.snapshot.capturedAtMs),
           // The same noun the capture entry records, and from the same source: what this
           // engine calls these rows is part of what the run was shown.
           noun: engine.noun,
           ...(unread.named.length === 0 && unread.notNamed === 0 ? {} : { unread }),
+          ...(held.snapshot.leftOut === undefined ? {} : { leftOut: held.snapshot.leftOut }),
+          ...(held.snapshot.onlyIn === undefined ? {} : { onlyIn: held.snapshot.onlyIn }),
         });
       }
 
-      if (snapshot === null) {
+      if (kept === null) {
         const capture = await captureContextSnapshot(context);
         if (capture.kind === "unavailable") {
           await recordRefusedCapture(capture);
           preface.push({
             text: operations
               ? planningOperationsUngroundedNote(capture.detail, engine.noun)
-              : planningUngroundedNote(capture.detail, engine.noun),
+              : ungrounded(planningUngroundedNote(capture.detail, engine.noun)),
           });
           return;
         }
-        snapshot = capture.snapshot;
+        kept = { snapshot: capture.snapshot, packed: await packSnapshot(capture.snapshot) };
         await service.recordEvent(runId, {
           kind: "context-captured",
-          fingerprint: snapshot.fingerprint,
-          tableCount: snapshot.objects.length,
-          snapshot,
+          fingerprint: kept.snapshot.fingerprint,
+          tableCount: kept.snapshot.objects.length,
+          packedSnapshot: kept.packed,
           // The same noun this run's own prompt blocks are written with, recorded
           // where the timeline can read it: the panel has no provider to ask.
           noun: engine.noun,
@@ -3513,7 +3610,8 @@ export async function runInvestigation(
       // what another run may later be handed is an inventory durably part of some run's
       // own history. Re-holding a reading that came from the hold is not a no-op either
       // — it moves the connection back to the newest end of the eviction order.
-      holdSnapshotForConnection(snapshot, heldIdentity(context.connection));
+      holdSnapshotForConnection(kept.packed, heldIdentity(context));
+      const { snapshot } = kept;
       // What the prompt is shown: a recorded or held snapshot may predate the walk's scrub of its provider sentences.
       const packed = scrubSnapshotSentences(snapshot, runTextScrub(context));
       if (operations) {
@@ -3532,9 +3630,10 @@ export async function runInvestigation(
           relayedBy: runAuthor(context),
           noun: engine.noun,
           mode: record.mode,
-          preface: planningSnapshotPreface(packed, readBy, engine.noun),
+          preface: prefaceOf(planningSnapshotPreface(packed, readBy, engine.noun)),
           grounding: runServer.grounding,
           capabilities: context.capabilities,
+          ...(limitedTo === undefined ? {} : { limitedTo }),
         });
       }
 
@@ -3638,19 +3737,37 @@ export async function runInvestigation(
           relayedBy: runAuthor(context),
           noun: engine.noun,
           mode: record.mode,
-          preface: inText ? INVENTORY_PREFACE : snapshotHandoverText(snapshot.fingerprint),
+          preface: prefaceOf(inText ? INVENTORY_PREFACE : snapshotHandoverText(snapshot.fingerprint)),
+          ...(limitedTo === undefined ? {} : { limitedTo }),
           grounding: languageGrounding,
           capabilities: context.capabilities,
+          ...(columnValues === undefined ? {} : { values: columnValues }),
         });
       };
 
-      const recorded = reusableSnapshot(record.events, record.connectionId);
+      /** Reads the values of columns for this drive, and answers what the ledger may say of the reading. */
+      const readValues = async () => {
+        const read = await readColumnValues(context, record);
+        if (read?.kind === "read") columnValues = read.values;
+        return read;
+      };
+
+      const recorded = await reusableSnapshot(record.events, record.connectionId);
       if (recorded !== null) {
+        // Nothing keeps the values, so they are read again, and only where the capture says that the model had them:
+        // the steps under the answer come from it.
+        const capture = record.events.findLast((event) => event.kind === "context-captured");
+        if (capture?.columnValues !== undefined && "columns" in capture.columnValues) {
+          const again = await readValues();
+          if (again?.kind === "unread") {
+            await service.recordNote(runId, { kind: "column-values-unread", reason: again.reason });
+          }
+        }
         // Held on the reuse path too, not only on the capture: a resumed drive in a
         // fresh process is exactly where the hold is empty, and this is the reading
         // that refills it from what the ledger already proved.
-        holdSnapshotForConnection(recorded, heldIdentity(context.connection));
-        show(recorded);
+        holdSnapshotForConnection(recorded.packed, heldIdentity(context));
+        show(recorded.snapshot);
         return;
       }
 
@@ -3674,26 +3791,38 @@ export async function runInvestigation(
         preface.push({
           text: operations
             ? operationsUngroundedNote(capture.detail, engine.noun)
-            : (languageGrounding.ungrounded?.(capture.detail, engine.noun) ?? capture.modelText),
+            : ungrounded(languageGrounding.ungrounded?.(capture.detail, engine.noun) ?? capture.modelText),
         });
         return;
       }
       const { snapshot } = capture;
+      const values = await readValues();
+      const charged =
+        values === null || capture.charged === undefined
+          ? capture.charged
+          : {
+              statements: capture.charged.statements + values.charged.statements,
+              elapsedMs: capture.charged.elapsedMs + values.charged.elapsedMs,
+            };
+      const packed = await packSnapshot(snapshot);
       await service.recordEvent(runId, {
         kind: "context-captured",
         fingerprint: snapshot.fingerprint,
         tableCount: snapshot.objects.length,
-        snapshot,
+        packedSnapshot: packed,
         // As on the planning path: what the engine calls these rows is part of what was
         // read, so it is written down with the reading rather than guessed at later.
         noun: engine.noun,
         // As on the planning path, and for the same reason (B13).
-        ...(capture.charged === undefined ? {} : { charged: capture.charged }),
+        ...(charged === undefined ? {} : { charged }),
+        ...(values === null
+          ? {}
+          : { columnValues: values.kind === "read" ? { columns: values.columns } : { unread: values.reason } }),
       });
       // After the ledger, never before it: what a plan run may later be handed is an
       // inventory that is durably part of some run's own history, not one this process
       // read and failed to write down.
-      holdSnapshotForConnection(snapshot, heldIdentity(context.connection));
+      holdSnapshotForConnection(packed, heldIdentity(context));
       contextCaptured = true;
       show(snapshot);
     };
@@ -4031,6 +4160,9 @@ export async function runInvestigation(
           planDraftRequestReader(engineRecord.statementLanguageRow, adapter?.admit, (sentence) =>
             scrubProviderText(runTextScrub(context), sentence),
           ),
+          context.chosen === undefined
+            ? undefined
+            : { chosen: context.chosen, depth: containerDepth(context.capabilities) },
         ),
       });
     };
@@ -4068,9 +4200,17 @@ export async function runInvestigation(
         : { runId, status, stopReason, turns, text };
     };
 
+    /** Whether a reply that was cut can be asked for again: in agent mode, while a turn and the time for it are left. */
+    const canAskAgain = (): boolean =>
+      record.mode === "agent" && turns < maxTurns && resources.deadline.remainingMs() > AGENT_REPORT_RESERVE_MS;
+    /** Whether this drive stopped a reply that wrote in circles. What the model writes next is taken as it comes. */
+    let circlesStopped = false;
+
     /** Sends one request, and says in the log how large it was and what it left out. Never what it holds. */
     const send = async (input: RequestInput, request: AssembledRequest, budgetMs: number): Promise<SaidTurn> => {
       const { account } = request;
+      // Asked here and not once for a turn: reading the schema takes its time, and a request that was too large goes again.
+      await refuseSwitchedOff(record.connectionId);
       logger.info(`agent run ${runId} sends about ${account.tokens} of ${account.window} tokens`, {
         runId,
         ...account,
@@ -4082,10 +4222,19 @@ export async function runInvestigation(
         short = { results, steps };
         if (grew) await service.recordNote(runId, { kind: "request-shortened", ...short });
       }
-      const cut = AbortSignal.any([AbortSignal.timeout(Math.max(1, Math.floor(budgetMs))), stop]);
+      // Cuts this one request, so that the model server stops writing too.
+      const circles = new AbortController();
+      const cut = AbortSignal.any([AbortSignal.timeout(Math.max(1, Math.floor(budgetMs))), stop, circles.signal]);
+      const inCircles = circlesReader();
       const turn = await answerText.during((onText) =>
-        takeTurn(model, input, request, cut, undefined, record.workflowType, record.mode, onText),
+        takeTurn(model, input, request, cut, undefined, record.workflowType, record.mode, (piece) => {
+          onText(piece);
+          if (!circlesStopped && inCircles(piece) && canAskAgain()) circles.abort();
+        }),
       );
+      // A reply that had come to its end by then is taken as it is.
+      const repeats = turn.aborted && circles.signal.aborted;
+      circlesStopped ||= repeats;
       /*
         What the server counted is what the next request is measured from. A server that counted nothing, and one that
         reports zero says the same, leaves the estimate standing.
@@ -4104,7 +4253,7 @@ export async function runInvestigation(
         measured: reported > 0,
         ...(account.leftOut.questions === 0 ? {} : { earlierShortened: account.leftOut.questions }),
       };
-      return turn;
+      return repeats ? { ...turn, repeats } : turn;
     };
 
     /**
@@ -4160,25 +4309,32 @@ export async function runInvestigation(
 
     /** The bare arguments the last call of a run that ends in text was made of, as the model wrote them; else null. */
     let lastMade: string | null = null;
-    type ReplyForm = "arguments" | "json" | "announced" | "text";
+    type ReplyForm = "arguments" | "json" | "announced" | "brackets" | "text";
     /**
      * What a reply without a call is, read from what the model wrote without its result markers. The arguments the last
-     * call was made of are JSON like any other when they come again: a person may have asked for just that.
+     * call was made of are JSON like any other when they come again: a person may have asked for just that. A pair of
+     * brackets stands where the name of a result belongs only if the reply names none.
      */
-    const formOf = (reply: string, requestTools: readonly AgentToolDefinition[]): ReplyForm => {
+    const formOf = (
+      reply: string,
+      named: readonly string[],
+      requestTools: readonly AgentToolDefinition[],
+    ): ReplyForm => {
       if (isOnlyArguments(reply, requestTools)) {
         return onlyObjectIn(reply) === lastMade ? "json" : "arguments";
       }
       if (isOnlyJson(reply)) return "json";
-      return announcesACall(reply, holdsTool) || endsInArguments(reply, requestTools) ? "announced" : "text";
+      if (announcesACall(reply, holdsTool) || endsInArguments(reply, requestTools)) return "announced";
+      return named.length === 0 && isOnlyBrackets(reply) ? "brackets" : "text";
     };
 
     /**
      * What a last text lacks to be the answer, or null where it is one or was asked about already.
      *
      * A text that announces a call, one that writes out a read query in a run that read nothing and one that is only
-     * JSON may be meant as they stand. So each is asked about once. A run in its last turns or that was narrowed is to
-     * call nothing more, so it is told to answer.
+     * JSON or a pair of brackets may be meant as they stand. So each is asked about once. Where text of the editor was
+     * attached, a written query is the answer: it can take the place of that text (#3892). A run in its last turns or
+     * that was narrowed is to call nothing more, so it is told to answer.
      *
      * @param form What the model wrote, as `formOf` reads it.
      */
@@ -4199,9 +4355,11 @@ export async function runInvestigation(
       if (form === "json") {
         return once("json-reply", now === null ? TEXT_ANSWER_NOTICES.jsonReply : `${now} ${JSON_AGAIN}`);
       }
+      if (form === "brackets") return once("json-reply", now ?? TEXT_ANSWER_NOTICES.onlyBrackets);
       if (form === "announced") return once("announced-call", now ?? TEXT_ANSWER_NOTICES.announcedCall);
       const wroteARead = suggestedQueries.length > 0 && suggestedQueries.every(({ effect }) => effect === "read");
-      return wroteARead && resultsIn(events) === 0
+      const answersTheEditor = record.attachments?.some(isFromEditor) ?? false;
+      return wroteARead && !answersTheEditor && resultsIn(events) === 0
         ? once("query-not-run", now ?? TEXT_ANSWER_NOTICES.writtenQuery)
         : null;
     };
@@ -4219,10 +4377,13 @@ export async function runInvestigation(
       requestTools: readonly AgentToolDefinition[],
     ): Promise<AgentInvestigationResult | null> => {
       const { record: sofar } = await service.resume(runId);
-      const reply = readAnswerText(written).text;
-      const form = formOf(reply, requestTools);
+      const { text: reply, named } = readAnswerText(written);
+      const form = formOf(reply, named, requestTools);
       const engineRecord = runEngine(context);
-      const fenceTags = clientFenceTags(servedClientCatalog().catalog);
+      const { catalog } = servedClientCatalog();
+      const fenceTags = clientFenceTags(catalog);
+      const language = answerLanguage(catalog, servedEngine(catalog, engineRecord.id));
+      const around = statementAround(record.attachments ?? [], readAnswerText(text).text, language);
       const answer = await composeTextAnswer({
         text,
         events: sofar.events,
@@ -4233,7 +4394,10 @@ export async function runInvestigation(
         isQuery: (tag) => isQueryFenceTag(tag, fenceTags),
         classify: (sql, tag) => {
           const named = fenceTagEngine(tag, fenceTags);
-          return named !== null && named !== engineRecord.id ? "unknown" : suggestedQueryEffect(sql, engineRecord);
+          if (named !== null && named !== engineRecord.id) return "unknown";
+          const effect = suggestedQueryEffect(sql, engineRecord);
+          // A part of a query has no effect of its own, so it is read where it would stand (#3892).
+          return effect === "unknown" && around !== null ? suggestedQueryEffect(around, engineRecord) : effect;
         },
       });
       const due = turns < maxTurns && resources.deadline.remainingMs() > 0 ? lacking(answer, form, sofar.events) : null;
@@ -4313,9 +4477,11 @@ export async function runInvestigation(
         schema,
         preface,
         conversation,
-        attachments: (record.attachments ?? []).map((attachment, at) => attachmentBlock(attachment, at + 1)),
+        attachments: (record.attachments ?? []).map((attachment, at) =>
+          attachmentBlock(attachment, at + 1, isOutside(attachment)),
+        ),
         citation: !inText ? CITE_RESULT : resultsStored > 1 ? POINT_AT_RESULT : null,
-        question: record.objective,
+        question: `${record.objective}\n\n(${today})`,
         openSteps,
         notices,
       };
@@ -4386,19 +4552,18 @@ export async function runInvestigation(
       // The call was cut by Stop, or its answer came with it: nothing it asked for is done.
       if (stop.aborted) return conclude("cancelled", "cancelled", { plan: !turn.aborted });
       if (turn.aborted) {
+        if (turn.repeats) {
+          say(notice(inText ? (answerNow() ?? TEXT_ANSWER_NOTICES.replyRepeats) : BASELINE_NOTICES.replyRepeats));
+          await issueGuidance("reply-repeats");
+          return null;
+        }
         /*
           See the note above `turnCutOffRetried`. `turnBudgetMs < remainingMs` is not only the word
           this ending gets — it is a FACT about the run: the run's own clock is untouched, so what
           ended is one call, which is exactly what this ceiling says it bounds.
         */
         const cutByTurnCeiling = turnBudgetMs < remainingMs;
-        if (
-          cutByTurnCeiling &&
-          !turnCutOffRetried &&
-          record.mode === "agent" &&
-          turns < maxTurns &&
-          resources.deadline.remainingMs() > AGENT_REPORT_RESERVE_MS
-        ) {
+        if (cutByTurnCeiling && !turnCutOffRetried && canAskAgain()) {
           turnCutOffRetried = true;
           // No assistant message is pushed: `takeTurn` returns none on abort, and a cut-off
           // partial must not enter the transcript as a completed turn.
@@ -4823,15 +4988,13 @@ export async function runInvestigation(
             previewClaims(withCorrelationIds(sofar.events, call.input)),
           );
           // A name from the inventory the run was handed, so the notice can point at a real
-          // table instead of asking the model to pick one. The snapshot is optional on the
-          // event, and a run without one is told the generic form rather than nothing.
-          const inventory = sofar.events.flatMap((event) =>
-            event.kind === "context-captured" && event.snapshot !== undefined ? event.snapshot.objects : [],
-          );
+          // table instead of asking the model to pick one. A run without an inventory is told
+          // the generic form rather than nothing.
+          const listed = inventory?.objects ?? [];
           const spoken = would.flatMap((shortfall) => {
             const advice = shortfallNotice(
               shortfall,
-              tableToProfile(inventory, previewClaims(call.input)),
+              tableToProfile(listed, previewClaims(call.input)),
               {
                 // Counted the way `compareBeforeReportNotice` counts them below: a plan is a
                 // completed step under a plan-estimate operation, not an event kind of its own.
@@ -4978,6 +5141,7 @@ export async function runInvestigation(
           known,
           offered: offeredNames,
           inventory,
+          columnValues,
           earlierResults,
           answerShare: contextBudget(room ?? served.total, served.input).result,
         });
@@ -5071,7 +5235,12 @@ export async function runInvestigation(
       } else if (remainingMs <= 0) result = await conclude("failed", "deadline-exceeded");
       else if (turns >= maxTurns) result = await conclude("failed", "turn-limit");
       else {
-        result = await driveTurn(remainingMs);
+        try {
+          result = await driveTurn(remainingMs);
+        } catch (error) {
+          if (!(error instanceof AgentSwitchedOffError)) throw error;
+          result = await conclude("failed", error.stopReason);
+        }
         // The loop goes on, so what the turn said was not the answer.
         if (result === null) await answerText.notTheAnswer();
       }
@@ -5121,8 +5290,10 @@ async function handleCall(input: {
    * a live question were refused as tools that do not exist (#3889).
    */
   readonly offered: ReadonlySet<AgentToolName>;
-  /** The inventory the schema tools answer from. */
+  /** The inventory this drive holds: the schema tools answer from it, and a statement and a profile are checked against it. */
   readonly inventory: AgentContextSnapshot | null;
+  /** The values of columns `describe_tables` shows. */
+  readonly columnValues: AgentColumnValues | undefined;
   /** The most tokens one result, or one answer of a schema tool, may take. */
   readonly answerShare: number;
   /** The highest number a result of the earlier questions has (`earlierQuestions`). */
@@ -5148,7 +5319,7 @@ async function handleCall(input: {
   if (call.toolName === "recommend_change") return recommendChange(service, context, call.input);
   if (call.toolName === "present_answer") return presentAnswer(service, context, call.input);
   if (call.toolName === "search_schema" || call.toolName === "describe_tables") {
-    const outcome = schemaToolAnswer(context, inventory, call.toolName, call.input, answerShare);
+    const outcome = schemaToolAnswer(context, inventory, call.toolName, call.input, answerShare, input.columnValues);
     if (outcome.kind === "unavailable") return await declined(service, context, call.toolName, outcome);
     const { tables, found } = outcome;
     await service.recordNote(context.runId, { kind: "schema-looked-up", tool: call.toolName, tables, found });
@@ -5162,8 +5333,8 @@ async function handleCall(input: {
   if (call.toolName === "read_result") return readResult(service, context, call.input);
   // Profiling DOES reach a database, but its statement is composed from the run's
   // own inventory rather than from the model's arguments, so its step identity is
-  // the table and depth it names. Handled here, where the run record is in hand.
-  if (call.toolName === "profile_table") return profileTable(service, context, call, known);
+  // the table and depth it names. Handled here, where the inventory is in hand.
+  if (call.toolName === "profile_table") return profileTable(service, context, call, known, inventory);
   // A curated reading the run's own language declares reaches the engine as a database tool does, and writes its
   // declared event beside the step; read by the run's language first, so its name never resolves to another's tool.
   const reading = declaredReadingTool(context.statementLanguage, call.toolName);
@@ -5172,9 +5343,7 @@ async function handleCall(input: {
   const name = call.toolName as DatabaseToolName;
   const language = statementFamilyOf(context.statementLanguage);
   const draft = draftedStatement(call.input, language);
-  // The run as its ledger stands NOW. `record` was read before this drive captured its
-  // inventory, so the snapshot a statement is checked against is read here,
-  // and the same read answers whether the run was paused meanwhile.
+  // The run as its ledger stands NOW: the steps it has settled, and whether it was paused meanwhile.
   const live = await service.status(record.runId);
   const { stepId, held } = stepOfCall(context, live?.record.events ?? [], name, identifyingInput(call.input, language));
   if (held !== null) return { kind: "answered", ...held };
@@ -5189,8 +5358,6 @@ async function handleCall(input: {
     await recordWords(service, context, { kind: "statement-drafted", stepId, ...draft });
   }
   known.add(stepId);
-  // A run that vanished has no snapshot, and `runStep` below refuses it by name.
-  const snapshot = live === null ? null : capturedSnapshot(live.record.events);
 
   const { operationId } = agentToolDefinition(context.statementLanguage, context.workflowType, name);
   const invocation: AgentRunInvocation = {
@@ -5208,7 +5375,7 @@ async function handleCall(input: {
     record.runId,
     invocation,
     async (resultId) => {
-      const outcome = await invokeDatabaseTool(stepContext(context, resultId), name, call.input, snapshot);
+      const outcome = await invokeDatabaseTool(stepContext(context, resultId), name, call.input, inventory);
       modelText = outcome.modelText;
       if (outcome.kind === "completed") short = stored(resultId, outcome.artifact, name);
       return settlementOf(outcome);
@@ -5247,6 +5414,7 @@ export async function profileTable(
   context: AgentToolContext,
   call: { readonly input: unknown },
   known: Set<string>,
+  inventory: AgentContextSnapshot | null,
 ): Promise<CallResult> {
   const { record } = await service.resume(context.runId);
   const arm =
@@ -5255,7 +5423,7 @@ export async function profileTable(
   // Resolution and composition first, and they reach nothing: the step's identity
   // has to come from what the profile RESOLVED to, so that two requests naming the
   // same table settle as one step rather than executing twice.
-  const planned = arm.plan(context, record, call.input);
+  const planned = arm.plan(context, inventory, call.input);
   if (planned.kind !== "planned") return { kind: "answered", text: planned.modelText };
 
   const { plan } = planned;

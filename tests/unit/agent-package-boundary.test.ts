@@ -404,8 +404,8 @@ describe("the embedded workspace declares no agent capability", () => {
    * adding one goes red here and sends the reader to that note.
    *
    * Five since #3702: `inlineEditing`, `transactions`, `connectionManagement` and
-   * `dataMasking` were declared and never read, and went away in the major after
-   * 2.5.0, where `charts` became real. `ai` went earlier (#331 T2), with the NL2SQL
+   * `dataMasking` were declared and never read, and went away in 2.6.0,
+   * where `charts` became real. `ai` went earlier (#331 T2), with the NL2SQL
    * panel it gated.
    */
   test("the published feature flags are exactly the five that exist today", () => {

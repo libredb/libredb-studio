@@ -212,6 +212,9 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_APP_VERSION: packageJson.version,
     NEXT_PUBLIC_BASE_PATH: basePath,
+    // What NEXT_PUBLIC_MONACO_VS_PATH was at build time, for Admin, Settings: where the build had none, server code that
+    // reads the variable itself gets the environment of the running server, which the browser's code does not follow.
+    NEXT_PUBLIC_BUILT_MONACO_VS_PATH: process.env.NEXT_PUBLIC_MONACO_VS_PATH ?? "",
   },
   // Use standalone output for Docker/Kubernetes deployments
   // For Vercel, this is automatically handled

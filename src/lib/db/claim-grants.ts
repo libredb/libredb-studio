@@ -47,12 +47,12 @@
  *   other than secret, leaves the engine refused at every open with `UNGRANTED_HOST_PATH_SENTENCE`, held in
  *   `ungrantedRefusals` after the single-writer and state-directory refusals, so Studio admits a file only for a field
  *   no browser or client can set and stores readable.
- * - `connection.serverLevel`, the field that selects a server-level engine's database and the words of its level, or
- *   null, against the row's `serverLevelWithoutDatabase`, read per gate, since its two gates refuse at opposite
- *   values: at governance admission (`serverLevelAtAdmission`), which never grants a definition that leaves the
- *   field empty, null only where the request states none and the row grants false; the requested field where the
- *   request states one, whatever the row; and no field, `{ field: null }`, where the request states none and the row
- *   grants the level or no row exists, under which no definition can be told scoped to one database. At the choice of
+ * - `connection.serverLevel`, the field that selects a server-level engine's database, the other fields that name one
+ *   where it lists any (`alsoNamedBy`) and the words of its level, or null, against the row's
+ *   `serverLevelWithoutDatabase`, read per gate, since its two gates refuse at opposite values: at governance admission (`serverLevelAtAdmission`), which never grants a definition that leaves the
+ *   level's fields empty, null only where the request states none and the row grants false; the requested field, with
+ *   the others it lists, where the request states one, whatever the row; and no field, `{ field: null }`, where the
+ *   request states none and the row grants the level or no row exists, under which no definition can be told scoped to one database. At the choice of
  *   database (`serverLevelAtCatalogChoice`), which honours a caller's choice only on such an engine, the requested
  *   record, a fresh frozen copy, only where the row grants the level, and null otherwise or where no row exists.
  * - `connection.sshTunnel`, restrictive as a refusal: a request that refuses keeps its own sentence, an offered request
@@ -204,19 +204,26 @@ interface ClaimRecords {
 }
 
 /**
- * The server level governance admission reads: the connection field whose empty value is the whole server, or null
- * where the engine's request states no field and its row grants the level or no row exists, so no definition can be
- * told scoped to one database.
+ * The server level governance admission reads: the connection field whose empty value is the whole server, with the
+ * other fields that name a database where the request lists any, or null where the engine's request states no field and
+ * its row grants the level or no row exists, so no definition can be told scoped to one database.
  */
-export interface ServerLevelAtAdmission {
-  readonly field: string | null;
-}
+export type ServerLevelAtAdmission =
+  | { readonly field: string; readonly alsoNamedBy?: readonly string[] }
+  | { readonly field: null; readonly alsoNamedBy?: never };
 
 /** Studio's grant of each claim for every engine of a set, each table keyed by the set's engines. */
 interface ClaimGrants<K extends string> {
   readonly writeReach: Readonly<Record<K, WriteReach>>;
   readonly readsFileAccessPosture: Readonly<Record<K, boolean>>;
   readonly deniedFileAccessRefusal: Readonly<Record<K, string | null>>;
+  /**
+   * Whether the engine's package says it confines a handle opened with file access denied to its own database: true
+   * exactly where it requests no refusal of one, reviewed by a row or not. Only an administrator's open reads it
+   * (`fileAccessRefusal` in ./open-check), who would otherwise hold the full reach, so a package that says so wrongly
+   * gives nobody a reach they lacked; every other caller is held to the refusal granted beside it.
+   */
+  readonly confinesDeniedFileAccess: Readonly<Record<K, boolean>>;
   readonly singleWriterFile: Readonly<Record<K, boolean>>;
   readonly readRootsRequired: Readonly<Record<K, boolean>>;
   readonly agentCredentialForm: Readonly<Record<K, AgentCredentialForm | null>>;
@@ -232,8 +239,9 @@ interface ClaimGrants<K extends string> {
   readonly opensLocalFile: Readonly<Record<K, boolean>>;
   readonly hostPathFields: Readonly<Record<K, readonly string[]>>;
   /**
-   * `connection.serverLevel` as governance admission reads it: the field a definition must set, null for no field to
-   * tell a server-level definition by, or null where the engine reaches no server level.
+   * `connection.serverLevel` as governance admission reads it: the field a definition must set, or one of the others
+   * listed beside it, null for no field to tell a server-level definition by, or null where the engine reaches no
+   * server level.
    */
   readonly serverLevelAtAdmission: Readonly<Record<K, ServerLevelAtAdmission | null>>;
   /** `connection.serverLevel` as the choice of database reads it: the record granted, or null where none is. */
@@ -451,19 +459,33 @@ function sshTunnelRequest(engine: string, value: unknown): ConnectionClaims["ssh
   return refused(engine, "connection.sshTunnel", value);
 }
 
+/** Whether `value` is a list of texts. */
+function isTextList(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
 /**
  * `value` as a server level request, null or a fresh frozen record of its field and the words of its level, each read
- * as text, or refused by name.
+ * as text, and of the other fields that name a database, a list of texts left out where the request lists none, or
+ * refused by name.
  */
 function serverLevelRequest(engine: string, value: unknown): ServerLevel | null {
   if (value === null) return null;
   if (typeof value === "object" && !Array.isArray(value)) {
-    const { field, label, labelPlural } = value as { field?: unknown; label?: unknown; labelPlural?: unknown };
+    const { field, label, labelPlural, alsoNamedBy } = value as Readonly<Record<keyof ServerLevel, unknown>>;
     if (typeof field === "string" && typeof label === "string" && typeof labelPlural === "string") {
-      return Object.freeze({ field, label, labelPlural });
+      if (alsoNamedBy === undefined) return Object.freeze({ field, label, labelPlural });
+      if (isTextList(alsoNamedBy)) {
+        return Object.freeze({ field, label, labelPlural, alsoNamedBy: Object.freeze([...alsoNamedBy]) });
+      }
     }
   }
   return refused(engine, "connection.serverLevel", value);
+}
+
+/** The fields of `level` governance admission reads, without the words of the level. */
+function admissionLevel({ field, alsoNamedBy }: ServerLevel): ServerLevelAtAdmission {
+  return Object.freeze(alsoNamedBy === undefined ? { field } : { field, alsoNamedBy });
 }
 
 /** The grant of the server level `level`, `engine`'s request, at each of its two gates, against `records`. */
@@ -471,7 +493,7 @@ function grantedServerLevel(engine: string, level: ServerLevel | null, records: 
   const row = rowOf<boolean, undefined>(records.serverLevelWithoutDatabase, engine, undefined);
   const noField: ServerLevelAtAdmission | null = row === false ? null : Object.freeze({ field: null });
   return {
-    serverLevelAtAdmission: level === null ? noField : Object.freeze({ field: level.field }),
+    serverLevelAtAdmission: level === null ? noField : admissionLevel(level),
     serverLevelAtCatalogChoice: level !== null && row === true ? level : null,
   } as const;
 }
@@ -620,6 +642,7 @@ function grantPolicy(engine: string, policy: ComposedPolicyClaims, records: Clai
     ),
     deniedFileAccessRefusal:
       refusal ?? rowOf(records.deniedFileAccessRefusal, engine, UNGRANTED_DENIED_FILE_ACCESS_SENTENCE),
+    confinesDeniedFileAccess: refusal === null,
     singleWriterFile: singleWriterRequest === singleWriterGrant ? singleWriterGrant : false,
     singleWriterRefusal: singleWriterRequest === singleWriterGrant ? null : UNGRANTED_SINGLE_WRITER_FILE_SENTENCE,
     readRootsRequired: grantedTrue(
@@ -796,6 +819,7 @@ function grantEngine(engine: string, requested: ClaimRequestEntry, records: Clai
     writeReach: policy.writeReach,
     readsFileAccessPosture: policy.readsFileAccessPosture,
     deniedFileAccessRefusal: policy.deniedFileAccessRefusal,
+    confinesDeniedFileAccess: policy.confinesDeniedFileAccess,
     singleWriterFile: policy.singleWriterFile,
     readRootsRequired: policy.readRootsRequired,
     agentCredentialForm: policy.agentCredentialForm,
@@ -985,8 +1009,8 @@ export type EngineGrants = EngineGrant & {
    * written, and tests/unit/lib/agent/engine-support.test.ts holds the first-party providers to the rows in both
    * directions.
    *
-   * Two things it deliberately does not say, because copy that compresses them overclaims (docs/AGENT.md, "Plan mode
-   * and Agent mode"): plan mode opens on every engine and runs no statement of the model's anywhere, and the
+   * Two things it deliberately does not say, because copy that compresses them overclaims (docs/AGENT.md, "Reading
+   * data and only suggesting queries"): plan mode opens on every engine and runs no statement of the model's anywhere, and the
    * `operations` workflow opens without it in both modes, on every engine whose grants hold a curated reading
    * (`agentReadings`), because it composes no SQL. On an engine whose catalog read is a composed statement, both send
    * their grounding read under `agent-read-only`, so it passes this grant like any other statement; off the grant that

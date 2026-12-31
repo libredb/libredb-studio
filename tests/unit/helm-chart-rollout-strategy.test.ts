@@ -118,8 +118,10 @@ describe("the Deployment's rollout strategy", () => {
     expect(studio(["--set", "persistence.enabled=true"]).spec.strategy).toEqual(STOP_FIRST);
   });
 
-  test("SQLite storage, which turns persistence on, and an existing claim stop the old pod first too", () => {
-    expect(studio(["--set", "config.storageProvider=sqlite"]).spec.strategy).toEqual(STOP_FIRST);
+  test("SQLite and LibreDB storage, which turn persistence on, and an existing claim stop the old pod first too", () => {
+    for (const provider of ["sqlite", "libredb"]) {
+      expect(studio(["--set", `config.storageProvider=${provider}`]).spec.strategy).toEqual(STOP_FIRST);
+    }
     const existing = ["--set", "persistence.enabled=true", "--set", "persistence.existingClaim=studio-data"];
     expect(studio(existing).spec.strategy).toEqual(STOP_FIRST);
   });

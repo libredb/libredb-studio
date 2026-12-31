@@ -383,7 +383,7 @@ export interface WorkspaceQueryResult {
  * optional, like every field here, because this interface is implemented outside this repository.
  *
  * There is no `ai` flag either (#331 T2): it gated the NL2SQL panel's open state and nothing else, and that panel is
- * gone. `inlineEditing`, `transactions`, `connectionManagement` and `dataMasking` were removed in the major after 2.5.0
+ * gone. `inlineEditing`, `transactions`, `connectionManagement` and `dataMasking` were removed in 2.6.0
  * (#3702), each declared and never read: the embedded workspace edits no row, runs no transaction, manages no
  * connection and masks no column. A flag that gates nothing is worse than an absent one, because a host cannot tell by
  * reading it.

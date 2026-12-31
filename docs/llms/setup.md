@@ -1,7 +1,75 @@
-# Configuring a model for Agent mode
+# Configuring a model for the agent
 
-The model, the provider and any key are environment variables read at server startup; there is no settings screen for them.
+An administrator sets the model on **Admin, Settings**, under **AI model**, or in the environment of the server.
 The [roster](README.md) lists the models Studio measured.
+
+## On the page
+
+The page can save settings when Studio keeps its data on the server: with `STORAGE_PROVIDER` set to `sqlite`, `libredb` or `postgres` ([STORAGE.md](../STORAGE.md)).
+
+1. Choose the provider: Google Gemini, OpenAI, Ollama, or any other server with an OpenAI-compatible API.
+2. Type what it needs: a key for Gemini and OpenAI, the address for an OpenAI-compatible server, and the model where the default is not the one you want.
+3. Press **Test connection** and read whether the model works, or what to change.
+4. Save, open a connection and ask the agent.
+
+A saved value needs no restart.
+People who have Studio open see the change to the agent after they load the page again.
+
+- Changing the key, the provider or the address needs a sign-in from the last 10 minutes; **Sign in again** on the card leads to one.
+- The key is never shown again.
+  It is stored for the provider and the address it was typed for, and a save that changes either without a new key removes it.
+- A variable in the environment wins over a value saved on the page: its field is locked and names the variable.
+  With `LLM_API_KEY` in the environment, a provider and an address saved on the page are not used either.
+  Whoever moves the key into the environment moves `LLM_PROVIDER` and `LLM_API_URL` with it; without them Studio uses the default provider and its address.
+- With `DB_HTTP_BLOCK_PRIVATE_HOSTS` on, the address can only be set in the environment.
+
+The rest of this page names the variables; on the page the same settings are fields.
+
+### Test connection
+
+The test asks the model once, with what the card shows and before anything is saved.
+It sends one fixed sentence and offers one tool, with no question, schema or row, and a paid model bills that request.
+Where the page cannot be changed, it asks the model that is in use.
+
+- A green check: the model answered piece by piece and called the tool, which is what the agent needs.
+- An amber triangle: the model works with a limit. It called no tool, so the agent asks it for each step as text.
+- A red cross: the test failed, and the sentence says what to check, such as the key, the model's name or the address.
+
+The first test of a local model can take a minute, because the server loads the model.
+A result goes when a field of the card changes.
+Once somebody else has saved settings, nothing is tested until **Load again** has read them.
+The test does not measure the [context window](#the-context-window).
+
+## From the environment to the page
+
+Settings that stand in the environment, such as in a `.env` file, move to Studio in three steps on **Admin, Settings**.
+You can stop after each one: until a line is gone and Studio has restarted, the environment goes on winning.
+
+1. Choose **Copy all to Studio**, or **Copy to Studio** on one card, and copy the values.
+   Nothing changes by it, because a line in the environment wins over a value saved in Studio.
+2. Delete the lines the page names under **Lines that can go**, and only those.
+   A line deleted before its value was copied leaves the default in force.
+3. Restart Studio.
+   The same values are in force then, and their fields can be changed.
+
+Several Studio servers can share one store.
+A server without these lines uses the copied values at once.
+Delete the lines of every server and restart them all.
+
+A line under **Lines to correct** holds a value that cannot be used or copied as it is written.
+Correct it in the environment, or delete it where the page says so.
+
+In a container the lines change only with a new container.
+Studio's data directory has to be on a volume that lasts, or the copied values go with the old one.
+Keep the key somewhere until the model answers.
+
+The key goes together with its provider and its address: delete `LLM_API_KEY` first, or in one step with `LLM_PROVIDER` and `LLM_API_URL`.
+If the lines of the provider and the address are gone and the line of the key is still there, the saved provider and address are not used, as [On the page](#on-the-page) says.
+If you copied the key too, delete the line of `LLM_API_KEY`.
+Otherwise put the lines of `LLM_PROVIDER` and `LLM_API_URL` back.
+Then restart Studio.
+
+A copy needs a sign-in from the last 10 minutes for five settings: `LLM_API_KEY`, `LLM_PROVIDER`, `LLM_API_URL`, `LIBREDB_MCP_URL` and `LIBREDB_MCP_TOKEN_LABEL`.
 
 ## A local model, through Ollama
 
@@ -15,7 +83,7 @@ OLLAMA_CONTEXT_LENGTH=32768 ollama serve            # leave running
 ollama pull qwen3:4b
 ```
 
-Then in `.env.local`:
+Then choose **Ollama** on the page and type the model, or write in `.env.local`:
 
 ```bash
 LLM_PROVIDER=ollama
@@ -23,7 +91,7 @@ LLM_MODEL=qwen3:4b
 LLM_API_URL=http://localhost:11434/v1
 ```
 
-`LLM_API_URL` must end in `/v1`: that is Ollama's OpenAI-compatible endpoint, which the agent runtime posts to.
+The address, `LLM_API_URL`, must end in `/v1`: that is Ollama's OpenAI-compatible endpoint, which the agent runtime posts to.
 What a run sends, and where, is in [`../AGENT_DATA_FLOW.md`](../AGENT_DATA_FLOW.md).
 
 ## A hosted model
@@ -39,6 +107,15 @@ LLM_API_KEY=<your key>
 The key is read server-side only.
 It is never sent to the browser and never written to a run's ledger.
 
+Ollama Cloud is Ollama with its own address and a key, which you make at <https://ollama.com/settings/keys>:
+
+```bash
+LLM_PROVIDER=ollama
+LLM_MODEL=gpt-oss:120b
+LLM_API_URL=https://ollama.com/v1
+LLM_API_KEY=<your key>
+```
+
 OpenAI is configured the same way, and it is the one provider that also takes a reasoning effort:
 
 ```bash
@@ -48,13 +125,13 @@ LLM_API_KEY=<your key>
 LLM_MODEL_EFFORT=low    # optional: none, minimal, low, medium, high, xhigh, max
 ```
 
-Agent mode calls OpenAI through the Responses API with `store: false`, because GPT-6 tool calling needs that API and OpenAI then keeps nothing a run sends.
+The agent calls OpenAI through the Responses API with `store: false`, because GPT-6 tool calling needs that API and no response is then kept to be read back.
+OpenAI's own retention, such as its abuse-monitoring logs, still applies.
 Which efforts a model takes is the model's own: GPT-6.1 Sol and GPT-6 Astra have no `none`, and a model that does not reason (`gpt-4o`) takes none at all.
 A value the model does not take is never sent, at that effort or another.
 The AI SDK knows which efforts each OpenAI model takes, GPT-5.x and the o-series included, and gives a reasoning model it does not list `low` through `max`.
-Agent and Plan mode both ask it and refuse to start the run with a configuration error naming the efforts the model takes, before any request reaches OpenAI.
-The chat surface sends the value as it is, so there the refusal is always OpenAI's own error.
-Automatic workflow selection works on GPT-6 Luna and Sol as on any other model: its one call leaves a reasoning model room to think before it answers.
+The agent asks it, and refuses the question with a configuration error that names the efforts the model takes, before any request reaches OpenAI.
+The AI features outside the agent send the value as it is, so there the refusal is always OpenAI's own error.
 Leave the variable unset for the model's default; set with any other provider it is refused as a configuration error.
 
 ## The context window
@@ -82,7 +159,7 @@ LLM_CONTEXT_WINDOW=32768    # optional: a whole number of tokens above zero
 
 The variable does not change how the server loads the model.
 It lowers a window the server serves and never raises one ([AGENT.md](../AGENT.md#the-context-window)).
-Restart Studio after you change it.
+Restart Studio after you change the variable; the field on the page needs no restart.
 
 ### Ollama
 
@@ -134,13 +211,14 @@ If it is loaded more than once with different sizes, Studio works with the small
 ### A hosted provider
 
 A hosted provider's window is what its catalogue states, and there is nothing to set.
-Studio reads it from the provider's model list, and for OpenAI from a list of its own.
+Studio reads it from the provider's model list, for Ollama Cloud from `/api/show`, and for OpenAI from a list of its own.
 A model that is not in OpenAI's list counts as 32,768 tokens, and `LLM_CONTEXT_WINDOW` changes that.
 
 ## Checking a model the roster does not list
 
-Agent mode needs tool calling, and a model that cannot call a tool writes fluent prose and answers nothing.
-This probe tells you which you have:
+The agent reads a database through tools, so its model has to call them.
+A model that calls none writes fluent text about data it never read.
+This request tells you which you have:
 
 ```bash
 curl -s http://localhost:11434/api/chat -d '{
@@ -157,8 +235,10 @@ curl -s http://localhost:11434/api/chat -d '{
 ```
 
 A usable model answers with a `tool_calls` array naming `inspect_operations`.
-A model that answers in prose is not refused by that alone: Studio then drives it through a prose tool protocol, deciding per endpoint from what the endpoint does.
-It refuses a model whose tool calling is established as absent and which cannot be driven in prose either.
+Studio makes such a request itself before the first question that may read data or the server's activity.
+For **Can read data** and **Reads server activity** the model's server must stream its replies; Studio refuses one that does not.
+A model that answers it in prose still works: Studio describes the tools to it in text and reads the call from its reply.
+A model that works neither way cannot read a database, and the panel then offers **Only suggests queries**, which needs no tool.
 The `tools` tag on an Ollama model page and a `.Tools` block in its chat template prove nothing either way.
 
 To measure the model, let `scripts/agent-model-protocol.ts` ask the questions of [measurement protocol 2](../../tests/fixtures/agent/model-protocol/key.json), whose right answers were written before any run.
@@ -181,16 +261,33 @@ It judges the rows, and a person judges the text: read `to-read.md` in the folde
 With nothing left to ask, `bun scripts/agent-model-protocol.ts table --out <folder>/<model>-32768` writes the numbers into `table.md`.
 If a result surprises you, read its run before writing it down: a model that passes sometimes is the finding.
 
-What to look for on a run's ledger:
+The ledger of a run says what the model did.
+`GET /api/agent/runs/<runId>/stream` answers it line by line, and `POST /api/agent/runs`, which the panel sends for each question, answers the `runId`.
+For a question asked with **Can read data** on a SQL engine, look for these:
 
 | On the ledger | What happened |
 | --- | --- |
-| `tool-invoked` / `tool-completed` | the model called a tool and it settled |
-| `answer-composed` | a result was presented; absent on every `no-answer` run |
-| `report-composed` | the run reported; absent on every `no-report` run |
-| `run-finished` with `stopReason` | how the loop ended |
+| `driver-resolved` | the model, its window in `window`, and where its settings came from |
+| `statement-drafted` | the query the model wrote, and its reason |
+| `tool-invoked`, `tool-completed` | a call began, and it gave a result: `resultId` is its name, and `rowsShown` how many of its rows the model was shown at once |
+| `tool-refused` | Studio or the database refused a call, with the reason |
+| `call-declined` | Studio did not take a call, with a code, and nothing reached the database |
+| `guidance-issued` | Studio told the model something, such as that its turns are nearly used up |
+| `run-finished` | how it ended |
 
-A refused ledger-only tool writes no event, so "never called `present_answer`" and "called it and was refused" look the same on the ledger.
+On `run-finished`, these say whether there is an answer:
+
+| Field | What it holds |
+| --- | --- |
+| `stopReason` | `answered-in-text` when the model answered; any other names what ended the run |
+| `reason` | why the run failed, in place of `stopReason` |
+| `answerText`, `answerResult` | the answer, and the result it opens with |
+| `answerFacts` | what the text does not say, such as `no-query` when it read nothing |
+| `goalVerdict` | `answered`, or `unanswered` with `no-answer` in `unmet` |
+
+`search_schema`, `describe_tables` and `read_result` send nothing to the database, so a call of them that worked is not on the ledger.
+A question about server activity, and a question in another query language, still end with a report: `report-composed`, and `no-report` where it is missing.
+A question asked with **Only suggests queries** calls no tool, and its answer is in `closing-statement`.
 
 ## Recording it
 
@@ -209,17 +306,24 @@ Then run `bun run models:docs` and update `tests/unit/lib/agent/model-resolution
 
 ## Run one
 
-Open Agent mode, pick a connection, and ask a question that needs the database.
+Choose a connection, look that **Can read data** stands under the box of the agent's panel, and ask a question that needs the database.
 The embedded sample connection is there by default.
-A finished run leaves a report whose claims cite what it read, and on the surfaces that answer with a result, the result beside it.
+The answer is text, with the rows in a card below it.
+Open the line under the answer: it lists each query that ran, names the model, and says how much of its window was used.
 
 ## When it does not work
 
 | What you see | Where to look |
 | --- | --- |
-| A report with an empty answer pane | the model reported without presenting; the ledger's verdict names it `no-answer` |
-| A run that ends having recorded nothing | `no-report`: the model narrated its findings instead of filing them |
-| `model-timeout` | one turn exceeded the turn limit; on a Mac check the power mode first: `pmset -g \| grep powermode` (2 is high power) |
-| Runs that pass alone and fail in a batch | sustained load throttles the machine; run them on a rested machine |
+| *No query was run for this answer.* under a question about the data | the model answered without reading: ask again, and measure the model if it stays so |
+| *The model ended without an answer.* | its last turns held no text: `no-answer` on `run-finished` |
+| *The model did not answer in time.* | `stopReason`: with `model-timeout` one turn took too long, so raise `AGENT_MODEL_TURN_TIMEOUT_MS`; with `deadline-exceeded` the whole question did. On a Mac check the power mode first: `pmset -g \| grep powermode` (2 is high power) |
+| *The model used all its steps before it had an answer.* | the calls on the ledger: a model that repeats one or never stops reading does not suit the agent |
+| *The answer was cut at the model's limit.* | the output limit of the model server |
+| *This question and its data did not fit the model's context window* | [the window](#the-context-window) the server gives the model |
+| *... cannot read the database by itself. It can write queries.* | the request above: the server refuses the tools, or the call that comes back cannot be read |
+| *An administrator switched the agent off, so this answer stopped.* | `stopReason` is `agent-switched-off`: `LIBREDB_AGENT_ENABLED` was turned off while the question was open |
+| *The model server did not answer.* | the server and its address, `LLM_API_URL`; an administrator finds what the server said under **Details** |
+| Questions that work alone and fail in a batch | sustained load slows the machine down: measure on a rested one |
 
-Every run writes its ledger to `.workflow-data`, and that is the authority on what a run did.
+The ledger is the authority on what a run did, and [AGENT.md](../AGENT.md#the-run-ledger) says where it is kept.

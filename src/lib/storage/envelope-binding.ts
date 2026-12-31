@@ -14,21 +14,25 @@ import {
  * canonical JSON (`canonicalJson` in src/lib/governance/jcs.ts) of `{d, f, o, r, s, t}`:
  *
  * - `s`: `"v2"`, the envelope format;
- * - `t`: `"connections"` or `"accounts"`, where the value is stored;
- * - `o`: the owner: the `user_id` of the user_storage row for a connection, the account's email for a factor;
- * - `r`: the record: the connection's `id` as the store holds it (`null` when absent), the account's email for a factor;
- * - `f`: the field path (`password`, `ssl.clientKey`, `sshTunnel.passphrase`, ..., `totpSecret`, `totpPending`);
+ * - `t`: `"connections"`, `"accounts"` or `"settings"`, what the value is stored in;
+ * - `o`: the owner: the `user_id` of the user_storage row for a connection, the account's email for a factor, `""` for a
+ *   setting, which belongs to the whole deployment;
+ * - `r`: the record: the connection's `id` as the store holds it (`null` when absent), the account's email for a factor,
+ *   the setting's name;
+ * - `f`: the field path (`password`, `ssl.clientKey`, `sshTunnel.passphrase`, ..., `totpSecret`, `totpPending`), the name
+ *   again for a setting;
  * - `d`: the unpadded base64url SHA-256 of the UTF-8 canonical JSON of the record's identity projection
  *   (`identityFields` in ./secret-fields.ts, under the classes Studio grants the fields its engine declares for itself);
- *   for an account, of `{}`. A record that holds no such field has the projection it had before engines declared any.
+ *   for an account, of `{}`; for a setting, of its destination, `{address, provider}`. A record that holds no such field
+ *   has the projection it had before engines declared any.
  *
  * A value sealed under one binding fails authentication under any other, so it opens only in the place it was sealed
  * for. The text is never empty (it always names the format), which matters: GCM treats an empty additional data exactly
  * as none, the form version 1 envelopes were sealed with.
  *
  * `EnvelopeBinding` carries a type brand, and this module records every binding it builds, so a caller cannot
- * hand-assemble one: `bindingAad` throws for any object `connectionBinding` or `accountBinding` did not build, a type
- * assertion included, so every seal or open goes through them.
+ * hand-assemble one: `bindingAad` throws for any object `connectionBinding`, `accountBinding` or `settingBinding` did not
+ * build, a type assertion included, so every seal or open goes through them.
  *
  * A connection whose id or identity fields nest deeper than `MAX_BINDING_DEPTH` levels has no binding
  * (`connectionBindingProblem` says so, and `connectionBinding` throws it), because no connection holds such a value, so
@@ -51,6 +55,9 @@ export interface EnvelopeBinding {
  */
 export const MAX_BINDING_DEPTH = 32;
 
+const UNKNOWN_BINDING =
+  "A binding not built by connectionBinding, accountBinding or settingBinding was passed to a seal or an open.";
+
 /** Every binding this module built; `bindingAad` refuses any other object. */
 const built = new WeakSet<object>();
 
@@ -61,7 +68,13 @@ function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("base64url");
 }
 
-function bind(table: "connections" | "accounts", owner: string, record: unknown, field: string, digest: string) {
+function bind(
+  table: "connections" | "accounts" | "settings",
+  owner: string,
+  record: unknown,
+  field: string,
+  digest: string,
+) {
   const text = canonicalJson({ d: digest, f: field, o: owner, r: record, s: BINDING_FORMAT, t: table });
   const binding = { aad: new TextEncoder().encode(text) } as EnvelopeBinding;
   built.add(binding);
@@ -126,10 +139,25 @@ export function accountBinding(email: string): { field(name: AccountFactorField)
   return { field: (name) => bind("accounts", email, email, name, digest) };
 }
 
+/** Where Studio sends a secret setting: `address` is an empty text for the provider's own. */
+export interface SettingDestination {
+  readonly provider: string;
+  readonly address: string;
+}
+
+/**
+ * The binding of one secret setting. The destination is bound as the two texts given, so whoever seals and whoever
+ * opens have to spell one destination the same way.
+ */
+export function settingBinding(name: string, destination: SettingDestination): EnvelopeBinding {
+  const { provider, address } = destination;
+  return bind("settings", "", name, name, sha256(canonicalJson({ address, provider })));
+}
+
 /** The additional authenticated data of a binding: the UTF-8 of its canonical JSON. */
 export function bindingAad(binding: EnvelopeBinding): Uint8Array {
   if (!built.has(binding)) {
-    throw new Error("A binding not built by connectionBinding or accountBinding was passed to a seal or an open.");
+    throw new Error(UNKNOWN_BINDING);
   }
   return binding.aad;
 }

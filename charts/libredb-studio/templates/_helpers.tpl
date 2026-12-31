@@ -91,10 +91,10 @@ Return the PVC name (existing or generated)
 
 {{/*
 Determine if persistence should be enabled.
-Returns "true" if persistence.enabled OR storageProvider is sqlite.
+Returns "true" if persistence.enabled OR the store is a file (storageInFile).
 */}}
 {{- define "libredb-studio.persistenceEnabled" -}}
-{{- if or .Values.persistence.enabled (eq .Values.config.storageProvider "sqlite") }}
+{{- if or .Values.persistence.enabled (include "libredb-studio.storageInFile" .) }}
 {{- true }}
 {{- end }}
 {{- end }}
@@ -143,14 +143,35 @@ If postgresql subchart is enabled and storageProvider is "local", auto-switch to
 {{- end }}
 
 {{/*
+Whether the effective store is one file in the data directory: storageProvider sqlite or libredb.
+*/}}
+{{- define "libredb-studio.storageInFile" -}}
+{{- if has (include "libredb-studio.storageProvider" .) (list "sqlite" "libredb") }}
+{{- true }}
+{{- end }}
+{{- end }}
+
+{{/*
+Refuse libredb storage above one replica. One process at a time has a LibreDB store open, so a second
+pod never opens it. SQLite storage only warns, in NOTES.txt. autoscaling.enabled needs no guard here:
+it is ignored with a store in a file (autoscalingEnabled).
+*/}}
+{{- define "libredb-studio.libredbStorageGuard" -}}
+{{- if and (eq (include "libredb-studio.storageProvider" .) "libredb") (gt (int .Values.replicaCount) 1) }}
+{{- fail (printf "config.storageProvider=libredb needs replicaCount=1, not %d: one process at a time can open a LibreDB store, so sign-ins and storage requests would fail on every other pod; set replicaCount=1, or config.storageProvider=postgres to run more replicas" (int .Values.replicaCount)) }}
+{{- end }}
+{{- end }}
+
+{{/*
 Determine if autoscaling is effectively enabled. SQLite storage is
 single-writer, so a multi-replica HPA would corrupt the shared database
-file: autoscaling.enabled is ignored (the HPA is not rendered and the
-deployment falls back to replicaCount) when the effective storage provider
-is sqlite. NOTES.txt warns when this happens.
+file, and only one pod at a time can open a LibreDB store:
+autoscaling.enabled is ignored (the HPA is not rendered and the deployment
+falls back to replicaCount) when the effective store is a file
+(storageInFile). NOTES.txt warns when this happens.
 */}}
 {{- define "libredb-studio.autoscalingEnabled" -}}
-{{- if and .Values.autoscaling.enabled (ne (include "libredb-studio.storageProvider" .) "sqlite") }}
+{{- if and .Values.autoscaling.enabled (not (include "libredb-studio.storageInFile" .)) }}
 {{- true }}
 {{- end }}
 {{- end }}
@@ -217,7 +238,7 @@ one above it.
 
 BLIND SPOTS - the complete list, because a partial one tells the reader the rest
 were checked. This helper reads .Values and nothing else, so a model configured
-in any of these three places passes it unseen:
+in any of these four places passes it unseen:
 
   - secrets.existingSecret - a Secret the chart does not create and cannot read
   - extraEnvFrom           - envFrom sources, whose keys are not visible here
@@ -225,8 +246,10 @@ in any of these three places passes it unseen:
                              LLM_API_URL or LLM_PROVIDER (the one entry it does
                              look for is WORKFLOW_TARGET_WORLD, in
                              agentPostgresWorld, which is a different question)
+  - Admin, Settings        - a model an administrator saved in Studio's store,
+                             with server storage
 
-None of the three is counted, and that is a deliberate trade rather than an
+None of the four is counted, and that is a deliberate trade rather than an
 oversight: counting what cannot be read would refuse to render every existing HA
 install that keeps a JWT secret in an existingSecret and configures no AI at all.
 The cost is that a multi-replica release configuring its model any of those ways
@@ -471,7 +494,7 @@ rendering as before.
 {{/*
 Whether the governance release may run more than one pod: replicaCount above 1, or autoscaling.enabled
 as the operator set it. The raw value rather than autoscalingEnabled, because governance needs
-PostgreSQL storage, so the sqlite exception that helper makes never applies here.
+PostgreSQL storage, so the exception that helper makes for a store in a file never applies here.
 */}}
 {{- define "libredb-studio.governanceMultiReplica" -}}
 {{- if or .Values.autoscaling.enabled (gt (int .Values.replicaCount) 1) }}
@@ -1223,6 +1246,19 @@ suffixes Ki, Mi, Gi, Ti or the decimal ones K, M, G, T. A fraction or an exponen
 {{- end }}
 
 {{- /*
+The heap has to be smaller than the container, and the two are separate values with a default each, so setting one of
+them alone can leave a heap the container has no room for. No check without a limit or for one memoryBytes does not
+parse.
+*/}}
+{{- define "libredb-studio.heapLimitGuard" -}}
+{{- $limit := dig "limits" "memory" "" (.Values.resources | default dict) | toString }}
+{{- $bytes := include "libredb-studio.memoryBytes" $limit }}
+{{- if and $bytes (ge (mul (.Values.maxOldSpaceSizeMiB | int64) 1048576) ($bytes | int64)) }}
+{{- fail (printf "maxOldSpaceSizeMiB (%d) must be below resources.limits.memory (%s), since the server needs memory beside its heap: set both from the table in docs/HELM_CHART.md, \"15. Heap limit\"" (.Values.maxOldSpaceSizeMiB | int64) $limit) }}
+{{- end }}
+{{- end }}
+
+{{- /*
 The variables providers.screen writes, which no extraEnv entry may set in any render, so store mode has one source:
 LIBREDB_PROVIDER_INSTALL, its directory and its grants file; and the image's own LIBREDB_PROVIDER_INSTALLER, which
 names the installer the image ships. With the screen on, also LIBREDB_PROVIDERS_DIR, the values form of the operator
@@ -1261,8 +1297,8 @@ chart raises neither value itself: the operator chooses the pod's size.
 {{- include "libredb-studio.providersScreenEnvGuards" . }}
 {{- if include "libredb-studio.providersScreenEnabled" . }}
 {{- $storage := include "libredb-studio.storageProvider" . }}
-{{- if not (has $storage (list "sqlite" "postgres")) }}
-{{- fail (printf "providers.screen.enabled keeps the provider set in Studio's server store, and the effective config.storageProvider is %q, which keeps none: set config.storageProvider to sqlite or postgres, or postgresql.enabled=true, or turn providers.screen.enabled off" $storage) }}
+{{- if not (has $storage (list "sqlite" "libredb" "postgres")) }}
+{{- fail (printf "providers.screen.enabled keeps the provider set in Studio's server store, and the effective config.storageProvider is %q, which keeps none: set config.storageProvider to sqlite, libredb or postgres, or postgresql.enabled=true, or turn providers.screen.enabled off" $storage) }}
 {{- end }}
 {{- if include "libredb-studio.providersInstallEnabled" . }}
 {{- fail "providers.screen.enabled refuses providers.install.enabled: the screen keeps the provider set in the server store and providers.install keeps it in values, and the server takes its set from one place; turn one of the two off" }}

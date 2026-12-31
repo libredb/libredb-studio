@@ -146,6 +146,20 @@ describe("the guide says what the panel says", () => {
     factSentence({ kind: "unknown-result" }),
     factSentence({ kind: "reply-cut" }),
     factSentence({ kind: "schema-incomplete", part: "..." }),
+    factSentence(
+      {
+        kind: "schema-left-out",
+        leftOut: {
+          level: { label: "Schema", labelPlural: "Schemas" },
+          containers: ["accounting", "audit"].map((container) => ({ container, kinds: [] })),
+          notNamed: 25,
+        },
+        noun: { singular: "table", plural: "tables" },
+        levels: [{ label: "Schema", labelPlural: "Schemas" }],
+      },
+      true,
+    ),
+    factSentence({ kind: "schema-too-large", levels: [{ label: "Schema", labelPlural: "Schemas" }] }, true),
   ])("the fact: %s", (sentence) => {
     expect(AGENT_GUIDE).toContain(`| *${sentence}* |`);
   });
@@ -376,9 +390,9 @@ describe("every agent-mode engine sentence is the one engine list (#246)", () =>
     );
   });
 
-  test(".env.example states it, and says plan mode is grounded on every engine", () => {
+  test(".env.example states it, and says a question that only suggests queries is grounded on every engine", () => {
     const env = prose(".env.example");
-    expect(env).toContain(`AGENT MODE EXECUTES STATEMENTS ON ${list.toUpperCase()} ONLY.`);
+    expect(env).toContain(`THE AGENT EXECUTES STATEMENTS ON ${list.toUpperCase()} ONLY.`);
     expect(env).toContain("grounded on every engine");
     expect(env).not.toContain("POSTGRESQL AND SQLITE ONLY");
   });

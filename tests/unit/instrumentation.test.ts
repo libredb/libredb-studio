@@ -7,6 +7,7 @@ import { register } from "@/instrumentation";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { forgetEgressDecision } from "@/lib/db/egress-decision";
 import { forgetTrustMaterial } from "@/lib/db/trust-material";
+import * as cutRequest from "@/lib/cut-request";
 import * as dataDir from "@/lib/data-dir";
 import { forgetStorageLocation } from "@/lib/data-dir";
 import { logger } from "@/lib/logger";
@@ -15,6 +16,7 @@ import { forgetHostCore, HostCoreBootOrderError, hostCore } from "@/lib/provider
 import { forgetServerCatalog, serverCatalogInstalled } from "@/lib/db/server-catalog";
 import * as governanceConfig from "@/lib/governance/config";
 import * as governancePreflight from "@/lib/governance/preflight";
+import * as governanceStart from "@/lib/governance/start";
 import * as startupBanner from "@/lib/startup-banner";
 import * as boot from "@/lib/provider-host/boot";
 import * as declaredSamples from "@/lib/provider-host/declared-samples";
@@ -23,6 +25,10 @@ import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import * as bootInstall from "@/lib/provider-install/boot-install";
 import * as replicaReport from "@/lib/provider-install/replica-report";
 import * as resealAtBoot from "@/lib/storage/reseal-at-boot";
+import * as resumeSweep from "@/lib/agent/resume-sweep";
+import * as storedSettings from "@/lib/settings/stored";
+import { installedStoredSettings, installStoredSettings } from "@/lib/settings/stored";
+import * as storageFactory from "@/lib/storage/factory";
 import { closeStorageProvider } from "@/lib/storage/factory";
 import { getPendingSeeds, getUnavailableSamples } from "@/lib/seed";
 import * as samples from "@/lib/seed/samples";
@@ -81,6 +87,8 @@ const ENV_KEYS = [
   "NODE_EXTRA_CA_CERTS",
   "DB_HTTP_BLOCK_PRIVATE_HOSTS",
   "LIBREDB_RUN_CONFIRMATION",
+  "LIBREDB_ADMIN_FILE_ACCESS",
+  "LIBREDB_STORED_SETTINGS",
   "NEXT_MANUAL_SIG_HANDLE",
   "STORAGE_ENCRYPTION_RESEAL",
   "STORAGE_ENCRYPTION_REQUIRE_V2",
@@ -217,6 +225,7 @@ describe("control 0.6: instrumentation register()", () => {
       forgetProvidersDirectory();
       forgetHostCore();
       forgetServerCatalog();
+      installStoredSettings(null);
       resetUncaughtExceptionExit();
       resetShutdownHandler();
     }
@@ -344,7 +353,7 @@ describe("control 0.6: instrumentation register()", () => {
     ["", "nextjs"],
     [undefined, "nextjs"],
   ] as const)(
-    "with NEXT_MANUAL_SIG_HANDLE=%p register() installs the uncaught-exception exit, then the shutdown handler for owner %s on the process, then bootstraps auth",
+    "with NEXT_MANUAL_SIG_HANDLE=%p register() installs the uncaught-exception exit, then the guard of cut requests, then the shutdown handler for owner %s on the process, then bootstraps auth",
     async (value, owner) => {
       process.env.NEXT_RUNTIME = "nodejs";
       process.env.AUTH_BOOTSTRAP = "off";
@@ -360,6 +369,9 @@ describe("control 0.6: instrumentation register()", () => {
         spyOn(uncaughtException, "installUncaughtExceptionExit").mockImplementation(() => {
           order.push("uncaught-exception exit");
         }),
+        spyOn(cutRequest, "guardCutRequests").mockImplementation(() => {
+          order.push("cut-request guard");
+        }),
         spyOn(shutdownHandler, "installShutdownHandler").mockImplementation(() => {
           order.push("shutdown handler");
         }),
@@ -370,7 +382,7 @@ describe("control 0.6: instrumentation register()", () => {
       try {
         await register();
 
-        expect(order).toEqual(["uncaught-exception exit", "shutdown handler", "auth bootstrap"]);
+        expect(order).toEqual(["uncaught-exception exit", "cut-request guard", "shutdown handler", "auth bootstrap"]);
         expect(shutdownHandler.installShutdownHandler).toHaveBeenCalledWith(process, owner);
       } finally {
         for (const spy of spies) spy.mockRestore();
@@ -531,7 +543,10 @@ describe("control 0.6: instrumentation register()", () => {
     const core = hostCore();
     expect(Object.keys(core).sort()).toEqual([
       "agentReadingCall",
+      "answerBudget",
       "cancelCall",
+      "contentCall",
+      "descriptions",
       "editCall",
       "endScopeCall",
       "executeCall",
@@ -541,10 +556,12 @@ describe("control 0.6: instrumentation register()", () => {
       "maintenanceRunCall",
       "panelCall",
       "poolStatsCall",
+      "rowBudget",
       "sourceCall",
       "testConnectionCheckCall",
       "transactionCall",
       "treeCall",
+      "uploadCall",
     ]);
     expect(core.cancelCall).toBe(cancelCall);
     expect(core.endScopeCall).toBe(endScopeCall);
@@ -824,17 +841,18 @@ describe("control 0.6: instrumentation register()", () => {
       seeding.mockRestore();
     }
     // After the host core and the boot checks (the governance preflight reads governanceEnabled first), and right
-    // before the governance catalog check and the governance start, which each read it once, the banner and the
-    // samples.
+    // before the governance catalog check, the stored settings and the governance start, which each read it once, the
+    // banner and the samples.
     const admitted = events.indexOf("admit, host core installed");
     expect(admitted).toBeGreaterThan(0);
-    expect(events.slice(admitted, admitted + 4)).toEqual([
+    expect(events.slice(admitted, admitted + 5)).toEqual([
       "admit, host core installed",
+      "governance",
       "governance",
       "governance",
       "banner",
     ]);
-    expect(events.indexOf("samples")).toBeGreaterThan(admitted + 3);
+    expect(events.indexOf("samples")).toBeGreaterThan(admitted + 4);
     // The second register() reaches admission, which reads nothing once a catalog is installed.
     expect(events.filter((event) => event.startsWith("admit")).length).toBe(2);
     expect(serverCatalogInstalled()).toBe(true);
@@ -1238,6 +1256,134 @@ describe("control 0.6: instrumentation register()", () => {
     expect(fs.readdirSync(tmpDir).filter((name) => name.startsWith("libredb-storage.db"))).toEqual([]);
   });
 
+  test("an unknown LIBREDB_ADMIN_FILE_ACCESS stops the boot by name", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.LIBREDB_ADMIN_FILE_ACCESS = "all";
+    const originalExit = process.exit;
+    const exitCalls: Array<number | undefined> = [];
+    process.exit = ((code?: number) => {
+      exitCalls.push(code);
+    }) as unknown as typeof process.exit;
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    let banner = "";
+    try {
+      await register();
+      banner = errorSpy.mock.calls.flat().join("\n");
+    } finally {
+      process.exit = originalExit;
+      errorSpy.mockRestore();
+    }
+    expect(exitCalls).toEqual([1]);
+    expect(banner).toContain("LIBREDB_ADMIN_FILE_ACCESS is invalid");
+    expect(noSampleStarted()).toBe(true);
+  });
+
+  test("an unknown LIBREDB_STORED_SETTINGS stops the boot by name", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.STORAGE_PROVIDER = "sqlite";
+    process.env.LIBREDB_STORED_SETTINGS = "maybe";
+    const originalExit = process.exit;
+    const exitCalls: Array<number | undefined> = [];
+    process.exit = ((code?: number) => {
+      exitCalls.push(code);
+    }) as unknown as typeof process.exit;
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    let banner = "";
+    try {
+      await register();
+      banner = errorSpy.mock.calls.flat().join("\n");
+    } finally {
+      process.exit = originalExit;
+      errorSpy.mockRestore();
+    }
+
+    expect(exitCalls).toEqual([1]);
+    expect(banner).toContain("LIBREDB_STORED_SETTINGS is invalid");
+    expect(noSampleStarted()).toBe(true);
+    expect(installedStoredSettings()).toBeNull();
+    expect(fs.readdirSync(tmpDir).filter((name) => name.startsWith("libredb-storage.db"))).toEqual([]);
+  });
+
+  /** The environment of a boot over a server store, with nothing else to do. */
+  function serverStore(): void {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    process.env.STORAGE_PROVIDER = "sqlite";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
+  }
+
+  test("register() starts the stored settings after the re-seal and does not wait for the store", async () => {
+    serverStore();
+    const order: string[] = [];
+    const never = new Promise<never>(() => {});
+    const spies = [
+      spyOn(resealAtBoot, "resealStoreAtBoot").mockImplementation(async () => {
+        order.push("re-seal");
+        return true;
+      }),
+      spyOn(storageFactory, "getStorageProvider").mockImplementation(() => {
+        order.push("store");
+        return never;
+      }),
+    ];
+    try {
+      const started = performance.now();
+      await register();
+      // The wait for a first answer is 2 seconds, and nothing else of this boot takes a second.
+      expect(performance.now() - started).toBeLessThan(1500);
+      expect(order).toEqual(["re-seal", "store"]);
+      expect(installedStoredSettings()?.snapshot()).toMatchObject({ held: null, failing: false });
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
+  test("the resume sweep starts once the first read of the stored settings has ended, or was given up", async () => {
+    serverStore();
+    const firstRead = Promise.withResolvers<void>();
+    const start = spyOn(storedSettings, "startStoredSettings").mockImplementation(() => firstRead.promise);
+    const sweep = spyOn(resumeSweep, "startAgentResumeSweep").mockImplementation(() => undefined);
+    try {
+      await register();
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(sweep).not.toHaveBeenCalled();
+      firstRead.resolve();
+      await waitFor(() => sweep.mock.calls.length === 1);
+    } finally {
+      start.mockRestore();
+      sweep.mockRestore();
+    }
+  });
+
+  test.each([
+    ["with local storage", { STORAGE_PROVIDER: "local" }],
+    ["with the switch off", { LIBREDB_STORED_SETTINGS: "false" }],
+    ["under governance", { GOVERNANCE_SOURCE: "postgres" }],
+  ])("%s no stored settings are installed, and the resume sweep starts at once", async (_, environment) => {
+    serverStore();
+    Object.assign(process.env, environment);
+    const spies = [
+      // Governance is on for the question asked here and for nothing else of this boot.
+      spyOn(governancePreflight, "verifyGovernanceEnvAtBoot").mockImplementation(() => true),
+      spyOn(governancePreflight, "verifyGovernanceCatalogAtBoot").mockImplementation(() => true),
+      spyOn(governanceStart, "startGovernance").mockImplementation(() => undefined),
+    ];
+    const start = spyOn(storedSettings, "startStoredSettings");
+    const sweep = spyOn(resumeSweep, "startAgentResumeSweep").mockImplementation(() => undefined);
+    try {
+      await register();
+      expect(start).not.toHaveBeenCalled();
+      expect(installedStoredSettings()).toBeNull();
+      expect(sweep).toHaveBeenCalledTimes(1);
+    } finally {
+      for (const spy of [...spies, start, sweep]) spy.mockRestore();
+    }
+  });
+
   /** Boots with both samples disabled and answers the egress decision lines logged, in order. */
   async function bootEgressLines(): Promise<unknown[][]> {
     process.env.NEXT_RUNTIME = "nodejs";
@@ -1292,6 +1438,7 @@ describe("control 0.6: instrumentation register()", () => {
             route: "storage-location",
             storageFile: path.join(tmpDir, "libredb-storage.db"),
             dataDirectory: tmpDir,
+            libredbFile: path.join(tmpDir, "libredb-storage.libredb"),
           },
         ],
       ]);

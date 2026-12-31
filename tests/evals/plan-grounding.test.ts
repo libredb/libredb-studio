@@ -3,6 +3,7 @@ import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { QueryError, RowBudgetRefusal } from "@/lib/db/errors";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
+import { listedCapture } from "../helpers/captured-inventory";
 import {
   DEPARTMENTS,
   type EvalDrive,
@@ -226,6 +227,20 @@ const eventOfKind = <K extends AgentRunEvent["kind"]>(
 ): Extract<AgentRunEvent, { kind: K }> | undefined =>
   drive.events.find((entry): entry is Extract<AgentRunEvent, { kind: K }> => entry.kind === kind);
 
+describe("a plan is one reply, so none is stopped on the way", () => {
+  test("a statement with many equal rows is kept whole", async () => {
+    // To the rule that stops a reply that writes in circles it looks like one (`writesInCircles`).
+    const statement = `INSERT INTO engineering (name, level) VALUES\n${Array(300).fill("  ('default', false)").join(",\n")};`;
+    const run = await openPlan("postgres");
+
+    const drive = await run.drive([answersProse(...`Run this:\n\`\`\`sql\n${statement}\n\`\`\``.split(/(?<=\n)/))]);
+
+    expect(drive.kinds).not.toContain("guidance-issued");
+    expect(eventOfKind(drive, "plan-statement-drafted")?.sql).toBe(statement);
+    expect(drive.status).toBe("succeeded");
+  });
+});
+
 describe("a refused capture records why it was refused", () => {
   test("postgres: the row budget refusal carries both numbers and no fabricated count", async () => {
     // The shape the provider raises when a read overruns its row budget (B52's
@@ -308,7 +323,10 @@ describe("a refused capture records why it was refused", () => {
       noun: { singular: "table", plural: "tables" },
     });
     expect(event?.fingerprint).toMatch(/^ctx_[0-9a-f]{32}$/);
-    expect(event?.snapshot?.objects).toHaveLength(DEPARTMENTS.length);
+    expect((await listedCapture(drive.events))?.snapshot?.objects).toHaveLength(DEPARTMENTS.length);
+    // Packed and in no other form, as an agent run records it.
+    expect(event).toHaveProperty("packedSnapshot");
+    expect(event).not.toHaveProperty("snapshot");
   });
 });
 

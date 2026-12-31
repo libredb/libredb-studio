@@ -16,6 +16,7 @@ import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { render as renderOutsideCatalog } from "@testing-library/react";
 import { ProviderUnavailableError } from "@/lib/db/errors";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
 import { plantedClientCatalog, publishedLibraryPackageEngines } from "../helpers/planted-client-catalog";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
 import { OUTSIDE_THE_UNION, refusalOf } from "../helpers/outside-the-union";
@@ -462,6 +463,22 @@ describe("QuerySafetyDialog", () => {
     await waitFor(() => expect(view.queryByText("Analyzing query safety...") === null).toBe(true));
     expect(view.queryByText(message) !== null).toBe(true);
     expect(onProceed).not.toHaveBeenCalled();
+  });
+
+  test.each(["Cancel", "Execute Query"])("an unknown setting is named beside the confirmation: %s", async (action) => {
+    const sentence = unknownSettingSentence("LLM_PROVIDER", "refused");
+    globalThis.fetch = mock(async () =>
+      createStreamResponse({ chunks: [], ok: false, status: 503, jsonBody: { error: sentence, code: "LLM_CONFIG" } }),
+    ) as unknown as typeof fetch;
+    const view = render(
+      <QuerySafetyDialog isOpen query="DROP TABLE users" schemaContext="" onClose={onClose} onProceed={onProceed} />,
+    );
+    await waitFor(() => expect(view.queryByText(sentence)).not.toBeNull());
+    expect(view.getByText("DROP TABLE users")).toBeTruthy();
+    expect(onProceed).not.toHaveBeenCalled();
+    fireEvent.click(view.getByRole("button", { name: action }));
+    expect(onProceed).toHaveBeenCalledTimes(action === "Execute Query" ? 1 : 0);
+    expect(onClose).toHaveBeenCalledTimes(action === "Cancel" ? 1 : 0);
   });
 
   test("an invalid configured AI key still reports its authentication error", async () => {

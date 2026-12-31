@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { encodeText, createSSEParser } from "@/lib/llm/utils/streaming";
+import { encodeText, createSSEParser, withStreamFailure } from "@/lib/llm/utils/streaming";
 
 // ============================================================================
 // Helpers: decode one chunk, and read all chunks from a ReadableStream
@@ -363,4 +363,27 @@ describe("createSSEParser flush", () => {
     const output = await pipeSSE(input);
     expect(output).toBe("");
   });
+});
+
+// ============================================================================
+// withStreamFailure
+// ============================================================================
+
+test("withStreamFailure asks for nothing before its reader does", async () => {
+  let asked = 0;
+  const source = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        asked += 1;
+        controller.enqueue(encodeText(`${asked}`));
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const reader = withStreamFailure(source, (error) => error).getReader();
+  await Bun.sleep(1);
+  expect(asked).toBe(0);
+  expect(decodeText((await reader.read()).value!)).toBe("1");
+  await Bun.sleep(1);
+  expect(asked).toBe(1);
 });

@@ -8,7 +8,7 @@
 /**
  * Every condition that keeps Agent, Plan and MCP off a user's own connections, in the order the
  * availability answer lists them: the three agent holds, the custom connections switch, the
- * browser-only storage and the switch itself.
+ * browser-only storage, the switch itself, and a stored value of the switch that Studio does not know.
  */
 export const OWN_CONNECTIONS_UNMET = [
   "GOVERNANCE_HOLD",
@@ -17,6 +17,7 @@ export const OWN_CONNECTIONS_UNMET = [
   "CUSTOM_CONNECTIONS_OFF",
   "STORAGE_LOCAL",
   "SWITCH_OFF",
+  "SETTINGS_UNKNOWN",
 ] as const;
 
 export type OwnConnectionsUnmet = (typeof OWN_CONNECTIONS_UNMET)[number];
@@ -46,6 +47,14 @@ export function ownConnectionId(storedId: string): OwnConnectionId {
 
 export function isOwnConnectionId(id: string): id is OwnConnectionId {
   return id.startsWith(OWN_PREFIX);
+}
+
+/**
+ * Whether an inline record's `id` is in a namespace the server resolves from its own store, whatever else the record
+ * says: the operator's `seed:` or the user's `own:`.
+ */
+export function claimsStoredConnection(id: unknown): id is string {
+  return typeof id === "string" && (id.startsWith("seed:") || isOwnConnectionId(id));
 }
 
 /** The stored record's `id` an `own:` id names. */

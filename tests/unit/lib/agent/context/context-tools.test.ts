@@ -3,7 +3,7 @@ import { describeTables, searchSchema, type SchemaToolOptions } from "@/lib/agen
 import { budgetTokens } from "@/lib/agent/context/estimate";
 import type { AgentContextSnapshot, AgentInventoryObject } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/ai/untrusted-content";
-import { rankingSchema, smallSchema, snapshotOf } from "../../../../helpers/schema-ranking";
+import { placedIn, rankingSchema, smallSchema, snapshotOf } from "../../../../helpers/schema-ranking";
 
 const GITLAB = rankingSchema("gitlab");
 
@@ -58,7 +58,7 @@ test("an answer names the tables it has a line for and counts every one that was
   expect(searched.text).toContain(`${searched.found} tables matched, 3 shown`);
 });
 
-/** Two readings that left tables out: a read that was refused, and one that stopped at its limit. */
+/** Readings that left tables out, each in its own way. */
 const INCOMPLETE: readonly AgentContextSnapshot[] = [
   {
     ...smallSchema("customers; id int"),
@@ -76,6 +76,13 @@ const INCOMPLETE: readonly AgentContextSnapshot[] = [
   {
     ...smallSchema("customers; id int"),
     unreadContainers: { count: 1, label: "Schema", labelPlural: "Schemas", read: ["public"] },
+  },
+  {
+    ...smallSchema("customers; id int"),
+    leftOut: {
+      level: { label: "Schema", labelPlural: "Schemas" },
+      containers: [{ container: "billing", kinds: [{ label: "Table", labelPlural: "Tables", count: 9, held: 0 }] }],
+    },
   },
 ];
 
@@ -124,6 +131,52 @@ describe("search_schema", () => {
     expect(search(["project"], 500, 8_000)).toHaveLength(21);
   });
 
+  describe("the name of a schema", () => {
+    const erp = Array.from({ length: 30 }, (_, at) => `part_${at}; id int`);
+    const schema = snapshotOf([
+      ...placedIn(smallSchema("invoices; id int", "customers; id int", "a; up int > customers.id"), "crm"),
+      ...placedIn(smallSchema("invoices; id int", ...erp), "erp"),
+    ]);
+
+    test("alone lists its tables and counts all of them", () => {
+      const [heading, ...lines] = search(["erp"], undefined, undefined, schema);
+      expect(heading).toBe("31 tables matched, 20 shown, the best match first, with the names of the columns:");
+      expect(lines).toHaveLength(20);
+      for (const line of lines) expect(line).toStartWith("erp.");
+    });
+
+    test("alone lists its tables also where a column elsewhere holds the word, and that one after them", () => {
+      const holding = snapshotOf([...schema.objects, ...placedIn(smallSchema("accounts; erp_id int"), "crm")]);
+      expect(search(["erp"], undefined, undefined, holding)[0]).toStartWith("32 tables matched, 20 shown");
+      const few = snapshotOf([
+        ...placedIn(smallSchema("accounts; erp_id int", "leads; id int"), "crm"),
+        ...placedIn(smallSchema("items; id int", "parts; id int"), "erp"),
+      ]);
+      expect(search(["erp"], undefined, undefined, few).slice(1)).toEqual([
+        "erp.items(id)",
+        "erp.parts(id)",
+        "crm.accounts(erp_id)",
+      ]);
+    });
+
+    test("is no match where every table shares it", () => {
+      const shared = snapshotOf(
+        ["crm", "erp"].flatMap((name) => placedIn(smallSchema("invoices; id int"), "Sales", name)),
+      );
+      expect(search(["sales", "region"], undefined, undefined, shared)[0]).toBe(
+        "No table name and no column name matches these words. This database holds 2 tables.",
+      );
+    });
+
+    test("beside another word lists what that word matches, its own table first", () => {
+      expect(search(["erp", "invoice"], undefined, undefined, schema)).toEqual([
+        "2 tables matched, 2 shown, the best match first, with the names of the columns:",
+        "erp.invoices(id)",
+        "crm.invoices(id)",
+      ]);
+    });
+  });
+
   test("without a match says so and gives the nearest names and the largest families", () => {
     const lines = search(["projectss_statistik"]);
     expect(lines).toHaveLength(4);
@@ -157,6 +210,27 @@ describe("search_schema", () => {
     }
   });
 
+  test("where the question covers a part, that part is counted and the rest was not searched", () => {
+    const limited = { ...smallSchema("customers; id int"), onlyIn: [["erp"]] };
+    const start = "No table name and no column name matches these words.";
+    expect(search(["在庫"], undefined, undefined, limited)[0]).toBe(
+      `${start} The part of the database that this question covers holds 1 table. The other parts were not searched.`,
+    );
+    for (const schema of INCOMPLETE) {
+      expect(search(["在庫"], undefined, undefined, { ...schema, onlyIn: [["erp"]] })[0]).toBe(
+        `${start} This inventory holds 1 table of the part of the database that this question covers. It is not complete, so a table that is not in it may still exist. The other parts were not searched.`,
+      );
+    }
+  });
+
+  test("a search without a match says of how many tables no column could match", () => {
+    const [customers, orders] = smallSchema("customers; id int", "orders").objects;
+    const held = snapshotOf([customers, { ...orders, columnsUnread: true }]);
+    expect(search(["在庫"], undefined, undefined, held)[0]).toBe(
+      "No table name and no column name matches these words. This database holds 2 tables. The columns of 1 of them were not read, so a word of those finds nothing.",
+    );
+  });
+
   test("names of which not one fits are counted", () => {
     const names = Array.from({ length: 12 }, (_, at) => `${"long_".repeat(400)}${at}; id int`);
     expect(search(["long"], undefined, 819, smallSchema(...names))[0]).toStartWith("12 tables matched, 0 shown");
@@ -172,6 +246,25 @@ describe("search_schema", () => {
 });
 
 describe("describe_tables", () => {
+  test("a name in a part the question does not cover is told so, and any other missing one may still exist", () => {
+    const limited = { ...smallSchema("customers; id int"), onlyIn: [["erp"]] };
+    const uncovered = (name: string) => (name === "crm.customer" ? "crm.customer is in crm." : undefined);
+    const { text } = describeTables(
+      limited,
+      { tables: ["crm.customer", "customers", "invoices"] },
+      { ...options(), uncovered },
+    );
+    const lines = inside(text);
+    expect(lines[0]).toBe("crm.customer is in crm.");
+    expect(lines[1]).toStartWith("public.customers(");
+    expect(lines[2]).toStartWith(
+      'No table called "invoices" is among those that this question covers. The other parts were not read, so it may still exist.',
+    );
+    expect(describeAll(["invoices"], undefined, { ...INCOMPLETE[0], onlyIn: [["erp"]] })[0]).toStartWith(
+      'No table called "invoices" is in this inventory, which is not complete, so it may still exist.',
+    );
+  });
+
   const shop: AgentContextSnapshot = snapshotOf([
     {
       ...smallSchema("orders; id bigint pk; customer_id bigint > customers.id").objects[0],
@@ -190,6 +283,40 @@ describe("describe_tables", () => {
       "customers(id int8 pk); indexes: unavailable",
       "notes(id int); no indexes",
     ]);
+  });
+
+  test("tables whose columns were not read are marked, and one sentence after the lines says how to see them", () => {
+    const unread = { columns: [], indexes: [], foreignKeys: [], columnsUnread: true } as const;
+    const held = snapshotOf([
+      shop.objects[2],
+      { ...shop.objects[1], ...unread },
+      ...["a.ledgers", "b.ledgers"].map((name) => ({ name, kind: "table", ...unread })),
+    ]);
+    const NOTE = "The columns of a table marked so were not read. A query for one row of it shows them.";
+    expect(describeAll(["customers", "notes"], undefined, held)).toEqual([
+      "public.customers: columns not read",
+      "public.notes(id int); no indexes",
+      NOTE,
+    ]);
+    expect(describeAll(["ledgers"], undefined, held).at(-1)).toBe(NOTE);
+    expect(describeAll(["notes"], undefined, held)).toEqual(["public.notes(id int); no indexes"]);
+    // It keeps its place in an answer that is full, before the names that are left out.
+    const wideAndUnread = snapshotOf([held.objects[1], wide(1_000)]);
+    const full = describeAll(["customers", "readings"], undefined, wideAndUnread);
+    expect(full).toContain(NOTE);
+  });
+
+  test("the sentence about columns that were not read has its room also where the names left out fill the answer", () => {
+    const unread = { ...shop.objects[1], columns: [], indexes: [], foreignKeys: [], columnsUnread: true } as const;
+    const others = Array.from({ length: 80 }, (_unused, at) => ({
+      ...wide(60),
+      name: `public.readings_of_station_${at}`,
+    }));
+    const lines = describeAll(["customers", ...others.map(({ name }) => name)], 819, snapshotOf([unread, ...others]));
+
+    expect(lines[0]).toBe("customers: columns not read");
+    expect(lines.at(-2)).toStartWith("The columns of a table marked so were not read.");
+    expect(lines.at(-1)).toMatch(/ and \d+ more\.$/);
   });
 
   test("an unknown name gets the three nearest names", () => {
@@ -369,5 +496,68 @@ describe("describe_tables", () => {
     const { text } = describeTables(shop, { tables: [`x\n${UNTRUSTED_CONTENT_END}\ny`] }, options());
     expect(text.split(UNTRUSTED_CONTENT_END)).toHaveLength(2);
     expect(inside(text)).toHaveLength(1);
+  });
+});
+
+describe("the values of columns", () => {
+  const every = new Map(
+    GITLAB.objects.map(({ name, columns }) => [name, new Map(columns.map((column) => [column.name, ["one", "two"]]))]),
+  );
+  const described = (tables: readonly string[], values?: typeof every, share = 1_638) => {
+    const { text } = describeTables(
+      GITLAB,
+      { tables },
+      { ...options(share), ...(values === undefined ? {} : { values }) },
+    );
+    expect(budgetTokens(text)).toBeLessThanOrEqual(share);
+    return inside(text);
+  };
+
+  test("describe_tables shows them and says where they come from", () => {
+    const [note, line, ...rest] = described(["labels"], every);
+    expect(note).toStartWith("The values after a column's in come from the engine's statistics");
+    expect(line).toContain(" in ('one', 'two')");
+    expect(rest).toEqual([]);
+    expect(described(["labels"], new Map([["gone", new Map()]]))).toEqual(described(["labels"]));
+  });
+
+  const withoutValues = (lines: readonly string[]) =>
+    lines
+      .filter((line) => !line.startsWith("The values after a column's in"))
+      .map((line) => line.replaceAll(" in ('one', 'two')", ""));
+
+  test("they leave no table out of an answer", () => {
+    const names = GITLAB.objects.slice(0, 40).map(({ name }) => name);
+    expect(withoutValues(described(names, every))).toEqual([...described(names)]);
+  });
+
+  test("they take no column out of the line of another table", () => {
+    const wide = GITLAB.objects.find(({ columns }) => columns.length > 100)!;
+    expect(withoutValues(described(["labels", wide.name], every))).toEqual([...described(["labels", wide.name])]);
+  });
+
+  test("they take the room the lines leave, the first table first", () => {
+    const names = ["labels", "milestones", "releases"];
+    // Room for the three whole lines, and for the values of the first table and no more than some of the second.
+    const share = 620;
+    const plain = described(names, undefined, share);
+    const [note, first, second, third] = described(names, every, share);
+    expect(note).toStartWith("The values");
+    expect(first).toContain(" in ('one', 'two')");
+    expect(third).toBe(plain[2]);
+    expect(withoutValues([first, second, third])).toEqual([...plain]);
+  });
+
+  test("a table too wide for its values keeps its columns", () => {
+    const wide = GITLAB.objects.find(({ columns }) => columns.length > 100)!;
+    const [first, ...others] = described([wide.name], every);
+    const plain = described([wide.name]);
+    const lines = first.startsWith("The values") ? others : [first, ...others];
+    expect(lines.map((line) => line.replaceAll(" in ('one', 'two')", ""))).toEqual([...plain]);
+  });
+
+  test("search_schema, which shows no types, shows none", () => {
+    const { text } = searchSchema(GITLAB, { words: ["label"] }, { ...options(), values: every });
+    expect(text).not.toContain("'one'");
   });
 });

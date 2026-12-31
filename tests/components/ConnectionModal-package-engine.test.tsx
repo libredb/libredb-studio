@@ -234,7 +234,7 @@ describe("ConnectionModal: Test and Save of a provider package's engine's connec
 
       expect(screen.queryByTestId("connection-edit-refusal")).toBeNull();
       expect(screen.getAllByText("Edit Connection").length).toBeGreaterThan(0);
-      expect(screen.getByRole("button", { name: "Acme Form" }).getAttribute("aria-pressed")).toBe("true");
+      expect(screen.getByTestId("connection-engine-chosen-name").textContent).toBe("Acme Form");
       expect(box("name").value).toBe("Acme Ledger");
       expect(box("host").value).toBe("db.acme.example");
       expect(box("port").value).toBe("7000");

@@ -116,8 +116,13 @@ export interface GovernedEngine {
   readonly displayName: string;
   readonly governable: boolean;
   readonly notGovernable: readonly NotGovernableReason[];
-  /** The definition key that must be set and not empty (docs/GOVERNANCE.md#row-admission-and-skip-codes, step 3). */
+  /**
+   * The definition key that names the engine's database, which every row must set to more than white space unless it sets
+   * one of `serverLevelAlsoNamedBy` (docs/GOVERNANCE.md#row-admission-and-skip-codes, step 3).
+   */
   readonly serverLevelField: string | null;
+  /** The other definition keys that name the database, one of which may stand in for the first; absent where none does. */
+  readonly serverLevelAlsoNamedBy?: readonly string[];
   readonly tlsModes: readonly string[];
   readonly definition: readonly GovernedDefinitionKey[];
   readonly credentials: readonly GovernedCredentialKey[];
@@ -302,12 +307,14 @@ function servedEntry(record: EngineRecord): GovernedEngine {
     definition.push(ruled({ path: field, domain, control }, rules));
   }
   const tls = connection.tlsModes.length > 0;
+  const serverLevel = grants.serverLevelAtAdmission;
   return {
     id: record.id,
     displayName: record.displayName,
     governable: true,
     notGovernable: [],
-    serverLevelField: grants.serverLevelAtAdmission?.field ?? null,
+    serverLevelField: serverLevel?.field ?? null,
+    ...(serverLevel?.alsoNamedBy !== undefined && { serverLevelAlsoNamedBy: serverLevel.alsoNamedBy }),
     tlsModes: [...connection.tlsModes],
     definition: [...definition, SKIP_OBJECT_SCAN, ...(tls ? tlsKeys(connection.tlsModes) : [])],
     credentials: [...credentials, ...(tls ? CLIENT_TLS : [])],

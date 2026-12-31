@@ -75,6 +75,11 @@ export async function getStorageProvider(): Promise<SealedStorageProvider | null
         _provider = withCredentialEncryption(new PostgresStorageProvider());
         break;
       }
+      case "libredb": {
+        const { LibreDBStorageProvider } = await import("./providers/libredb");
+        _provider = withCredentialEncryption(new LibreDBStorageProvider());
+        break;
+      }
     }
 
     if (_provider && !_initialized) {

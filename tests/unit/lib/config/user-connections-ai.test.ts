@@ -5,6 +5,7 @@ import {
   USER_CONNECTIONS_AI_ENV,
 } from "@/lib/config/user-connections-ai";
 import { logger } from "@/lib/logger";
+import { useStoredSettings } from "../../../helpers/stored-settings";
 
 const original = process.env.LIBREDB_AI_ON_USER_CONNECTIONS;
 
@@ -52,6 +53,42 @@ describe("aiOnUserConnectionsEnabled", () => {
     } finally {
       error.mockRestore();
     }
+  });
+
+  test("a stored value applies after the environment, and a changed one at once", () => {
+    for (const [stored, on] of [
+      ["true", true],
+      ["false", false],
+      [null, false],
+    ] as const) {
+      const remove = useStoredSettings({ LIBREDB_AI_ON_USER_CONNECTIONS: stored });
+      try {
+        delete process.env.LIBREDB_AI_ON_USER_CONNECTIONS;
+        expect(aiOnUserConnectionsEnabled(), String(stored)).toBe(on);
+        process.env.LIBREDB_AI_ON_USER_CONNECTIONS = on ? "off" : "on";
+        expect(aiOnUserConnectionsEnabled(), String(stored)).toBe(!on);
+      } finally {
+        remove();
+      }
+    }
+  });
+
+  test("an unknown stored value is off and logs nothing, and a variable settles it", () => {
+    const error = spyOn(logger, "error").mockImplementation(() => {});
+    const remove = useStoredSettings("refused");
+    try {
+      expect(aiOnUserConnectionsEnabled()).toBe(false);
+      expect(error).not.toHaveBeenCalled();
+      process.env.LIBREDB_AI_ON_USER_CONNECTIONS = "true";
+      expect(aiOnUserConnectionsEnabled()).toBe(true);
+    } finally {
+      remove();
+      error.mockRestore();
+    }
+  });
+
+  test("a source of its own is asked in place of the stored settings", () => {
+    expect(aiOnUserConnectionsEnabled(() => ({ from: "store", text: "true" }))).toBe(true);
   });
 
   test("is read on every call, so a changed environment is answered at once", () => {

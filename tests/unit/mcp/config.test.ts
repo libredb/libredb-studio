@@ -7,24 +7,34 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   MCP_ENABLED_ENV,
   MCP_ENABLED_INVALID_MESSAGE,
-  MCP_PATH,
   MCP_TOKEN_LABEL_ENV,
   MCP_TOKEN_TTL_DAYS_DEFAULT,
-  MCP_TOKEN_TTL_DAYS_ENV,
   MCP_TOKEN_TTL_DAYS_MAX,
+  MCP_TOKEN_TTL_DAYS_ENV,
   MCP_URL_ENV,
   McpConfigError,
   isMcpHeldByGovernance,
   mcpChannelStatus,
+  mcpHold,
+  mcpSetInEnvironment,
   readMcpSwitch,
   readMcpTokenLabel,
   readMcpTokenTtlDays,
   readMcpUrl,
 } from "@/lib/mcp/config";
+import { MCP_PATH } from "@/lib/mcp/setting-rules";
+import { launcherMcpUrl, MCP_DEFAULT_URL_ENV, type SettingSource, type UnknownReason } from "@/lib/settings/values";
+import { unknownSettingSentence } from "@/lib/settings/unknown";
+import {
+  NOTHING_FOR_MCP,
+  type StoredTexts,
+  useStoredSettings as setStoredSettings,
+} from "../../helpers/stored-settings";
 
 const NAMES = [
   MCP_ENABLED_ENV,
   MCP_URL_ENV,
+  MCP_DEFAULT_URL_ENV,
   MCP_TOKEN_LABEL_ENV,
   MCP_TOKEN_TTL_DAYS_ENV,
   "GOVERNANCE_SOURCE",
@@ -130,6 +140,39 @@ describe("LIBREDB_MCP_URL", () => {
     expect(reading).toEqual({ ok: false, problem: "LIBREDB_MCP_URL must not carry a user name or password" });
     for (const part of ["someone", credentialed.password, "mcp-host.test"])
       expect(JSON.stringify(reading)).not.toContain(part);
+  });
+});
+
+describe("the launcher's address", () => {
+  const LAUNCHER_URL = "http://127.0.0.1:3000/api/mcp";
+
+  test("is none when the launcher gave none, or a blank one", () => {
+    expect(launcherMcpUrl()).toBeNull();
+    process.env[MCP_DEFAULT_URL_ENV] = "   ";
+    expect(launcherMcpUrl()).toBeNull();
+    expect(readMcpUrl()).toEqual({ ok: false, problem: URL_UNSET });
+  });
+
+  test("without LIBREDB_MCP_URL, or with a blank one, the launcher's address is taken", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = LAUNCHER_URL;
+    expect(readMcpUrl()).toEqual({ ok: true, value: LAUNCHER_URL });
+    process.env[MCP_URL_ENV] = "   ";
+    expect(readMcpUrl()).toEqual({ ok: true, value: LAUNCHER_URL });
+  });
+
+  test("LIBREDB_MCP_URL wins over the launcher's address", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = LAUNCHER_URL;
+    process.env[MCP_URL_ENV] = "https://mcp-host.test/api/mcp";
+    expect(readMcpUrl()).toEqual({ ok: true, value: "https://mcp-host.test/api/mcp" });
+  });
+
+  test("an unusable LIBREDB_MCP_URL is refused by name and not replaced", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = LAUNCHER_URL;
+    process.env[MCP_URL_ENV] = "https://mcp-host.test/api/mcp/";
+    expect(readMcpUrl()).toEqual({
+      ok: false,
+      problem: "LIBREDB_MCP_URL must end in /api/mcp, with no trailing slash",
+    });
   });
 });
 
@@ -320,5 +363,256 @@ describe("the openshift sign-in hold", () => {
     process.env.NEXT_PUBLIC_AUTH_PROVIDER = mode;
     process.env[MCP_ENABLED_ENV] = "true";
     expect(readMcpSwitch()).toEqual({ state: "on" });
+  });
+});
+
+describe("whether the environment holds the address and the token label", () => {
+  const URL = "https://studio.example/api/mcp";
+  const LABEL = "a-label-in-words";
+
+  test.each([
+    ["both", URL, LABEL, true],
+    ["an address that is unusable, and a label", "https://studio.example/elsewhere", LABEL, true],
+    ["only the address", URL, undefined, false],
+    ["only the label", undefined, LABEL, false],
+    ["a blank address", "   ", LABEL, false],
+    ["a blank label", URL, "   ", false],
+    ["neither", undefined, undefined, false],
+  ])("with %s", (_name, url, label, expected) => {
+    if (url !== undefined) process.env[MCP_URL_ENV] = url;
+    if (label !== undefined) process.env[MCP_TOKEN_LABEL_ENV] = label;
+    expect(mcpSetInEnvironment()).toBe(expected);
+  });
+
+  test("the launcher's address is not one the environment holds", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = URL;
+    process.env[MCP_TOKEN_LABEL_ENV] = LABEL;
+    expect(readMcpUrl()).toMatchObject({ ok: true });
+    expect(mcpSetInEnvironment()).toBe(false);
+  });
+});
+
+describe("the hold", () => {
+  const MODE = "NEXT_PUBLIC_AUTH_PROVIDER";
+  const savedMode = process.env[MODE];
+
+  afterEach(() => {
+    if (savedMode === undefined) delete process.env[MODE];
+    else process.env[MODE] = savedMode;
+  });
+
+  test("is none on a server that keeps MCP off for no reason but its switch", () => {
+    for (const mode of ["local", "oidc"]) {
+      process.env[MODE] = mode;
+      expect(mcpHold()).toBeNull();
+    }
+  });
+
+  test.each([
+    ["governance", { GOVERNANCE_SOURCE: "postgres" }, "GOVERNANCE_SOURCE"],
+    [
+      "governance before the review",
+      { GOVERNANCE_SOURCE: "postgres", KUBERNETES_ACCESS_REVIEW: "on" },
+      "GOVERNANCE_SOURCE",
+    ],
+    ["the review", { KUBERNETES_ACCESS_REVIEW: "on" }, "KUBERNETES_ACCESS_REVIEW"],
+    [
+      "the review in openshift mode",
+      { KUBERNETES_ACCESS_REVIEW: "on", [MODE]: "openshift" },
+      "KUBERNETES_ACCESS_REVIEW",
+    ],
+    ["openshift mode", { [MODE]: "openshift" }, MODE],
+    ["a mode Studio does not know", { [MODE]: "elsewhere" }, MODE],
+  ])(
+    "%s names its variable, with the problem of the status",
+    (_name, environment: Record<string, string>, variable) => {
+      Object.assign(process.env, { [MODE]: "local", ...environment });
+      const hold = mcpHold();
+      expect(hold?.variable as string | undefined).toBe(variable);
+      expect(hold?.problem).toStartWith(`${variable} is `);
+      expect(mcpChannelStatus().problems).toEqual([hold?.problem ?? "none"]);
+    },
+  );
+});
+
+describe("the stored settings", () => {
+  const STORED_URL = "https://stored.test/api/mcp";
+  const LAUNCHER_URL = "http://127.0.0.1:3000/api/mcp";
+  let remove = () => {};
+  const store = (stored: StoredTexts | UnknownReason): void => {
+    remove();
+    remove = setStoredSettings(typeof stored === "string" ? stored : { ...NOTHING_FOR_MCP, ...stored });
+  };
+
+  afterEach(() => {
+    remove();
+    remove = () => {};
+  });
+
+  // Each reader: its variable, a text of the environment and one of the store, and what it answers for each and for none.
+  const CASES: ReadonlyArray<
+    [
+      name: (typeof NAMES)[number],
+      read: (source?: SettingSource) => unknown,
+      texts: [string, string],
+      answers: unknown[],
+    ]
+  > = [
+    [MCP_ENABLED_ENV, readMcpSwitch, ["false", "true"], [{ state: "off" }, { state: "on" }, { state: "off" }]],
+    [
+      MCP_URL_ENV,
+      readMcpUrl,
+      ["https://environment.test/api/mcp", STORED_URL],
+      [
+        { ok: true, value: "https://environment.test/api/mcp" },
+        { ok: true, value: STORED_URL },
+        { ok: false, problem: URL_UNSET },
+      ],
+    ],
+    [
+      MCP_TOKEN_LABEL_ENV,
+      readMcpTokenLabel,
+      ["label-one", "label-two"],
+      [
+        { ok: true, value: "label-one" },
+        { ok: true, value: "label-two" },
+        { ok: false, problem: LABEL_UNSET },
+      ],
+    ],
+    [
+      MCP_TOKEN_TTL_DAYS_ENV,
+      readMcpTokenTtlDays,
+      ["7", "90"],
+      [
+        { ok: true, value: 7 },
+        { ok: true, value: 90 },
+        { ok: true, value: 30 },
+      ],
+    ],
+  ];
+
+  test.each(CASES)("%s comes from the environment, then the store, then its default", (name, read, texts, answers) => {
+    const [inEnvironment, inStore] = texts;
+    const [fromEnvironment, fromStore, fromNeither] = answers;
+    store({ [name]: inStore });
+    process.env[name] = inEnvironment;
+    expect(read()).toEqual(fromEnvironment);
+    process.env[name] = "   ";
+    expect(read()).toEqual(fromStore);
+    delete process.env[name];
+    expect(read()).toEqual(fromStore);
+    store({});
+    expect(read()).toEqual(fromNeither);
+  });
+
+  test.each(CASES)("%s can be asked of another source than the settings in force", (name, read, texts, answers) => {
+    store({ [name]: texts[0] });
+    expect(read(() => ({ from: "store", text: texts[1] }))).toEqual(answers[1]);
+  });
+
+  test("a stored address comes before the launcher's, and one that is not known is not replaced by it", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = LAUNCHER_URL;
+    store({ [MCP_URL_ENV]: STORED_URL });
+    expect(readMcpUrl()).toEqual({ ok: true, value: STORED_URL });
+    store({});
+    expect(readMcpUrl()).toEqual({ ok: true, value: LAUNCHER_URL });
+    store("refused");
+    expect(readMcpUrl()).toEqual({
+      ok: false,
+      problem: unknownSettingSentence(MCP_URL_ENV, "refused"),
+      unknown: { name: MCP_URL_ENV, reason: "refused" },
+    });
+  });
+
+  test("an unusable stored address is refused with the reader's own problem, and not replaced", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = LAUNCHER_URL;
+    store({ [MCP_URL_ENV]: `${STORED_URL}/` });
+    expect(readMcpUrl()).toEqual({
+      ok: false,
+      problem: "LIBREDB_MCP_URL must end in /api/mcp, with no trailing slash",
+    });
+  });
+
+  test("MCP is ready with everything in the store", () => {
+    store({ [MCP_ENABLED_ENV]: "true", [MCP_URL_ENV]: STORED_URL, [MCP_TOKEN_LABEL_ENV]: "label-one" });
+    expect(mcpChannelStatus()).toEqual({ state: "ready", problems: [], url: STORED_URL, tokenTtlDays: 30 });
+  });
+
+  test("the status can be asked of another source", () => {
+    const texts: Partial<Record<string, string>> = {
+      [MCP_ENABLED_ENV]: "true",
+      [MCP_URL_ENV]: STORED_URL,
+      [MCP_TOKEN_LABEL_ENV]: "label-one",
+      [MCP_TOKEN_TTL_DAYS_ENV]: "90",
+    };
+    const status = mcpChannelStatus((name) => ({ from: "store", text: texts[name] ?? "" }));
+    expect(status).toEqual({ state: "ready", problems: [], url: STORED_URL, tokenTtlDays: 90 });
+  });
+
+  test.each([
+    [
+      "unread",
+      "Studio could not read its stored settings, so it does not know LIBREDB_MCP_ENABLED, LIBREDB_MCP_URL, LIBREDB_MCP_TOKEN_LABEL and LIBREDB_MCP_TOKEN_TTL_DAYS. Try again in a moment.",
+    ],
+    [
+      "refused",
+      "The stored settings are not in force, so Studio does not know LIBREDB_MCP_ENABLED, LIBREDB_MCP_URL, LIBREDB_MCP_TOKEN_LABEL and LIBREDB_MCP_TOKEN_TTL_DAYS. An administrator decides about them on Admin, Settings.",
+    ],
+    [
+      "invalid",
+      "The stored values of LIBREDB_MCP_ENABLED, LIBREDB_MCP_URL, LIBREDB_MCP_TOKEN_LABEL and LIBREDB_MCP_TOKEN_TTL_DAYS cannot be used. An administrator can change them on Admin, Settings.",
+    ],
+  ] as const)("no stored setting is known (%s): one problem names them all", (reason, problem) => {
+    store(reason);
+    expect(readMcpSwitch()).toEqual({ state: "unknown", reason });
+    expect(mcpChannelStatus()).toEqual({ state: "unknown", problems: [problem], url: null, tokenTtlDays: null });
+  });
+
+  test("settings that are not known for different reasons have a problem for each, behind the known problems", () => {
+    store({
+      [MCP_ENABLED_ENV]: { unknown: "unread" },
+      [MCP_TOKEN_LABEL_ENV]: { unknown: "invalid" },
+      [MCP_TOKEN_TTL_DAYS_ENV]: { unknown: "unread" },
+    });
+    expect(mcpChannelStatus().problems).toEqual([
+      URL_UNSET,
+      "Studio could not read its stored settings, so it does not know LIBREDB_MCP_ENABLED and LIBREDB_MCP_TOKEN_TTL_DAYS. Try again in a moment.",
+      unknownSettingSentence(MCP_TOKEN_LABEL_ENV, "invalid"),
+    ]);
+  });
+
+  test.each([MCP_URL_ENV, MCP_TOKEN_LABEL_ENV, MCP_TOKEN_TTL_DAYS_ENV] as const)(
+    "with the switch on, %s that is not known leaves MCP misconfigured",
+    (name) => {
+      const known = { [MCP_ENABLED_ENV]: "true", [MCP_URL_ENV]: STORED_URL, [MCP_TOKEN_LABEL_ENV]: "label-one" };
+      store({ ...known, [name]: { unknown: "invalid" } });
+      expect(mcpChannelStatus()).toMatchObject({
+        state: "misconfigured",
+        problems: [unknownSettingSentence(name, "invalid")],
+      });
+    },
+  );
+
+  test("a problem that only waits for the store is told from one that somebody has to fix", () => {
+    const known = { [MCP_ENABLED_ENV]: "true", [MCP_URL_ENV]: STORED_URL };
+    store({ ...known, [MCP_TOKEN_LABEL_ENV]: { unknown: "unread" } });
+    expect(mcpChannelStatus()).toMatchObject({ state: "misconfigured", isUnread: true });
+    store({ ...known, [MCP_TOKEN_LABEL_ENV]: { unknown: "invalid" } });
+    expect(mcpChannelStatus().isUnread).toBeUndefined();
+    store({ [MCP_ENABLED_ENV]: "true", [MCP_TOKEN_LABEL_ENV]: { unknown: "unread" } });
+    expect(mcpChannelStatus().isUnread).toBeUndefined();
+  });
+
+  test("a hold comes before the stored switch", () => {
+    process.env.KUBERNETES_ACCESS_REVIEW = "on";
+    // The store is given nothing, so a reader that asked it would throw.
+    remove = setStoredSettings({});
+    expect(readMcpSwitch()).toEqual({ state: "off" });
+    expect(mcpChannelStatus().state).toBe("off");
+  });
+
+  test("the address and the label of the store are not in the environment", () => {
+    store({ [MCP_URL_ENV]: STORED_URL, [MCP_TOKEN_LABEL_ENV]: "label-one" });
+    expect(mcpSetInEnvironment()).toBe(false);
   });
 });

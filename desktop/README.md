@@ -31,10 +31,12 @@ desktop/
 
 1. The window opens on the bundled splash page immediately.
 2. A background thread picks a free loopback port and spawns
-   `node server.js` from the bundled payload with `STORAGE_PROVIDER=sqlite` and
+   `node server.js` from the bundled payload with `STORAGE_PROVIDER=sqlite`,
+   `LIBREDB_ADMIN_FILE_ACCESS=full`,
    `STORAGE_SQLITE_PATH` inside the per-user data directory
    (`$XDG_DATA_HOME/org.libredb.Studio` on Linux, `~/.var/app/org.libredb.Studio/data/...`
-   inside Flatpak), and `LIBREDB_BUNDLED_PROVIDERS_DIR` at the payload's `providers` directory
+   inside Flatpak), `WORKFLOW_LOCAL_DATA_DIR` beside it unless the shell sets one, and
+   `LIBREDB_BUNDLED_PROVIDERS_DIR` at the payload's `providers` directory
    ([DISTRIBUTION.md](../docs/DISTRIBUTION.md#bundled-providers-directory)).
    A `LIBREDB_BUNDLED_PROVIDERS_DIR` the shell inherits, the empty one included, is refused
    before any of this: the splash shows the one sentence naming it and no server starts.

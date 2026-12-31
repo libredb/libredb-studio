@@ -8,8 +8,10 @@ import { configuredOriginHostnames } from "@/lib/api/origin-check";
 import { readMcpUrl } from "./config";
 
 /**
- * The MCP endpoint's Origin and Host gate (#246), one function the proxy and the route both call,
- * so the two layers cannot answer one request differently.
+ * The MCP endpoint's Origin and Host gate (#246), called by the proxy and by the route, so the two
+ * layers cannot answer one request differently. The Origin is checked in both, always. The Host is
+ * the proxy's to check only while the environment holds the address and the token label or for a
+ * method the route does not serve, and the route's in every case.
  *
  * Origin runs on every method, GET included, which checkOrigin exempts, because the transport's
  * Origin rule binds every connection. Host runs only on a loopback bind, where DNS rebinding is
@@ -17,8 +19,8 @@ import { readMcpUrl } from "./config";
  * Origin check and the token. The allowlists are the localhost names and the ALLOWED_ORIGINS hosts,
  * never the request's Host or X-Forwarded-Host, which under rebinding carry the attacker's name.
  * The Host list also takes the canonical URL's host; the Origin list does not, because it runs
- * before the token, and an answer that changed with LIBREDB_MCP_URL would tell an unauthenticated
- * caller whether MCP is configured. MCP clients are not browsers and send no Origin, so only a
+ * before the token, and an answer that changed with the address would tell an unauthenticated
+ * caller which address is configured. MCP clients are not browsers and send no Origin, so only a
  * browser-based client needs its origin in ALLOWED_ORIGINS. The SDK's validators ignore ports,
  * refuse a present but unparseable Origin, and refuse a missing Host.
  */
@@ -60,9 +62,15 @@ export function mcpHostAllowlist(): string[] {
   return [...localhostAllowedHostnames(), ...canonicalHostnames(), ...configuredOriginHostnames()];
 }
 
-export function mcpOriginHostRefusal(request: Request): McpOriginHostRefusal | null {
+/** The Origin half; mcpOriginHostRefusal calls it, so the two cannot differ. */
+export function mcpOriginRefusal(request: Request): McpOriginHostRefusal | null {
   const origin = originValidationResponse(request, mcpOriginAllowlist());
-  if (origin !== undefined) return { response: origin, reason: "origin_mismatch" };
+  return origin === undefined ? null : { response: origin, reason: "origin_mismatch" };
+}
+
+export function mcpOriginHostRefusal(request: Request): McpOriginHostRefusal | null {
+  const origin = mcpOriginRefusal(request);
+  if (origin !== null) return origin;
   if (!isLoopbackBind()) return null;
   const host = hostHeaderValidationResponse(request, mcpHostAllowlist());
   return host === undefined ? null : { response: host, reason: "mcp_host_not_allowed" };

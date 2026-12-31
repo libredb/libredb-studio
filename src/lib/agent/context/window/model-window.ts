@@ -4,8 +4,9 @@
  * Plain functions with no input or output: what a server or a catalogue stated comes in, the record and its sentence go
  * out. Asking the servers is `readers.ts` beside this file. The browser imports this module for the sentence.
  *
- * The length a model was TRAINED for is never one of the numbers here. It says what the model could do and not what
- * its server gives it: Ollama serves 4,096 tokens of a model trained for 40,960 when nothing is configured.
+ * The length a model was TRAINED for is not one of the numbers here. It says what the model could do and not what its
+ * server gives it: Ollama serves 4,096 tokens of a model trained for 40,960 when nothing is configured. Only Ollama
+ * Cloud's is used, because it serves a model with all of it.
  */
 
 import { AGENT_TESTED_WINDOW } from "./ranges";

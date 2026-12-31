@@ -19,6 +19,8 @@ import {
   type AgentCaptureBuilder,
   type AgentCatalogComposer,
   type AgentCatalogRead,
+  type AgentColumnValuesBuilder,
+  type AgentColumnValuesComposer,
   type AgentDeclaredSchemaFold,
   type AgentDigitRunShapeTest,
   type AgentEmailShapeTest,
@@ -112,10 +114,18 @@ const PLANTED_OVERLAY_DEFAULTS: PlantedOverlayFunctions = Object.freeze({
 
 /**
  * The name of a function of the planted table: one of the eight, the capture builder where a capture is stated, the
- * row mapper where one is, the retry's match and rewrite where a retry is, or the plan summary where a plan reading is.
+ * row mapper where one is, the retry's match and rewrite where a retry is, the plan summary where a plan reading is, or
+ * the composer and builder of the column values where they are.
  */
 export type PlantedFunctionName =
-  keyof PlantedOverlayFunctions | "captureBuild" | "mapRows" | "retryMatches" | "retryRewrite" | "planSummarise";
+  | keyof PlantedOverlayFunctions
+  | "captureBuild"
+  | "mapRows"
+  | "retryMatches"
+  | "retryRewrite"
+  | "planSummarise"
+  | "columnValuesCompose"
+  | "columnValuesBuild";
 
 /** A planted plan reading: the summary the table exports as `planSummarise`, and whether the dialect states it costed. */
 export interface PlantedPlanReading {
@@ -150,6 +160,8 @@ export interface PlantedSqlOverlayOptions {
    * only where the case states it; none by default, so the dialect leaves it out.
    */
   readonly planReading?: PlantedPlanReading;
+  /** The reading of column values the dialect states, beside a capture; none by default, so the dialect leaves it out. */
+  readonly columnValues?: { readonly compose: AgentColumnValuesComposer; readonly build: AgentColumnValuesBuilder };
   /** Functions replacing the defaults, by name. */
   readonly functions?: Partial<PlantedOverlayFunctions>;
   /** The statistics probe the manifest declares; a single read of a planted table by default. */
@@ -212,6 +224,10 @@ export function plantedSqlOverlay(options: PlantedSqlOverlayOptions = {}): Plant
           ...(options.planReading.costed === undefined ? {} : { costed: options.planReading.costed }),
         };
       }
+      if (options.columnValues !== undefined) {
+        const dialect = (engine.agent as { overlay: { dialect: Record<string, unknown> } }).overlay.dialect;
+        dialect.columnValues = { compose: "columnValuesCompose", build: "columnValuesBuild" };
+      }
       options.edit?.(engine);
     },
     honours,
@@ -227,6 +243,10 @@ export function plantedSqlOverlay(options: PlantedSqlOverlayOptions = {}): Plant
       retryRewrite: options.retry.rewrite,
     }),
     ...(options.planReading !== undefined && { planSummarise: options.planReading.summarise }),
+    ...(options.columnValues !== undefined && {
+      columnValuesCompose: options.columnValues.compose,
+      columnValuesBuild: options.columnValues.build,
+    }),
   };
   const table = Object.fromEntries(
     (Object.keys(chosen) as PlantedFunctionName[]).map((name) => [

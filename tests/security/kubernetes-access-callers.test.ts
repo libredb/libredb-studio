@@ -124,6 +124,9 @@ const LIBRARY_ENTRY_POINT =
 const LIBRARY_SESSION_BACKED_PROVIDER =
   "the published library's session-backed provider opens the connection an embedder hands it, after the library's admission, with no Studio session, listing or review; nothing in the app imports it";
 
+const AGENT_CONTAINER_LISTS =
+  "the two container routes of the agent list and count on the connection answerContainers resolved through resolveServedConnection under the signed-in session, so a reviewed id passes the review first, refuse an inline connection with 400 (tests/api/agent/containers.test.ts), and agent mode is held while the review is on (src/lib/agent/config.ts)";
+
 /** Every file that imports a gated function, under that function, with the reason it may. */
 const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   getSeedListing: {
@@ -159,6 +162,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
       "resolveServedConnection's only lookup of a seed id: the dispatcher answers with the review applied, and while the review is on every miss is the uniform 404",
   },
   resolveServedConnection: {
+    "src/lib/api/agent-container-lists.ts": AGENT_CONTAINER_LISTS,
     "src/app/api/admin/fleet-health/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/agent/runs/route.ts": RESOLVED_BY_THE_AGENT_ROUTE,
     "src/app/api/db/cancel/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
@@ -172,6 +176,8 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/app/api/db/query/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/schema-migration/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/statement/analyze/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
+    "src/app/api/db/connection-containers/route.ts":
+      "refuses a connectionId and an inline id in the seed: or own: namespace first, so it resolves only a connection the caller typed, never a reviewed one",
     "src/app/api/db/test-connection/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/app/api/db/transaction/route.ts": RESOLVED_BY_THE_SERVED_ROUTE,
     "src/lib/agent/run-connection.ts":
@@ -277,8 +283,8 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
       "routedEntry, through which editorTarget, metadataMonitoringTarget, editorMonitoringTarget, editorMaintenanceOpening and metadataMaintenanceOpening open a catalog's session, and serverEntries, through which metadataTreeTarget and editorSourceTarget open one, each for the connection its caller hands it, and every caller of those, listed under them here, reached it through a reviewed path first",
   },
   admitCatalog: {
-    "src/app/api/agent/runs/route.ts":
-      "admits the run's catalog on the server session of the connection it resolved through resolveServedConnection under the signed-in session, so a reviewed id passes the review first, refuses an inline connection with 400 (tests/api/agent/runs.test.ts), and agent mode is held while the review is on (src/lib/agent/config.ts)",
+    "src/lib/api/agent-database.ts":
+      "admitAgentDatabase admits the catalog on the server session of the connection its caller hands it, and each caller, listed under it here, resolved it through resolveServedConnection first",
   },
   getOrCreateMetadataSession: {
     "src/lib/api/editor-provider.ts":
@@ -298,8 +304,8 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/provider-host/session-backed-provider.ts": `${LIBRARY_SESSION_BACKED_PROVIDER}; its cached provider and its object profile (cachedSessionProfile, readObjectProfile's reader) acquire the factory's cached session of that connection`,
   },
   openEngineOnce: {
-    "src/lib/api/test-connection.ts":
-      "testConnection opens the connection its caller hands it, and its one caller in src, POST /api/db/test-connection, resolved it through resolveServedConnection first",
+    "src/lib/api/one-shot-session.ts":
+      "withOneShotSession opens the connection its caller hands it, and every caller, listed under it here, reached it through a reviewed path first",
     "src/lib/provider-host/session-backed-provider.ts": LIBRARY_SESSION_BACKED_PROVIDER,
   },
   createSSHTunnel: {
@@ -310,8 +316,8 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/provider-host/library-admission.ts": LIBRARY_ENTRY_POINT,
   },
   withEngineOneShotTunnel: {
-    "src/lib/api/test-connection.ts":
-      "testConnection opens the tunnel of the connection its caller hands it, and its one caller, POST /api/db/test-connection, resolved it through resolveServedConnection first",
+    "src/lib/api/one-shot-session.ts":
+      "withOneShotSession opens the tunnel of the connection its caller hands it, and every caller, listed under it here, reached it through a reviewed path first",
   },
   findCachedEditorEntry: {
     "src/lib/api/editor-provider.ts":
@@ -359,7 +365,25 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/api/object-route.ts":
       "handleObjectRequest opens the tree routes' metadata session only after resolving the request's connection through resolveServedConnection",
   },
+  admitAgentDatabase: {
+    "src/app/api/agent/runs/route.ts":
+      "admits the run's catalog on the connection it resolved through resolveServedConnection under the signed-in session, so a reviewed id passes the review first, refuses an inline connection with 400 (tests/api/agent/runs.test.ts), and agent mode is held while the review is on (src/lib/agent/config.ts)",
+    "src/lib/api/agent-container-lists.ts": AGENT_CONTAINER_LISTS,
+  },
+  answerContainerLists: { "src/app/api/agent/containers/route.ts": AGENT_CONTAINER_LISTS },
+  answerContainerCounts: { "src/app/api/agent/containers/counts/route.ts": AGENT_CONTAINER_LISTS },
+  openAgentContainers: {
+    "src/lib/api/agent-chosen-containers.ts":
+      "admitChosenContainers opens for the connection its caller hands it, and its one caller, POST /api/agent/runs, listed under it here, resolved it through resolveServedConnection first",
+    "src/lib/api/agent-container-lists.ts": AGENT_CONTAINER_LISTS,
+  },
+  admitChosenContainers: {
+    "src/app/api/agent/runs/route.ts":
+      "lists the containers of a limited question on the connection it resolved through resolveServedConnection under the signed-in session, so a reviewed id passes the review first, refuses an inline connection with 400 (tests/api/agent/runs.test.ts), and agent mode is held while the review is on (src/lib/agent/config.ts)",
+  },
   readOnlyMetadataSession: {
+    "src/lib/api/agent-container-session.ts":
+      "openAgentContainers opens for the connection its caller hands it, and each caller, listed under it here, resolved it through resolveServedConnection first",
     "src/lib/agent/run-sessions.ts": AGENT_SESSIONS,
     "src/lib/mcp/context.ts":
       "metadataTarget opens only a connection of MCP's own listing: a seed that opted in, from getManagedConnections, which never holds a reviewed connection, or the caller's own stored connection ticked for MCP, which ownConnectionsAvailability keeps off while the review is on; MCP is held while the review is on",
@@ -388,6 +412,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   handleObjectRequest: {
     "src/app/api/db/keys/scan/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/containers/route.ts": OBJECT_ROUTE,
+    "src/app/api/db/objects/content/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/counts/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/describe/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/edit-apply/route.ts": OBJECT_ROUTE,
@@ -397,15 +422,26 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/app/api/db/objects/request/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/search/route.ts": OBJECT_ROUTE,
     "src/app/api/db/objects/source/route.ts": OBJECT_ROUTE,
+    "src/app/api/db/objects/upload/route.ts": OBJECT_ROUTE,
     "src/app/api/db/sql-writing/route.ts": OBJECT_ROUTE,
   },
   handleMaintenanceRequest: {
     "src/app/api/db/maintenance/preview/route.ts": MAINTENANCE_ROUTE,
     "src/app/api/db/maintenance/route.ts": MAINTENANCE_ROUTE,
   },
+  withOneShotSession: {
+    "src/lib/api/test-connection.ts":
+      "testConnection opens the connection its caller hands it, and its one caller in src, POST /api/db/test-connection, resolved it through resolveServedConnection first",
+    "src/lib/api/connection-containers.ts":
+      "connectionContainers opens the connection its caller hands it, and its one caller, POST /api/db/connection-containers, resolved it through resolveServedConnection first",
+  },
   testConnection: {
     "src/app/api/db/test-connection/route.ts":
       "the Test Connection route resolves its body through resolveServedConnection before it hands the connection to testConnection",
+  },
+  connectionContainers: {
+    "src/app/api/db/connection-containers/route.ts":
+      "the route refuses a stored connection, then resolves the typed one through resolveServedConnection before it hands it to connectionContainers",
   },
 };
 

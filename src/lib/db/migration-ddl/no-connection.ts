@@ -30,6 +30,7 @@ export const NO_CONNECTION_MIGRATION_DDL: MigrationDdlSpec = {
   dropForeignKey: standardDropForeignKey,
   addColumn: standardAddColumn,
   dropColumn: standardDropColumn,
+  dropConstrainedColumn: null,
   modifyColumn: standardModifyColumn,
   dropTable: standardDropTable,
 };

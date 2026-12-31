@@ -268,6 +268,7 @@ A configuration Studio can judge up front (a missing required variable, a non-`h
 
 By default Studio sends `prompt=login`, so the provider asks for credentials on every sign-in.
 `OIDC_PROMPT=omit` sends no `prompt`, so a user with a live provider session is signed straight back in: single sign-on across the applications of one provider.
+The steps on Admin, Settings that need a recent sign-in are then open without a password too, for as long as that provider session lives.
 `consent` and `select_account` are passed through.
 `none` is refused, because the provider answers it with `login_required` whenever there is no session.
 

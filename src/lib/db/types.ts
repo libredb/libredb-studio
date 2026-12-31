@@ -917,11 +917,12 @@ export type AgentCredentialForm = "token" | "service-account-key" | "dedicated-u
  * - `maintenance`: `POST /api/db/maintenance`, through `supportsMaintenance` and `maintenanceOperations`; a session
  *   kill and any other operation that changes what the next user of the engine sees counts as a write.
  * - `transaction`: `POST /api/db/transaction`, which keys on the four transaction methods being present.
+ * - `objectUpload`: a package's `objects.upload` call, which puts a file under an object's name. The upload route sends it.
  *
  * Schema Diff's migration DDL, plan mode, the agent and MCP, cancel and disconnect, and the object reads are not
  * write paths: none of them sends a write.
  */
-export type WritePath = "editor" | "objectEdit" | "maintenance" | "transaction";
+export type WritePath = "editor" | "objectEdit" | "maintenance" | "transaction" | "objectUpload";
 
 /** A named export that keeps a claim: the module path from the repository root and the export's name. */
 export type WriteProof = { readonly module: string; readonly symbol: string };
@@ -1362,14 +1363,17 @@ export interface ProviderCapabilities {
    * are derived in `src/lib/db/claim-grants.ts` from Studio's grant of the engine's write reach.
    * A package's grant is its register row's summary of the same reach.
    *
-   * Absent means open on every path; every provider whose reach is not open declares all four paths. Optional for the
-   * same published-interface reason as `supportsInlineRowEdit` (`src/exports/types.ts`): a required field added after
-   * the fact stops every external implementer compiling.
+   * Absent means open on every path; every provider whose reach is not open declares the four paths Studio writes on,
+   * and `objectUpload` where its package has code that sends an upload. Optional for the same published-interface reason
+   * as `supportsInlineRowEdit` (`src/exports/types.ts`): a required field added after the fact stops every external
+   * implementer compiling, which is why `objectUpload` is optional beside the four.
    *
    * The engine declaration states it at `safeguards.writePaths`, every path open where it is absent, read back to this
    * declaration by the census.
    */
-  readonly writeReach?: Readonly<Record<WritePath, WritePathReach>>;
+  readonly writeReach?: Readonly<
+    Record<Exclude<WritePath, "objectUpload">, WritePathReach> & { objectUpload?: WritePathReach }
+  >;
   /**
    * How this engine takes the agent's own credential, one of the `AgentCredentialForm` forms; absent is the
    * user-and-password form. Studio never reads this declaration where it decides: every agent acquisition
@@ -2250,7 +2254,7 @@ export interface DatabaseProvider {
    * such a provider lists no container, and a reader of that empty answer could not tell "holds nothing" from
    * "was asked nothing". The tree's top-level `containers` listing answers its reason
    * as the containers answer's `needsConfiguration`, which the
-   * agent's grounding walk reads first (`walkObjectInventory` in `src/lib/agent/tools.ts`), marking every kind
+   * agent's grounding walk reads first (`walkObjectInventory` in `src/lib/agent/inventory-walk.ts`), marking every kind
    * unavailable with this sentence and saying nothing was listed, instead of "reported no tables". The sentence
    * completes "could be listed:", so it is written in lower case and with no stop.
    */
@@ -2632,6 +2636,13 @@ export interface ProviderExecutionContext {
    */
   allowExternalFileAccess?: boolean;
   /**
+   * True for an administrator whose file access the server's setting alone denies (`LIBREDB_ADMIN_FILE_ACCESS`), on a
+   * connection no other role can use. Read only by the open check's file access step (`fileAccessRefusal` in
+   * ./open-check): an engine reviewed to refuse a denied handle still opens for this caller where its package confines
+   * one, and the package is handed the denied posture. Absent, a denied caller is any other.
+   */
+  confinedAdministrator?: true;
+  /**
    * The user this provider is opened for (docs/GOVERNANCE.md#per-user-providers): in Studio, the identity provider
    * subject of the session, which `editorExecutionContext` sets under governance only.
    *
@@ -2663,7 +2674,7 @@ export interface ProviderExecutionContext {
  */
 export type EditorExecutionContext = Pick<
   ProviderExecutionContext,
-  "allowExternalFileAccess" | "owner" | "ownerPoolMax"
+  "allowExternalFileAccess" | "confinedAdministrator" | "owner" | "ownerPoolMax"
 >;
 
 /**
@@ -3055,6 +3066,18 @@ export interface ObjectKindSpec {
   readonly hasSource?: boolean;
   /** Phase 2. The Monaco language id the source renders in. */
   readonly sourceLanguage?: string;
+  /**
+   * Whether an object of this kind has stored bytes the engine's package hands over as a file (#3854). Absent and
+   * undeclared both read as FALSE: read through `kindHasContent()`. What is drawn follows it, and the route asks the
+   * session again.
+   */
+  readonly hasContent?: boolean;
+  /**
+   * The largest file a reader may put under the name of an object of this kind (#3874). Absent means that the kind takes
+   * none, and nothing to upload with is drawn. The route asks the session again, and its look answers what holds for one
+   * name.
+   */
+  readonly takesUpload?: { readonly maxBytes: number };
   /**
    * Whether an object of THIS KIND has COLUMNS a reader can be shown (#789, and the restoration
    * of what the flat explorer drew until 0.15.0).

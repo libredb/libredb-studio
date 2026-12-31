@@ -156,18 +156,15 @@ describe("SSH tunnel discipline (#457)", () => {
     // Guards against the scan silently covering nothing - a rename, a moved route or a
     // changed import specifier would otherwise leave this suite green and blind.
     //
-    // ONE route, where there were two: `/api/db/schema-snapshot` built its own provider
-    // outside both caches and so had to open its own tunnel, and it is deleted with the
-    // flat schema reading it read (#789). Its consumer reads `/api/db/objects/inventory`,
-    // which opens the cached metadata session, tunnelled by the factory.
-    //
-    // The remaining one builds through `testConnection` (`src/lib/api/test-connection.ts`), which
-    // `/api/db/test-connection` and the VS Code extension's `connection/test` share, so the scan
-    // reads the core, where the one-shot open and its tunnel now are.
+    // Two routes open a session outside the caches: `/api/db/test-connection`, through
+    // `testConnection`, which the VS Code extension's `connection/test` shares, and
+    // `/api/db/connection-containers`, through `connectionContainers`. Both open it inside
+    // `withOneShotSession` (`src/lib/api/one-shot-session.ts`), so the scan reads that module,
+    // where the one-shot open and its tunnel are.
     const scanned = walk(SRC).map(repoRelative);
-    expect(scanned).toContain("src/lib/api/test-connection.ts");
+    expect(scanned).toContain("src/lib/api/one-shot-session.ts");
 
-    for (const route of ["src/lib/api/test-connection.ts"]) {
+    for (const route of ["src/lib/api/one-shot-session.ts"]) {
       const source = fs.readFileSync(path.join(ROOT, route), "utf8");
       // Compliant today, and provably in scope: strip the scope and the rule bites.
       expect(analyseTunnelDiscipline(route, source)).toBeNull();

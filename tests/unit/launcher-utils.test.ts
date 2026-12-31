@@ -28,6 +28,8 @@ import {
   MANUAL_SIGNAL_HANDLING_VARIABLE,
   mallocTunablesEnv,
   manualSignalHandlingEnv,
+  MCP_DEFAULT_URL_VARIABLE,
+  mcpDefaultUrlEnv,
   mcpUrlFor,
   parseLauncherArgs,
   parseSha256Sums,
@@ -44,12 +46,15 @@ import {
   STORAGE_FILE_NAME,
   STORAGE_PATH_VARIABLE,
   storagePathEnv,
+  adminFileAccessEnv,
+  storageProviderEnv,
   URL_PATH_VARIABLES,
   OTHER_PROGRAM_PATH_VARIABLES,
 } from "../../bin/lib/launcher-utils.mjs";
 import { DEFAULT_STORAGE_SQLITE_PATH } from "@/lib/data-dir";
 import { LAUNCH_DIRECTORY_VARIABLE as HOST_LAUNCH_DIRECTORY_VARIABLE } from "@/lib/provider-host/launch-directory";
 import { SAMPLE_PATH_VARIABLE_FORM, samplePathVariable } from "@/lib/seed/sample-names";
+import { MCP_DEFAULT_URL_ENV } from "@/lib/settings/values";
 import { MANUAL_SIGNAL_HANDLING_VARIABLE as SERVER_MANUAL_SIGNAL_HANDLING_VARIABLE } from "@/lib/shutdown-handler";
 import { type SpawnProbeOptions, spawnProbe, untilPrinted } from "../helpers/launcher-spawn-probe";
 import { describeIf, missingUnixTool, resolveUnixTool, testIf } from "../helpers/posix-tools";
@@ -384,7 +389,7 @@ describe("assessNodeRuntime", () => {
       expect(result.action).toBe("fail");
       expect(result.message).toContain("requires Node.js 24.0 or newer");
       expect(result.message).toContain(version);
-      expect(result.message).toContain("docker run");
+      expect(result.message).toContain("docker run -p 3000:3000 --memory 1g ");
     },
   );
 
@@ -647,6 +652,18 @@ describe("mcpUrlFor (#246)", () => {
     [undefined, undefined, "http://127.0.0.1:3000/api/mcp"],
   ])("derives the canonical MCP URL for host %p and port %p", (host, port, expected) => {
     expect(mcpUrlFor(host, port)).toBe(expected);
+  });
+});
+
+describe("mcpDefaultUrlEnv", () => {
+  test("the launcher's and the server's names of the MCP address variable are one", () => {
+    expect(MCP_DEFAULT_URL_VARIABLE).toBe(MCP_DEFAULT_URL_ENV);
+  });
+
+  test("states the MCP address of the host and port the server binds", () => {
+    expect(mcpDefaultUrlEnv("0.0.0.0", "4123")).toEqual({
+      [MCP_DEFAULT_URL_VARIABLE]: "http://127.0.0.1:4123/api/mcp",
+    });
   });
 });
 
@@ -1119,7 +1136,11 @@ describe("launcher MCP URL", () => {
     const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
     const payload = path.join(home, ".libredb-studio", version, "payload");
     fs.mkdirSync(payload, { recursive: true });
-    fs.writeFileSync(path.join(payload, "server.js"), 'console.log("MCP_URL=" + process.env.LIBREDB_MCP_URL);');
+    fs.writeFileSync(
+      path.join(payload, "server.js"),
+      'console.log("URL=" + process.env.LIBREDB_MCP_URL); ' +
+        `console.log("DEFAULT=" + process.env.${MCP_DEFAULT_URL_VARIABLE});`,
+    );
     const preload = path.join(home, "home-fixture.mjs");
     fs.writeFileSync(
       preload,
@@ -1127,7 +1148,14 @@ describe("launcher MCP URL", () => {
         `os.homedir = () => ${JSON.stringify(home)}; syncBuiltinESMExports();`,
     );
     const env = { ...process.env };
-    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME", "LIBREDB_MCP_URL"])
+    for (const name of [
+      "PORT",
+      "LIBREDB_STUDIO_ARCHIVE",
+      "LIBREDB_BIND",
+      "HOSTNAME",
+      "LIBREDB_MCP_URL",
+      MCP_DEFAULT_URL_VARIABLE,
+    ])
       delete env[name];
     Object.assign(env, overrides);
     const run = Bun.spawnSync(
@@ -1139,20 +1167,30 @@ describe("launcher MCP URL", () => {
   }
 
   test("derives it from --host and --port when the operator set none", () => {
-    expect(launch(["--host", "0.0.0.0", "--port", "4123"])).toContain("MCP_URL=http://127.0.0.1:4123/api/mcp\n");
+    expect(launch(["--host", "0.0.0.0", "--port", "4123"])).toContain(
+      "URL=undefined\nDEFAULT=http://127.0.0.1:4123/api/mcp\n",
+    );
   });
 
   test("follows the bind address, so a changed --host changes it", () => {
-    expect(launch(["--host", "::"])).toContain("MCP_URL=http://[::1]:3000/api/mcp\n");
+    expect(launch(["--host", "::"])).toContain("URL=undefined\nDEFAULT=http://[::1]:3000/api/mcp\n");
   });
 
-  test("treats a whitespace-only LIBREDB_MCP_URL as unset and derives it", () => {
-    expect(launch(["--port", "4123"], { LIBREDB_MCP_URL: "   " })).toContain("MCP_URL=http://127.0.0.1:4123/api/mcp\n");
+  test("passes a blank LIBREDB_MCP_URL on and still states its own address", () => {
+    expect(launch(["--port", "4123"], { LIBREDB_MCP_URL: "   " })).toContain(
+      "URL=   \nDEFAULT=http://127.0.0.1:4123/api/mcp\n",
+    );
   });
 
   test("leaves an operator's own LIBREDB_MCP_URL untouched", () => {
     const own = "https://studio.example.com/tools/libredb/api/mcp";
-    expect(launch(["--port", "4123"], { LIBREDB_MCP_URL: own })).toContain(`MCP_URL=${own}\n`);
+    expect(launch(["--port", "4123"], { LIBREDB_MCP_URL: own })).toContain(`URL=${own}\n`);
+  });
+
+  test("states its own address over one the caller set", () => {
+    expect(launch(["--port", "4123"], { [MCP_DEFAULT_URL_VARIABLE]: "https://studio.example.com/api/mcp" })).toContain(
+      "DEFAULT=http://127.0.0.1:4123/api/mcp\n",
+    );
   });
 });
 
@@ -1405,6 +1443,7 @@ describe("launcher data location", () => {
     'console.log("DATA=" + path.dirname(storage));',
     'console.log("STORAGE_SQLITE_PATH=" + process.env.STORAGE_SQLITE_PATH);',
     'console.log("STORAGE_PROVIDER=" + process.env.STORAGE_PROVIDER);',
+    'console.log("LIBREDB_ADMIN_FILE_ACCESS=" + process.env.LIBREDB_ADMIN_FILE_ACCESS);',
     'console.log("WORKFLOW_LOCAL_DATA_DIR=" + process.env.WORKFLOW_LOCAL_DATA_DIR);',
     'if (fs.existsSync(bootstrap)) console.log("KEPT=" + fs.readFileSync(bootstrap, "utf8"));',
     "else {",
@@ -1474,6 +1513,7 @@ describe("launcher data location", () => {
       "HOSTNAME",
       "STORAGE_SQLITE_PATH",
       "STORAGE_PROVIDER",
+      "LIBREDB_ADMIN_FILE_ACCESS",
       "WORKFLOW_LOCAL_DATA_DIR",
     ])
       delete env[name];
@@ -1532,19 +1572,36 @@ describe("launcher data location", () => {
     60_000,
   );
 
-  test("the launcher neither sets nor reads STORAGE_PROVIDER: every storage mode gets the same data directory", () => {
+  test("the server keeps its data in SQLite unless the operator chose a storage, and every storage gets the same data directory", () => {
     const { home } = fixtureHome();
     const planted = plant(home, "2.0.0");
     const data = path.join(home, ".libredb-studio", "data");
-    for (const provider of [undefined, "sqlite", "postgres"]) {
+    for (const provider of [undefined, "local", "sqlite", "postgres"]) {
       const out = launch(planted, home, { overrides: provider === undefined ? {} : { STORAGE_PROVIDER: provider } });
-      expect([provider, out.includes(`DATA=${data}`), out.includes(`STORAGE_PROVIDER=${provider}`)]).toEqual([
+      expect([
         provider,
-        true,
-        true,
-      ]);
+        out.includes(`DATA=${data}`),
+        out.includes(`STORAGE_PROVIDER=${provider ?? "sqlite"}`),
+      ]).toEqual([provider, true, true]);
     }
   }, 60_000);
+
+  test("an administrator reaches every file of the person's machine unless the operator chose otherwise", () => {
+    const { home } = fixtureHome();
+    const planted = plant(home, "2.0.0");
+    expect(launch(planted, home)).toContain("LIBREDB_ADMIN_FILE_ACCESS=full");
+    expect(launch(planted, home, { overrides: { LIBREDB_ADMIN_FILE_ACCESS: "database" } })).toContain(
+      "LIBREDB_ADMIN_FILE_ACCESS=database",
+    );
+    expect(adminFileAccessEnv("")).toEqual({ LIBREDB_ADMIN_FILE_ACCESS: "full" });
+    expect(adminFileAccessEnv("anything")).toEqual({});
+  }, 60_000);
+
+  test("an empty STORAGE_PROVIDER counts as unset", () => {
+    expect(storageProviderEnv(undefined)).toEqual({ STORAGE_PROVIDER: "sqlite" });
+    expect(storageProviderEnv("")).toEqual({ STORAGE_PROVIDER: "sqlite" });
+    expect(storageProviderEnv("local")).toEqual({});
+  });
 
   test("hands an absolute storage path when the home directory is relative", () => {
     const { home } = fixtureHome();
@@ -1574,6 +1631,17 @@ describe("launcher data location", () => {
       const out = launch(plant(home, "2.0.0"), home, { overrides: { storage_sqlite_path: own } });
       expect(out).toContain(`DATA=${path.dirname(own)}`);
       expect(out).not.toContain(`DATA=${path.join(home, ".libredb-studio", "data")}`);
+    },
+    60_000,
+  );
+
+  testIf(
+    process.platform === "win32" ? null : "letter case in environment names: only Windows ignores it",
+    "keeps a storage chosen under a name in another letter case",
+    () => {
+      const { home } = fixtureHome();
+      const out = launch(plant(home, "2.0.0"), home, { overrides: { storage_provider: "local" } });
+      expect(out).toContain("STORAGE_PROVIDER=local");
     },
     60_000,
   );

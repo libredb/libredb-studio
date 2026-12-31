@@ -55,6 +55,8 @@ interface Server {
   pullAnswer: (() => MockFetchResponse | Promise<MockFetchResponse>) | null;
   username: string;
   rows: Record<string, unknown>;
+  /** The seed connections GET /api/connections/managed serves. */
+  seeds: unknown[];
   /** The storage requests it was sent, in order. */
   requests: string[];
 }
@@ -68,6 +70,8 @@ async function answer(req: Request): Promise<MockFetchResponse> {
   const { pathname } = new URL(req.url);
   if (pathname === "/api/storage/config") return { json: { provider: "sqlite", serverMode: true } };
   if (pathname === "/api/auth/me") return { json: { user: { username: server.username, role: "user" } } };
+  if (pathname === "/api/connections/managed") return { json: { connections: server.seeds } };
+  if (pathname === "/api/db/health") return { json: { status: "healthy" } };
   server.requests.push(`${req.method} ${pathname}`);
   if (pathname === "/api/storage/owner") return server.ownerAnswer?.() ?? { json: server.owner };
   if (server.owner.state !== "ready") {
@@ -124,6 +128,7 @@ export function openOwnerServer(): void {
       pushAnswer: null,
       username: USERNAME,
       rows: {},
+      seeds: [],
       requests: [],
     };
     mockGlobalFetch({ "/api/": answer });

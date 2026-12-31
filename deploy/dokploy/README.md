@@ -62,6 +62,7 @@ for the full list. The blueprint sets the minimum for a working deploy
 (`ADMIN_EMAIL`/`ADMIN_PASSWORD`, `USER_EMAIL`/`USER_PASSWORD`, `JWT_SECRET`,
 `STORAGE_PROVIDER=sqlite`, `STORAGE_SQLITE_PATH`); optional AI (`LLM_*`) and
 OIDC (`OIDC_*`) settings can be added in the service's Environment tab.
+From image 2.7.0 on, an administrator can set the model on **Admin, Settings** instead, without a restart; a variable set in the tab wins and locks its field.
 
 ## Keeping the listing fresh
 

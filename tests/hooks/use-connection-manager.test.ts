@@ -917,6 +917,33 @@ describe("useConnectionManager", () => {
     expect(result.current.activeConnection!.id).toBe("plain-1");
   });
 
+  test.each([
+    ["turned on", undefined, true],
+    ["turned off", true, undefined],
+  ])("a stored copy of a seed follows the file where column values were %s", async (_, stored, served) => {
+    const copy = { id: "seed:shop", name: "My shop", seedId: "shop", managed: false, agentColumnValues: stored };
+    storage.saveConnection(makeConnection(copy));
+    const seed = { id: "seed:shop", seedId: "shop", managed: false, host: "moved.internal", agentColumnValues: served };
+    mockGlobalFetch({
+      "/api/connections/managed": { ok: true, json: { connections: [makeManagedConnection(seed)] } },
+      "/api/db/health": { ok: true, json: { status: "healthy" } },
+    });
+
+    const { result } = renderHook(() => useConnectionManager(true));
+
+    await waitFor(() => expect(result.current.activeConnection?.id).toBe("seed:shop"));
+    // In the storage too, from which the list is read again when a connection is saved or deleted.
+    for (const connection of [
+      result.current.activeConnection,
+      result.current.connections[0],
+      storage.getConnections()[0],
+    ])
+      expect(connection).toMatchObject({ name: "My shop", host: "localhost" });
+    expect(result.current.activeConnection?.agentColumnValues).toBe(served);
+    expect(result.current.connections[0].agentColumnValues).toBe(served);
+    expect(storage.getConnections()[0].agentColumnValues).toBe(served);
+  });
+
   // The rail needs the server's own descriptors, not just the merged list: an
   // editable seed copy is startable by id exactly while it still matches the
   // descriptor it came from, and the merged list has already lost that side.
@@ -4229,6 +4256,59 @@ describe("useConnectionManager on a server-level connection (#1530)", () => {
     act(() => result.current.setActiveCatalog("shop"));
     await waitFor(() => expect(bodies.at(-1)?.containers).toEqual([["shop", "public"]]));
     expect(storage.getActiveCatalog(SERVER.id)).toBe("shop");
+  });
+
+  test("a database the server no longer lists is not opened, and the open one stays", async () => {
+    const bodies: { containers?: string[][] }[] = [];
+    mockGlobalFetch(routes(databases("analytics", "shop"), bodies));
+    storage.setActiveCatalog(SERVER.id, "shop");
+    const { result } = renderHook(() => useConnectionManager(true));
+    await readSchema(result);
+    const reads = bodies.length;
+    act(() => result.current.setActiveCatalog("dropped_since"));
+    await waitFor(() => expect(bodies).toHaveLength(reads + 1));
+    expect(result.current.activeCatalog).toBe("shop");
+    expect(storage.getActiveCatalog(SERVER.id)).toBe("shop");
+  });
+
+  test.each([
+    ["listed", "shop", "analytics", "shop"],
+    ["not listed, with a remembered one", "dropped_since", "shop", "shop"],
+    ["not listed, with none remembered", "dropped_since", null, "analytics"],
+  ])(
+    "a connection opened for a database that is %s remembers the one that opened",
+    async (_, asked, before, opened) => {
+      const bodies: { containers?: string[][] }[] = [];
+      mockGlobalFetch(routes(databases("analytics", "shop"), bodies));
+      storage.saveConnection(makeConnection({ id: "other" }));
+      storage.setActiveConnectionId("other");
+      if (before !== null) storage.setActiveCatalog(SERVER.id, before);
+      const { result } = renderHook(() => useConnectionManager(true));
+      await waitFor(() => expect(result.current.activeConnection?.id).toBe("other"));
+      act(() => void result.current.setActiveConnection(SERVER, asked));
+      expect(storage.getActiveCatalog(SERVER.id)).toBe(before);
+      // The page may read the connection again before the first reading has named a database.
+      await act(async () => {
+        await Promise.all([result.current.fetchSchema(SERVER), result.current.fetchSchema(SERVER)]);
+      });
+      expect(result.current.activeCatalog).toBe(opened);
+      expect(storage.getActiveCatalog(SERVER.id)).toBe(opened);
+
+      // It was asked for that one opening only.
+      storage.setActiveCatalog(SERVER.id, "analytics");
+      await readSchema(result);
+      expect(result.current.activeCatalog).toBe("analytics");
+    },
+  );
+
+  test("a database asked for before the connection has named one takes the place of the one it was opened for", async () => {
+    mockGlobalFetch(routes(databases("analytics", "sales", "shop")));
+    const { result } = renderHook(() => useConnectionManager(true));
+    await waitFor(() => expect(result.current.activeConnection?.id).toBe(SERVER.id));
+    act(() => void result.current.setActiveConnection(result.current.activeConnection, "shop"));
+    act(() => result.current.setActiveCatalog("sales"));
+    await readSchema(result);
+    expect(result.current.activeCatalog).toBe("sales");
   });
 
   test("a new active database drops the previous one's objects while it is read, and a reload keeps them (#3811)", async () => {

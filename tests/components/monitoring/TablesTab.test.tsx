@@ -388,8 +388,8 @@ describe("TablesTab", () => {
       />,
     );
 
-    // The table's columns keep their headings; the card is not drawn.
-    expect(queryAllByText("Vacuum")).toHaveLength(1);
+    // Neither the card nor the Vacuum column is drawn.
+    expect(queryAllByText("Vacuum")).toHaveLength(0);
     expect(queryAllByText("Bloat")).toHaveLength(1);
     expect(queryByText("OK")).toBeNull();
     expect(queryByText("Need")).toBeNull();
@@ -1166,9 +1166,9 @@ describe("the panel speaks the engine's own words (#3851)", () => {
     // MySQL reads a table's free space and offers Optimize for it, so the count is a reading and only the word is not its own.
     const mysql = makeCapabilities({ maintenanceOperations: ["analyze", "optimize", "check", "kill"] });
     const over = panel({ capabilities: mysql });
-    // The card and the list's column.
+    // The card and the list's column; no Vacuum card or column.
     expect(over.queryAllByText("Bloat")).toHaveLength(2);
-    expect(over.queryAllByText("Vacuum")).toHaveLength(1);
+    expect(over.queryAllByText("Vacuum")).toHaveLength(0);
     expect(over.getByTestId("tables-stat-bloat").textContent).toBe("1");
     expect(over.queryByText("Over 10%")).not.toBeNull();
     expect(over.queryByText("Need")).toBeNull();
@@ -1187,10 +1187,124 @@ describe("the panel speaks the engine's own words (#3851)", () => {
       data: withoutBloat(),
       capabilities: makeCapabilities({ maintenanceOperations: ["analyze", "optimize"] }),
     });
-    expect(queryAllByText("Vacuum")).toHaveLength(1);
+    expect(queryAllByText("Vacuum")).toHaveLength(0);
     expect(queryAllByText("Bloat")).toHaveLength(1);
     expect(queryByText("OK")).toBeNull();
     expect(queryByText("Need")).toBeNull();
+  });
+
+  test("uses singular noun when total row count is 1", () => {
+    const base = makeData();
+    const oneRow: MonitoringData = {
+      ...base,
+      tables: [{ ...base.tables![0], rowCount: 1 }],
+    };
+
+    const docs = panel({ data: oneRow, labels: DOCUMENTS });
+    expect(docs.queryByText("1 document")).not.toBeNull();
+    expect(docs.queryByText("1 documents")).toBeNull();
+    cleanup();
+
+    const rel = panel({ data: oneRow, labels: TABLE_LABELS });
+    expect(rel.queryByText("1 row")).not.toBeNull();
+    expect(rel.queryByText("1 rows")).toBeNull();
+    cleanup();
+
+    const fallback = panel({ data: oneRow });
+    expect(fallback.queryByText("1 row")).not.toBeNull();
+    expect(fallback.queryByText("1 rows")).toBeNull();
+    cleanup();
+
+    const zeroRows: MonitoringData = {
+      ...base,
+      tables: [{ ...base.tables![0], rowCount: 0 }],
+    };
+    expect(panel({ data: zeroRows, labels: DOCUMENTS }).queryByText("0 documents")).not.toBeNull();
+    cleanup();
+    expect(panel({ data: zeroRows }).queryByText("0 rows")).not.toBeNull();
+  });
+
+  test("keeps the Vacuum column with a dash for missing history when capabilities are undefined", () => {
+    const { getAllByRole, queryByText } = panel({ capabilities: undefined });
+    const heads = getAllByRole("columnheader").map((head) => head.textContent);
+    const vacuumColumn = heads.indexOf("Vacuum");
+    expect(vacuumColumn).toBeGreaterThan(-1);
+    const rows = getAllByRole("row").slice(1);
+    const eventsCells = rows[1].querySelectorAll("td");
+    expect(eventsCells[vacuumColumn]?.textContent).toBe("-");
+    expect(queryByText("Never")).toBeNull();
+  });
+
+  test("loading skeleton matches the card count for vacuum, unknown, and non-vacuum capabilities", () => {
+    const withVacuum = render(
+      <TablesTab
+        data={null}
+        loading
+        onRunMaintenance={mock(async () => true)}
+        capabilities={makeCapabilities({ maintenanceOperations: ["vacuum"] })}
+      />,
+    );
+    expect(withVacuum.container.querySelector(".grid-cols-3")?.querySelectorAll('[data-slot="card"]')).toHaveLength(3);
+    cleanup();
+
+    const unknownCaps = render(
+      <TablesTab data={null} loading onRunMaintenance={mock(async () => true)} capabilities={undefined} />,
+    );
+    expect(unknownCaps.container.querySelector(".grid-cols-3")?.querySelectorAll('[data-slot="card"]')).toHaveLength(3);
+    cleanup();
+
+    const withoutVacuum = render(
+      <TablesTab
+        data={null}
+        loading
+        onRunMaintenance={mock(async () => true)}
+        capabilities={makeCapabilities({ supportsMaintenance: false, maintenanceOperations: [] })}
+      />,
+    );
+    expect(withoutVacuum.container.querySelector(".grid-cols-2")?.querySelectorAll('[data-slot="card"]')).toHaveLength(
+      2,
+    );
+    expect(withoutVacuum.container.querySelector(".grid-cols-3")).toBeNull();
+  });
+
+  test("vacuum card shows N/A without OK when rows carry no bloatRatio, and keeps the count if any row has one", () => {
+    const vacuumCaps = makeCapabilities({ maintenanceOperations: ["vacuum"] });
+
+    // Engine with vacuum and rows without any bloatRatio -> N/A, no OK note.
+    const unmeasured = panel({ data: withoutBloat(), capabilities: vacuumCaps });
+    expect(unmeasured.getByTestId("tables-stat-bloat").textContent).toBe("N/A");
+    expect(unmeasured.queryByText("OK")).toBeNull();
+    cleanup();
+
+    // At least one row has a bloatRatio -> keeps the measured count.
+    const base = makeData();
+    const partial: MonitoringData = {
+      ...base,
+      tables: base.tables?.map((t, i) => (i === 0 ? { ...t, bloatRatio: 25 } : { ...t, bloatRatio: undefined })),
+    };
+    const partialView = panel({ data: partial, capabilities: vacuumCaps });
+    expect(partialView.getByTestId("tables-stat-bloat").textContent).toBe("1");
+    expect(partialView.queryByText("Need")).not.toBeNull();
+    cleanup();
+  });
+
+  test("no card states a figure while nothing has been read", () => {
+    // `null` is what the dashboard hands the tab while the connection's declaration loads or after it failed.
+    const { tables: _tables, ...notRequested } = makeData();
+    for (const data of [null, notRequested as MonitoringData]) {
+      for (const capabilities of [undefined, makeCapabilities()]) {
+        const unread = panel({ data, capabilities, isAdmin: true });
+        for (const card of ["count", "size", "bloat"]) {
+          expect(unread.getByTestId(`tables-stat-${card}`).textContent).toBe("N/A");
+        }
+        for (const note of ["OK", "Need", "Total", "0 rows", "No tables found."]) {
+          expect(unread.queryByText(note)).toBeNull();
+        }
+        // The note says what the database published, which nobody has asked it yet.
+        expect(unread.queryByTestId("tables-maintenance-unattachable")).toBeNull();
+        cleanup();
+      }
+    }
   });
 });
 

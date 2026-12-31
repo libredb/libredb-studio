@@ -39,6 +39,15 @@ export interface RecordedUnit {
   /** The text the event records, which the capture mode reads like any statement. */
   readonly statement: string;
   readonly statementType: StatementType;
+  /** What every event of one action shares, where the action is more than one unit. */
+  readonly correlationId?: string;
+}
+
+/** How a unit that answered ended, where its answer is not a success. */
+export interface UnitEnd {
+  readonly status: Exclude<QueryEventStatus, "success" | "refused">;
+  readonly errorCode?: string;
+  readonly errorMessage?: string;
 }
 
 /** The `code` an error carries, such as an API code or a driver's code, when it is text. */
@@ -53,12 +62,14 @@ function messageOf(error: unknown): string | undefined {
 
 /**
  * Runs `run` behind the admission gate and records one event of `unit` for it, with the row count `rowCount` reads
- * of a successful result when given. Throws what the gate or the unit threw, after recording it.
+ * of a successful result when given, or as `endOf` reads a result that says the unit did not succeed. Throws what the
+ * gate or the unit threw, after recording it.
  */
 export async function runRecorded<T>(
   unit: RecordedUnit,
   run: () => Promise<T>,
   rowCount?: (result: T) => number,
+  endOf?: (result: T) => UnitEnd | undefined,
 ): Promise<T> {
   const started = queryEventStart();
   const { session, connection } = unit;
@@ -76,6 +87,7 @@ export async function runRecorded<T>(
       },
       statement: unit.statement,
       statementType: unit.statementType,
+      ...(unit.correlationId === undefined ? {} : { correlationId: unit.correlationId }),
       status,
       started,
       ...outcome,
@@ -102,6 +114,8 @@ export async function runRecorded<T>(
     );
     throw error;
   }
-  record("success", rowCount === undefined ? {} : { rowCount: rowCount(result) });
+  const end = endOf?.(result);
+  if (end === undefined) record("success", rowCount === undefined ? {} : { rowCount: rowCount(result) });
+  else record(end.status, { errorCode: end.errorCode, errorMessage: end.errorMessage });
   return result;
 }

@@ -1,7 +1,8 @@
 import "../setup-dom";
 
 import { describe, test, expect, mock, beforeEach } from "bun:test";
-import { act, waitFor } from "@testing-library/react";
+import { createElement, Suspense, use, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { act, cleanup, waitFor } from "@testing-library/react";
 import { defaultClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import {
   craftedCatalog,
@@ -22,6 +23,7 @@ import {
   type ServerRequestWriter,
   type ServerRowActionWriter,
 } from "@/hooks/use-tab-manager";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
 import type { ColumnSchema, DatabaseConnection, QueryTab } from "@/lib/types";
 
@@ -563,19 +565,18 @@ describe("useTabManager", () => {
     const { options } = lastToastCall();
 
     rerender({ conn: connB });
-    await waitFor(() => {
-      expect(result.current.tabs.map((t) => t.id)).toEqual(["default"]);
-    });
+    const blank = [{ id: result.current.activeTabId, name: "Query 1", query: "", type: "sql" }];
+    expect(result.current.tabs).toMatchObject(blank);
     expect(mockToastDismiss).toHaveBeenCalledWith("closed-a-1");
 
     act(() => {
       options.action.onClick();
     });
-    expect(result.current.tabs.map((t) => t.id)).toEqual(["default"]);
+    expect(result.current.tabs).toMatchObject(blank);
 
     await new Promise((r) => setTimeout(r, 700));
     const parsedB = JSON.parse(localStorage.getItem("libredb_workspace_tabs_v1:conn-b")!) as { tabs: unknown[] };
-    expect(parsedB.tabs).toEqual([{ id: "default", name: "Query 1", query: "", type: "sql" }]);
+    expect(parsedB.tabs).toEqual(blank);
   });
 
   test("two closes batched into one commit still leave the last tab open", () => {
@@ -784,26 +785,26 @@ describe("useTabManager", () => {
       });
       await waitFor(
         () => {
-          expect(localStorage.getItem("libredb_workspace_tabs_v1:default")).not.toBeNull();
+          expect(localStorage.getItem("libredb_workspace_tabs_v1")).not.toBeNull();
         },
         { timeout: 2000 },
       );
 
-      localStorage.removeItem("libredb_workspace_tabs_v1:default");
+      localStorage.removeItem("libredb_workspace_tabs_v1");
       localStorage.setItem("libredb_workspace_owner", "bob@libredb.org");
       act(() => {
         result.current.addTab();
       });
       await new Promise((r) => setTimeout(r, 700));
 
-      expect(localStorage.getItem("libredb_workspace_tabs_v1:default")).toBeNull();
+      expect(localStorage.getItem("libredb_workspace_tabs_v1")).toBeNull();
     } finally {
       holdWorkspaceOwner(null);
       localStorage.removeItem("libredb_workspace_owner");
     }
   });
 
-  test("load — empty storage with persistWorkspace defaults to DEFAULT_TAB", async () => {
+  test("load: empty storage with persistWorkspace is one blank tab", async () => {
     // No data in localStorage for this key
     const { result } = renderHook(() =>
       useTabManager({
@@ -815,14 +816,13 @@ describe("useTabManager", () => {
     );
 
     await waitFor(() => {
-      expect(result.current.tabs).toHaveLength(1);
-      expect(result.current.tabs[0].id).toBe("default");
-      expect(result.current.activeTabId).toBe("default");
+      expect(result.current.tabs).toMatchObject([{ name: "Query 1", query: "" }]);
+      expect(result.current.activeTabId).toBe(result.current.tabs[0].id);
     });
   });
 
-  test("load — corrupted JSON falls back to DEFAULT_TAB", async () => {
-    localStorage.setItem("libredb_workspace_tabs_v1:default", "<<<INVALID JSON>>>");
+  test("load: corrupted JSON falls back to one blank tab", async () => {
+    localStorage.setItem("libredb_workspace_tabs_v1", "<<<INVALID JSON>>>");
 
     const { result } = renderHook(() =>
       useTabManager({
@@ -834,14 +834,13 @@ describe("useTabManager", () => {
     );
 
     await waitFor(() => {
-      expect(result.current.tabs).toHaveLength(1);
-      expect(result.current.tabs[0].id).toBe("default");
-      expect(result.current.activeTabId).toBe("default");
+      expect(result.current.tabs).toMatchObject([{ name: "Query 1", query: "" }]);
+      expect(result.current.activeTabId).toBe(result.current.tabs[0].id);
     });
   });
 
-  test("load — empty tabs array falls back to DEFAULT_TAB", async () => {
-    localStorage.setItem("libredb_workspace_tabs_v1:default", JSON.stringify({ activeTabId: "x", tabs: [] }));
+  test("load: empty tabs array falls back to one blank tab", async () => {
+    localStorage.setItem("libredb_workspace_tabs_v1", JSON.stringify({ activeTabId: "x", tabs: [] }));
 
     const { result } = renderHook(() =>
       useTabManager({
@@ -853,14 +852,13 @@ describe("useTabManager", () => {
     );
 
     await waitFor(() => {
-      expect(result.current.tabs).toHaveLength(1);
-      expect(result.current.tabs[0].id).toBe("default");
+      expect(result.current.tabs).toMatchObject([{ name: "Query 1", query: "" }]);
     });
   });
 
   test("load — stored activeTabId not in tabs falls back to first tab", async () => {
     localStorage.setItem(
-      "libredb_workspace_tabs_v1:default",
+      "libredb_workspace_tabs_v1",
       JSON.stringify({
         activeTabId: "non-existent-id",
         tabs: [
@@ -881,13 +879,14 @@ describe("useTabManager", () => {
 
     await waitFor(() => {
       expect(result.current.tabs).toHaveLength(2);
-      expect(result.current.activeTabId).toBe("tab-a");
+      expect(result.current.currentTab.name).toBe("A");
+      expect(result.current.activeTabId).toBe(result.current.currentTab.id);
     });
   });
 
   test("restores tabs and active tab from workspace storage", async () => {
     localStorage.setItem(
-      "libredb_workspace_tabs_v1:default",
+      "libredb_workspace_tabs_v1",
       JSON.stringify({
         activeTabId: "tab-2",
         tabs: [
@@ -908,7 +907,7 @@ describe("useTabManager", () => {
 
     await waitFor(() => {
       expect(result.current.tabs).toHaveLength(2);
-      expect(result.current.activeTabId).toBe("tab-2");
+      expect(result.current.activeTabId).toBe(result.current.tabs[1].id);
       expect(result.current.currentTab.query).toBe("SELECT 2;");
     });
   });
@@ -1011,15 +1010,15 @@ describe("useTabManager", () => {
     // Switch to connection B (which has no saved workspace)
     rerender({ conn: connB });
 
-    // Wait for load to set defaults for B
+    // Wait for load to set a blank tab for B
     await waitFor(() => {
-      expect(result.current.tabs[0].id).toBe("default");
+      expect(result.current.tabs).toMatchObject([{ name: "Query 1", query: "" }]);
     });
 
     // Wait for any potential debounced saves to flush
     await new Promise((r) => setTimeout(r, 700));
 
-    // Connection B's storage should only have the default tab, not A's tabs
+    // Connection B's storage should only have the blank tab, not A's tabs
     const rawB = localStorage.getItem("libredb_workspace_tabs_v1:conn-b");
     expect(rawB).toBeTruthy();
     const parsedB = JSON.parse(rawB!) as { tabs: Array<{ query: string }> };
@@ -1032,11 +1031,208 @@ describe("useTabManager", () => {
     expect(parsedA.tabs[0].query).toBe("SELECT a;");
   });
 
-  // The editor keeps one undo history per document (#3880), so the document it is handed must change with the tabs.
-  describe("currentDocumentId", () => {
+  // The tabs are written once the typing has paused for half a second, and a connection or the page can be left sooner.
+  describe("what was typed within the last half second", () => {
+    const key = (id: string) => `libredb_workspace_tabs_v1:${id}`;
+    const storedTexts = (id: string) => {
+      const raw = localStorage.getItem(key(id));
+      return raw === null ? null : (JSON.parse(raw) as { tabs: QueryTab[] }).tabs.map((tab) => tab.query);
+    };
+    const pageOn = (connection: string | null, persistWorkspace = true) =>
+      renderHook(
+        ({ id }) =>
+          useTabManager({
+            activeConnection: id === null ? null : makeConnection({ id }),
+            metadata: null,
+            schema: [],
+            persistWorkspace,
+          }),
+        { initialProps: { id: connection } },
+      );
+    const typedOnA = () => {
+      const page = pageOn("conn-a");
+      act(() => page.result.current.updateCurrentTab({ query: "SELECT 42" }));
+      expect(storedTexts("conn-a")).toBeNull();
+      return page;
+    };
+    /** What `work` answers while the browser refuses each call of `method` of its storage. */
+    const whileRefused = <T>(method: "getItem" | "setItem", work: () => T): T => {
+      const own = localStorage[method];
+      localStorage[method] = () => {
+        throw new DOMException("refused", method === "setItem" ? "QuotaExceededError" : "SecurityError");
+      };
+      try {
+        return work();
+      } finally {
+        Object.assign(localStorage, { [method]: own });
+      }
+    };
+    /** A page on connection A whose tabs are stored, as `SELECT 1`. */
+    const storedOnA = async () => {
+      const page = pageOn("conn-a");
+      act(() => page.result.current.updateCurrentTab({ query: "SELECT 1" }));
+      await waitFor(() => expect(storedTexts("conn-a")).toEqual(["SELECT 1"]), { timeout: 2000 });
+      return page;
+    };
+
+    test("is there when the connection is opened again", () => {
+      const { result, rerender } = typedOnA();
+      rerender({ id: "conn-b" });
+      expect(result.current.tabs.map((tab) => tab.query)).toEqual([""]);
+      rerender({ id: "conn-a" });
+      expect(result.current.tabs.map((tab) => tab.query)).toEqual(["SELECT 42"]);
+      // Nothing was typed on the other one, so nothing is written over what another browser tab may have stored of it.
+      expect(storedTexts("conn-b")).toBeNull();
+    });
+
+    test("is stored when the page is closed or loaded again", () => {
+      typedOnA();
+      window.dispatchEvent(new Event("pagehide"));
+      expect(storedTexts("conn-a")).toEqual(["SELECT 42"]);
+    });
+
+    test("is stored when another page of the application takes this one's place", () => {
+      typedOnA().unmount();
+      expect(storedTexts("conn-a")).toEqual(["SELECT 42"]);
+    });
+
+    test("is stored when it is the tab in front that changed", async () => {
+      const { result, rerender } = await storedOnA();
+      act(() => result.current.addTab());
+      await waitFor(() => expect(storedTexts("conn-a")).toEqual(["SELECT 1", ""]), { timeout: 2000 });
+      const [first] = result.current.tabs;
+      act(() => result.current.setActiveTabId(first.id));
+      rerender({ id: "conn-b" });
+      rerender({ id: "conn-a" });
+      expect(result.current.currentTab.query).toBe("SELECT 1");
+    });
+
+    // A deletion and a sign-out remove what is stored first, and the page leaves the connection after that.
+    test.each<[string, (page: Awaited<ReturnType<typeof storedOnA>>) => void]>([
+      ["another connection is opened", ({ rerender }) => rerender({ id: "conn-b" })],
+      ["no connection is left", ({ rerender }) => rerender({ id: null })],
+      ["the page is closed", () => void window.dispatchEvent(new Event("pagehide"))],
+      ["another page takes its place", ({ unmount }) => unmount()],
+    ])("does not come back once the stored tabs were removed, when %s", async (_how, leave) => {
+      const page = await storedOnA();
+      act(() => page.result.current.updateCurrentTab({ query: "SELECT 42" }));
+      localStorage.removeItem(key("conn-a"));
+      leave(page);
+      expect(storedTexts("conn-a")).toBeNull();
+    });
+
+    test("does not come back when the page had only read the tabs that were removed", async () => {
+      (await storedOnA()).unmount();
+      const { result, rerender } = pageOn("conn-a");
+      act(() => result.current.updateCurrentTab({ query: "SELECT 42" }));
+      localStorage.removeItem(key("conn-a"));
+      rerender({ id: "conn-b" });
+      expect(storedTexts("conn-a")).toBeNull();
+    });
+
+    test("does not come back when it was typed before the connection opened, and stored with it", () => {
+      const { result, rerender } = pageOn(null);
+      act(() => result.current.updateCurrentTab({ query: "SELECT 42" }));
+      rerender({ id: "conn-a" });
+      expect(storedTexts("conn-a")).toEqual(["SELECT 42"]);
+      localStorage.removeItem(key("conn-a"));
+      rerender({ id: "conn-b" });
+      expect(storedTexts("conn-a")).toBeNull();
+    });
+
+    test("does not come back when it reaches the page together with the removal", async () => {
+      const { result, rerender } = await storedOnA();
+      act(() => {
+        result.current.updateCurrentTab({ query: "SELECT 42" });
+        localStorage.removeItem(key("conn-a"));
+        rerender({ id: "conn-b" });
+      });
+      expect(storedTexts("conn-a")).toBeNull();
+    });
+
+    test("is all that is stored: an answer writes nothing over what another browser tab stored since", async () => {
+      const { result, rerender } = await storedOnA();
+      const elsewhere = localStorage.getItem(key("conn-a"))!.replace("SELECT 1", "SELECT 2");
+      localStorage.setItem(key("conn-a"), elsewhere);
+      act(() => result.current.updateCurrentTab({ isExecuting: true }));
+      rerender({ id: "conn-b" });
+      expect(localStorage.getItem(key("conn-a"))).toBe(elsewhere);
+    });
+
+    test("is not stored by a page that keeps no tabs", () => {
+      const { result, unmount } = pageOn("conn-a", false);
+      act(() => result.current.updateCurrentTab({ query: "SELECT 42" }));
+      const before = Object.keys(localStorage);
+      unmount();
+      expect(Object.keys(localStorage)).toEqual(before);
+    });
+
+    test("is not written once another tab hands the copy to a different account", () => {
+      holdWorkspaceOwner("ana@libredb.org");
+      localStorage.setItem("libredb_workspace_owner", "ana@libredb.org");
+      try {
+        const { rerender } = typedOnA();
+        localStorage.setItem("libredb_workspace_owner", "bob@libredb.org");
+        rerender({ id: "conn-b" });
+        expect(storedTexts("conn-a")).toBeNull();
+      } finally {
+        holdWorkspaceOwner(null);
+        localStorage.removeItem("libredb_workspace_owner");
+      }
+    });
+
+    test("does not hold the next connection back when the browser refuses to store it", () => {
+      const { result, rerender } = typedOnA();
+      whileRefused("setItem", () => rerender({ id: "conn-b" }));
+      expect(result.current.tabs.map((tab) => tab.query)).toEqual([""]);
+      expect(storedTexts("conn-a")).toBeNull();
+    });
+
+    test("is stored as the connection is left when the browser refused to store it as that one opened", () => {
+      const { result, rerender } = pageOn(null);
+      act(() => result.current.updateCurrentTab({ query: "SELECT 42" }));
+      whileRefused("setItem", () => rerender({ id: "conn-a" }));
+      expect(storedTexts("conn-a")).toBeNull();
+      rerender({ id: "conn-b" });
+      expect(storedTexts("conn-a")).toEqual(["SELECT 42"]);
+    });
+
+    test("is stored too on a page that could not read its storage as the connection opened, and began blank", async () => {
+      (await storedOnA()).unmount();
+      const { result, rerender } = whileRefused("getItem", () => pageOn("conn-a"));
+      expect(result.current.tabs.map((tab) => tab.query)).toEqual([""]);
+      act(() => result.current.updateCurrentTab({ query: "SELECT 42" }));
+      rerender({ id: "conn-b" });
+      expect(storedTexts("conn-a")).toEqual(["SELECT 42"]);
+    });
+
+    test("has nobody listen for it once Studio has left the screen", () => {
+      const listeners = new Set<unknown>();
+      const { addEventListener, removeEventListener } = window;
+      window.addEventListener = ((type: string, listener: EventListener) => {
+        if (type === "pagehide") listeners.add(listener);
+        addEventListener.call(window, type, listener);
+      }) as typeof addEventListener;
+      window.removeEventListener = ((type: string, listener: EventListener) => {
+        if (type === "pagehide") listeners.delete(listener);
+        removeEventListener.call(window, type, listener);
+      }) as typeof removeEventListener;
+      try {
+        const { unmount } = pageOn("conn-a");
+        expect(listeners.size).toBe(1);
+        unmount();
+        expect(listeners.size).toBe(0);
+      } finally {
+        Object.assign(window, { addEventListener, removeEventListener });
+      }
+    });
+  });
+
+  // A run finds the tab for its answer by the id alone, and the editor keeps one undo history per id (#3880).
+  describe("the first tab of a workspace", () => {
     const connection = (id: string) => makeConnection({ id });
 
-    test("names the workspace the shown tabs were loaded for, in every render, whatever that load found", () => {
+    test("has an id no other connection's tab has, in every render, whatever was stored", () => {
       localStorage.setItem("libredb_workspace_tabs_v1:conn-broken", "<<<INVALID JSON>>>");
       localStorage.setItem("libredb_workspace_tabs_v1:conn-none", JSON.stringify({ activeTabId: "x", tabs: [] }));
       localStorage.setItem(
@@ -1046,7 +1242,7 @@ describe("useTabManager", () => {
           tabs: [{ id: "default", name: "Query 1", query: "SELECT stored", type: "sql" }],
         }),
       );
-      const shown: { conn: string; query: string; document: string }[] = [];
+      const shown: { conn: string; query: string; tab: string }[] = [];
       const { result, rerender } = renderHook(
         ({ conn }) => {
           const manager = useTabManager({
@@ -1055,52 +1251,375 @@ describe("useTabManager", () => {
             schema: [],
             persistWorkspace: true,
           });
-          shown.push({ conn: conn.id, query: manager.currentTab.query, document: manager.currentDocumentId });
+          shown.push({ conn: conn.id, query: manager.currentTab.query, tab: manager.currentTab.id });
           return manager;
         },
         { initialProps: { conn: connection("conn-first") } },
       );
-      const first = result.current.currentDocumentId;
+      const first = result.current.currentTab.id;
       act(() => result.current.updateCurrentTab({ query: "SELECT first" }));
-      expect(result.current.currentDocumentId).toBe(first);
+      expect(result.current.currentTab.id).toBe(first);
 
-      const documents = [first];
+      const ids = [first];
       for (const id of ["conn-empty", "conn-broken", "conn-none", "conn-stored"]) {
         rerender({ conn: connection(id) });
-        // Each of these workspaces shows a tab of the id "default".
-        expect(result.current.currentTab.id).toBe("default");
-        documents.push(result.current.currentDocumentId);
+        expect(result.current.activeTabId).toBe(result.current.currentTab.id);
+        ids.push(result.current.currentTab.id);
       }
-      expect(new Set(documents).size).toBe(5);
+      expect(result.current.currentTab.query).toBe("SELECT stored");
+      expect(new Set(ids).size).toBe(5);
 
-      // The render right after a switch still holds the old tabs, so it still names their document.
+      // The render right after a switch still holds the old tabs, under their old ids.
       const stale = shown.filter((render) => render.query === "SELECT first");
       expect(stale.some((render) => render.conn === "conn-empty")).toBe(true);
-      expect(new Set(stale.map((render) => render.document))).toEqual(new Set([first]));
+      expect(new Set(stale.map((render) => render.tab))).toEqual(new Set([first]));
     });
 
-    test("names the tab, and changes with it", () => {
+    test.each([
+      ["nothing is stored", null],
+      [
+        "an earlier version stored it",
+        JSON.stringify({ activeTabId: "default", tabs: [{ id: "default", query: "" }] }),
+      ],
+      ["the record cannot be read", "<<<INVALID JSON>>>"],
+    ])("has the same id for whoever comes back at once, and in another browser tab, where %s", (_case, record) => {
+      if (record !== null) localStorage.setItem("libredb_workspace_tabs_v1:conn-1", record);
+      const page = () =>
+        renderHook(
+          ({ conn }) => useTabManager({ activeConnection: conn, metadata: null, schema: [], persistWorkspace: true }),
+          { initialProps: { conn: connection("conn-1") } },
+        );
+      const { result, rerender } = page();
+      const { id } = result.current.currentTab;
+      rerender({ conn: connection("conn-2") });
+      expect(result.current.currentTab.id).not.toBe(id);
+      rerender({ conn: connection("conn-1") });
+      expect(result.current.currentTab.id).toBe(id);
+      expect(page().result.current.currentTab.id).toBe(id);
+    });
+
+    test("is in front again where an earlier version stored it behind another one", () => {
+      localStorage.setItem(
+        "libredb_workspace_tabs_v1:conn-1",
+        JSON.stringify({
+          activeTabId: "default",
+          tabs: [
+            { id: "own-2", name: "Report", query: "SELECT report", type: "sql" },
+            { id: "default", name: "Query 1", query: "SELECT first", type: "sql" },
+          ],
+        }),
+      );
       const { result } = renderHook(() =>
         useTabManager({ activeConnection: connection("conn-1"), metadata: null, schema: [], persistWorkspace: true }),
       );
-      const first = result.current.currentDocumentId;
-      act(() => result.current.addTab());
-      expect(result.current.currentDocumentId).not.toBe(first);
-      act(() => result.current.setActiveTabId("default"));
-      expect(result.current.currentDocumentId).toBe(first);
+      expect(result.current.currentTab.query).toBe("SELECT first");
+      expect(result.current.activeTabId).toBe(result.current.currentTab.id);
     });
 
-    test("stays with the tabs across a connection switch when workspaces are not kept", () => {
+    test("stays on screen across a connection switch when workspaces are not kept", () => {
       const { result, rerender } = renderHook(
         ({ conn }) => useTabManager({ activeConnection: conn, metadata: null, schema: [], persistWorkspace: false }),
         { initialProps: { conn: connection("conn-1") } },
       );
       act(() => result.current.updateCurrentTab({ query: "SELECT kept" }));
-      const before = result.current.currentDocumentId;
+      const { id } = result.current.currentTab;
       rerender({ conn: connection("conn-2") });
-      expect(result.current.currentTab.query).toBe("SELECT kept");
-      expect(result.current.currentDocumentId).toBe(before);
+      expect(result.current.currentTab).toMatchObject({ id, query: "SELECT kept" });
     });
+  });
+
+  // ─── What is written before a connection is open ───
+
+  describe("tabs written while no connection is open", () => {
+    const recordKey = (id: string | null) => `libredb_workspace_tabs_v1${id === null ? "" : `:${id}`}`;
+    const NO_CONNECTION = recordKey(null);
+    const storedTabs = (key: string) =>
+      (JSON.parse(localStorage.getItem(key) ?? "null") as { activeTabId: string; tabs: PersistedTab[] } | null) ?? null;
+    type PersistedTab = { id: string; name: string; query: string; type: string };
+    const store = (id: string | null, activeTabId: string, tabs: PersistedTab[]) =>
+      localStorage.setItem(recordKey(id), JSON.stringify({ activeTabId, tabs }));
+    const ownTabs: PersistedTab[] = [
+      { id: "default", name: "Query 1", query: "SELECT own", type: "sql" },
+      { id: "own-2", name: "Report", query: "SELECT report", type: "sql" },
+    ];
+
+    /** A page with no connection open yet; `open` opens one, or none again. */
+    function pageWithoutConnection() {
+      const { result, rerender } = renderHook(
+        ({ id }: { id: string | null }) =>
+          useTabManager({
+            activeConnection: id === null ? null : makeConnection({ id }),
+            metadata: null,
+            schema: [],
+            persistWorkspace: true,
+          }),
+        { initialProps: { id: null } as { id: string | null } },
+      );
+      return { result, open: (id: string | null) => rerender({ id }) };
+    }
+    const queries = (tabs: readonly { name: string; query: string }[]) => tabs.map(({ name, query }) => [name, query]);
+
+    test("go along to a connection that has none of its own, under the ids they were written under", () => {
+      store("conn-blank", "default", [{ id: "default", name: "Query 1", query: "", type: "sql" }]);
+      for (const id of ["conn-new", "conn-blank"]) {
+        const { result, open } = pageWithoutConnection();
+        act(() => result.current.updateCurrentTab({ query: "SELECT 42" }));
+        act(() => result.current.addTab());
+        act(() => result.current.updateCurrentTab({ query: "SELECT 43" }));
+        const written = result.current.tabs.map((tab) => tab.id);
+
+        open(id);
+
+        expect(queries(result.current.tabs)).toEqual([
+          ["Query 1", "SELECT 42"],
+          ["Query 2", "SELECT 43"],
+        ]);
+        expect(result.current.tabs.map((tab) => tab.id)).toEqual(written);
+        expect(result.current.activeTabId).toBe(written[1]);
+        cleanup();
+      }
+    });
+
+    test("stand after the connection's own tabs, numbered by their place, and stay in front", () => {
+      store("conn-own", "own-2", ownTabs);
+      const { result, open } = pageWithoutConnection();
+      const { activeTabId } = result.current;
+      act(() => result.current.updateCurrentTab({ query: "SELECT 42" }));
+      act(() => result.current.addTab());
+      act(() => result.current.updateTabById(result.current.activeTabId, { name: "Mine", query: "SELECT 43" }));
+      act(() => result.current.setActiveTabId(activeTabId));
+
+      open("conn-own");
+
+      expect(queries(result.current.tabs)).toEqual([
+        ["Query 1", "SELECT own"],
+        ["Report", "SELECT report"],
+        ["Query 3", "SELECT 42"],
+        ["Mine", "SELECT 43"],
+      ]);
+      expect(result.current.currentTab).toMatchObject({ id: activeTabId, query: "SELECT 42" });
+    });
+
+    test("take a keystroke that was on its way when the connection opened", () => {
+      store("conn-own", "default", ownTabs);
+      const { result, open } = pageWithoutConnection();
+      act(() => result.current.updateCurrentTab({ query: "SELECT 4" }));
+      const beforeTheSwitch = result.current.updateCurrentTab;
+
+      open("conn-own");
+      act(() => beforeTheSwitch({ query: "SELECT 42" }));
+
+      expect(result.current.tabs.map((tab) => tab.query)).toEqual(["SELECT own", "SELECT report", "SELECT 42"]);
+    });
+
+    test("take a keystroke handled once the connection is open and before the next render", () => {
+      store("conn-own", "default", ownTabs);
+      const { result, rerender } = renderHook(
+        ({ id }: { id: string | null }) => {
+          const manager = useTabManager({
+            activeConnection: id === null ? null : makeConnection({ id }),
+            metadata: null,
+            schema: [],
+            persistWorkspace: true,
+          });
+          // A layout effect stands for the event: the browser can hand one over as soon as the switch is committed.
+          const typeOneMore = useStableCallback(() => manager.updateCurrentTab({ query: "SELECT 42" }));
+          useLayoutEffect(() => {
+            if (id !== null) typeOneMore();
+          }, [id, typeOneMore]);
+          return manager;
+        },
+        { initialProps: { id: null } as { id: string | null } },
+      );
+      act(() => result.current.updateCurrentTab({ query: "SELECT 4" }));
+
+      rerender({ id: "conn-own" });
+
+      expect(result.current.tabs.map((tab) => tab.query)).toEqual(["SELECT own", "SELECT report", "SELECT 42"]);
+    });
+
+    test("are stored with the connection at once, and no longer without one", () => {
+      store("conn-own", "own-2", ownTabs);
+      store(null, "default", [{ id: "default", name: "Query 1", query: "SELECT earlier visit", type: "sql" }]);
+      const { result, open } = pageWithoutConnection();
+      expect(result.current.currentTab.query).toBe("SELECT earlier visit");
+
+      open("conn-own");
+
+      const record = storedTabs(recordKey("conn-own"));
+      expect(queries(record!.tabs)).toEqual([
+        ["Query 1", "SELECT own"],
+        ["Report", "SELECT report"],
+        ["Query 3", "SELECT earlier visit"],
+      ]);
+      expect(record!.activeTabId).toBe(result.current.activeTabId);
+      expect(localStorage.getItem(NO_CONNECTION)).toBeNull();
+    });
+
+    test("bring nothing where nobody wrote or added a tab", () => {
+      store("conn-own", "own-2", ownTabs);
+      const { result, open } = pageWithoutConnection();
+      act(() => result.current.updateCurrentTab({ query: " \n" }));
+      open("conn-own");
+      expect(queries(result.current.tabs)).toEqual([
+        ["Query 1", "SELECT own"],
+        ["Report", "SELECT report"],
+      ]);
+      expect(result.current.activeTabId).toBe("own-2");
+    });
+
+    test("bring a tab that was added and is still empty, without the untouched first one", () => {
+      store("conn-own", "own-2", ownTabs);
+      const { result, open } = pageWithoutConnection();
+      act(() => result.current.addTab());
+      const added = result.current.activeTabId;
+      open("conn-own");
+      expect(queries(result.current.tabs)).toEqual([
+        ["Query 1", "SELECT own"],
+        ["Report", "SELECT report"],
+        ["Query 3", ""],
+      ]);
+      expect(result.current.activeTabId).toBe(added);
+    });
+
+    test("bring the first one while it is empty, once somebody has named it", () => {
+      store("conn-own", "own-2", ownTabs);
+      const { result, open } = pageWithoutConnection();
+      act(() => result.current.updateCurrentTab({ name: "Mine" }));
+      open("conn-own");
+      expect(queries(result.current.tabs)).toEqual([
+        ["Query 1", "SELECT own"],
+        ["Report", "SELECT report"],
+        ["Mine", ""],
+      ]);
+    });
+
+    test("leave the connection's own tab in front while the untouched first one was", () => {
+      store("conn-own", "own-2", ownTabs);
+      const { result, open } = pageWithoutConnection();
+      const { activeTabId } = result.current;
+      act(() => result.current.openQueryTab("SELECT 42"));
+      act(() => result.current.setActiveTabId(activeTabId));
+      open("conn-own");
+      expect(result.current.tabs.map((tab) => tab.query)).toEqual(["SELECT own", "SELECT report", "SELECT 42"]);
+      expect(result.current.activeTabId).toBe("own-2");
+    });
+
+    test("belong to that connection from then on: neither another one nor a page without one shows them", () => {
+      const { result, open } = pageWithoutConnection();
+      act(() => result.current.updateCurrentTab({ query: "SELECT 42" }));
+      const written = result.current.activeTabId;
+      open("conn-1");
+      open("conn-2");
+      expect(queries(result.current.tabs)).toEqual([["Query 1", ""]]);
+      open("conn-1");
+      expect(queries(result.current.tabs)).toEqual([["Query 1", "SELECT 42"]]);
+      open(null);
+      expect(queries(result.current.tabs)).toEqual([["Query 1", ""]]);
+      // Another tab, so that an undo in it does not bring the written one's text back.
+      expect(result.current.activeTabId).not.toBe(written);
+    });
+
+    test("have ids of their own in every browser tab, so two connections never get the same one", () => {
+      store(null, "written", [{ id: "written", name: "Query 1", query: "SELECT 42", type: "sql" }]);
+      const pages = [pageWithoutConnection(), pageWithoutConnection()];
+      pages.forEach(({ open }, index) => open(`conn-${index}`));
+      expect(pages.map(({ result }) => result.current.currentTab.query)).toEqual(["SELECT 42", "SELECT 42"]);
+      const [first, second] = pages.map(({ result }) => result.current.currentTab.id);
+      expect(first).not.toBe(second);
+      expect(storedTabs(recordKey("conn-0"))!.tabs[0].id).toBe(first);
+      expect(storedTabs(recordKey("conn-1"))!.tabs[0].id).toBe(second);
+    });
+
+    test("stand beside a stored copy of themselves under ids of their own", () => {
+      // What a page leaves that could store its tabs with the connection only after the browser had refused it once.
+      const both: PersistedTab[] = [{ id: "moved", name: "Mine", query: "SELECT 42", type: "sql" }];
+      store(null, "moved", both);
+      store("conn-own", "moved", both);
+      const { result, open } = pageWithoutConnection();
+      open("conn-own");
+      act(() => result.current.updateCurrentTab({ query: "SELECT 43" }));
+      expect(queries(result.current.tabs)).toEqual([
+        ["Mine", "SELECT 42"],
+        ["Mine", "SELECT 43"],
+      ]);
+    });
+
+    test("are not those of a connection a host named `default`, which keeps its own", () => {
+      store("default", "own-2", ownTabs);
+      const { result, open } = pageWithoutConnection();
+      expect(queries(result.current.tabs)).toEqual([["Query 1", ""]]);
+      open("default");
+      expect(result.current.currentTab.query).toBe("SELECT report");
+      open("conn-b");
+      expect(queries(result.current.tabs)).toEqual([["Query 1", ""]]);
+      expect(storedTabs(recordKey("default"))!.tabs).toEqual(ownTabs);
+    });
+
+    test("are left alone in a copy that belongs to another account by now", () => {
+      holdWorkspaceOwner("ana@libredb.org");
+      localStorage.setItem("libredb_workspace_owner", "ana@libredb.org");
+      try {
+        store(null, "default", [{ id: "default", name: "Query 1", query: "SELECT 42", type: "sql" }]);
+        const { result, open } = pageWithoutConnection();
+        localStorage.setItem("libredb_workspace_owner", "bob@libredb.org");
+        open("conn-new");
+        expect(result.current.currentTab.query).toBe("SELECT 42");
+        expect(localStorage.getItem(recordKey("conn-new"))).toBeNull();
+        expect(localStorage.getItem(NO_CONNECTION)).not.toBeNull();
+      } finally {
+        holdWorkspaceOwner(null);
+        localStorage.removeItem("libredb_workspace_owner");
+      }
+    });
+
+    test("stay stored without a connection when the browser refuses to store them with one", () => {
+      store(null, "written", [{ id: "written", name: "Query 1", query: "SELECT 42", type: "sql" }]);
+      const { result, open } = pageWithoutConnection();
+      const setItem = localStorage.setItem;
+      localStorage.setItem = () => {
+        throw new DOMException("quota exceeded", "QuotaExceededError");
+      };
+      try {
+        open("conn-new");
+      } finally {
+        localStorage.setItem = setItem;
+      }
+      expect(result.current.currentTab.query).toBe("SELECT 42");
+      expect(storedTabs(NO_CONNECTION)!.tabs[0].query).toBe("SELECT 42");
+      // They are then shown on both, as two tabs: an answer for the one, or an undo in it, does not reach the other.
+      const { activeTabId } = result.current;
+      open(null);
+      expect(result.current.currentTab.query).toBe("SELECT 42");
+      expect(result.current.activeTabId).not.toBe(activeTabId);
+    });
+  });
+
+  test("a page that is hidden while something beside it loads shows the same tabs again", async () => {
+    let load: (what: Promise<void>) => void = () => {};
+    let loaded = () => {};
+    function Beside() {
+      const [what, setWhat] = useState<Promise<void> | null>(null);
+      useEffect(() => {
+        load = setWhat;
+      }, []);
+      if (what !== null) use(what);
+      return null;
+    }
+    const { result } = renderHook(
+      () => useTabManager({ activeConnection: makeConnection(), metadata: null, schema: [], persistWorkspace: true }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(Suspense, { fallback: null }, children, createElement(Beside)),
+      },
+    );
+    act(() => result.current.updateCurrentTab({ query: "SELECT 42", isExecuting: true }));
+    const { id } = result.current.currentTab;
+
+    await act(async () => load(new Promise((resolve) => (loaded = resolve))));
+    await act(async () => loaded());
+
+    expect(result.current.currentTab).toMatchObject({ id, query: "SELECT 42", isExecuting: true });
   });
 
   // ─── Functionality: Fallback & Edge Cases ───
@@ -1489,6 +2008,7 @@ describe("useTabManager opens a Source tab", () => {
 
     expect(result.current.tabs).toHaveLength(3);
     expect(result.current.tabs.map((tab) => tab.source?.kind)).toEqual([undefined, "table", "procedure"]);
+    expect(new Set(result.current.tabs.map((tab) => tab.id)).size).toBe(3);
   });
 
   test("the match is on pathKey and never on a joined string, so two depths cannot collide", () => {
@@ -1611,7 +2131,7 @@ describe("useTabManager opens a Source tab", () => {
 
     await waitFor(() => {
       expect(result.current.tabs).toHaveLength(2);
-      expect(result.current.currentTab.id).toBe("tab-src");
+      expect(result.current.activeTabId).toBe(result.current.tabs[1].id);
     });
     expect(result.current.currentTab.source).toEqual({ path: ["app", "order_total(integer)"], kind: "function" });
     expect(result.current.currentTab.source?.document).toBeUndefined();
@@ -1684,13 +2204,6 @@ describe("useTabManager opens a Source tab", () => {
   });
 
   test("View Source on an object whose RESTORED tab is already open focuses it and mints nothing", async () => {
-    /*
-     * The id a Source tab gets from this hook is derived from its address, and this is the
-     * one case where the open tab's id was NOT chosen by this hook: a workspace restored from
-     * `localStorage` keeps whatever id the record carried, including one written before the
-     * id was derived at all. Without the find against the committed list, the open tab is
-     * matched by nothing, the derived id names no tab, and the reader lands on `tabs[0]`.
-     */
     localStorage.setItem(
       "libredb_workspace_tabs_v1:source-focus",
       JSON.stringify({
@@ -1698,7 +2211,7 @@ describe("useTabManager opens a Source tab", () => {
         tabs: [
           { id: "tab-1", name: "Query 1", query: "", type: "sql" },
           {
-            id: "a-minted-id-from-an-older-record",
+            id: "source:function:app%1Forder_total(integer)",
             name: "Source: app.order_total(integer)",
             query: "",
             type: "sql",
@@ -1723,8 +2236,40 @@ describe("useTabManager opens a Source tab", () => {
     });
 
     expect(result.current.tabs).toHaveLength(2);
-    expect(result.current.activeTabId).toBe("a-minted-id-from-an-older-record");
-    expect(result.current.currentTab.id).toBe("a-minted-id-from-an-older-record");
+    expect(result.current.activeTabId).toBe(result.current.tabs[1].id);
+  });
+
+  test("the Source tab of one object has an id of its own on each connection, and the same one each time", () => {
+    // Earlier versions named a Source tab by its object alone, so two connections stored the same id.
+    const record = JSON.stringify({
+      activeTabId: "source:function:app%1Forder_total(integer)",
+      tabs: [
+        {
+          id: "source:function:app%1Forder_total(integer)",
+          name: "Source: app.order_total(integer)",
+          query: "",
+          type: "sql",
+          source: { path: ["app", "order_total(integer)"], kind: "function" },
+        },
+      ],
+    });
+    for (const id of ["stored-1", "stored-2"]) localStorage.setItem(`libredb_workspace_tabs_v1:${id}`, record);
+    const { result, rerender } = renderHook(
+      ({ id }) =>
+        useTabManager({ activeConnection: makeConnection({ id }), metadata: null, schema: [], persistWorkspace: true }),
+      { initialProps: { id: "stored-1" } },
+    );
+    const idOn = (id: string) => {
+      rerender({ id });
+      act(() => result.current.openSourceTab(orderTotal));
+      expect(result.current.currentTab.source).toBeDefined();
+      return result.current.currentTab.id;
+    };
+
+    const connections = ["stored-1", "stored-2", "new-1", "new-2"];
+    const ids = connections.map(idOn);
+    expect(new Set(ids).size).toBe(connections.length);
+    expect(connections.map(idOn)).toEqual(ids);
   });
 
   test("a stored source that is not an ADDRESS is dropped, and the tab restores as an ordinary one", async () => {
@@ -1778,7 +2323,9 @@ describe("useTabManager opens a Source tab", () => {
     await waitFor(() => expect(result.current.tabs).toHaveLength(6));
     // Every malformed address is gone, and the tab it was attached to is still here: a bad
     // key costs its own tab's source arm and nothing else in the workspace.
-    expect(result.current.tabs.filter((tab) => tab.source !== undefined).map((tab) => tab.id)).toEqual(["keep"]);
+    expect(result.current.tabs.filter((tab) => tab.source !== undefined).map((tab) => tab.name)).toEqual([
+      "Source: app.order_total(integer)",
+    ]);
     expect(result.current.tabs.map((tab) => tab.name)).toEqual([
       "A",
       "B",
@@ -1828,7 +2375,7 @@ describe("useTabManager opens a Source tab", () => {
       }),
     );
 
-    await waitFor(() => expect(result.current.currentTab.id).toBe("t"));
+    await waitFor(() => expect(result.current.currentTab.name).toBe("Source: app.f"));
     expect(result.current.currentTab.source).toEqual({ path: ["app", "f"], kind: "function" });
   });
 });

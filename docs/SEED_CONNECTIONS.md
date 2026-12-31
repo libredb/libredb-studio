@@ -118,7 +118,7 @@ connections:
 | Field | Required | Description |
 |-------|----------|-------------|
 | `version` | Yes | `"1"` |
-| `defaults` | No | `managed` (default `true`), `environment` and `ssl`, used where a connection omits them. No other field is merged, and `mcp`, `readOnly`, `agentUser`, `agentPassword` and `agentReadRoots` are refused here |
+| `defaults` | No | `managed` (default `true`), `environment` and `ssl`, used where a connection omits them. No other field is merged, and `mcp`, `agentColumnValues`, `readOnly`, `agentUser`, `agentPassword` and `agentReadRoots` are refused here |
 | `connections` | Yes | At least one connection |
 | `id` | Yes | `[a-z0-9-]`, 1 to 64 characters, unique in the file; the browser names the connection `seed:<id>` |
 | `name` | Yes | Display name, at most 128 characters |
@@ -130,10 +130,11 @@ connections:
 | `group` | No | Sidebar group label, at most 64 characters |
 | `color` | No | Badge color as `#RRGGBB` |
 | `ssl` | No | `mode` (`disable`, `require`, `verify-system`, `verify-ca` or `verify-full`), `rejectUnauthorized`, and `caCert`, `clientCert` and `clientKey` as PEM or as a reference. The provider gets them only in a mode its engine lists, the "TLS modes" row of [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md). Never inline a private key in a ConfigMap |
-| `skipObjectScan` | No | `true` reads no catalog when the connection opens; the object tree offers a load action instead |
+| `skipObjectScan` | No | `true` reads no catalog when the connection opens; the object tree offers a load action instead. It changes nothing on an engine that lists no objects |
 | `mcp` | No | `true` makes the connection visible to MCP clients ([MCP opt-in](#mcp-opt-in)) |
-| `agentUser`, `agentPassword` | No | The login agent mode and MCP use on this connection ([An agent credential](#an-agent-credential)) |
-| `agentReadRoots` | No | Where agent mode and MCP may read, on an engine that needs it ([Read roots](#read-roots)) |
+| `agentColumnValues` | No | `true` sends the values of columns with few different values to the agent's model ([Column values for the agent](#column-values-for-the-agent)) |
+| `agentUser`, `agentPassword` | No | The login the agent and MCP use on this connection ([An agent credential](#an-agent-credential)) |
+| `agentReadRoots` | No | Where the agent and MCP may read, on an engine that needs it ([Read roots](#read-roots)) |
 | Any other field | No | A connection field the engine's provider package declares, such as `host`, `port`, `database`, `user`, `password` or `connectionString`: the "Connection fields" row of its engine in [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md) |
 
 ### A field its engine does not declare
@@ -161,7 +162,7 @@ connections:
     roles: ["admin"]
 ```
 
-Only `id`, `name`, `roles`, `environment`, `group`, `color` and `mcp` are checked on such an entry; every other field is neither checked, resolved nor listed, so no unvalidated credential reaches a browser.
+Only `id`, `name`, `roles`, `environment`, `group`, `color`, `mcp` and `agentColumnValues` are checked on such an entry; every other field is neither checked, resolved nor listed, so no unvalidated credential reaches a browser.
 Once a provider for the type is installed, the entry is checked whole at the next read.
 It is listed for the roles it names, after the file's other connections, managed whatever the file says, and shown Unavailable with the reason, as [STORAGE.md](./STORAGE.md#connections-whose-type-this-studio-has-no-provider-for) describes for a stored connection.
 Every request that names it is answered, after the role check, `400 PROVIDER_UNKNOWN` with a sentence such as `No provider for the connection type "acmefoo" is installed in this LibreDB Studio.`, and with `mcp: true` every MCP tool refuses it with that sentence.
@@ -176,10 +177,21 @@ Whether MCP may use an engine at all is the "Exposed to MCP clients" row of [DAT
 On an engine whose grant lets MCP read only under an agent credential or beneath read roots, an MCP tool refuses a connection that lacks them.
 A user's own connections reach MCP as [MCP.md](./MCP.md#a-users-own-connections) describes.
 
+### Column values for the agent
+
+With `agentColumnValues: true`, a question asked with **Can read data** also sends the agent's model the values of columns with few different values, such as an order's statuses.
+A value that repeats can be sent whatever it is, a person's name among them.
+Without it no values are sent with the schema.
+It has an effect only on an engine whose provider package declares how to read those values; there the agent's panel says before the first question that such values are sent, where a question would send them.
+AI access in the connection dialog says whether the setting is on, where the connection can be edited: a managed one cannot.
+Columns a masking rule names are left out, also while masking is switched off.
+For a person with a masking rule of their own that is a pattern, not a plain column name, no values are sent.
+`defaults.agentColumnValues` is refused, and a value that is not a boolean fails the whole file.
+
 ### An agent credential
 
 `agentUser` and `agentPassword` give a seed a second login, beside its own `user` and `password`.
-Agent mode, in every execution profile, and every MCP call on the connection then sign in with it, while the editor, the tree and the monitoring panels keep the connection's own login.
+Every query and reading of the agent, in every execution profile, and every MCP call on the connection then sign in with it, while the editor, the tree and the monitoring panels keep the connection's own login.
 So the agent can run as a least-privileged principal while the connection keeps a wider one; the provider package's own document says what its engine's read-only proof needs.
 A connection without one runs its agent and MCP calls under its own login.
 
@@ -225,7 +237,7 @@ A connection a user keeps in server storage takes the same form in the AI access
 
 ### Read roots
 
-On an engine whose grant holds agent mode and MCP to read roots, `agentReadRoots` lists the node ids or paths beneath which they read.
+On an engine whose grant holds the agent and MCP to read roots, `agentReadRoots` lists the node ids or paths beneath which they read.
 
 ```yaml
 version: "1"
@@ -368,7 +380,7 @@ A request for a seed the caller's roles exclude is answered 403 with no credenti
 |----------|---------------------------|------------------|
 | In the sidebar | Locked, with a lock icon | An editable copy of the user's own |
 | Credentials in the browser | Never | Copied once with the connection |
-| A change to the file | Reaches every user | Applies when the copy opens; the fields it shows stay as copied |
+| A change to the file | Reaches every user | Applies when the copy opens; the fields it shows stay as copied, except `agentColumnValues`, which follows the file |
 | Removed from the file | Disappears for everyone | The copy stays listed and no longer opens (404) |
 | User deletes it | Not possible | Dismissed for good |
 
@@ -399,7 +411,7 @@ Switched off, every route that builds a provider refuses a connection the reques
 | An unmanaged seed and its copy | Listed and opened; as with the switch on, the server resolves the copy's id `seed:<id>` from the file and ignores the copy's own fields |
 | A built-in sample | An unmanaged seed, as above |
 | A connection the user created, or a duplicate | Hidden in the editor and refused by the server |
-| A connection the user keeps in server storage | Not opened for Agent, Plan or MCP ([MCP.md](./MCP.md#a-users-own-connections)) |
+| A connection the user keeps in server storage | Not opened for the agent or MCP ([MCP.md](./MCP.md#a-users-own-connections)) |
 
 The editor reads the switch from `GET /api/connections/policy` once per page load, and hides New connection, Add Connection, the command palette's New Connection, Edit and Duplicate; Delete stays.
 The admin pages, the monitoring page and the schema diff follow the same rule.
@@ -416,7 +428,7 @@ The 5-second floor is `NEXT_PUBLIC_MANAGED_REFRESH_FLOOR_MS`, inlined at build t
 A refresh merges the answer as a page load does: an unmanaged seed keeps its copy, a dismissed one stays dismissed, and the open connection stays open while it is listed; when it is withdrawn, the first connection listed becomes active and Studio says so once.
 A refresh that fails changes nothing and the next one tries again, except an ended session, which sends the tab to the sign-in page.
 
-A `roles` change that moves a seed between admins only and a non-admin role changes the file-access posture its sessions open under.
+A `roles` change that moves a seed between admins only and a non-admin role changes the file-access posture its sessions open under, or whom an engine that confines a session opens for.
 On an engine that keeps one handle per file, the next request then closes the open handle and opens a new one: a statement still running on it does not complete, and its session state is lost.
 
 ### Linking to a connection
@@ -795,7 +807,7 @@ A restart retries the copy; a sample whose file exists is never copied again.
 | `copy-failed` | The data directory could not take the copy; the sentence names the code, such as `EACCES`, `EROFS` or `ENOSPC`. Fix access or space and restart |
 | `copy-defect` | The copy met an error it does not know, a defect in Studio; the server log shows it as an unhandled rejection. Report it with that log |
 | `target-unreadable` | The path could not be checked (`EACCES`, `ENOTDIR`, `ELOOP`): correct the `_PATH` override or the data directory and restart |
-| `target-reserved` | The path names the storage database, a sidecar of it or the bootstrap credentials file, in any letter case or Unicode normalization form. Point it elsewhere |
+| `target-reserved` | The path names Studio's SQLite or LibreDB store file, a file its engine keeps beside it or the bootstrap credentials file, in any letter case or Unicode normalization form. Point it elsewhere |
 | `target-conflict` | The path is another sample's, or differs from it only in letter case or Unicode normalization form, which name one file on macOS or Windows. Give each sample its own |
 | `target-lost` | The file was in place and a later request could not find or check it. Restore access, or restart to copy it again |
 | `provider-refused` | The provider package of an engine `distribution/sample-order.json` lists was refused at boot, shown to admins only as `Sample (<engine id>)` with the refusal codes. Find the refusal in the server log, correct or reinstall the package and restart |
@@ -840,7 +852,7 @@ A built-in sample shows Unavailable for the reasons [above](#a-sample-that-could
 ### Credentials not updating after config change
 
 A managed connection picks up a change after `SEED_CACHE_TTL_MS`, or after `VAULT_CACHE_TTL_MS` for a Vault value.
-An unmanaged copy opens with the file's values after the same wait, but the fields it shows stay as copied, and the agent does not answer questions about a copy whose fields no longer reach the seed's database.
+An unmanaged copy opens with the file's values after the same wait, but the fields it shows stay as copied, except `agentColumnValues`, and the agent does not answer questions about a copy whose fields no longer reach the seed's database.
 To bring a copy up to date with browser storage, remove it from the browser's `libredb_connections` storage key and its id from `libredb_dismissed_seeds`, then reload, because deleting it in the sidebar only dismisses it.
 With server storage the next load restores both from the server, so edit the copy's fields to match the file instead, or, with `ALLOW_CUSTOM_CONNECTIONS` off and Edit hidden, delete the copy and undo its dismissal as below.
 A deleted unmanaged seed that does not come back is in `libredb_dismissed_seeds`: with browser storage, remove its id there and reload.

@@ -19,7 +19,7 @@ src/lib/passkey/
 **`page.tsx`** is a server component with `export const dynamic = 'force-dynamic'` to ensure the auth provider env var is read at runtime (critical for Docker deployments where the env var is not available during build).
 
 **`login-form.tsx`** receives `authProvider` as a prop and renders the appropriate form based on whether the value is `"oidc"`, `"openshift"` or `"local"` (default).
-It also receives `passkey`, the server's passkey offer: `{ origin }` when passkeys are ready (local auth, `STORAGE_PROVIDER=sqlite` or `postgres`, a valid `PASSKEY_ORIGIN`), else `null`.
+It also receives `passkey`, the server's passkey offer: `{ origin }` when passkeys are ready (local auth, `STORAGE_PROVIDER=sqlite`, `libredb` or `postgres`, a valid `PASSKEY_ORIGIN`), else `null`.
 The page reads it per request, like the auth provider, so nothing about passkeys is decided at build time.
 
 ---
@@ -118,7 +118,7 @@ When OIDC is active, the right panel shows:
 
 1. **ShieldCheck icon** with "Single Sign-On" label
 2. **"Login with SSO" button** - triggers a full-page redirect to `/api/auth/oidc/login`
-3. **Security badges** - "Encrypted" and "OIDC Protected"
+3. **Security badge** - "OIDC Protected"
 
 The SSO flow uses standard browser redirect (not popup). The OIDC login route handles PKCE, and the callback route creates a local JWT session before redirecting to `/` or `/admin` based on the mapped role.
 
@@ -126,8 +126,10 @@ The SSO flow uses standard browser redirect (not popup). The OIDC login route ha
 
 When local auth is active, the right panel shows:
 
-1. **Email/password form** with icon-prefixed inputs
-2. **"Sign In" button** - calls `POST /api/auth/login` with JSON body
+1. **Email/password form** with icon-prefixed inputs.
+   The fields keep their own text and a submit reads it from them, so what was typed before the page's scripts ran is signed in with.
+2. **"Sign in" button** - calls `POST /api/auth/login` with JSON body.
+   It is disabled in the server's HTML and enabled once the scripts run, because until then the browser would send the form itself and load the page again with empty fields.
 3. **Authentication code field**, rendered only after the server answers `mfaRequired` for those
    credentials, with the button relabelled "Verify code". The form never predicts this: whether an
    account carries a second factor is server-side configuration, and deciding it client-side would
@@ -208,7 +210,7 @@ The login page follows the app's premium dark aesthetic:
 | `src/lib/distribution/channels.generated.ts` | Generated live-channel list (`bun run channels:showcase`) |
 | `src/lib/catalog/served-client-catalog.ts` | The count of engines the agent card may claim execution on (`loginCatalogFacts`, each served record's `grants.agentExecution`) |
 | `tests/components/LoginPage.test.tsx` | Component tests - rendering, form submission, OIDC mode, the TOTP step, and the pinned agent claim |
-| `e2e/login.spec.ts` | Browser assertions that both showcase blocks render every derived entry, desktop and mobile |
+| `e2e/login.spec.ts` | Browser tests of the password sign-in, also before the page's scripts have arrived, and of both showcase blocks, desktop and mobile |
 
 ---
 
@@ -219,7 +221,7 @@ The login page follows the app's premium dark aesthetic:
 | `NEXT_PUBLIC_AUTH_PROVIDER` | `local` | `"oidc"` → SSO button, `"openshift"` → a button that redirects to `/api/auth/openshift/login` ([OPENSHIFT.md](../OPENSHIFT.md)), `"local"` → email/password form |
 | `NEXT_PUBLIC_APP_VERSION` | From `package.json` | Set by `next.config.ts` at build time (not user-configurable); displayed in footer as `v{version}` |
 | `PASSKEY_ORIGIN` | unset | With local auth and a server store, a valid origin shows "Use a passkey" on a page at exactly that origin; unset or invalid shows none |
-| `STORAGE_PROVIDER` | `local` | Passkeys need `sqlite` or `postgres`; with `local` the page shows no passkey button |
+| `STORAGE_PROVIDER` | `local` | Passkeys need `sqlite`, `libredb` or `postgres`; with `local` the page shows no passkey button |
 | `AUTH_BOOTSTRAP` | on | `off`/`false`/`0` (case-insensitive) disables zero-config credential generation - and secret generation with it. A missing `ADMIN_PASSWORD` then surfaces the 503 error above; a missing `JWT_SECRET` stops the server at boot in production, because nothing would produce one and every login would be 503 |
 
 ---
@@ -252,6 +254,8 @@ both read from a single source:
 | Wire-compatible line | `src/components/login/wire-compatible-line.tsx` | Each served engine's relatives its package's manifest declares (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`), read on the server and passed as the page's props: it names the engines that connect through a driver of their own name's making; the per-engine tier and a relative's notes stay in the connection dialog and the docs table, not on this line |
 
 So **serving an engine publishes it on this page**, and **flipping a channel to `live` in `channels.yaml` publishes it too**: neither needs a component edit.
+On the desktop hero the engine list shows as many whole rows as the height of the viewport has room for, and the wire-compatible line as many lines, so a new engine does not make the page scroll at the desktop sizes `e2e/login.spec.ts` holds: a short screen leaves out the end of the list, which stays in the markup, and the proof row counts every external engine.
+The row numbers and how they were measured are in `src/components/login/database-showcase.tsx`.
 Display order for the engines is `distribution/showcase-order.json`, every shipped engine id once, which `tests/unit/login-showcase.test.ts` holds equal to the shipped engines; a served engine the file does not list, an operator's package, follows the listed ones in the connection picker's order.
 The deploy rows are ordered by `DEPLOY_GROUP_ORDER` and a channel reaches a group through its inventory `category`.
 

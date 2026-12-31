@@ -55,7 +55,7 @@ export function assertTunnelRecordIsPlainData(connection: EngineConnection): voi
  * key), and the open copies it. A copy of anything but plain data can answer differently from the record core read: a
  * `readOnly` inherited from a prototype would read true for core and reach the package as undefined.
  *
- * WHERE IT RUNS. In the open check (`assertOpenable`, step 4), in Test Connection's one-shot tunnel scope
+ * WHERE IT RUNS. In the open check (`assertOpenable`, step 4), in the one-shot tunnel scope
  * (`withEngineOneShotTunnel` in ./factory) before the record or a copy reaches its callback, and in the agent session's
  * connection (`agentSessionConnection` in ./factory) ahead of the entry's cache key, so a cached session is never handed
  * to such a record.

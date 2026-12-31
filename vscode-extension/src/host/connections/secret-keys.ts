@@ -75,6 +75,7 @@ const RECORD_MEMBERS: Readonly<Record<ConnectionRecordMember, true>> = Object.fr
   agentPassword: true,
   agentReadRoots: true,
   mcp: true,
+  agentColumnValues: true,
   roles: true,
   literal: true,
   kubernetesSecret: true,

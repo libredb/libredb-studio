@@ -95,6 +95,8 @@ export interface StandInOptions {
    * model, which an Ollama and a llama.cpp router do.
    */
   readonly loaded?: boolean;
+  /** The key every request has to carry, or it is refused with 401. Absent, the server asks for none. */
+  readonly key?: string;
   readonly script?: StandInScript;
 }
 
@@ -110,6 +112,7 @@ export class StandInModelServer {
   capacity: number | undefined;
   overflow: StandInOverflow | undefined;
   loaded: boolean;
+  key: string | undefined;
   /** Every completion that was asked for. */
   readonly requests: StandInRequest[] = [];
   /** Every request of any kind, as `METHOD /path`. */
@@ -129,6 +132,7 @@ export class StandInModelServer {
     this.capacity = options.capacity;
     this.overflow = options.overflow;
     this.loaded = options.loaded ?? true;
+    this.key = options.key;
     this.script = options.script ?? [];
   }
 
@@ -172,6 +176,9 @@ export class StandInModelServer {
     const route = `${request.method} ${new URL(request.url ?? "/", "http://stand-in").pathname}`;
     this.asked.push(route);
     const text = await bodyText(request);
+    if (this.key !== undefined && request.headers.authorization !== `Bearer ${this.key}`) {
+      return json(response, 401, { error: { message: "Incorrect API key provided.", code: "invalid_api_key" } });
+    }
     if (route === "GET /v1/models") return json(response, 200, { object: "list", data: [this.listing()] });
     if (route === "POST /v1/chat/completions") return this.complete(JSON.parse(text) as Fields, response);
     if (this.states === "ollama" && route === "GET /api/ps") return json(response, 200, { models: this.inMemory() });

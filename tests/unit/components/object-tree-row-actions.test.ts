@@ -220,6 +220,39 @@ function idsFor(
   );
 }
 
+describe("asking the agent about a row (#3892)", () => {
+  const asked: unknown[] = [];
+  const onAskAgent: TreeRowActionHandlers["onAskAgent"] = (object, objectKind) => asked.push([object.path, objectKind]);
+  const actionsOf = (kindId: string, handlers: TreeRowActionHandlers) =>
+    rowActions({ row: objectRow(kindId), object: orders, capabilities: postgres, dialect: rowOf(postgres), handlers });
+
+  test("is the last item of a relation's menu, in the engine's own word for it", () => {
+    const item = actionsOf("table", { ...allHandlers(), onAskAgent }).at(-1)!;
+    expect([item.id, item.label]).toEqual(["ask-agent", "Ask about this table"]);
+    item.run();
+    expect(asked).toEqual([[["app", "orders"], "table"]]);
+    expect(actionsOf("view", { onAskAgent }).map(({ label }) => label)).toEqual(["Ask about this view"]);
+  });
+
+  test("is not offered under a word that the server would refuse in Studio's sentence", () => {
+    const labelled = (label: string) =>
+      rowActions({
+        row: objectRow("table"),
+        object: orders,
+        capabilities: capabilitiesOf({ objectKinds: [{ ...table, label }] }),
+        dialect: null,
+        handlers: { onAskAgent },
+      }).map((action) => action.label);
+    expect(labelled("External Table")).toEqual(["Ask about this external table"]);
+    expect(labelled("Table/View")).toEqual([]);
+  });
+
+  test("is not offered for what holds no rows, and not by a shell without an agent", () => {
+    expect(actionsOf("function", { onAskAgent })).toEqual([]);
+    expect(actionsOf("table", allHandlers()).some(({ id }) => id === "ask-agent")).toBe(false);
+  });
+});
+
 describe("rowActions on an object row", () => {
   test("offers a count query only for a supported relation with a handler", () => {
     const record: DatabaseObject[] = [];

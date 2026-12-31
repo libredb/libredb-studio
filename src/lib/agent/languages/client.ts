@@ -107,14 +107,6 @@ export function grantedAgentStatementLanguage(
 }
 
 /**
- * The client facet of module language `language`: the module languages' client facets, which the browser holds as
- * Studio's code. A declared language has none here; its words reach the browser in its engine's catalog entry.
- */
-export function languageClientPack(language: AgentModuleLanguageId): AgentLanguageClientPack {
-  return MODULE_CLIENT_PACKS[language];
-}
-
-/**
  * One member of every module language's client facet, keyed by language in the order the packs are declared, frozen:
  * the module languages' client facets, which the browser holds as Studio's code. A null pick stays an own key, so a
  * language with nothing to say is still listed.

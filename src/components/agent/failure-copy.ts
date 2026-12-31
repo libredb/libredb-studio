@@ -5,7 +5,7 @@
 import { AGENT_MINIMUM_WINDOW, AGENT_TESTED_WINDOW } from "@/lib/agent/context/window/ranges";
 import type { AgentModelError } from "@/lib/agent/types";
 import { figure, readsUnavailable, REPLY_CUT, WRITES_AND_YOU_RUN } from "./copy";
-import type { AgentFailureCause, AgentTurnFailure } from "./turn";
+import type { AgentFailureCause, AgentTurnFailure } from "./turn-types";
 
 export const ACTIONS = Object.freeze({
   details: "Details",
@@ -13,6 +13,7 @@ export const ACTIONS = Object.freeze({
   "check-again": "Check again",
   "suggest-only": 'Use "Only suggests queries"',
   "sign-in": "Sign in",
+  "choose-again": "Choose again",
 });
 
 export type AgentFailureAction = keyof typeof ACTIONS;
@@ -48,6 +49,14 @@ const NO_TIME: FailureWords = { says: "The model did not answer in time.", actio
 /** Total over the causes: a new reason of the server's does not compile until it has its words here. */
 const FAILURES: Readonly<Record<AgentFailureCause, FailureWords>> = {
   "model-not-set-up": { says: "No model is set up on this server.", action: "details" },
+  "agent-off": {
+    says: "The agent is switched off. Your conversations are kept. Ask an administrator, or check again later.",
+    action: "check-again",
+  },
+  "settings-unknown": {
+    says: "Studio cannot use its stored settings, so the agent asks no model.",
+    action: "details",
+  },
   "model-unreachable": { says: "The model server did not answer.", action: "ask-again" },
   "model-rate-limited": { says: "The model provider is limiting requests. Wait a minute.", action: "ask-again" },
   "model-unauthorized": { says: "The model provider refused Studio's key.", action: "details" },
@@ -73,6 +82,14 @@ const FAILURES: Readonly<Record<AgentFailureCause, FailureWords>> = {
   "model-cannot-read": {
     says: ({ model }) => `${model} cannot read the database by itself. It can write queries.`,
     action: "suggest-only",
+  },
+  "agent-switched-off": {
+    says: "An administrator switched the agent off, so this answer stopped.",
+    action: "ask-again",
+  },
+  "own-connections-switched-off": {
+    says: "An administrator no longer lets the agent use connections that people added themselves, so this answer stopped.",
+    action: "ask-again",
   },
   "connection-changed": {
     says: ({ connection }) => `${connection} was changed, so this answer stopped.`,
@@ -142,6 +159,10 @@ const FAILURES: Readonly<Record<AgentFailureCause, FailureWords>> = {
   "conversation-gone": {
     says: "This conversation is no longer on this server. Your next question starts a new one.",
     action: null,
+  },
+  "containers-not-listed": {
+    says: "What you chose to ask about is no longer in the database.",
+    action: "choose-again",
   },
   "conversation-not-read": { says: "The conversation could not be read.", action: "check-again" },
   "conversation-of-another-version": {

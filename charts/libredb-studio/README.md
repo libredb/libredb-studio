@@ -43,7 +43,7 @@ With Terraform, the `helm` provider's `helm_release` resource installs the chart
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.140 \
+  --version 0.1.152 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -55,6 +55,11 @@ helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
 - `local` (default): the browser's localStorage, nothing on the server.
 - `sqlite`: a file on a volume claim the chart creates.
   SQLite is single-writer, so keep one replica; with it `autoscaling.enabled` is ignored and the install notes warn.
+- `libredb`: a LibreDB database file on a volume claim the chart creates.
+  It needs an application image after 2.7.0; an earlier one does not know the value and keeps the data in the browser.
+  One process at a time can open the store, so `replicaCount` above 1 fails to render and `autoscaling.enabled` is ignored.
+  A pod that comes back after its container or its node went down opens the store again by itself.
+  A pod that takes the place of one that was lost without a clean stop does not: it answers storage requests with an error that names the lock file the lost one left, so once that pod is surely gone, delete the file with `kubectl exec deploy/<release>-libredb-studio -- rm /app/data/libredb-storage.libredb.lock`.
 - `postgres`: the bundled PostgreSQL or an external database.
 
 ```bash
@@ -79,8 +84,8 @@ helm install libredb libredb/libredb-studio \
 The bundled PostgreSQL serves plain TCP, so the chart adds `sslmode=disable` to the URL it builds; with `postgresql.tls.enabled=true` it adds none and Studio uses TLS without verifying the certificate.
 Its image comes from `docker.io/bitnamilegacy/postgresql`, which receives no security updates, so production installs use an external database or an operator such as [CloudNativePG](https://cloudnative-pg.io/).
 
-With `sqlite` or `postgres`, saved connection credentials are encrypted with a key derived from `JWT_SECRET`.
-Set `STORAGE_ENCRYPTION_KEY` to keep the two apart, so rotating the session secret does not make saved passwords unreadable, and so a SQLite volume snapshot does not also carry the key, which is otherwise stored beside the database file:
+With `sqlite`, `libredb` or `postgres`, saved connection credentials are encrypted with a key derived from `JWT_SECRET`.
+Set `STORAGE_ENCRYPTION_KEY` to keep the two apart, so rotating the session secret does not make saved passwords unreadable, and so a snapshot of a `sqlite` or `libredb` volume does not also carry the key, which is otherwise stored beside the database file:
 
 ```bash
 helm install libredb libredb/libredb-studio \
@@ -211,6 +216,11 @@ With `config.llmProvider=openai`, `config.llmModelEffort` sets the model's reaso
 The agent uses the context window the model server states.
 Set `config.llmContextWindow` to a number of tokens when the server states none, or to use less than it serves.
 
+With server storage (`config.storageProvider` `sqlite`, `libredb` or `postgres`, or `postgresql.enabled=true`), an administrator can set the model, the agent, MCP, the rate limits and the file limits on **Admin, Settings** instead, without an upgrade of the release.
+A value the chart writes wins there and locks its field.
+`LIBREDB_STORED_SETTINGS=false` in `extraEnv` leaves the chart's values and the defaults alone in charge ([docs/STORAGE.md](https://github.com/libredb/libredb-studio/blob/main/docs/STORAGE.md#the-settings-tables)).
+Under [governance](#governance) the page is read-only, and `authProvider=openshift` and the Kubernetes access review keep the agent and MCP off whatever it says.
+
 ## Agent Runtime
 
 There is no switch to turn the agent on: the app derives whether it can run from a configured model (the AI settings above) and a writable ledger.
@@ -225,11 +235,12 @@ The chart writes `WORKFLOW_LOCAL_DATA_DIR=/app/data/workflow`, inside the volume
 The default ledger is single-instance: run state sits on each pod's own disk behind file locks, so a release that could run an agent with more than one replica fails to render.
 Keep `replicaCount=1`, or set `agent.enabled=false` to run many pods with no agent.
 `WORKFLOW_TARGET_WORLD=@workflow/world-postgres` in `extraEnv` lifts the guard, but that backend is not in the published image, so it needs an image of your own that carries it and a `WORKFLOW_POSTGRES_URL` of its own database.
-The guard counts an inline `secrets.llmApiKey`, `config.llmProvider` `ollama` or `custom`, or `agent.enabled=true` as a model, and cannot see one configured in `secrets.existingSecret`, `extraEnvFrom` or `extraEnv`: set `agent.enabled=false` yourself in those cases.
+The guard counts an inline `secrets.llmApiKey`, `config.llmProvider` `ollama` or `custom`, or `agent.enabled=true` as a model, and cannot see one configured in `secrets.existingSecret`, `extraEnvFrom` or `extraEnv`, or saved by an administrator on **Admin, Settings**: set `agent.enabled=false` yourself in those cases.
 
 `agent.modelTuning.existingConfigMap` or `agent.modelTuning.document` layers measured settings for models the image does not know; an admin's `GET /api/agent/config` reports whether the document was applied or ignored.
 The app reads it once per process, so after editing an `existingConfigMap` run `kubectl rollout restart deployment/<release>-libredb-studio`.
-`config.aiOnUserConnections=true` lets the agent and MCP use a connection a user keeps in server storage, each user reaching only their own, and needs `sqlite` or `postgres` storage with custom connections on ([docs/MCP.md](https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md#a-users-own-connections)).
+`config.aiOnUserConnections=true` lets the agent and MCP use a connection a user keeps in server storage, each user reaching only their own, and needs `sqlite`, `libredb` or `postgres` storage with custom connections on ([docs/MCP.md](https://github.com/libredb/libredb-studio/blob/main/docs/MCP.md#a-users-own-connections)).
+`false` writes nothing, so an administrator can turn it on under **Admin, Settings**; `LIBREDB_AI_ON_USER_CONNECTIONS=false` in `extraEnv` keeps it off.
 The agent's modes, limits and variables: [docs/AGENT.md](https://github.com/libredb/libredb-studio/blob/main/docs/AGENT.md).
 
 ### Overriding a variable the chart writes
@@ -422,7 +433,7 @@ helm repo update
 helm upgrade libredb libredb/libredb-studio
 ```
 
-- A release with a volume claim on `/app/data` (`persistence.enabled`, or `config.storageProvider=sqlite`) and one replica stops the old pod before it starts the new one, so expect a short outage on each upgrade.
+- A release with a volume claim on `/app/data` (`persistence.enabled`, or `config.storageProvider` `sqlite` or `libredb`) and one replica stops the old pod before it starts the new one, so expect a short outage on each upgrade.
 - With `serviceAccount.create=false` the pod mounts no API token, so an install that logs in to Vault with the pod's token sets `serviceAccount.automountServiceAccountToken=true` before it upgrades from chart 0.1.82 or earlier.
 - **From Studio 1.x with `config.storageProvider=postgres`, stop Studio first**, with one replica too: Studio 1.x cannot read a credential 2.x saved, so a save through the old pod drops the stored password for good.
   Back up the database, run `kubectl scale deployment <name> --replicas=0`, wait until no Studio pod is left, then `helm upgrade`; with autoscaling, scale the Deployment back yourself.
@@ -441,15 +452,15 @@ Volume claims are not deleted; `kubectl delete pvc -l app.kubernetes.io/instance
 | Parameter | Description | Default |
 |-----------|-------------|---------|
 | `replicaCount` | Number of replicas | `1` |
-| `resources` | The server container's requests and limits | requests `100m` CPU and `384Mi` memory, limit `512Mi` memory |
-| `maxOldSpaceSizeMiB` | V8's old-space limit in MiB, written into `NODE_OPTIONS` beside the fixed `--max-semi-space-size=8`; set it together with `resources.limits.memory` from the [heap limit table](https://github.com/libredb/libredb-studio/blob/main/docs/HELM_CHART.md#15-heap-limit), since the chart computes nothing from the limit | `384` |
+| `resources` | The server container's requests and limits | requests `100m` CPU and `384Mi` memory, limit `1Gi` memory |
+| `maxOldSpaceSizeMiB` | V8's old-space limit in MiB, written into `NODE_OPTIONS` beside the fixed `--max-semi-space-size=8`; set it together with `resources.limits.memory` from the [heap limit table](https://github.com/libredb/libredb-studio/blob/main/docs/HELM_CHART.md#15-heap-limit), since the chart computes nothing from the limit and refuses a heap that is not below it | `640` |
 | `image.repository` | Container image | `ghcr.io/libredb/libredb-studio` |
 | `image.tag` | Image tag | `""` (Chart appVersion) |
 | `image.pullPolicy` | Pull policy | `IfNotPresent` |
 | `authProvider` | Auth mode: `local`, `oidc` or `openshift` ([OpenShift sign-in](https://github.com/libredb/libredb-studio/blob/main/docs/OPENSHIFT.md#the-charts-openshift-mode)) | `local` |
 | `config.authBootstrap` | Auth bootstrap: `""` (zero-config, app default), `on` (explicit zero-config), `off` (strict) | `""` |
 | `config.authCookieSecure` | Whether auth cookies carry the `Secure` flag (`AUTH_COOKIE_SECURE`). Unset writes nothing and the app decides (Secure in production, except a loopback host reached over plain http); `false` drops the flag, which is what a browser reaching a non-loopback host over plain http needs - it rejects a Secure cookie and login silently loops; `true` forces it on. TLS terminated at an ingress does not need this | unset |
-| `config.passkeyOrigin` | The public origin people open Studio at, written to `PASSKEY_ORIGIN` when set: scheme, host and port, no path (so no `config.basePath`), such as `https://studio.example.com`. Passkeys also need `config.storageProvider` `sqlite` or `postgres` and `authProvider` `local`; browsers offer them only over https or on `http://localhost`, and the app validates the value. Changing the host means users register their passkeys again. Guide: [`docs/PASSKEYS.md`](https://github.com/libredb/libredb-studio/blob/main/docs/PASSKEYS.md) | `""` |
+| `config.passkeyOrigin` | The public origin people open Studio at, written to `PASSKEY_ORIGIN` when set: scheme, host and port, no path (so no `config.basePath`), such as `https://studio.example.com`. Passkeys also need `config.storageProvider` `sqlite`, `libredb` or `postgres` and `authProvider` `local`; browsers offer them only over https or on `http://localhost`, and the app validates the value. Changing the host means users register their passkeys again. Guide: [`docs/PASSKEYS.md`](https://github.com/libredb/libredb-studio/blob/main/docs/PASSKEYS.md) | `""` |
 | `secrets.jwtSecret` | JWT signing secret: empty (zero-config) or >= 32 chars (schema-enforced) | `""` |
 | `secrets.adminEmail` | Admin email | `admin@libredb.org` |
 | `secrets.adminPassword` | Admin password | `""` |
@@ -460,9 +471,10 @@ Volume claims are not deleted; `kubectl delete pvc -l app.kubernetes.io/instance
 | `secrets.existingSecret` | Use existing Secret | `""` |
 | `config.basePath` | Must match the `BASE_PATH` your image was built with; prefixes the default probe paths | `""` |
 | `config.bindAddress` | Container bind address (`HOSTNAME`): empty lets the image resolve one, preferring a verified dual-stack `::`; `::` forces it; `0.0.0.0` pins IPv4 | `""` |
-| `config.storageProvider` | Storage: local, sqlite, postgres | `local` |
+| `config.storageProvider` | Storage: local, sqlite, libredb, postgres ([Storage Modes](#storage-modes)); `libredb` needs an application image after 2.7.0 | `local` |
+| `config.storageLibredbPath` | The store file with `config.storageProvider=libredb` (`STORAGE_LIBREDB_PATH`), written only then | `/app/data/libredb-storage.libredb` |
 | `config.storagePostgresSchema` | Schema of the PostgreSQL storage tables (`STORAGE_POSTGRES_SCHEMA`); empty writes nothing. Studio never creates it. Required under governance | `""` |
-| `config.aiOnUserConnections` | `true` writes `LIBREDB_AI_ON_USER_CONNECTIONS=true`, so Agent, Plan and MCP may use a connection a user keeps in server storage, each user reaching only their own; needs `config.storageProvider` `sqlite` or `postgres` and custom connections on ([Agent Runtime](#agent-runtime)) | `false` |
+| `config.aiOnUserConnections` | `true` writes `LIBREDB_AI_ON_USER_CONNECTIONS=true`, so Agent, Plan and MCP may use a connection a user keeps in server storage, each user reaching only their own; needs server storage and custom connections on ([Agent Runtime](#agent-runtime)) | `false` |
 | `config.oidcPublicUrl` | Browser-facing URL with `config.basePath` as its path (`OIDC_PUBLIC_URL`), written only under `authProvider=oidc`; empty writes nothing and the origin comes from the request | `""` |
 | `config.oidcUserRoles` | Role values that make a user (`OIDC_USER_ROLES`); empty writes nothing. Required under governance | `""` |
 | `config.oidcPrompt` | Prompt sent on sign-in (`OIDC_PROMPT`): `login`, `omit`, `consent` or `select_account`; empty writes nothing | `""` |
@@ -494,7 +506,7 @@ Volume claims are not deleted; `kubectl delete pvc -l app.kubernetes.io/instance
 | `providers.install.grants` | The operator's grant rows, passed as `--grants`; empty grants nothing | `[]` |
 | `providers.install.sizeLimit` | Size limit of the emptyDir the set is installed into | `128Mi` |
 | `providers.install.resources` | The init container's requests and limits; a set above 38 packages needs a measured raise | requests `100m` CPU and `320Mi` memory, limit `640Mi` memory |
-| `providers.screen.enabled` | Install provider packages from the admin screen: `LIBREDB_PROVIDER_INSTALL=store`, the set kept in the server store and installed into an emptyDir at every pod start ([Provider packages](#provider-packages)). Needs sqlite or postgres storage, an image after 2.0.0, a memory limit of at least `1088Mi` and a startup budget of at least 180 s; refuses `providers.install` and governance | `false` |
+| `providers.screen.enabled` | Install provider packages from the admin screen: `LIBREDB_PROVIDER_INSTALL=store`, the set kept in the server store and installed into an emptyDir at every pod start ([Provider packages](#provider-packages)). Needs sqlite, libredb or postgres storage, an image after 2.0.0, a memory limit of at least `1088Mi` and a startup budget of at least 180 s; refuses `providers.install` and governance | `false` |
 | `providers.screen.directory.sizeLimit` | Size limit of the emptyDir at `/providers`, which holds the installed set, a plan's trial install and a catalog read | `64Mi` |
 | `providers.screen.grants` | The operator's grant rows, mounted from their own ConfigMap as `LIBREDB_PROVIDER_GRANTS_FILE`; the screen never writes grants, and empty grants nothing | `[]` |
 | `persistence.enabled` | Enable PVC | `false` |
@@ -520,7 +532,7 @@ Volume claims are not deleted; `kubectl delete pvc -l app.kubernetes.io/instance
 | `route.main.matches[0].path.type` | Path match type | `PathPrefix` |
 | `route.main.matches[0].path.value` | Path match value | `/` |
 | `route.main.parentRefs` | Gateways to attach to; required when the route is enabled (rendering fails without it, since it cannot be defaulted) | `[]` |
-| `autoscaling.enabled` | Enable HPA (ignored with SQLite storage: single-writer) | `false` |
+| `autoscaling.enabled` | Enable HPA (ignored with SQLite and LibreDB storage, which run one replica) | `false` |
 | `autoscaling.minReplicas` | Min replicas | `2` |
 | `autoscaling.maxReplicas` | Max replicas | `10` |
 | `podDisruptionBudget.enabled` | Enable PDB | `false` |

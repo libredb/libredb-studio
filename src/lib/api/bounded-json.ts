@@ -1,5 +1,5 @@
 /**
- * Reads a JSON request body and stops at a byte limit.
+ * Reads a request body, as its bytes or as JSON, and stops at a byte limit.
  *
  * Route handlers have no body limit of their own (the proxy buffers up to 10 MB), and the passkey
  * routes hand what they read to a CBOR parser, so they bound it here. A declared
@@ -21,7 +21,13 @@ export type BoundedJson =
   | { ok: false; status: 413; reason: "too_large" }
   | { ok: false; status: 400; reason: "empty" | "malformed" };
 
-export async function readBoundedJson(request: Request, maxBytes: number): Promise<BoundedJson> {
+export type BoundedBytes =
+  | { ok: true; bytes: Uint8Array<ArrayBuffer> }
+  | { ok: false; status: 413; reason: "too_large" }
+  | { ok: false; status: 400; reason: "empty" };
+
+/** The body's bytes, at most `maxBytes` of them. */
+export async function readBoundedBytes(request: Request, maxBytes: number): Promise<BoundedBytes> {
   const declared = Number(request.headers.get("content-length"));
   if (declared > maxBytes) return { ok: false, status: 413, reason: "too_large" };
   if (request.body === null) return { ok: false, status: 400, reason: "empty" };
@@ -49,8 +55,14 @@ export async function readBoundedJson(request: Request, maxBytes: number): Promi
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  return { ok: true, bytes };
+}
+
+export async function readBoundedJson(request: Request, maxBytes: number): Promise<BoundedJson> {
+  const read = await readBoundedBytes(request, maxBytes);
+  if (!read.ok) return read;
   try {
-    return { ok: true, body: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) };
+    return { ok: true, body: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(read.bytes)) };
   } catch {
     // Undecodable and unparseable bodies are both the client's malformed request.
     return { ok: false, status: 400, reason: "malformed" };

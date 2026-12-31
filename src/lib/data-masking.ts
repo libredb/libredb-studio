@@ -5,6 +5,7 @@
  */
 
 import { numberedRepeatBase } from "@/lib/db/utils/result-fields";
+import { cellOf } from "@/lib/export/csv";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -208,7 +209,7 @@ export function maskByType(value: string, pattern: MaskingPattern): string {
  * The base is tried even when it is not in the result (the graph asks one name at a time), and
  * an alias that merely looks numbered is masked like its base, which is the safe direction.
  */
-function namesToMatch(field: string): string[] {
+export function namesToMatch(field: string): string[] {
   const names = [field];
   for (let base = numberedRepeatBase(field); base !== null; base = numberedRepeatBase(base)) names.push(base);
   return names;
@@ -261,8 +262,9 @@ export function applyMaskingToRows(
     const maskedRow: Record<string, unknown> = { ...row };
     for (const field of fields) {
       const pattern = sensitiveColumns.get(field);
-      if (pattern && maskedRow[field] !== null && maskedRow[field] !== undefined) {
-        maskedRow[field] = maskByType(String(maskedRow[field]), pattern);
+      const value = cellOf(maskedRow, field);
+      if (pattern && value !== null && value !== undefined) {
+        maskedRow[field] = maskByType(String(value), pattern);
       }
     }
     return maskedRow;

@@ -7,9 +7,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { configuredOriginHostnames, resetOriginCheckWarnings } from "@/lib/api/origin-check";
 import { MCP_URL_ENV } from "@/lib/mcp/config";
-import { isLoopbackBind, mcpHostAllowlist, mcpOriginAllowlist, mcpOriginHostRefusal } from "@/lib/mcp/origin-policy";
+import {
+  isLoopbackBind,
+  mcpHostAllowlist,
+  mcpOriginAllowlist,
+  mcpOriginHostRefusal,
+  mcpOriginRefusal,
+} from "@/lib/mcp/origin-policy";
+import { MCP_DEFAULT_URL_ENV } from "@/lib/settings/values";
 
-const MUTATED = ["HOSTNAME", "ALLOWED_ORIGINS", MCP_URL_ENV] as const;
+const MUTATED = ["HOSTNAME", "ALLOWED_ORIGINS", MCP_URL_ENV, MCP_DEFAULT_URL_ENV] as const;
 const saved = new Map<string, string | undefined>();
 
 beforeEach(() => {
@@ -17,6 +24,7 @@ beforeEach(() => {
   process.env.HOSTNAME = "127.0.0.1";
   delete process.env.ALLOWED_ORIGINS;
   delete process.env[MCP_URL_ENV];
+  delete process.env[MCP_DEFAULT_URL_ENV];
   resetOriginCheckWarnings();
 });
 
@@ -91,6 +99,12 @@ describe("the allowlists", () => {
     process.env.ALLOWED_ORIGINS = "https://proxy.example:8443";
     expect(mcpOriginAllowlist()).toEqual(["localhost", "127.0.0.1", "[::1]", "proxy.example"]);
     expect(mcpHostAllowlist()).toEqual(["localhost", "127.0.0.1", "[::1]", "studio.example", "proxy.example"]);
+  });
+
+  test("the launcher's address joins the Host list and not the Origin list", () => {
+    process.env[MCP_DEFAULT_URL_ENV] = "http://studio.lan:3000/api/mcp";
+    expect(mcpOriginAllowlist()).toEqual(["localhost", "127.0.0.1", "[::1]"]);
+    expect(mcpHostAllowlist()).toEqual(["localhost", "127.0.0.1", "[::1]", "studio.lan"]);
   });
 
   test("ignore an invalid LIBREDB_MCP_URL", () => {
@@ -185,5 +199,19 @@ describe("mcpOriginHostRefusal", () => {
   test("the control: on a non-loopback bind a foreign Host is not this gate's to refuse", () => {
     process.env.HOSTNAME = "::";
     expect(mcpOriginHostRefusal(request({ host: "evil.example" }, "POST"))).toBeNull();
+  });
+});
+
+describe("mcpOriginRefusal", () => {
+  test("refuses a foreign Origin as the whole gate does", async () => {
+    const headers = { origin: "http://evil.example", host: "localhost:3000" };
+    const refusal = mcpOriginRefusal(request(headers));
+    expect(refusal?.reason).toBe("origin_mismatch");
+    expect(await refusalBody(refusal)).toEqual(await refusalBody(mcpOriginHostRefusal(request(headers))));
+  });
+
+  test("leaves a foreign Host on a loopback bind to the whole gate", () => {
+    expect(mcpOriginRefusal(request({ host: "evil.example" }))).toBeNull();
+    expect(mcpOriginHostRefusal(request({ host: "evil.example" }))?.reason).toBe("mcp_host_not_allowed");
   });
 });

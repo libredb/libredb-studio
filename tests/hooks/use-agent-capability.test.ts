@@ -120,15 +120,26 @@ describe("useAgentCapability", () => {
     expect(result.current.enabled).toBe(false);
   });
 
-  test("a server without a model is told apart from one that was switched off", async () => {
-    const missing = { enabled: false, reason: "NO_MODEL_CONFIGURED", detail: "LLM_PROVIDER is not set" };
-    mockGlobalFetch({ "/api/agent/config": { json: missing } });
-    const without = renderHook(() => useAgentCapability());
-    await waitFor(() => expect(without.result.current).toEqual({ enabled: false, noModel: "LLM_PROVIDER is not set" }));
+  test.each([
+    ["NO_MODEL_CONFIGURED", "model-not-set-up"],
+    ["SETTINGS_UNKNOWN", "settings-unknown"],
+  ] as const)("an administrator can be told why the agent is missing: %s", async (reason, cause) => {
+    mockGlobalFetch({ "/api/agent/config": { json: { enabled: false, reason, detail: "The server's sentence." } } });
+    const { result } = renderHook(() => useAgentCapability());
+    await waitFor(() =>
+      expect(result.current).toEqual({ enabled: false, missing: { cause, details: "The server's sentence." } }),
+    );
+  });
 
-    const fetchMock = mockGlobalFetch({ "/api/agent/config": { json: { ...missing, reason: "OPERATOR_DISABLED" } } });
-    const off = renderHook(() => useAgentCapability());
+  test.each([
+    { enabled: false, reason: "OPERATOR_DISABLED", detail: "switched off" },
+    { enabled: false, reason: "constructor", detail: "a reason this page does not know" },
+    { enabled: false, reason: "SETTINGS_UNKNOWN" },
+    { enabled: true, reason: "SETTINGS_UNKNOWN", detail: "an answer that contradicts itself" },
+  ])("says nothing of a missing agent for %j", async (answer) => {
+    const fetchMock = mockGlobalFetch({ "/api/agent/config": { json: answer } });
+    const { result } = renderHook(() => useAgentCapability());
     await settleProbe(fetchMock);
-    expect(off.result.current).toEqual({ enabled: false, noModel: null });
+    expect(result.current).toEqual({ enabled: answer.enabled, missing: null });
   });
 });

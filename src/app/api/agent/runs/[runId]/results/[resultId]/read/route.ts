@@ -62,7 +62,7 @@ export async function POST(req: Request, context?: ReadParams) {
     } catch (error) {
       // Its sentence is about starting a run, which is not what was asked here.
       if (!(error instanceof StudioProfileRefusal)) throw error;
-      return refused("Agent mode may not read this database any more, so the rows are not read again.", "not-allowed");
+      return refused("The agent may not read this database any more, so the rows are not read again.", "not-allowed");
     }
 
     // From here a provider is asked, so its text passes core's scrub of the connection's credential first.

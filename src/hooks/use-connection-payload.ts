@@ -121,6 +121,8 @@ const CONNECTION_RELEVANCE: Record<keyof DatabaseConnection, FieldRelevance> = {
   readOnly: "cosmetic",
   // Who may list the connection over MCP, not which database it reaches or as whom.
   mcp: "cosmetic",
+  // What the agent's model is sent, not which database it reaches or as whom.
+  agentColumnValues: "cosmetic",
   type: "resolution",
   host: "resolution",
   port: "resolution",

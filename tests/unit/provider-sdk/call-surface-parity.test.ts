@@ -366,6 +366,10 @@ const CONNECTION_CENSUS = {
     member: "agentReadRoots",
     note: "only on a read-only session of an engine whose grant holds agent and MCP reads to them, as core checked their form",
   },
+  agentColumnValues: {
+    where: "host",
+    reason: "Whether the agent's model is sent column values is core's decision; no provider reads it.",
+  },
   mcp: {
     where: "host",
     reason: "Whether MCP clients may list the connection is core's listing decision; no provider reads it.",
@@ -405,6 +409,11 @@ const BUILD_CONTEXT_CENSUS = {
   readOnly: { where: "policy", member: "readOnly" },
   sendsStatements: { where: "policy", member: "sendsStatements" },
   allowExternalFileAccess: { where: "policy", member: "allowExternalFileAccess" },
+  confinedAdministrator: {
+    where: "host",
+    reason:
+      "The open check decides with it who may open a file under a denied posture; the package is handed the posture itself.",
+  },
   owner: {
     where: "host",
     reason: "The host keys each session by its owner, so two owners never share one; a provider never names the owner.",

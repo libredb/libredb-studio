@@ -692,4 +692,41 @@ describe("results-grid/RowDetailSheet", () => {
       embedding: "[1.0,0.5,0.0]",
     });
   });
+
+  test("renders and copies deeply nested JSON text as its stored text without expanding", () => {
+    const deepText = "[".repeat(3000) + "]".repeat(3000);
+    const { container } = render(
+      <RowDetailSheet
+        row={{ id: 1, body: deepText }}
+        fields={["id", "body"]}
+        isOpen
+        onClose={mock(() => {})}
+        rowIndex={0}
+      />,
+    );
+
+    const valueEl = Array.from(container.querySelectorAll("p")).find((el) => el.textContent === deepText);
+    expect(valueEl).toBeDefined();
+
+    const copyButtons = Array.from(container.querySelectorAll("button")).filter(
+      (b) => !b.textContent?.includes("Copy JSON") && !b.textContent?.includes("Copied"),
+    );
+    fireEvent.click(copyButtons[1]!);
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(String(writeText.mock.calls[0]?.[0]) === deepText).toBe(true);
+  });
+
+  test("a field the row lacks is empty when it is called constructor, and is copied as empty", () => {
+    const { container } = render(
+      <RowDetailSheet row={{ id: 2 }} fields={["id", "constructor"]} isOpen onClose={mock(() => {})} rowIndex={1} />,
+    );
+    expect(container.textContent).toContain("constructorNULL");
+    expect(container.textContent).not.toContain("native code");
+
+    const copyButtons = Array.from(container.querySelectorAll("button")).filter(
+      (b) => !b.textContent?.includes("Copy JSON"),
+    );
+    fireEvent.click(copyButtons[1]!);
+    expect(writeText).toHaveBeenCalledWith("NULL");
+  });
 });

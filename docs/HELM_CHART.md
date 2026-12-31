@@ -39,6 +39,9 @@ Under `governance.enabled` the chart moves the default readiness path to `/api/r
 - **local** (default): the browser's localStorage only, no server-side persistence.
 - **sqlite**: the chart creates a volume claim.
   SQLite is single-writer, so the HPA is not rendered with it, and the install notes warn.
+- **libredb**: the chart creates a volume claim, for a LibreDB database file.
+  One process at a time can open the store, so the HPA is not rendered with it either, and `replicaCount` above 1 fails the render (`libredbStorageGuard` in `_helpers.tpl`), where SQLite only warns: a second pod could never open the store.
+  It needs an application image after 2.7.0, and the chart README says what to do with the lock file a lost pod leaves.
 - **postgres**: `postgresql.enabled=true` deploys the Bitnami subchart and writes `STORAGE_POSTGRES_URL` for it, or `secrets.storagePostgresUrl` names an external database.
 
 `postgresql.enabled` with `config.storageProvider` left at `local` makes the effective provider `postgres` (`_helpers.tpl`), so enabling the subchart is enough.
@@ -72,6 +75,7 @@ Most non-sensitive configuration reaches the container through a ConfigMap:
 | `AUTH_BOOTSTRAP` | `config.authBootstrap` | When non-empty (chart default: `""`, omitted) |
 | `STORAGE_PROVIDER` | The effective provider (section 3) | Always |
 | `STORAGE_SQLITE_PATH` | `config.storageSqlitePath` | When sqlite |
+| `STORAGE_LIBREDB_PATH` | `config.storageLibredbPath` | When libredb |
 | `PASSKEY_ORIGIN` | `config.passkeyOrigin` | When non-empty |
 | `SEED_CONFIG_PATH` / `SEED_CACHE_TTL_MS` | `seedConnections.*`, set on the Deployment, not in the ConfigMap | `SEED_CONFIG_PATH` when `seedConnections.enabled`; `SEED_CACHE_TTL_MS` then or with Kubernetes discovery on, and never in openshift sign-in mode |
 | `LLM_PROVIDER/MODEL/API_URL` | `config.llm*` | When set |
@@ -93,7 +97,7 @@ The bootstrap behaviour itself is documented once, in the [chart README](../char
 
 The pod template carries `checksum/config` and `checksum/secret` annotations over the rendered ConfigMap and Secret, so a changed value rolls the pods.
 
-With a volume claim on `/app/data` (`persistence.enabled`, or `config.storageProvider=sqlite`, which turns it on) and one replica, the Deployment gets `maxSurge: 0` and `maxUnavailable: 1`: the old pod stops before the new one starts.
+With a volume claim on `/app/data` (`persistence.enabled`, or `config.storageProvider` `sqlite` or `libredb`, which turns it on) and one replica, the Deployment gets `maxSurge: 0` and `maxUnavailable: 1`: the old pod stops before the new one starts.
 The Kubernetes default keeps the old pod until the new one is ready, and the new one can never mount an exclusive claim the old one holds (a ReadWriteOnce volume attached to another node, or a ReadWriteOncePod claim), so the rollout would wait until `helm --wait` gives up.
 Every Rancher-mode install has that shape.
 The cost is a short outage on each upgrade or restart.
@@ -115,12 +119,12 @@ The agent has no on-switch: the app derives whether it can run from a configured
   `tests/unit/helm-chart-agent.test.ts` holds the two copies equal; the chart writes it before `extraEnv`, so an operator can move it.
 - A release where an agent could run and more than one replica is asked for fails the render, because the default ledger takes file locks on each pod's own `/app/data`, and the one backend that lifts that (`@workflow/world-postgres`) is not in the published image.
   "Could run" means an inline `secrets.llmApiKey`, `config.llmProvider` set to a key-optional provider (`ollama`, `custom`), or `agent.enabled=true`, so a multi-replica install with no AI keeps rendering.
-  The guard cannot read `secrets.existingSecret`, `extraEnvFrom` or `extraEnv`, and the chart README and the helper's comment say so.
+  The guard cannot read `secrets.existingSecret`, `extraEnvFrom` or `extraEnv`, nor a model an administrator saved on Admin, Settings, and the chart README and the helper's comment say so.
 - Run history lives in that ledger, so with `persistence.enabled=false` it goes with the pod; `values.yaml`, the chart README and `NOTES.txt` say so.
 
 ### 10. MCP Server
 
-The MCP server is off by default ([MCP.md](MCP.md)), and `mcp.enabled: false` writes no `LIBREDB_MCP_*` variable, so the endpoint answers 404.
+The MCP server is off by default ([MCP.md](MCP.md)), and `mcp.enabled: false` writes no `LIBREDB_MCP_*` variable, so the endpoint answers 404 unless an administrator turned MCP on on Admin, Settings.
 `mcp.enabled: true` writes `LIBREDB_MCP_ENABLED`, `LIBREDB_MCP_URL`, `LIBREDB_MCP_TOKEN_LABEL` and `LIBREDB_MCP_TOKEN_TTL_DAYS` as strings, before `extraEnv`.
 Without `mcp.url` or `mcp.tokenLabel` the render fails, because the app accepts no token without them and only the operator knows the public address, its TLS termination and its base path.
 The block is read through `default dict`, so a values set that predates it, as `--reuse-values` carries, keeps rendering; `tests/unit/helm-chart-mcp.test.ts` pins these rules.
@@ -231,24 +235,30 @@ Turning the plugin on changes every console session, so a cluster admin does it 
 
 The ConfigMap writes `NODE_OPTIONS` as `--max-old-space-size=<maxOldSpaceSizeMiB> --max-semi-space-size=8`.
 `maxOldSpaceSizeMiB` is V8's old-space limit, one explicit value set together with `resources.limits.memory` from the table below; the chart computes nothing from the memory limit.
+The image without the chart sets none, and Node.js derives it from the container's memory ([MEMORY.md](MEMORY.md)).
 `--max-semi-space-size=8` is fixed: without it V8 grows the young generation to 64 MB or more at start-up and after bursts and keeps it resident, and with it the server is ready at about 190 MB instead of about 240 MB.
 
 | `resources.limits.memory` | `maxOldSpaceSizeMiB` |
 | --- | --- |
-| `512Mi` (default) | `384` (default) |
-| `1Gi` | `640` |
+| `512Mi` | `384` |
+| `1Gi` (default) | `640` (default) |
+
+The chart refuses a `maxOldSpaceSizeMiB` that is not below `resources.limits.memory`, as `512Mi` alone is beside the default heap: set both.
+It checks nothing without a limit, or with one in a form it does not parse, such as `0.5Gi`.
+A namespace with a quota on `limits.memory` needs 1 GiB for each replica, 512 MiB more than up to chart 0.1.145.
+The pod of `helm test` has the same limit while it runs, and so has a pod that a rolling upgrade starts beside the old one.
 
 Measured with 42 bundled packages and 100 signed-in users working on ten of the bundled engines, SQLite among them:
 
 - `512Mi` with `384` carries those users from about 12 API requests a minute per user, the rate a browser trace measured, up to the default rate limit of 200 requests a second; in a `--memory 512m` container the cgroup peaked at 342 MiB with no error or restart, and the live heap stayed near 125 MB.
-- `1Gi` with `640` is the row for about 150 installed packages beyond the bundled 42, or for governance with 100 users: each was measured over 512 MiB at the rate limit.
+- `1Gi` with `640` also carries about 150 installed packages beyond the bundled 42, or governance with 100 users: each was measured over 512 MiB at the rate limit.
 - Each installed package adds about 0.8 MB of live heap, 0.9 MB of resident memory and 7 ms of boot.
 - After a burst the resident memory stays near its peak while the server is idle, so size the limit on the peak.
 
 Under governance the databases' connection limits bind before memory: each user holds up to five connections per governed connection, and at 100 requests a second 100 users filled Postgres's 100 and MySQL's 151, so size each database's `max_connections` for that or keep the request rate low.
 A limit not in the table has not been measured.
 The default memory request, `384Mi`, is what an idle server with 100 signed-in users holds.
-`tests/unit/helm-chart-heap.test.ts` pins the rendered value and the request.
+`tests/unit/helm-chart-heap.test.ts` pins the rendered value, the refusal and the request.
 
 ### 16. Provider install
 
@@ -297,17 +307,17 @@ It is off by default, and a default render has no variable, volume, ConfigMap or
 **Objects.** Enabled, the chart renders in Studio's container:
 
 - `LIBREDB_PROVIDER_INSTALL=store` and `LIBREDB_PROVIDER_INSTALL_DIR=/providers`;
-- `LIBREDB_DATA_PERSISTENCE`, `persistent` when `/app/data` is a claim (`persistence.enabled`, or SQLite storage) and `ephemeral` otherwise, which the screen's restart cost reads;
+- `LIBREDB_DATA_PERSISTENCE`, `persistent` when `/app/data` is a claim (`persistence.enabled`, or SQLite or LibreDB storage) and `ephemeral` otherwise, which the screen's restart cost reads;
 - the emptyDir `providers` (`providers.screen.directory.sizeLimit`, `64Mi`), mounted read-write at `/providers`, where each pod installs into `/providers/<pod name>/`;
 - with `providers.screen.grants`, the ConfigMap `<fullname>-provider-grants` holding `grants.json`, mounted read-only at `/etc/libredb-provider-grants`, `LIBREDB_PROVIDER_GRANTS_FILE` naming it, and the pod annotation `checksum/provider-grants`.
 
 No volume claim is offered: every boot installs afresh and trusts no directory an earlier boot left, so a volume would save no registry read.
 The screen never writes grants; the values are their only source.
 
-**Render guards.** `providersScreenGuards` in `_helpers.tpl` fails the render, naming the value, for an effective storage provider other than `sqlite` or `postgres`, since the set is kept in the server store; `providers.install.enabled` or `governance.enabled` beside it; an image tag at or below 2.0.0, by the tag rule of section 16; `resources.limits.memory` below `1088Mi` in a form the chart parses (an integer with `Ki`, `Mi`, `Gi`, `Ti`, `K`, `M`, `G`, `T` or none; another form and no limit are accepted); no `startupProbe`, or `failureThreshold` times `periodSeconds` below 180 s; and with the screen on, an `extraEnv` entry `LIBREDB_PROVIDERS_DIR` or `LIBREDB_DATA_PERSISTENCE`.
+**Render guards.** `providersScreenGuards` in `_helpers.tpl` fails the render, naming the value, for an effective storage provider other than `sqlite`, `libredb` or `postgres`, since the set is kept in the server store; `providers.install.enabled` or `governance.enabled` beside it; an image tag at or below 2.0.0, by the tag rule of section 16; `resources.limits.memory` below `1088Mi` in a form the chart parses (an integer with `Ki`, `Mi`, `Gi`, `Ti`, `K`, `M`, `G`, `T` or none; another form and no limit are accepted); no `startupProbe`, or `failureThreshold` times `periodSeconds` below 180 s; and with the screen on, an `extraEnv` entry `LIBREDB_PROVIDERS_DIR` or `LIBREDB_DATA_PERSISTENCE`.
 In every render it also fails for an `extraEnv` entry `LIBREDB_PROVIDER_INSTALL`, `LIBREDB_PROVIDER_INSTALL_DIR` or `LIBREDB_PROVIDER_GRANTS_FILE`, which only `providers.screen` writes, and `LIBREDB_PROVIDER_INSTALLER`, which is the image's own.
 The chart raises neither the memory limit nor the startup probe: the operator sizes the pod.
-More than one replica needs no rule of its own: each pod has its own emptyDir, and the chart's rules for the JWT secret and SQLite's single replica already apply.
+More than one replica needs no rule of its own: each pod has its own emptyDir, and the chart's rules for the JWT secret and the single replica of SQLite and LibreDB storage already apply.
 
 **Measured floors.** The memory floor is 1.5 times the highest measured peak, rounded up to a multiple of 64 Mi; the size limit is 1.5 times the highest measured size on disk, rounded up; the startup floor is 1.5 times the longest measured boot, but never under 180 s, the installer's 120 s deadline plus the 60 s the default probe gives a boot ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)).
 
@@ -316,7 +326,7 @@ More than one replica needs no rule of its own: each pod has its own emptyDir, a
 | 10 packages | 4.75, 4.38, 4.50 | 339, 352, 350 | 3.7 to 4.2 | 457, 471, 474 | 3.9 MiB | 7.8 MiB |
 | 38 packages | 22.56, 17.52, 14.17 | 480, 476, 502 | 11.8 to 13.5 | 661, 650, 706 | 21.3 MiB | 42.5 MiB |
 
-Each run booted the standalone server with the chart's default `NODE_OPTIONS` and SQLite storage from a cold page cache, then ran two plans, each a trial of one set, with an apply between them; no request load ran beside them, and the floor's margin covers section 15's load.
+Each run booted the standalone server with an old space of 384 MiB and SQLite storage from a cold page cache, then ran two plans, each a trial of one set, with an apply between them; no request load ran beside them, and the floor's margin covers section 15's load.
 A set larger than 38 packages needs a measured raise.
 
 **Restart cost.** An applied change only writes the store, and each pod installs it at its next start; the chart restarts nothing, so run `kubectl rollout restart deployment/<fullname>` once the screen's rollout view asks for a restart.

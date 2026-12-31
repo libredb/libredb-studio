@@ -1,12 +1,13 @@
 /**
  * The host core instance (src/lib/provider-host/core/host-core.ts): what a composition root installs once per process
- * holds the core's console calls on a page budget of its own, frozen, and nothing else, so a caller in any bundle
- * reaches the same plain functions and no class or port of the bundle that created it, and the process holds one page
- * budget as it holds one core.
+ * holds the core's console calls on a page budget of its own and a description budget, frozen, and nothing else, so a
+ * caller in any bundle reaches the same plain functions and no class or port of the bundle that created it, and the
+ * process holds one budget of each as it holds one core.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { BATCH_MAX_BYTES, envReader, PAGE_MAX_BYTES, type ResultSource } from "@libredb/provider-sdk/calls";
+import { getHeapStatistics } from "node:v8";
+import { envReader, PAGE_MAX_BYTES, type ResultSource } from "@libredb/provider-sdk/calls";
 import {
   cancelCall,
   type ConsoleSession,
@@ -15,10 +16,11 @@ import {
   type PageRecord,
   transactionCall,
 } from "@/lib/provider-host/core/console";
+import { objectsAtOnce } from "@/lib/provider-host/core/description-budget";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { maintenancePreviewCall, maintenanceRunCall } from "@/lib/provider-host/core/maintenance";
 import { healthCall, panelCall, poolStatsCall } from "@/lib/provider-host/core/monitoring";
-import { editCall, keyScanCall, sourceCall, treeCall } from "@/lib/provider-host/core/objects";
+import { contentCall, editCall, keyScanCall, sourceCall, treeCall, uploadCall } from "@/lib/provider-host/core/objects";
 import { testConnectionCheckCall } from "@/lib/provider-host/core/test-connection";
 import { agentReadingCall } from "@/lib/provider-host/core/curated-reading";
 
@@ -49,7 +51,7 @@ function largePage() {
   return { source, seen };
 }
 
-/** One execute of `source` on `core`, under a signal that never aborts. */
+/** One execute of `source` on `core`, under a signal that never aborts; a row of one digit is a full batch of it. */
 function runOn(core: HostCore, source: ResultSource): Promise<ExecuteRecord> {
   const session: ConsoleSession = {
     calls: {
@@ -65,7 +67,7 @@ function runOn(core: HostCore, source: ResultSource): Promise<ExecuteRecord> {
     session,
     { statement: `select ${randomUUID()}`, page: { limit: 10, offset: 0 } },
     { deadline: Date.now() + 3_600_000, signal: new AbortController().signal, env: envReader([], () => undefined) },
-    () => ({ maxRows: 10, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES }),
+    () => ({ maxRows: 10, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: 3 }),
     { late: () => {}, cancelFailed: () => {} },
   );
 }
@@ -76,12 +78,17 @@ function pageOf(record: ExecuteRecord): PageRecord {
 }
 
 describe("the host core instance", () => {
-  test("the host core holds the console calls on a page budget of its own, the tree, source, key scan and edit calls, the maintenance calls, the monitoring calls, the health call, the Test Connection check call and the agent reading call, frozen, and nothing else", () => {
+  test("the host core holds the console calls on a page budget of its own, the tree, source, key scan, edit, content and upload calls, the maintenance calls, the monitoring calls, the health call, the Test Connection check call, the agent reading call, a description budget of its own and the budget of the answers held as text, frozen, and nothing else", () => {
+    const roomBefore = objectsAtOnce(getHeapStatistics().heap_size_limit);
     const core = createHostCore();
+    const roomAfter = objectsAtOnce(getHeapStatistics().heap_size_limit);
 
     expect(Object.keys(core).sort()).toEqual([
       "agentReadingCall",
+      "answerBudget",
       "cancelCall",
+      "contentCall",
+      "descriptions",
       "editCall",
       "endScopeCall",
       "executeCall",
@@ -91,16 +98,20 @@ describe("the host core instance", () => {
       "maintenanceRunCall",
       "panelCall",
       "poolStatsCall",
+      "rowBudget",
       "sourceCall",
       "testConnectionCheckCall",
       "transactionCall",
       "treeCall",
+      "uploadCall",
     ]);
     expect(core.cancelCall).toBe(cancelCall);
     expect(core.treeCall).toBe(treeCall);
     expect(core.sourceCall).toBe(sourceCall);
     expect(core.keyScanCall).toBe(keyScanCall);
     expect(core.editCall).toBe(editCall);
+    expect(core.contentCall).toBe(contentCall);
+    expect(core.uploadCall).toBe(uploadCall);
     expect(core.maintenanceRunCall).toBe(maintenanceRunCall);
     expect(core.maintenancePreviewCall).toBe(maintenancePreviewCall);
     expect(core.panelCall).toBe(panelCall);
@@ -115,6 +126,19 @@ describe("the host core instance", () => {
     const other = createHostCore();
     expect(other).not.toBe(core);
     expect(other.executeCall).not.toBe(core.executeCall);
+    expect(other.descriptions).not.toBe(core.descriptions);
+    // As many objects as this process's heap had room for when the core was made. The limit Bun reports follows the
+    // memory in use and only grows, so it is read on both sides of that moment.
+    const { objects, ...taken } = core.descriptions.state().large;
+    expect(objects).toBeGreaterThanOrEqual(roomBefore);
+    expect(objects).toBeLessThanOrEqual(roomAfter);
+    expect(taken).toEqual({ described: 0, waiting: 0 });
+    expect(other.answerBudget).not.toBe(core.answerBudget);
+    // Three pages of 32 MiB.
+    expect(core.answerBudget.state()).toEqual({ bytes: 100_663_296, held: 0, waiting: 0 });
+    expect(other.rowBudget).not.toBe(core.rowBudget);
+    // One of them.
+    expect(core.rowBudget.state()).toEqual({ bytes: 33_554_432, held: 0, waiting: 0 });
   });
 
   test("each host core holds one large-page slot of its own", async () => {

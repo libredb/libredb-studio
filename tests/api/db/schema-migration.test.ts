@@ -915,7 +915,17 @@ describe("POST /api/db/schema-migration: a migration beside an open transaction"
   });
 });
 
+/** A migration whose last statement writes through a SELECT, which a bound would let write only its first rows. */
+const COPYING = ['SELECT "id" FROM "orders"', 'SELECT * INTO "orders_before" FROM "orders"'];
+
 describe("POST /api/db/schema-migration: a migration in one transaction", () => {
+  test("a statement is sent as it is written, the last SELECT with no bound of Studio's", async () => {
+    const { applyRes } = await confirmAndApply({ connection: inlineConnection(), sql: `${COPYING.join(";\n")};` });
+
+    expect(await parseResponseJSON(applyRes)).toMatchObject({ status: "applied", strategy: "transactional" });
+    expect(callLog).toEqual(["tx:state", "tx:begin", ...COPYING.map((sql) => `exec:${sql}`), "tx:commit"]);
+  });
+
   test("runs BEGIN -> sequential units -> COMMIT and reports all applied statements", async () => {
     const conn = inlineConnection();
     const { applyRes } = await confirmAndApply({ connection: conn, sql: WRAPPED_FOUR_STEP });
@@ -993,43 +1003,69 @@ describe("POST /api/db/schema-migration: a migration in one transaction", () => 
     expect(JSON.stringify(body)).not.toContain("super-secret-db-password");
   });
 
-  describe("on a server that commits a DDL statement by itself, which ends the transaction Studio opened", () => {
-    beforeEach(() => {
+  describe("when the transaction ends before Studio sent COMMIT, so its outcome is not known", () => {
+    /** The transaction is over with the first statement that holds `text`, which is answered as a success. */
+    const endsAt = (text: string) =>
       executes.mockImplementation(async (req) => {
         callLog.push(`exec:${req.statement}`);
-        txSessionState = "not-in-transaction";
+        if (req.statement.includes(text)) txSessionState = "not-in-transaction";
         return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false, sessionState: txSessionState };
       });
-    });
+    const unknownOutcome = {
+      status: "interrupted",
+      strategy: "transactional",
+      appliedStatements: [],
+      rolledBackStatements: [],
+      unansweredStatements: [],
+      rollback: { attempted: false, outcome: "unknown" },
+      schemaRefreshRecommended: true,
+    };
 
-    test("stops at that statement, says what stays applied, and sends neither a COMMIT nor a ROLLBACK", async () => {
-      const { applyRes } = await confirmAndApply({ connection: inlineConnection(), sql: WRAPPED_FOUR_STEP });
-      const body = await parseResponseJSON<MigrationResponse>(applyRes);
-      expect(callLog).toEqual(["tx:state", "tx:begin", 'exec:CREATE TABLE "public"."t1" ("id" INTEGER PRIMARY KEY)']);
-      expect(body).toMatchObject({
-        status: "partial_failure",
-        strategy: "transactional",
-        appliedStatements: [0],
-        rolledBackStatements: [],
-        unconfirmedStatements: [],
-        notExecutedStatements: [1, 2, 3],
-        rollback: { attempted: false, outcome: "not-needed" },
-        schemaRefreshRecommended: true,
-        message:
-          "This server committed the transaction by itself at statement 1, so Studio could no longer undo a failure and stopped there.",
-      });
-      expect(body.failedStatement).toBeUndefined();
-      expect(transactionOwner(transactionKey("inline-pg"))).toBeNull();
-    });
+    test.each([
+      ["the first", '"t1"', [0], [1, 2, 3]],
+      ["a middle", '"t2"', [0, 1], [2, 3]],
+    ])(
+      "at %s statement: the ones after it are not sent, and none is reported as applied",
+      async (_, text, ran, rest) => {
+        endsAt(text);
+        const { applyRes } = await confirmAndApply({ connection: inlineConnection(), sql: WRAPPED_FOUR_STEP });
+        const body = await parseResponseJSON<MigrationResponse>(applyRes);
+        expect(callLog.filter((call) => call.startsWith("exec:"))).toHaveLength(ran.length);
+        expect(callLog.filter((call) => call === "tx:commit" || call === "tx:rollback")).toEqual([]);
+        expect(body).toMatchObject({
+          ...unknownOutcome,
+          unconfirmedStatements: ran,
+          notExecutedStatements: rest,
+          message: `The transaction ended at statement ${ran.length}, before Studio sent COMMIT, so Studio does not know whether what it sent was applied. The rest of the migration was not sent. Check the refreshed schema before retrying.`,
+        });
+        expect(body.failedStatement).toBeUndefined();
+        expect(transactionOwner(transactionKey("inline-pg"))).toBeNull();
+      },
+    );
 
-    test("a migration that ends with that statement was applied", async () => {
-      const { applyRes } = await confirmAndApply({ connection: inlineConnection(), sql: WRAPPED_DDL });
+    test.each([
+      ["the last", WRAPPED_FOUR_STEP, '"old_tbl"', [0, 1, 2, 3]],
+      ["the only", WRAPPED_DDL, "CREATE TABLE", [0]],
+    ])("at %s statement: the migration is not reported as applied", async (_, sql, text, ran) => {
+      endsAt(text);
+      const { applyRes } = await confirmAndApply({ connection: inlineConnection(), sql });
       expect(await parseResponseJSON<MigrationResponse>(applyRes)).toMatchObject({
-        status: "applied",
-        appliedStatements: [0],
-        schemaRefreshRecommended: true,
+        ...unknownOutcome,
+        unconfirmedStatements: ran,
+        notExecutedStatements: [],
+        message: `The transaction ended at statement ${ran.length}, before Studio sent COMMIT, so Studio does not know whether the migration was applied. Check the refreshed schema before retrying.`,
       });
       expect(callLog.filter((call) => call === "tx:commit" || call === "tx:rollback")).toEqual([]);
+    });
+
+    test("the audit outcome is a failure whose outcome is unknown", async () => {
+      endsAt('"old_tbl"');
+      await confirmAndApply({ connection: inlineConnection(), sql: WRAPPED_FOUR_STEP });
+      const [, outcome] = getServerAuditBuffer()
+        .getAll()
+        .filter((event) => event.type === "schema_migration");
+      expect(outcome).toMatchObject({ result: "failure", reason: "schema_migration_outcome_unknown" });
+      expect(outcome.details).toContain("status=interrupted;applied=0;rolled_back=0;unconfirmed=4");
     });
   });
 
@@ -1342,6 +1378,15 @@ describe("POST /api/db/schema-migration: a migration in one transaction", () => 
 });
 
 describe("POST /api/db/schema-migration: a migration statement by statement", () => {
+  test("a statement is sent as it is written, the last SELECT with no bound of Studio's", async () => {
+    // A session that offers no transaction runs the same migration statement by statement.
+    openRefinement = { calls: { console: { transaction: "not-offered" } } };
+    const { applyRes } = await confirmAndApply({ connection: inlineConnection(), sql: `${COPYING.join(";\n")};` });
+
+    expect(await parseResponseJSON(applyRes)).toMatchObject({ status: "applied", strategy: "sequential" });
+    expect(callLog.filter((call) => call.startsWith("exec:"))).toEqual(COPYING.map((sql) => `exec:${sql}`));
+  });
+
   test("MySQL falls back to sequential execution, unwraps BEGIN/COMMIT, and reports partial application on statement N", async () => {
     const mysqlCatalog = await servingCommittedPackageOver("provider-mysql", PG_IMPL as ProviderImpl<unknown>);
     forgetServerCatalog();

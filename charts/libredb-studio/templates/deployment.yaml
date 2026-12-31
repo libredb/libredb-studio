@@ -7,6 +7,7 @@ guards below.
 {{- include "libredb-studio.openshiftModeGuards" . }}
 {{- include "libredb-studio.discoveryOnOpenShiftGuard" . }}
 {{- include "libredb-studio.operatorServiceAccountGuard" . }}
+{{- include "libredb-studio.libredbStorageGuard" . }}
 {{- /*
 Zero-config bootstrap generates JWT_SECRET per pod on its own data volume, so
 two replicas would sign sessions with different keys (intermittent 401s behind
@@ -45,6 +46,7 @@ at all, so this is refused rather than rendered broken (#331).
 {{- include "libredb-studio.providersScreenGuards" . }}
 {{- include "libredb-studio.governanceGuards" . }}
 {{- include "libredb-studio.providersInstallGuards" . }}
+{{- include "libredb-studio.heapLimitGuard" . }}
 {{- if and .Values.persistence.fixPermissions (include "libredb-studio.adaptOpenShiftSecurityContext" .) }}
 {{- fail "persistence.fixPermissions cannot be combined with the OpenShift security-context adaptation: restricted-v2 rejects the root init container, and the pod's UID/GID come from the namespace range rather than podSecurityContext, so the chown would target the wrong owner. On OpenShift, use a storage class whose volumes the kubelet applies fsGroup to (or pre-chown the volume) and leave persistence.fixPermissions=false; set global.compatibility.openshift.adaptSecurityContext=disabled only if this is not an OpenShift cluster" }}
 {{- end }}

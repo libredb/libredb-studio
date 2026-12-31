@@ -24,8 +24,7 @@
  *    This one has all four: `db.schema.read` is a canonical R0 descriptor, the call
  *    is admitted by the run deadline, costs a statement out of `maxStatementsPerRun`,
  *    is denied or allowed by the same policy as every other reach, and lands on the
- *    audit stream under its own operation id — which an operator can deny on its own
- *    without denying any other agent read. So a snapshot still costs the run
+ *    audit stream under its own operation id. So a snapshot still costs the run
  *    something, is still refusable, and there is still no seam for a faster path.
  *
  *    The two paths are a real asymmetry rather than a transitional state, and the
@@ -78,29 +77,25 @@
 
 import { createHash } from "node:crypto";
 import type { AgentCatalogCapture, CapturedTable, ComposedKindResolver } from "./catalog-rows";
-import type { AgentCatalogKind } from "./composed-sql-primitives";
+import { type CatalogReading, readCatalogRows, type RefusedCatalogReading } from "./catalog-reading";
 import { relationNotes } from "./context/relation-notes";
+import type { SchemaBlockNote } from "./context/schema-block";
 import { tableNames } from "./context/tables";
 import { namedList } from "./engine-support";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
 import { UNREAD_CATALOG_PART_NAMES, unlistedInventoryReason, unreadPartSubject } from "./inventory-objects";
+import { NOT_LISTED_ANY_MORE } from "./inventory-walk";
+import { leftOutNote } from "./left-out-note";
 import { engineServerDialect } from "./package-dialect";
-import {
-  type AgentObjectInventoryRead,
-  type AgentToolContext,
-  type AgentToolOutcome,
-  readCatalogForGrounding,
-  readObjectInventoryForGrounding,
-  refusedErrorKind,
-  unlistedReason,
-} from "./tools";
+import { packSnapshot, unpackSnapshot } from "./packed-snapshot";
+import { type AgentObjectInventoryRead, type AgentToolContext, readObjectInventoryForGrounding } from "./tools";
 import type {
   AgentContextSnapshot,
   AgentInventory,
   AgentInventoryKind,
   AgentInventoryObject,
+  AgentPackedSnapshot,
   AgentRunEvent,
-  AgentUnreadCatalogPart,
   AgentUnreadPart,
 } from "./types";
 import { fenceUntrustedContent, quoteIdentifierForPrompt } from "@/lib/ai/untrusted-content";
@@ -108,6 +103,7 @@ import { DatabaseError, ExecutionProfileError, type ExecutionProfileDenyCode } f
 import { spelledName } from "@libredb/provider-sdk/completion";
 import type { ErrorKind } from "@libredb/provider-sdk/errors";
 import { declaredKinds, isIndexesUnavailable } from "@/lib/db/object-kinds";
+import { AGENT_LEFT_OUT_NAMED_MAX } from "@/lib/db/inventory-bounds";
 import { type ProviderTextScrub, scrubProviderText } from "@/lib/db/operations/provider-text";
 import type { EngineConnection } from "@/lib/db/server-catalog";
 import type { AgentEngineCapabilities } from "./engine-view";
@@ -219,6 +215,8 @@ export type AgentContextCapture =
        * from that refusal's own sentence (`rowBudgetIn`).
        */
       readonly rowBudget?: AgentContextRowBudget;
+      /** Whether the reading was refused for its size (`RefusedCatalogReading.tooLarge`). */
+      readonly tooLarge?: true;
       /**
        * What the refused reading cost anyway (B13). A read the engine rejected was
        * admitted, charged and only then answered, so the spend is real even where the
@@ -374,28 +372,34 @@ function finalize(tables: ReadonlyMap<string, CapturedTable>): AgentInventoryObj
  *
  * Nor is an object's `partlyReadable`, for truncation's reason: it says what this
  * connection's grants let it read (#1089 4.7), a property of the READING and not of the
- * object.
+ * object. Nor its `columnsUnread`, for the same reason: it says that the reading has no
+ * description of it. Nor `onlyIn`, which says what the question was limited to.
  */
 export function fingerprintInventory(inventory: AgentInventory): string {
-  const canonical = JSON.stringify(
-    inventory.objects.map((table) => [
-      table.name,
-      // The field this epic added, and the reason it is here rather than beside the
-      // rendering: a table REPLACED by a view of the same name and the same columns is a
-      // different schema, and until this line it fingerprinted identically, so a resumed
-      // run reused a snapshot describing an object that no longer accepts a write. An
-      // entry with no kind hashes `null`, which is a different value from every kind id
-      // and from every other absence, so an inventory that gained kinds does not read as
-      // unchanged (#789).
-      table.kind ?? null,
-      table.columns.map((column) => [column.name, column.type, column.nullable, column.isPrimary]),
-      isIndexesUnavailable(table.indexes)
-        ? { unavailable: table.indexes.unavailable }
-        : table.indexes.map((index) => [index.name, index.unique, index.columns]),
-      (table.foreignKeys ?? []).map((key) => [key.columnName, key.referencedTable, key.referencedColumn]),
-    ]),
-  );
-  return `ctx_${createHash("sha256").update(canonical).digest("hex").slice(0, 32)}`;
+  // Hashed table by table: the text of a whole schema is tens of megabytes. The bytes are those of one array of them.
+  const hash = createHash("sha256").update("[");
+  for (const [at, table] of inventory.objects.entries()) {
+    if (at > 0) hash.update(",");
+    hash.update(
+      JSON.stringify([
+        table.name,
+        // The field this epic added, and the reason it is here rather than beside the
+        // rendering: a table REPLACED by a view of the same name and the same columns is a
+        // different schema, and until this line it fingerprinted identically, so a resumed
+        // run reused a snapshot describing an object that no longer accepts a write. An
+        // entry with no kind hashes `null`, which is a different value from every kind id
+        // and from every other absence, so an inventory that gained kinds does not read as
+        // unchanged (#789).
+        table.kind ?? null,
+        table.columns.map((column) => [column.name, column.type, column.nullable, column.isPrimary]),
+        isIndexesUnavailable(table.indexes)
+          ? { unavailable: table.indexes.unavailable }
+          : table.indexes.map((index) => [index.name, index.unique, index.columns]),
+        (table.foreignKeys ?? []).map((key) => [key.columnName, key.referencedTable, key.referencedColumn]),
+      ]),
+    );
+  }
+  return `ctx_${hash.update("]").digest("hex").slice(0, 32)}`;
 }
 
 // ============================================================================
@@ -434,28 +438,40 @@ export function rowBudgetIn(kind: ErrorKind | undefined, detail: string): AgentC
 
 /** The detail of a capture on an engine whose read-only sessions withhold its inventory from agent mode. */
 function withheldInventorySentence(type: string): string {
-  return `This server reads no inventory for a ${type} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
+  return `This server reads no inventory for a ${type} connection: the engine withholds its object names from the agent, so nothing is listed.`;
 }
 
 /**
- * An unavailable capture. `refusal` carries a profile refusal for the drive to act on, and the error kind of the
- * failure that refused the read, which alone decides whether `rowBudgetIn` reads a pair from `detail`.
+ * An unavailable capture. `refusal` carries a profile refusal for the drive to act on, whether the reading was too
+ * large, and the error kind of the failure that refused the read, which alone decides whether `rowBudgetIn` reads a
+ * pair from `detail`.
  */
 function unavailable(
   reasonCode: AgentContextUnavailableCode,
   detail: string,
-  refusal: { readonly profileRefusal?: AgentContextProfileRefusal; readonly errorKind?: ErrorKind } = {},
+  refusal: {
+    readonly profileRefusal?: AgentContextProfileRefusal;
+    readonly errorKind?: ErrorKind;
+    readonly tooLarge?: true;
+  } = {},
 ): AgentContextCapture {
   const rowBudget = rowBudgetIn(refusal.errorKind, detail);
-  const { profileRefusal } = refusal;
+  const { profileRefusal, tooLarge } = refusal;
   return {
     kind: "unavailable",
     reasonCode,
     detail,
     ...(rowBudget === undefined ? {} : { rowBudget }),
+    ...(tooLarge === undefined ? {} : { tooLarge }),
     ...(profileRefusal === undefined ? {} : { profileRefusal }),
     modelText: `${detail}\n${FALLBACK_ADVICE}`,
   };
+}
+
+/** An inventory in both its forms: as a run reasons over it, and packed as a run's record and the hold keep it. */
+export interface KeptSnapshot {
+  readonly snapshot: AgentContextSnapshot;
+  readonly packed: AgentPackedSnapshot;
 }
 
 /**
@@ -472,7 +488,7 @@ function unavailable(
  *  - the recorded entry is refused unless the fingerprint and table count it
  *    ADVERTISES are the ones its own inventory produces, so a ledger written by a
  *    different version, or by a writer that summarised something else, is re-read
- *    instead of trusted;
+ *    instead of trusted, and so is one whose packed objects do not unpack;
  *  - the snapshot is refused unless it describes THIS run's connection, so an
  *    inventory can never travel between databases.
  *
@@ -482,21 +498,39 @@ function unavailable(
  * claims cite, and a mid-run re-read would leave those claims describing a schema
  * the report no longer shows. That is the same choice `types.ts` records for the
  * fingerprint itself.
+ *
+ * It is answered in both its forms, because the hold keeps the packed one. An entry of
+ * a release up to 2.7.0 lists its objects, so that one is packed here.
  */
-export function reusableSnapshot(events: readonly AgentRunEvent[], connectionId: string): AgentContextSnapshot | null {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index];
-    if (event?.kind !== "context-captured") continue;
-    const { snapshot } = event;
-    // Every refusal below is a RE-READ, not a fall back to an older capture: an
-    // entry the checks reject says the ledger is not one this code wrote, and
-    // reaching past it would hand the run an inventory two captures out of date.
-    if (snapshot === undefined || snapshot.connectionId !== connectionId) return null;
-    if (snapshot.fingerprint !== event.fingerprint || snapshot.objects.length !== event.tableCount) return null;
-    if (fingerprintInventory(snapshot) !== snapshot.fingerprint) return null;
-    return snapshot;
+export async function reusableSnapshot(
+  events: readonly AgentRunEvent[],
+  connectionId: string,
+): Promise<KeptSnapshot | null> {
+  const event = events.findLast((candidate) => candidate.kind === "context-captured");
+  if (event === undefined) return null;
+  // Every refusal below is a RE-READ, not a fall back to an older capture: an
+  // entry the checks reject says the ledger is not one this code wrote, and
+  // reaching past it would hand the run an inventory two captures out of date.
+  const { packedSnapshot: packed, snapshot } = event;
+  if (packed !== undefined) {
+    if (packed.connectionId !== connectionId || packed.fingerprint !== event.fingerprint) return null;
+    return packed.objects.count === event.tableCount ? unpackedAsItself(packed) : null;
   }
-  return null;
+  if (snapshot === undefined || snapshot.connectionId !== connectionId) return null;
+  if (snapshot.fingerprint !== event.fingerprint || snapshot.objects.length !== event.tableCount) return null;
+  if (fingerprintInventory(snapshot) !== snapshot.fingerprint) return null;
+  return { snapshot, packed: await packSnapshot(snapshot) };
+}
+
+/** What `packed` unpacks to, or `null` where its text is damaged or gives another inventory than the one it names. */
+async function unpackedAsItself(packed: AgentPackedSnapshot): Promise<KeptSnapshot | null> {
+  try {
+    const snapshot = await unpackSnapshot(packed);
+    return fingerprintInventory(snapshot) === snapshot.fingerprint ? { snapshot, packed } : null;
+  } catch {
+    // The text is all that can fail here, and one that is damaged is answered as every other refusal: read again.
+    return null;
+  }
 }
 
 /**
@@ -594,30 +628,8 @@ export async function captureContextSnapshot(context: AgentToolContext): Promise
   };
 }
 
-/**
- * The catalog kinds a composed inventory stands without, each by the part it reads. A kind that is not here reads the
- * tables themselves, and with them missing there is nothing to stand.
- */
-const CATALOG_PART_OF_KIND: Partial<Record<AgentCatalogKind, AgentUnreadCatalogPart["part"]>> = {
-  relations: "foreign-keys",
-  indexes: "indexes",
-};
-
 /** What each object's `indexes` says where the index read is an unread part, whose reason the part states once. */
 const INDEXES_NOT_READ = { unavailable: "not read" } as const;
-
-/**
- * Why a part's read did not complete: the failure's own sentence, already scrubbed, for a read the database or a limit
- * refused, and the code of the rule that stopped it for one that was never sent. On one line and cut, since the note of
- * it is read in every packing, and without its last full stop, since a sentence is written around it.
- */
-function unreadPartReason(outcome: Exclude<AgentToolOutcome, { kind: "completed" }>): string {
-  if (outcome.kind === "refused" && outcome.refusal.class === "database-error") {
-    return unlistedReason(outcome.refusal.message).replace(/(?<!\.)\.$/, "");
-  }
-  const stopped = outcome.kind === "refused" ? outcome.refusal : outcome;
-  return `the read was not sent (${"reasonCode" in stopped ? stopped.reasonCode : stopped.class})`;
-}
 
 /**
  * The reading itself, through whichever of the two paths this dialect has.
@@ -639,11 +651,6 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
   // reads it every time the sidebar lists a table. See `captureFromProvider`.
   if (plan === "unsupported") return captureFromProvider(context, nowMs);
 
-  const rows = new Map<AgentCatalogKind, readonly Record<string, unknown>[]>();
-  // A foreign key or index read that did not complete costs that part and not the tables (#3878). A failure raised
-  // before the statement left is about the connection and not about a part, so it still ends the reading below.
-  const unreadCatalogParts: AgentUnreadCatalogPart[] = [];
-
   // The same catch the provider path has, and B48 is the record of it having been
   // absent here: a failure raised BEFORE the statement left — an unreachable host, a
   // wrong password, a refused execution profile — propagates out of
@@ -652,37 +659,16 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
   // where the same environment on the provider path lost only the grounding.
   // `environmentFailure` is shared with `captureFromProvider` so the two paths cannot
   // come to answer one environment in two voices.
+  let reading: CatalogReading | RefusedCatalogReading;
   try {
-    for (const kind of plan.kinds) {
-      const part = CATALOG_PART_OF_KIND[kind];
-      const outcome = await readCatalogForGrounding(context, { kind }, "catalog");
-      if (outcome.kind !== "completed") {
-        if (part !== undefined) {
-          unreadCatalogParts.push({ part, reason: unreadPartReason(outcome) });
-          continue;
-        }
-        return unavailable("CATALOG_READ_REFUSED", outcome.modelText, { errorKind: refusedErrorKind(outcome) });
-      }
-      const artifact = context.artifacts.get(outcome.artifact.correlationId, nowMs);
-      if (artifact === undefined) {
-        if (part !== undefined) {
-          unreadCatalogParts.push({ part, reason: "the rows were read but are no longer held by this run" });
-          continue;
-        }
-        return unavailable(
-          "CATALOG_RESULT_UNAVAILABLE",
-          `The ${kind} inventory was read but its rows are no longer held by this run.`,
-        );
-      }
-      rows.set(kind, artifact.value.rows);
-      // Nothing cites a catalog read, and up to 16 MiB of rows a read would stay in memory for as long as the run does.
-      context.artifacts.release(outcome.artifact.correlationId);
-    }
+    reading = await readCatalogRows(context, plan.kinds, nowMs);
   } catch (error) {
     const failure = environmentFailure(error, context);
     if (failure === null) throw error;
     return failure;
   }
+  if (reading.kind === "refused") return unavailable(reading.reasonCode, reading.detail, reading);
+  const { rows, holds, gaps } = reading;
 
   /*
     THE KIND IS COMPOSED HERE, NOT READ OFF THE OBJECT SURFACE (#789).
@@ -711,16 +697,16 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
     What a composed reading cannot know, it does not say: see `composedKinds`.
   */
   const kindOf = composedKindResolver(context, plan.kindWords);
-  const built = finalize(plan.build(rows, kindOf));
+  const built = finalize(plan.build(rows, kindOf)).filter(holds);
   // With no index read, an empty list would say that a table has no index, and a finding about an unindexed key would
   // follow from it.
-  const objects = unreadCatalogParts.some(({ part }) => part === "indexes")
+  const objects = gaps.unreadCatalogParts?.some(({ part }) => part === "indexes")
     ? built.map((object) => ({ ...object, indexes: INDEXES_NOT_READ }))
     : built;
   const inventory: AgentInventory = {
     objects,
     kinds: composedKinds(objects, context),
-    ...(unreadCatalogParts.length === 0 ? {} : { unreadCatalogParts }),
+    ...gaps,
   };
   return {
     kind: "captured",
@@ -759,9 +745,9 @@ async function readInventory(context: AgentToolContext): Promise<AgentContextCap
  * A read of one part that the package refused or failed costs that part alone, recorded
  * on the inventory as not read (`readObjectInventoryForGrounding`), so the snapshot is
  * partial and says so: a partial inventory presented as complete is the failure this
- * module exists to avoid. A provider that could not be reached, a reading in which
- * nothing could be read, and a read that overran its time all lose the WHOLE snapshot,
- * exactly as the composed path does.
+ * module exists to avoid. So does a walk its time ended in, which keeps what it had read.
+ * A provider that could not be reached, and a reading in which nothing could be read before
+ * it failed or its time ended, lose the WHOLE snapshot, exactly as the composed path does.
  *
  * A failure raised BEFORE the reading left becomes an unavailable capture, rather than
  * propagating and ending the run — `environmentFailure` is where that is read, and the
@@ -949,7 +935,7 @@ const PROFILE_REFUSAL_ADVICE: Readonly<Record<ExecutionProfileDenyCode, string>>
     "This engine's provider implements no read-only statement path, so the profile cannot be granted on it at all.",
   // Its own sentence: the provider may implement the path, so "implements no read-only statement path" would be false.
   PROFILE_ENGINE_NOT_REVIEWED:
-    "Studio has not reviewed this engine's read-only statement path, so the profile is not granted on it, whatever its provider implements. Plan mode drafts here, and the operations workflow still runs.",
+    'Studio has not reviewed this engine\'s read-only statement path, so the profile is not granted on it, whatever its provider implements. "Only suggests queries" works here, and so does "Reads server activity" where the engine gives the agent a reading.',
   // One code for several targets on several engines, so it says what the target is and names none of them.
   PROFILE_UNSUPPORTED_TARGET:
     "This engine can grant the profile, but not against this target: a server on the engine's wire protocol that is not, or does not identify itself as, the server its read-only enforcement was measured on, or an in-memory database, where a read-only handle has nothing to read. Point the connection at the measured engine itself, or at a database file.",
@@ -963,7 +949,7 @@ const PROFILE_REFUSAL_ADVICE: Readonly<Record<ExecutionProfileDenyCode, string>>
   AGENT_CREDENTIAL_REQUIRED:
     "This engine is read only under an agent credential of the connection's own, and its seed entry sets none, so nothing was sent to the database. Set agentUser and agentPassword on the seed entry to a read credential.",
   READ_ROOTS_REQUIRED:
-    "This connection declares no read roots, so agent mode cannot read it. An operator adds agentReadRoots to its seed entry; plan mode still drafts requests for the editor.",
+    'This connection declares no read roots, so the agent cannot read it. An operator adds agentReadRoots to its seed entry; "Only suggests queries" still writes requests for the editor.',
 });
 
 /**
@@ -1022,9 +1008,9 @@ function environmentFailure(error: unknown, context: AgentToolContext): AgentCon
  *    `captureContextSnapshot`, which goes through the grounding reads of `tools.ts`; this module
  *    adds no second path to an engine.
  *  - **An entry is refused unless its identity is the one its own inventory
- *    produces**, exactly as `reusableSnapshot` refuses a ledger entry. A snapshot
- *    that fingerprints as something else is not held at all, so a reader never has
- *    to decide whether to trust one.
+ *    produces**, exactly as `reusableSnapshot` refuses a ledger entry. It is checked
+ *    when a run takes the entry, which is when its objects are unpacked, so a reader
+ *    never has to decide whether to trust one.
  *  - **It is keyed by connection IDENTITY**, which is a stricter boundary than the
  *    one the run loop enforces (`RUN_CONNECTION_MISMATCH`) and deliberately so.
  *    Everyone who can open a run on a connection can read its catalog through that
@@ -1035,6 +1021,9 @@ function environmentFailure(error: unknown, context: AgentToolContext): AgentCon
  *    database a reading came from and whose view of it (`connectionIdentity` below,
  *    #509), and it matters more now that a plan run both fills this and reads it.
  *
+ * Each is kept packed, in the form the run that read it wrote into its record: sixteen
+ * inventories of large schemas as objects would take more memory than a small server has.
+ *
  * What it deliberately is NOT: durable. This is process memory, like the run-scoped
  * artifact store and for the same reason. Losing it on a restart no longer costs a
  * plan run its grounding — it costs one catalog read, because the run captures its
@@ -1043,7 +1032,7 @@ function environmentFailure(error: unknown, context: AgentToolContext): AgentCon
  */
 const HELD_SNAPSHOT_LIMIT = 16;
 
-const heldSnapshots = new Map<string, AgentContextSnapshot>();
+const heldSnapshots = new Map<string, AgentPackedSnapshot>();
 
 /**
  * The fields that decide WHICH database a reading came from, and whose view of it.
@@ -1163,13 +1152,17 @@ export function connectionIdentity(connection: EngineConnection, declaredFields:
  *    moves it to the end of the insertion order whichever reading won. A connection a
  *    resumed run is actively working on must not age out under sixteen connections
  *    read once each.
+ *  - **A reading its time cut short is not kept**, whatever its age: the next run would be
+ *    told of the same missing part, where reading again may bring it. The run's own record
+ *    has it, and an earlier reading stays.
  *
  * Found by review on #384, which had one `delete`/`set` doing both jobs at once.
  */
-export function holdSnapshotForConnection(snapshot: AgentContextSnapshot, identity: string): void {
-  if (fingerprintInventory(snapshot) !== snapshot.fingerprint) return;
+export function holdSnapshotForConnection(snapshot: AgentPackedSnapshot, identity: string): void {
   const held = heldSnapshots.get(identity);
-  const newest = held !== undefined && held.capturedAtMs > snapshot.capturedAtMs ? held : snapshot;
+  const isCutShort = snapshot.leftOut?.endedAfterMs !== undefined;
+  const newest = held !== undefined && (isCutShort || held.capturedAtMs > snapshot.capturedAtMs) ? held : snapshot;
+  if (isCutShort && held === undefined) return;
   // Deleted before it is set, so the connection's place in the eviction order below
   // is refreshed even on the path where the reading it arrived with was the older one.
   heldSnapshots.delete(identity);
@@ -1181,14 +1174,15 @@ export function holdSnapshotForConnection(snapshot: AgentContextSnapshot, identi
 }
 
 /**
- * The inventory this process holds for a connection, or `null` when it holds none.
+ * The inventory this process holds for a connection, or `null` when it holds none that is the one it names.
  *
  * Keyed on `connectionIdentity` and not on the connection id: a record re-pointed at
  * another database keeps its id, and being served the previous database's tables is a
  * miss this layer cannot detect afterwards (B45).
  */
-export function heldSnapshotForConnection(identity: string): AgentContextSnapshot | null {
-  return heldSnapshots.get(identity) ?? null;
+export async function heldSnapshotForConnection(identity: string): Promise<KeptSnapshot | null> {
+  const held = heldSnapshots.get(identity);
+  return held === undefined ? null : unpackedAsItself(held);
 }
 
 /**
@@ -1220,8 +1214,9 @@ const MAX_INDEXES_PER_TABLE = 4;
  * The sentences below, none of them decoration, each closing one way a model reads a true
  * list as a true statement about the database:
  *
- *  - **Incompleteness.** The bulk read bounds both the listings it issues and the objects
- *    it returns, and an absence the model was not told about is read as an absence in the
+ *  - **Incompleteness.** What the walk left out is the first note of either packing
+ *    (`leftOutNote`), which puts it before these. A package bounds its own reads as well, and an
+ *    absence the model was not told about is read as an absence in the
  *    database. #414 is that sentence with a run attached to it. The note says where the
  *    reading STOPPED and never that the number was a limit, because on two of the three arms
  *    it is not one: the pair bound counts listings rather than objects, and a provider whose
@@ -1229,9 +1224,9 @@ const MAX_INDEXES_PER_TABLE = 4;
  *    measured on a LibreDB store past its 10,000-key scan cap, where the note read "stopped
  *    at a limit of 1"). `reason` is the field that says WHICH bound bit - the contract beside
  *    `truncated.limit` in `src/lib/db/types.ts` says so in those words - so it carries the
- *    discrimination and the number is left as the count it actually is. The caller-bounded
- *    number is still load-bearing and stays in the sentence: a run told 5000 objects were read
- *    can narrow its selector, and a run told nothing cannot.
+ *    discrimination and the number is left as the count it actually is. It stays in the
+ *    sentence, because a run told how far a package read can narrow its selector, and a run
+ *    told nothing cannot.
  *  - **A sampled kind.** `KindCount`'s fourth state says a number is REAL but BOUNDED:
  *    a key-value engine counts its key groupings from one bounded key walk. A floor
  *    reported as a total is the same defect one level down, so the kind is named with
@@ -1260,12 +1255,12 @@ const MAX_INDEXES_PER_TABLE = 4;
  *    session-default container and the ones the provider names, and the note says how many others exist and
  *    names the ones read, since a read that lists no object names none of them through its entries. A parent
  *    the scope reads nothing below whose listing failed is named with the provider's sentence, since its
- *    children were never listed and so are in no count; past the first `UNLISTED_PARENTS_NAMED_MAX` (tools.ts)
+ *    children were never listed and so are in no count; past the first `UNLISTED_PARENTS_NAMED_MAX` (inventory-walk.ts)
  *    such parents the rest are only counted, so however many fail the note leaves the packing room for its rows.
  *  - **Reads the walk could not make.** A read below the walk's first that its provider package refused or failed
  *    (`AgentInventory.unreadParts`, #3377) cost the inventory that part alone: a container's listing or count, a kind's
  *    listing in one container, or a folder's bulk description, whose names are still below. Each is named by the read
- *    that failed, with the provider's sentence; past the first `UNREAD_PARTS_NAMED_MAX` (tools.ts) the rest are only
+ *    that failed, with the provider's sentence; past the first `UNREAD_PARTS_NAMED_MAX` (inventory-walk.ts) the rest are only
  *    counted; and the note closes once on what their absence is not, for the reason a kind that could not be read is.
  *
  *  - **Foreign keys or indexes a composed reading did not read** (`AgentInventory.unreadCatalogParts`, #3878). The
@@ -1397,6 +1392,8 @@ function inventoryNotes(inventory: AgentInventory, shown: readonly AgentInventor
   return notes;
 }
 
+const formatCount = (count: number): string => count.toLocaleString("en-US");
+
 /** The note of one read the walk could not make (`AgentUnreadPart`), by the read that failed. */
 function unreadPartNote(inventory: AgentInventory, part: AgentUnreadPart): string {
   const subject = unreadPartSubject(inventory, part);
@@ -1404,13 +1401,17 @@ function unreadPartNote(inventory: AgentInventory, part: AgentUnreadPart): strin
   const reason = JSON.stringify(part.reason);
   switch (part.read) {
     case "containers":
+      if (part.reason === NOT_LISTED_ANY_MORE) return `${said} was not read: ${NOT_LISTED_ANY_MORE}.`;
       return `${said} was not read: listing what it holds failed with ${reason}.`;
     case "count":
       return `${said} was not read: counting its objects failed with ${reason}.`;
     case "list":
       return `${said} were not read: listing them failed with ${reason}.`;
     case "describeMany":
-      return `The columns and indexes of ${subject} were not read: describing them failed with ${reason}. They are listed below by name only.`;
+      if (part.described !== undefined) {
+        return `The columns and indexes of ${formatCount(part.described)} of ${subject} were read, and those of the others were not: describing them failed with ${reason}. This inventory holds the others by name only.`;
+      }
+      return `The columns and indexes of ${subject} were not read: describing them failed with ${reason}. This inventory holds them by name only.`;
   }
 }
 
@@ -1420,8 +1421,9 @@ function unreadPartNote(inventory: AgentInventory, part: AgentUnreadPart): strin
  * "This database reported no tables" there answered that a device with no register map held nothing.
  */
 function emptyInventorySentence(inventory: AgentInventory, noun: AgentInventoryNoun): string {
-  return unlistedInventoryReason(inventory) === undefined
-    ? `This database reported no ${noun.plural}.`
+  const where = inventory.onlyIn === undefined ? "" : " in the part that the question covers";
+  return unlistedInventoryReason(inventory) === undefined && inventory.leftOut === undefined
+    ? `This database reported no ${noun.plural}${where}.`
     : `Nothing was listed, so this inventory says nothing about which ${noun.plural} the database holds.`;
 }
 
@@ -1437,6 +1439,12 @@ function kindLabel(object: AgentInventoryObject, inventory: AgentInventory): str
 function readMark(object: AgentInventoryObject): string {
   return object.partlyReadable === true ? " (partly readable)" : "";
 }
+
+/**
+ * How many containers a note names of those that are not in the inventory: a run about the server gets the second, the
+ * others what fits.
+ */
+export const LEFT_OUT_NAMED = [AGENT_LEFT_OUT_NAMED_MAX, 5, 0] as const;
 
 /** What an inventory of sampled fields says about them, beside the lines that would otherwise read as declarations. */
 const SAMPLED_FIELDS_NOTE =
@@ -1456,15 +1464,19 @@ export function schemaNotes(
     /** Whether the engine has foreign keys, where the run is told about relations; null where it is not. */
     readonly relations: { readonly engineDeclares: boolean | undefined } | null;
   },
-): readonly string[] {
+): readonly SchemaBlockNote[] {
   const { noun, sampledFields, relations } = options;
+  const { leftOut } = inventory;
+  // The block takes the first of the forms it has room for, because losing this note whole would cost the numbers too.
+  const first = leftOut === undefined ? [] : [LEFT_OUT_NAMED.map((named) => leftOutNote(leftOut, named, noun))];
   const notes = inventoryNotes(inventory, inventory.objects);
-  if (inventory.objects.length === 0) return [...notes, emptyInventorySentence(inventory, noun)];
+  if (inventory.objects.length === 0) return [...first, ...notes, emptyInventorySentence(inventory, noun)];
   // A composed reading takes the primary keys from the indexes, so without them no key is marked in any line.
   const keysUnmarked =
     (inventory.unreadCatalogParts ?? []).some(({ part }) => part === "indexes") &&
     !inventory.objects.some((table) => table.columns.some((column) => column.isPrimary));
   return [
+    ...first,
     ...(sampledFields ? [SAMPLED_FIELDS_NOTE] : []),
     ...notes,
     ...(keysUnmarked
@@ -1517,10 +1529,12 @@ export function packOperationsInventory(
     relayedBy,
   };
 
-  const header = `Schema inventory for this run — fingerprint ${snapshot.fingerprint}, ${snapshot.objects.length} ${noun.singular}(s) read at epoch ${snapshot.capturedAtMs}ms and not re-read since. Names and the indexes on each; no columns and no relations are included.`;
+  // Without the time of the reading, for the reason `schemaBlock` gives.
+  const header = `Schema inventory for this run — fingerprint ${snapshot.fingerprint}, ${snapshot.objects.length} ${noun.singular}(s). Names and the indexes on each; no columns and no relations are included.`;
+  const first = snapshot.leftOut === undefined ? [] : [leftOutNote(snapshot.leftOut, LEFT_OUT_NAMED[1], noun)];
   if (snapshot.objects.length === 0) {
     // The same reason as the task packing: an empty inventory that TRUNCATED says so.
-    return `${lead}${fenceUntrustedContent([header, ...inventoryNotes(snapshot, []), emptyInventorySentence(snapshot, noun)].join("\n"), source)}`;
+    return `${lead}${fenceUntrustedContent([header, ...first, ...inventoryNotes(snapshot, []), emptyInventorySentence(snapshot, noun)].join("\n"), source)}`;
   }
 
   // Names no tool, in either mode: an operations agent run holds no schema tool
@@ -1534,7 +1548,7 @@ export function packOperationsInventory(
   const rendered: AgentInventoryObject[] = [];
   const lines: string[] = [];
   const compose = (shown: readonly AgentInventoryObject[], rows: readonly string[]): string =>
-    [header, ...inventoryNotes(snapshot, shown), ...rows].join("\n");
+    [header, ...first, ...inventoryNotes(snapshot, shown), ...rows].join("\n");
 
   for (const table of snapshot.objects) {
     const candidate = compose([...rendered, table], [...lines, renderOperationsTable(table, snapshot)]);
@@ -1564,6 +1578,7 @@ export function packOperationsInventory(
  */
 function renderOperationsTable(table: AgentInventoryObject, inventory: AgentInventory): string {
   const name = `${quoteIdentifierForPrompt(displayName(table))}${kindLabel(table, inventory)}${readMark(table)}`;
+  if (table.columnsUnread === true) return `${name}: columns and indexes not read`;
   if (isIndexesUnavailable(table.indexes)) {
     return `${name}: indexes unavailable (${table.indexes.unavailable})`;
   }

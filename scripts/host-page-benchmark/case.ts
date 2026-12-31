@@ -1,14 +1,14 @@
 /**
  * One case of the host page benchmark (docs/TOOLCHAIN.md, "The host page benchmark"): a generated page answered through
- * the provider host, timed, with the heap it adds and the longest event-loop slice it holds.
+ * the provider host, timed, with the memory it adds and the longest event-loop slice it holds.
  *
  * The rows are P-21's generator: row i is a pure function of i, in a narrow shape of 5 columns and a wide shape of 20,
  * in driver forms (a 64-bit integer as its decimal string, bytes as a `Buffer`, a `Date`), answered as they are by a
  * fake provider package's session. The case runs the production code: `runEditorQuery` (src/lib/api/editor-query.ts)
  * on the console target of a provider package's session (`entryConsoleTarget` in src/lib/api/session-target.ts), a
  * fake whose execute applies the page it is sent and answers its rows as a rows source, so the host core's execute
- * call, the SDK's pump with a turn of the event loop before every pull, and the facade's answer, then the route's
- * `JSON.stringify`.
+ * call, the SDK's pump with a turn of the event loop between two pulls, and the facade's answer, whose rows are held as
+ * text as the query route holds them, then the pieces that route sends (`rowAnswer` in src/lib/api/row-answer.ts).
  *
  * Every run asks for the case's whole page (`limit` set to its row count), as the UI asks for its largest page, and the
  * case checks before it times anything that the host answers every row the 32 MiB page holds, with a next page only
@@ -17,8 +17,8 @@
  * went in M18a (#3204). It defines no pump, source or measure of its own: tests/unit/host-page-benchmark.test.ts holds
  * that.
  *
- * Heap: the live heap after a forced gc, read at every turn the host yields while it pumps and at the answer, minus
- * the live heap with the case's rows built; the rows' own heap is reported beside it. Slice: the longest gap between
+ * Memory: the live heap after a forced gc and the buffers outside it, read at every turn the host yields while it pumps
+ * and at the answer, minus the same with the case's rows built; the rows' own heap is reported beside it. Slice: the longest gap between
  * two `setImmediate` turns of a ticker while the installed host core's `executeCall` runs on the package session, with
  * the statement form its console target writes, on the process's one page budget as production runs it, the part of
  * the host path P-21's slice measured, each page released once it answered.
@@ -33,7 +33,9 @@ import {
   PAGE_MAX_BYTES,
   rowsSource,
 } from "@libredb/provider-sdk/calls";
-import { runEditorQuery } from "@/lib/api/editor-query";
+import { type EditorQueryBody, runEditorQuery } from "@/lib/api/editor-query";
+import type { HeldRows } from "@/lib/api/held-rows";
+import { type RowAnswer, rowAnswer } from "@/lib/api/row-answer";
 import { type ConsoleTarget, entryConsoleTarget, type TargetEntry } from "@/lib/api/session-target";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import type { EngineConnection } from "@/lib/db/server-catalog";
@@ -67,7 +69,7 @@ export interface CaseReport {
   readonly answerBytes: number;
   readonly medianMs: number;
   readonly p95Ms: number;
-  /** The live heap the host adds beside the case's rows, in MiB. */
+  /** The live memory the host adds beside the case's rows, its buffers outside the heap included, in MiB. */
   readonly heapAddedMiB: number;
   /** The live heap the case's generated rows hold, in MiB. */
   readonly rowsHeapMiB: number;
@@ -251,19 +253,21 @@ function wholePage(rows: readonly unknown[]): QueryPrepareOptions {
   return { limit: rows.length };
 }
 
-/** An answer's body as the route writes it: its rows, and the fields beside them. */
+/** What a whole page is told by of an answer's body: how many rows it holds, and whether a next page exists. */
 export interface AnswerBody {
-  readonly rows: readonly unknown[];
-  readonly pagination: Readonly<Record<string, unknown>>;
-  readonly [field: string]: unknown;
+  readonly rows: { readonly length: number };
+  readonly pagination: { readonly hasMore: boolean };
 }
 
 /**
  * A provider package's session whose execute applies the page it is sent to `rows` and answers that page as one rows
- * source, its columns the shape's with no declared type; it offers no other call.
+ * source, its columns the shape's with no declared type; it offers no other call. Its rows are lists of cells, as a
+ * driver hands them, before the execute runs: making them of the case's records inside it held the loop for 26 ms with
+ * 100,000 wide rows, and the slice read there is the host's.
  */
 function packageSession(shape: Shape, rows: Record<string, unknown>[]): ConsoleSession {
   const columns: readonly Column[] = COLUMNS[shape].map((name) => ({ name }));
+  const cells = rows.map((row) => COLUMNS[shape].map((column) => row[column]));
   return {
     calls: {
       console: {
@@ -279,9 +283,8 @@ function packageSession(shape: Shape, rows: Record<string, unknown>[]): ConsoleS
     readOnlyStatements: false,
     execute: async (request: ExecuteRequest): Promise<ExecuteAnswer> => {
       const page = request.page as { readonly limit: number; readonly offset: number };
-      const answered = rows.slice(page.offset, page.offset + page.limit);
-      const cells = answered.map((row) => COLUMNS[shape].map((column) => row[column]));
-      return { results: [rowsSource(columns, cells)], warnings: [], executionTimeMs: 12, pageApplied: true };
+      const answered = cells.slice(page.offset, page.offset + page.limit);
+      return { results: [rowsSource(columns, answered)], warnings: [], executionTimeMs: 12, pageApplied: true };
     },
   };
 }
@@ -302,21 +305,43 @@ function hostTarget(shape: Shape, rows: Record<string, unknown>[]): ConsoleTarge
   return entryConsoleTarget(entry, { ...CONNECTION, queryTimeout: 600_000 } as unknown as EngineConnection);
 }
 
-/** The host's answer body: `runEditorQuery`'s. */
-async function hostBody(shape: Shape, rows: Record<string, unknown>[]): Promise<AnswerBody> {
+/** The answer of one request, as the query route opens it. */
+const answerOf = (): RowAnswer => rowAnswer(new AbortController().signal, "bench");
+
+/** The host's answer body: `runEditorQuery`'s, its rows held by `answer`. */
+async function hostBody(
+  answer: RowAnswer,
+  shape: Shape,
+  rows: Record<string, unknown>[],
+): Promise<EditorQueryBody<HeldRows>> {
   const { body } = await runEditorQuery(hostTarget(shape, rows), {
     statement: STATEMENT,
     options: wholePage(rows),
+    rows: answer.rows,
     signal: new AbortController().signal,
     route: "bench",
     scrub: SCRUB,
   });
-  return body as unknown as AnswerBody;
+  return body;
 }
 
-/** The host's answer text: `runEditorQuery`'s body as the route writes it. */
+/** The host's answer: `runEditorQuery`'s body as the route sends it. */
+async function hostResponse(shape: Shape, rows: Record<string, unknown>[]): Promise<Response> {
+  const answer = answerOf();
+  return answer.json(await hostBody(answer, shape, rows));
+}
+
+/** The host's answer text. */
 export async function hostText(shape: Shape, rows: Record<string, unknown>[]): Promise<string> {
-  return JSON.stringify(await hostBody(shape, rows));
+  return (await hostResponse(shape, rows)).text();
+}
+
+/** The bytes of the host's answer, each piece let go of once it was taken, as a client that reads it takes them. */
+async function hostBytes(shape: Shape, rows: Record<string, unknown>[]): Promise<number> {
+  const { body } = await hostResponse(shape, rows);
+  let taken = 0;
+  for await (const piece of body as ReadableStream<Uint8Array>) taken += piece.length;
+  return taken;
 }
 
 /**
@@ -344,9 +369,11 @@ export function assertWholePage(body: AnswerBody, generated: number, held: numbe
  * session, with the statement form its console target writes for the editor's statement.
  */
 async function executeSlice(shape: Shape, rows: Record<string, unknown>[]): Promise<number> {
+  const answer = answerOf();
   const form = hostTarget(shape, rows).statement({
     statement: STATEMENT,
     options: wholePage(rows),
+    rows: answer.rows,
     scrub: SCRUB,
     route: "bench",
   });
@@ -371,6 +398,7 @@ async function executeSlice(shape: Shape, rows: Record<string, unknown>[]): Prom
   running = false;
   if (record.kind !== "page") throw new Error(`The host's execute call answered ${record.kind}, not a page.`);
   record.release();
+  answer.end();
   return Math.max(longest, performance.now() - last);
 }
 
@@ -389,28 +417,34 @@ function quantile(values: readonly number[], q: number): number {
   return sorted[Math.max(0, Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1))] as number;
 }
 
+/** The live heap after the last gc, and the buffers outside it, in bytes. */
+function live(): number {
+  const { heapUsed, external } = process.memoryUsage();
+  return heapUsed + external;
+}
+
 /**
- * The live heap the host adds over `rows`, read after a forced gc at every turn the host yields and at the answer.
+ * The live memory the host adds over `rows`, read after a forced gc at every turn the host yields and at the answer.
  * The sample scheduled for the turn after the answer is cleared, so no forced gc of this reading runs inside the
  * slice read next: a pending one held the first slice of the wide 100,000-row case for two full collections, about
  * 85 ms with that case's rows live.
  */
 export async function heapAdded(shape: Shape, rows: Record<string, unknown>[]): Promise<number> {
   collect();
-  const base = process.memoryUsage().heapUsed;
+  const base = live();
   let peak = base;
   let pending: NodeJS.Immediate | undefined;
   const sample = () => {
     collect();
-    peak = Math.max(peak, process.memoryUsage().heapUsed);
+    peak = Math.max(peak, live());
     pending = setImmediate(sample);
   };
   pending = setImmediate(sample);
-  const answer = await hostText(shape, rows);
+  const answer = await hostResponse(shape, rows);
   clearImmediate(pending);
   collect();
-  peak = Math.max(peak, process.memoryUsage().heapUsed);
-  if (answer.length === 0) throw new Error("The answer is empty.");
+  peak = Math.max(peak, live());
+  if ((await answer.text()).length === 0) throw new Error("The answer is empty.");
   return (peak - base) / 2 ** 20;
 }
 
@@ -420,7 +454,9 @@ export async function heapAdded(shape: Shape, rows: Record<string, unknown>[]): 
  * which took the answer's size off the reading (narrow 100,000: 0.0 MiB in place of 11.6, measured under Node 24).
  */
 async function checkWholePage(shape: Shape, rows: Record<string, unknown>[]): Promise<void> {
-  assertWholePage(await hostBody(shape, rows), rows.length, heldRows(shape, rows));
+  const answer = answerOf();
+  assertWholePage(await hostBody(answer, shape, rows), rows.length, heldRows(shape, rows));
+  answer.end();
 }
 
 /**
@@ -460,9 +496,8 @@ export async function runCase(argv: readonly string[]): Promise<CaseReport> {
     collect();
     const started = performance.now();
     // oxlint-disable-next-line no-await-in-loop -- one timed run at a time, each after its own forced gc.
-    const answer = await hostText(shape, rows);
+    answerBytes = await hostBytes(shape, rows);
     const elapsed = performance.now() - started;
-    answerBytes = Buffer.byteLength(answer);
     if (k >= warmup) times.push(elapsed);
   }
 

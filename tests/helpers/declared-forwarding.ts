@@ -8,10 +8,11 @@ import { rmSync } from "node:fs";
 import { declaredForwarding, readBundledManifests } from "../../docker/discover.mjs";
 import { type BundledPackage, writeBundledProviders } from "./bundled-providers-fixture";
 
-/** The exporter's forwarding: the env keys it copies, sorted, and the pattern reading a command's password variable. */
+/** The exporter's forwarding: the env keys it copies, sorted, the pattern reading a command's password variable, and each declared flag's keys. */
 export interface ExporterForwarding {
   readonly envKeys: readonly string[];
   readonly commandPassword: RegExp | null;
+  readonly commandPasswordFlags: Readonly<Record<string, readonly string[]>>;
 }
 
 export function declaredExporterForwarding(packages?: readonly BundledPackage[]): ExporterForwarding {

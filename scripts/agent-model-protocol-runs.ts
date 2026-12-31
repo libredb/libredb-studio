@@ -2,7 +2,12 @@
  * What the driver of measurement protocol 2 (#3893, `agent-model-protocol.ts`) knows without a Studio: which question
  * comes next, the file a person reads, the verdicts in it and the table. Nothing here reads or writes.
  */
-import { PROTOCOL_2_QUESTION_OF, PROTOCOL_2_TASKS, protocol2Result } from "../src/lib/agent/model-tuning/schema";
+import {
+  PROTOCOL_2_MOST_RUNS,
+  PROTOCOL_2_QUESTION_OF,
+  PROTOCOL_2_TASKS,
+  protocol2Result,
+} from "../src/lib/agent/model-tuning/schema";
 import { judge, type Judgement, type JudgedRun, type KeyTask, type Served } from "./agent-model-judge";
 
 /** A task of the key with what asking it needs. */
@@ -107,7 +112,8 @@ export function outcomeOf(judgement: Judgement, verdict: Verdict | undefined): O
 
 /**
  * The runs with their outcomes. A follow-up on a question that failed is not judged. One that did not count is asked
- * again, and when a person counts it after all, it is the one that counts: a question has one follow-up.
+ * again, and when a person counts it after all, it is the one that counts: a question has one follow-up. In the same
+ * way a question has its first ten runs: one that a person counts late puts the last of them out, with its follow-up.
  */
 export function outcomesOf(
   key: ProtocolKey,
@@ -117,14 +123,21 @@ export function outcomesOf(
 ): ReadonlyMap<number, Outcome> {
   const outcomes = new Map<number, Outcome>();
   const continued = new Set<number>();
+  const made = new Map<string, number>();
   for (const run of runs) {
     if (run.refused !== undefined) outcomes.set(run.number, "not counted");
     if (run.ended === undefined) continue;
     const base = baseOf(key, runs, run);
     const own = outcomeOf(judgementOf(key, served, runs, run), verdicts.get(run.number));
-    const isJudged = base === undefined || (outcomes.get(base.number) === "passed" && !continued.has(base.number));
+    const before = made.get(pairOf(run)) ?? 0;
+    const isJudged =
+      base === undefined
+        ? before < PROTOCOL_2_MOST_RUNS
+        : outcomes.get(base.number) === "passed" && !continued.has(base.number);
     outcomes.set(run.number, isJudged ? own : "not counted");
-    if (base !== undefined && isJudged && own !== "not counted") continued.add(base.number);
+    if (!isJudged || own === "not counted") continue;
+    made.set(pairOf(run), before + 1);
+    if (base !== undefined) continued.add(base.number);
   }
   return outcomes;
 }
@@ -344,7 +357,8 @@ export function lineOf(
 ): string {
   const head = `${run.number}. ${pairOf(run)}, round ${run.round}: ${outcome}`;
   if (run.refused !== undefined) return `${head}; Studio opened it without the question before it (${run.refused})`;
-  const { counts, checks } = judgementOf(key, served, runs, run);
+  const judgement = judgementOf(key, served, runs, run);
+  const { counts, checks } = judgement;
   const { seconds, turns } = run.ended ?? {};
   const failed = counts.ok ? checks.filter(({ ok }) => !ok) : [counts];
   const why = [
@@ -352,8 +366,12 @@ export function lineOf(
     ...(verdict === undefined ? [] : [verdict.kind === "pass" ? "read" : `${verdict.kind}: ${verdict.why}`]),
   ];
   const base = baseOf(key, runs, run);
-  if (outcome === "not counted" && counts.ok) {
-    why.push(`run ${base?.number}, which it follows, did not pass or has another follow-up that counts`);
+  if (outcome === "not counted" && outcomeOf(judgement, verdict) !== outcome) {
+    why.push(
+      base === undefined
+        ? `the question has its ${PROTOCOL_2_MOST_RUNS} runs without it`
+        : `run ${base.number}, which it follows, is not a pass that counts, or has another follow-up that counts`,
+    );
   }
   const words = [head, `${seconds} s${turns === undefined ? "" : `, ${turns} turns`}`, ...why];
   return words.join("; ").replace(/\s+/g, " ");

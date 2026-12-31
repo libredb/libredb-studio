@@ -77,7 +77,8 @@ import { mockPostgresConnection, mockMySQLConnection } from "../fixtures/connect
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { mockSchema } from "../fixtures/schemas";
 import type { DetailedObject } from "@/lib/db/detailed-object";
-import type { ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
+import { TABLE_LABELS } from "../fixtures/provider-labels";
 import type { DatabaseConnection } from "@/lib/types";
 
 // =============================================================================
@@ -558,11 +559,8 @@ describe("CommandPalette", () => {
   });
 
   /**
-   * The item names the agent because the in-editor assistant it used to open no
-   * longer exists (#331 T3), and names the QUERY because the ask is about the
-   * statement the editor holds — `MobileNav`'s "Agent" control opens the rail and
-   * asks nothing (review of #331 T3). It sits where it sat, in the same group,
-   * reachable the same way.
+   * The item opens the agent and attaches nothing (#3892), so it names no query. It sits in the group of the other
+   * actions.
    */
   test("Ask the agent action callback fires via runAction", () => {
     const onAskAgent = mock(() => {});
@@ -572,7 +570,7 @@ describe("CommandPalette", () => {
     // Open dialog
     fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
 
-    const agentItem = getByText("Ask the agent about this query").closest('[role="option"]');
+    const agentItem = getByText("Ask the agent").closest('[role="option"]');
     expect(agentItem).not.toBeNull();
     fireEvent.click(agentItem!);
   });
@@ -590,7 +588,7 @@ describe("CommandPalette", () => {
 
     fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
 
-    expect(queryByText("Ask the agent about this query")).toBeNull();
+    expect(queryByText("Ask the agent")).toBeNull();
     // The rest of the group is untouched by the absence.
     expect(queryByText("Run Query")).not.toBeNull();
   });
@@ -723,5 +721,102 @@ describe("CommandPalette object filtering", () => {
     const { queryByText } = render(<CommandPalette {...props} />);
     fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
     expect(queryByText("order_total")).not.toBeNull();
+  });
+});
+
+describe("CommandPalette speaks the engine's own words (#3866)", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  const DOCUMENT_LABELS: ProviderLabels = {
+    ...TABLE_LABELS,
+    entityName: "Collection",
+    entityNamePlural: "Collections",
+    rowName: "document",
+    rowNamePlural: "documents",
+  };
+
+  const labeledSchema: DetailedObject[] = [
+    {
+      name: "orders",
+      kind: "table",
+      path: ["app", "orders"],
+      rowCount: 1200,
+      indexes: [],
+      columns: [
+        { name: "id", type: "INT", nullable: false, isPrimary: true },
+        { name: "total", type: "INT", nullable: true, isPrimary: false },
+      ],
+    },
+    {
+      name: "config",
+      kind: "table",
+      path: ["app", "config"],
+      rowCount: 1,
+      indexes: [],
+      columns: [{ name: "id", type: "INT", nullable: false, isPrimary: true }],
+    },
+    {
+      name: "drafts",
+      kind: "table",
+      path: ["app", "drafts"],
+      rowCount: 0,
+      indexes: [],
+      columns: [],
+    },
+    {
+      name: "uncounted",
+      kind: "table",
+      path: ["app", "uncounted"],
+      indexes: [],
+      columns: [],
+    },
+  ];
+
+  test("uses document-engine labels for group heading and singular/plural row counts", () => {
+    const { queryByTestId, queryByText } = render(
+      <CommandPalette {...createDefaultProps({ schema: labeledSchema, labels: DOCUMENT_LABELS })} />,
+    );
+    fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
+
+    expect(queryByTestId("command-group-Collections")).not.toBeNull();
+    expect(queryByTestId("command-group-Tables")).toBeNull();
+    expect(queryByText("2 cols / 1200 documents")).not.toBeNull();
+    expect(queryByText("1 cols / 1 document")).not.toBeNull();
+    expect(queryByText("1 cols / 1 documents")).toBeNull();
+    expect(queryByText("0 cols / 0 documents")).not.toBeNull();
+    expect(queryByText("0 cols")).not.toBeNull();
+  });
+
+  test("heading-cases lowercase entityNamePlural for the group heading", () => {
+    const lowerLabels: ProviderLabels = {
+      ...DOCUMENT_LABELS,
+      entityName: "graph object",
+      entityNamePlural: "graph objects",
+    };
+    const { queryByTestId } = render(
+      <CommandPalette {...createDefaultProps({ schema: labeledSchema, labels: lowerLabels })} />,
+    );
+    fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
+
+    expect(queryByTestId("command-group-Graph objects")).not.toBeNull();
+  });
+
+  test("uses relational labels and falls back to relational words when labels are undefined", () => {
+    for (const labels of [TABLE_LABELS, undefined]) {
+      const { queryByTestId, queryByText } = render(
+        <CommandPalette {...createDefaultProps({ schema: labeledSchema, labels })} />,
+      );
+      fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
+
+      expect(queryByTestId("command-group-Tables")).not.toBeNull();
+      expect(queryByText("2 cols / 1200 rows")).not.toBeNull();
+      expect(queryByText("1 cols / 1 row")).not.toBeNull();
+      expect(queryByText("1 cols / 1 rows")).toBeNull();
+      expect(queryByText("0 cols / 0 rows")).not.toBeNull();
+      expect(queryByText("0 cols")).not.toBeNull();
+      cleanup();
+    }
   });
 });

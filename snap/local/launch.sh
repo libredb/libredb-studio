@@ -40,6 +40,10 @@ LIBREDB_BUNDLED_PROVIDERS_DIR="$SNAP/providers"
 : "${NEXT_TELEMETRY_DISABLED:=1}"
 : "${STORAGE_PROVIDER:=sqlite}"
 : "${STORAGE_SQLITE_PATH:=$SNAP_DATA/libredb-storage.db}"
+# The agent's run history lies beside the storage database: the server's own
+# default, .workflow-data, would resolve inside the read-only snap, and the agent
+# would stay off (docs/AGENT.md, LEDGER_UNAVAILABLE).
+: "${WORKFLOW_LOCAL_DATA_DIR:=$(dirname -- "$STORAGE_SQLITE_PATH")/workflow-data}"
 : "${PORT:=3000}"
 # No colon, on purpose: an empty value from the drop-in is the operator's choice
 # of Next.js's handler and is kept; only an absent one becomes true.
@@ -59,6 +63,6 @@ else
   HOSTNAME="${LIBREDB_BIND:-127.0.0.1}"
 fi
 
-export NODE_ENV NEXT_TELEMETRY_DISABLED STORAGE_PROVIDER STORAGE_SQLITE_PATH PORT HOSTNAME NEXT_MANUAL_SIG_HANDLE GLIBC_TUNABLES NODE_OPTIONS LIBREDB_BUNDLED_PROVIDERS_DIR
+export NODE_ENV NEXT_TELEMETRY_DISABLED STORAGE_PROVIDER STORAGE_SQLITE_PATH WORKFLOW_LOCAL_DATA_DIR PORT HOSTNAME NEXT_MANUAL_SIG_HANDLE GLIBC_TUNABLES NODE_OPTIONS LIBREDB_BUNDLED_PROVIDERS_DIR
 
 exec "$SNAP/node/bin/node" "$SNAP/server.js"

@@ -271,6 +271,13 @@ export const SeedDefaultsSchema = z.object({
         "mcp is set per connection and never in defaults: add mcp: true to each seed connection an MCP client may use",
     })
     .optional(),
+  // Refused rather than stripped, like mcp: a default would send the values of every later connection to the model.
+  agentColumnValues: z
+    .never({
+      error:
+        "agentColumnValues is set per connection and never in defaults: add agentColumnValues: true to each seed connection whose column values the agent's model may be sent",
+    })
+    .optional(),
   // Refused rather than stripped (#1089), like mcp: a default is merged only after the file is parsed,
   // past the refusal of an engine whose provider does not enforce the mode, so a merged default would
   // reach engines that ignore it.
@@ -330,6 +337,9 @@ export const SeedConnectionSchema = z.object({
   // Declared for the reason skipObjectScan is: zod strips an undeclared key silently, and a seed
   // file's opt-in would validate and vanish. src/lib/seed/connection-filter.ts copies it.
   mcp: z.boolean().optional(),
+  // The values of columns with few different values go to the agent's model. Per connection and never a default, and
+  // declared here, for the reasons mcp is.
+  agentColumnValues: z.boolean().optional(),
   // Refuse every write on this connection (#1089). Declared for the reason skipObjectScan is: zod
   // strips an undeclared key silently, and a seed file's read-only mode would validate and vanish,
   // leaving a connection that writes. A literal boolean, never a reference: it names no credential
@@ -434,6 +444,7 @@ export const UnavailableSeedEntrySchema = z.object({
   group: SeedConnectionSchema.shape.group,
   color: SeedConnectionSchema.shape.color,
   mcp: SeedConnectionSchema.shape.mcp,
+  agentColumnValues: SeedConnectionSchema.shape.agentColumnValues,
 });
 
 export type UnavailableSeedEntry = z.infer<typeof UnavailableSeedEntrySchema>;
@@ -481,7 +492,7 @@ function servedSeedEngine(type: unknown): EngineRecord | undefined {
 /**
  * The members a seed entry of a provider package's engine may write whatever its engine declares: what every seed entry
  * is (its id, name, type, roles and where it is listed), the operator's grant and the opt-ins Studio decides by the
- * engine's grants (`managed`, `mcp`, `readOnly`, the agent credential, the read roots), its TLS settings, which the open context hands
+ * engine's grants (`managed`, `mcp`, `agentColumnValues`, `readOnly`, the agent credential, the read roots), its TLS settings, which the open context hands
  * the package only in a mode its declaration lists (src/lib/provider-host/open-context.ts), and `skipObjectScan`.
  */
 const COMMON_SEED_MEMBERS: readonly string[] = [
@@ -495,6 +506,7 @@ const COMMON_SEED_MEMBERS: readonly string[] = [
   "managed",
   "ssl",
   "mcp",
+  "agentColumnValues",
   "readOnly",
   "skipObjectScan",
   "agentUser",

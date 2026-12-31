@@ -4,7 +4,8 @@ import { renderProse } from "@/components/rich-text";
 import { Button } from "@/components/ui/button";
 import { BUTTONS, changeBody, OPEN_NAMES, QUERY_HEADINGS, REFUSED_BY_ENGINE_CHECK } from "./copy";
 import { FactLines, Quoted } from "./Notice";
-import type { AgentQueryEffect, AgentTurnQuery } from "./turn";
+import { type ReplaceAction, ReplaceButton } from "./ReplaceButton";
+import type { AgentQueryEffect, AgentTurnQuery } from "./turn-types";
 
 /** A query's text exactly as it is, wider lines scrolling inside their own box. */
 export function QueryText({ statement }: { readonly statement: string }) {
@@ -19,14 +20,17 @@ export function QueryText({ statement }: { readonly statement: string }) {
 export function QueryButtons({
   statement,
   effect,
+  replace,
   onOpenInTab,
 }: {
   readonly statement: string;
   readonly effect: AgentQueryEffect;
+  readonly replace?: ReplaceAction;
   readonly onOpenInTab?: (statement: string) => void;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
+      {replace !== undefined && <ReplaceButton {...replace} />}
       {onOpenInTab !== undefined && (
         <Button
           type="button"
@@ -48,10 +52,13 @@ export function QueryButtons({
 export function QueryCard({
   query,
   connection,
+  replace,
   onOpenInTab,
 }: {
   readonly query: AgentTurnQuery;
   readonly connection: string;
+  /** Present while the query can take the place of what the question carried from the editor. */
+  readonly replace?: ReplaceAction;
   readonly onOpenInTab?: (statement: string) => void;
 }) {
   const heading = useId();
@@ -73,8 +80,15 @@ export function QueryCard({
             <Quoted>{refusal}</Quoted>
           </div>
         )}
-        {effect === "change" && opens && <p className="text-xs text-fg-secondary">{changeBody(connection)}</p>}
-        <QueryButtons statement={statement} effect={effect} onOpenInTab={opens ? onOpenInTab : undefined} />
+        {effect === "change" && opens && onOpenInTab !== undefined && (
+          <p className="text-xs text-fg-secondary">{changeBody(connection)}</p>
+        )}
+        <QueryButtons
+          statement={statement}
+          effect={effect}
+          replace={replace}
+          onOpenInTab={opens ? onOpenInTab : undefined}
+        />
       </fieldset>
       <FactLines facts={facts} />
     </div>

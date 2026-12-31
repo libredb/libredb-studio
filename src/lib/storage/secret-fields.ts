@@ -137,6 +137,8 @@ export const CONNECTION_FIELDS: Record<keyof DatabaseConnection, FieldClass> = {
   agentReadRoots: "public",
   // Whether MCP clients may list the connection: who may read it, not where it goes or as whom.
   mcp: "public",
+  // Whether column values go to the agent's model, neither where the connection goes nor as whom.
+  agentColumnValues: "public",
 };
 
 export const SSL_FIELDS: Record<keyof SSLConfig, FieldClass> = {

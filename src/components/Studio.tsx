@@ -23,16 +23,22 @@ import { StudioOverlays } from "@/components/studio/StudioOverlays";
 import { AgentNotSetUp, AgentPanel } from "@/components/agent/AgentPanel";
 import { DatabaseConnection, type ColumnSchema, SavedQuery } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
+import type { MaskingRules } from "@/lib/agent/column-values-masking";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import {
   activationRowActionForKind,
   catalogOfPath,
+  declaresCatalogSessions,
   findKind,
   keyBrowserKind,
+  kindHasContent,
+  kindTakesUpload,
   kindHasSource,
   relationKindIds,
 } from "@/lib/db/object-kinds";
 import { httpSourceApplier, ObjectSourceView, type ObjectSourcePatch } from "@/components/object-source";
+import { downloadObject } from "@/components/object-source/download-object";
+import type { ObjectUploadRequest } from "@/components/object-upload";
 import { ChunkBoundary, ViewLoading } from "@/components/LazyView";
 import { lazyRetry } from "@/lib/lazy";
 import { useStableCallback } from "@/hooks/use-stable-callback";
@@ -57,10 +63,11 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useAgentCapability } from "@/hooks/use-agent-capability";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
 import { useAgentArtifact } from "@/components/agent/use-agent-artifact";
-import { connectionOfId } from "@/components/agent/agent-target";
+import { namesOwnDatabase, serverIdOf } from "@/components/agent/agent-target";
 import type { ConversationPlace } from "@/components/agent/conversation-wire";
-import type { AgentTurnResult } from "@/components/agent/turn";
-import { wholeTab } from "@/components/agent/turn-attachments";
+import { rowsNotAppliedOn, transactionOpenOn } from "@/components/agent/copy";
+import type { AgentTurnResult } from "@/components/agent/turn-types";
+import { useAgentEntries } from "@/components/agent/use-agent-entries";
 import { useAgentShell } from "@/components/agent/use-agent-shell";
 import { signInPath } from "@/lib/api/session-ended";
 import { relationObjects } from "@/lib/db/detailed-object";
@@ -157,6 +164,7 @@ export default function Studio() {
   // 1.5. Storage sync (write-through cache for server mode)
   const {
     isReady: storageReady,
+    hasServerRows,
     syncError: storageSyncError,
     hold: storageHold,
     refusedKeys,
@@ -694,6 +702,8 @@ export default function Studio() {
       managed: false,
       // A copy starts unexposed: exposing a connection to MCP is a deliberate act on that one connection.
       mcp: undefined,
+      // Sending values to the model is such an act too.
+      agentColumnValues: undefined,
     });
     setIsConnectionModalOpen(true);
   }, []);
@@ -815,11 +825,11 @@ export default function Studio() {
 
   // === The agent ===
   // Discovered at runtime the way the storage mode is: the pages are statically prerendered, so a build-time read would
-  // answer for the build rather than for the operator's container. Off, and absent, until it answers. Without a model an
-  // administrator is told so, and nobody else sees anything (#3891).
+  // answer for the build rather than for the operator's container. Off, and absent, until it answers. Without a model, or
+  // while its settings are not known, an administrator is told so, and nobody else sees anything (#3891).
   const agentCapability = useAgentCapability();
   const agentEnabled = agentCapability.enabled;
-  const agentMissing = isAdmin ? agentCapability.noModel : null;
+  const agentMissing = isAdmin ? agentCapability.missing : null;
   const showsAgent = agentEnabled || agentMissing !== null;
 
   // The rows of an answer open in the bottom panel that already draws rows, always by a press. Which of its surfaces is
@@ -832,7 +842,8 @@ export default function Studio() {
   /*
     A hydrated artifact is a view of what a RUN produced, so the user's own work takes
     the panel back: a new result on this tab, a new plan on it, or a different tab
-    altogether ends the view.
+    altogether ends the view, and so does another connection or another database, which can
+    leave the same tab in front.
 
     Keyed on the identity of what a run PRODUCES rather than on the calls that produce
     it, because the paths that execute a statement — the toolbar, the command palette,
@@ -845,7 +856,14 @@ export default function Studio() {
   const agentArtifactDismiss = agentArtifact.dismiss;
   useEffect(() => {
     agentArtifactDismiss();
-  }, [tabMgr.activeTabId, tabMgr.currentTab.result, tabMgr.currentTab.explainPlan, agentArtifactDismiss]);
+  }, [
+    conn.activeConnection?.id,
+    conn.activeCatalog,
+    tabMgr.activeTabId,
+    tabMgr.currentTab.result,
+    tabMgr.currentTab.explainPlan,
+    agentArtifactDismiss,
+  ]);
 
   // A run persists a connection ID and no credential, so the process that resumes it
   // re-resolves the connection server-side. Only a connection the server can rebuild
@@ -855,18 +873,26 @@ export default function Studio() {
   //
   // Memoized because the resolver answers a new object on every call, and the panel is
   // memoized: a fresh one per keystroke re-rendered the whole panel (X5).
-  const agentConnectionId = useMemo(
-    () =>
-      conn.activeConnection === null
-        ? null
-        : resolveAgentRunConnectionId(
-            conn.activeConnection,
-            conn.servedSeeds,
-            declaredFieldNames(engineCatalog, conn.activeConnection.type),
-            conn.ownConnections,
-          ),
-    [conn.activeConnection, conn.servedSeeds, engineCatalog, conn.ownConnections],
+  const agentConnectionOf = useCallback(
+    (connection: DatabaseConnection) =>
+      resolveAgentRunConnectionId(
+        connection,
+        conn.servedSeeds,
+        declaredFieldNames(engineCatalog, connection.type),
+        conn.ownConnections,
+      ),
+    [conn.servedSeeds, engineCatalog, conn.ownConnections],
   );
+  const agentConnectionId = useMemo(
+    () => (conn.activeConnection === null ? null : agentConnectionOf(conn.activeConnection)),
+    [conn.activeConnection, agentConnectionOf],
+  );
+
+  // Read from the storage at each call, because the server's rules arrive there after the first render.
+  const readMasking = useCallback((): MaskingRules => {
+    if (!storageReady || !hasServerRows || storageHold !== null) return "unread";
+    return loadMaskingConfig();
+  }, [storageReady, hasServerRows, storageHold]);
 
   const agent = useAgentShell({
     enabled: agentEnabled,
@@ -877,20 +903,34 @@ export default function Studio() {
     connections: conn.connections,
     engineCatalog,
     saveOwnConnections: flushStorage,
+    readMasking,
   });
 
-  /*
-    The command palette's item and the mobile header's button open the agent with the tab's text attached. Nothing is
-    sent, and what the person typed in the box stays. An empty editor attaches nothing.
-  */
-  const [agentAsks, setAgentAsks] = useState(0);
-  // One identity for the memoized header and palette (X5): the tab is read at the press.
-  const askAgentAboutTab = useStableCallback(() => {
-    const { id, name, query } = tabMgr.currentTab;
-    if (query.trim() !== "") agent.conversation.attach(wholeTab({ id, name }, query));
-    agent.show();
-    setAgentAsks((asks) => asks + 1);
+  const setAgentSheetOpen = agent.sheet.onOpenChange;
+  const { setActiveTabId } = tabMgr;
+  /** The tab an answer is written into, with the editor in view: on a phone the sheet covers it. */
+  const bringTabToFront = useStableCallback((tabId: string) => {
+    if (applyInFlight) {
+      refuseWhileApplying();
+      return;
+    }
+    setActiveTabId(tabId);
+    setAgentSheetOpen(false);
+    setActiveMobileTab("editor");
   });
+  // What leads to the agent from everywhere else, absent where it cannot open the connection (#3892).
+  const agentEntries = useAgentEntries({
+    offered: agent.place !== null,
+    tabs: tabMgr.tabs,
+    currentTab: tabMgr.currentTab,
+    engine: activeEngine,
+    catalog: engineCatalog,
+    editor: queryEditorRef,
+    toast,
+    show: agent.show,
+    bringToFront: bringTabToFront,
+  });
+  const { askAboutObject, panel: agentPanelRef } = agentEntries;
 
   // Data Masking
   const [maskingConfig, setMaskingConfig] = useState<MaskingConfig>(() => loadMaskingConfig());
@@ -1257,6 +1297,37 @@ export default function Studio() {
   // A Source tab opener with one identity, for the same reason: `openSourceTab` depends on the tabs.
   const openSourceTab = useStableCallback((object: DatabaseObject) => tabMgr.openSourceTab(object));
 
+  /** Save an object's bytes as a file (#3855): the reader's own use of the connection, and no tab. */
+  const onDownloadObject = useStableCallback((object: DatabaseObject) => {
+    if (conn.activeConnection === null) return;
+    conn.markActiveUsed();
+    void downloadObject(conn.activeConnection, object);
+  });
+
+  /**
+   * The upload whose dialog is open (#3874), on the connection it was asked for. Once its file is stored, or may be,
+   * every open Source tab is told that something changed, and the place that asked shows what is there now.
+   */
+  const [uploadRequest, setUploadRequest] = useState<ObjectUploadRequest | null>(null);
+  /** The object a file last took the place of, for the row of the Keys panel that shows it. */
+  const [replacedObject, setReplacedObject] = useState<React.ComponentProps<typeof Sidebar>["replacedObject"]>();
+  const onUploadObject = useStableCallback(({ onWritten, ...upload }: Omit<ObjectUploadRequest, "connection">) => {
+    if (conn.activeConnection === null) return;
+    conn.markActiveUsed();
+    const connection = conn.activeConnection;
+    setUploadRequest({
+      ...upload,
+      connection,
+      onWritten: (name) => {
+        objectsChanged();
+        if ("path" in upload.target) {
+          setReplacedObject({ connectionId: connection.id, kind: upload.kind, path: upload.target.path });
+        }
+        onWritten(name);
+      },
+    });
+  });
+
   /**
    * Run a row action the provider declared on the row's kind (Describe, Logs), in a tab of its own.
    * It opens and activates a tab, so it is refused while an apply is in flight on the rule and with the
@@ -1425,8 +1496,10 @@ export default function Studio() {
       onCreateObject: openCreateTable,
       onViewSource: openSourceTab,
       onRowAction: runRowAction,
+      onAskAgent: askAboutObject,
     }),
     [
+      askAboutObject,
       statementsRefused,
       handleGenerateSelect,
       handleGenerateCount,
@@ -1480,7 +1553,6 @@ export default function Studio() {
     setPendingDeleteConnectionId(null);
   };
 
-  const setAgentSheetOpen = agent.sheet.onOpenChange;
   /** The agent's query in a tab of its own, where the person reads it and runs it. */
   const handleApplyStatement = useCallback(
     (sql: string) => {
@@ -1498,26 +1570,51 @@ export default function Studio() {
     setActiveMobileTab("editor");
   });
 
-  /** Makes a conversation's database the open one. Its connection's own memory of a database is what a switch reads. */
-  const switchToAgentPlace = useStableCallback(({ connectionId, catalog }: ConversationPlace) => {
-    const connection = connectionOfId(conn.connections, connectionId);
-    if (connection === null) return;
-    if (connection.id === conn.activeConnection?.id) {
-      if (catalog !== undefined) conn.setActiveCatalog(catalog);
-      return;
+  /**
+   * Makes the database of a conversation the open one, as a click on it does, and answers null. Where that would end
+   * something the person began, it answers what they have to do first. Where no connection here opens that database, the
+   * open one stays and the conversation can only be read.
+   */
+  const openAgentPlace = useStableCallback(({ connectionId, catalog }: ConversationPlace): string | null => {
+    // More than one can open it: the server's own connection and a copy of it that nobody changed.
+    const opening = conn.connections.filter(
+      (connection) =>
+        engineRefusal(engineCatalog, connection.type) === null &&
+        serverIdOf(connection, agentConnectionOf(connection)) === connectionId,
+    );
+    const openId = conn.activeConnection?.id;
+    const connection =
+      opening.find(({ id }) => id === openId) ?? opening.find(({ managed }) => managed) ?? opening.at(0);
+    if (connection === undefined) return null;
+    const isOpen = connection.id === openId;
+    if (isOpen) {
+      // The conversation names none of its databases, or the connection names its own now.
+      if (catalog === undefined) return null;
+      if (metadata !== null && !declaresCatalogSessions(metadata.capabilities)) return null;
+    } else if (catalog !== undefined && namesOwnDatabase(connection, engineCatalog)) return null;
+
+    const open = agent.target?.name;
+    if (open !== undefined && txn.transactionActive) return transactionOpenOn(open);
+    if (open !== undefined && editing.pendingChanges.length > 0) return rowsNotAppliedOn(open);
+    if (!isOpen) conn.setActiveConnection(connection, catalog);
+    else if (catalog !== undefined) {
+      conn.setActiveCatalog(catalog);
+      // A connection the page opened by itself may wait for its first use before it reads anything.
+      conn.markActiveUsed();
     }
-    if (catalog !== undefined) storage.setActiveCatalog(connection.id, catalog);
-    conn.setActiveConnection(connection);
+    return null;
   });
   const signInAgain = useCallback(() => router.push(signInPath(currentAppPath())), [router]);
 
+  const agentDesk = agentEntries.desk;
   const agentHost = useMemo(
     () => ({
+      editor: agentDesk,
       masking: effectiveMasking ? maskingConfig : null,
       onOpenInTab: handleApplyStatement,
       onShowRows: (result: AgentTurnResult, question: string) => void showAgentRows(result, question),
     }),
-    [effectiveMasking, maskingConfig, handleApplyStatement, showAgentRows],
+    [agentDesk, effectiveMasking, maskingConfig, handleApplyStatement, showAgentRows],
   );
   const agentTable = useMemo(
     () => relationObjects(conn.schema, metadata?.capabilities)[0]?.name ?? null,
@@ -1532,18 +1629,22 @@ export default function Studio() {
         conversation={agent.conversation}
         rows={agent.rows}
         target={agent.target}
+        open={agent.open}
         place={agent.place}
         table={agentTable}
         host={agentHost}
         nameOf={agent.nameOf}
-        asks={agentAsks}
+        ref={agentPanelRef}
+        asks={agentEntries.asks}
+        columnValues={agent.columnValues}
+        onAttach={agentEntries.askAboutEditor}
         sheet={agentSheet}
         isPersonUnread={isUserUnread}
-        onSwitchTo={switchToAgentPlace}
+        openPlace={openAgentPlace}
         onSignIn={signInAgain}
       />
     ) : (
-      <AgentNotSetUp details={agentMissing} sheet={agentSheet} />
+      <AgentNotSetUp cause={agentMissing.cause} details={agentMissing.details} sheet={agentSheet} />
     );
 
   const tabBarTabs = useTabSummaries(tabMgr.tabs);
@@ -1584,6 +1685,9 @@ export default function Studio() {
                 unavailableSamples={conn.unavailableSamples}
                 onObjectClick={onObjectClick}
                 onOpenKey={onOpenKey}
+                onDownloadObject={onDownloadObject}
+                onUploadObject={onUploadObject}
+                replacedObject={replacedObject}
                 objectActions={objectActions}
                 onShowDiagram={handleShowDiagram}
                 metadata={metadata}
@@ -1630,7 +1734,7 @@ export default function Studio() {
               offersFormat={metadata?.capabilities.supportsSqlFormat !== false}
               // Absent while the runtime is off, so the header carries no control
               // that would open a panel that does not exist.
-              onAskAgent={agentEnabled ? askAgentAboutTab : undefined}
+              onAskAgent={agentEntries.askAboutTab}
             />
 
             <StudioDesktopHeader
@@ -1830,9 +1934,11 @@ export default function Studio() {
                               <QueryEditor
                                 ref={queryEditorRef}
                                 value={tabMgr.currentTab.query}
-                                documentId={tabMgr.currentDocumentId}
+                                documentId={tabMgr.currentTab.id}
                                 onContentChange={(val) => tabMgr.updateTabById(tabMgr.currentTab.id, { query: val })}
                                 onExecute={queryExec.runEditorStatement}
+                                onAskAgent={agentEntries.askAboutEditor}
+                                onSelectionChange={agentDesk.changed}
                                 onExplain={
                                   metadata?.capabilities.supportsExplain
                                     ? () => queryExec.executeQuery(undefined, undefined, true)
@@ -1843,6 +1949,7 @@ export default function Studio() {
                                 schemaContext={conn.schemaContext}
                                 defaultContainer={conn.defaultContainer}
                                 capabilities={metadata?.capabilities}
+                                labels={metadata?.labels}
                               />
                               <DryRunBadge estimate={dryRun} />
                             </div>
@@ -1853,6 +1960,33 @@ export default function Studio() {
                               connection={conn.activeConnection}
                               readHeld={billedComputeHold}
                               onUse={conn.markActiveUsed}
+                              onDownload={
+                                metadata !== null && kindHasContent(metadata.capabilities, sourceTab.kind)
+                                  ? () =>
+                                      onDownloadObject({
+                                        path: sourceTab.path,
+                                        kind: sourceTab.kind,
+                                        name: objectPathLabel(sourceTab.path),
+                                      })
+                                  : undefined
+                              }
+                              onReplace={
+                                metadata !== null && kindTakesUpload(metadata.capabilities, sourceTab.kind)
+                                  ? () =>
+                                      onUploadObject({
+                                        kind: sourceTab.kind,
+                                        target: { path: sourceTab.path },
+                                        // As `handleApplied` clears it: the tab that asked, whichever is active by then.
+                                        onWritten: () =>
+                                          onSourceChange({
+                                            document: undefined,
+                                            failure: undefined,
+                                            readAtToken: undefined,
+                                            readAt: undefined,
+                                          }),
+                                      })
+                                  : undefined
+                              }
                               path={sourceTab.path}
                               kind={sourceTab.kind}
                               /*
@@ -1952,6 +2086,9 @@ export default function Studio() {
                         agentArtifact={agentArtifact.artifact}
                         onDismissAgentArtifact={agentArtifact.dismiss}
                         onOpenMigrationInEditor={openInNewTab}
+                        onFixWithAgent={agentEntries.fixError}
+                        onMakeFaster={agentEntries.makeFaster}
+                        onAskAboutResult={agentEntries.askAboutResult}
                         migration={migration}
                       />
                     </ResizablePanel>
@@ -2016,11 +2153,13 @@ export default function Studio() {
         activeConnection={conn.activeConnection}
         schema={conn.schema}
         capabilities={metadata?.capabilities}
+        labels={metadata?.labels}
         connectionModalOpen={isConnectionModalOpen}
         editingConnection={editingConnection}
         onCloseConnectionModal={closeConnectionModal}
         onConnectConnection={handleConnect}
         ownConnections={conn.ownConnections}
+        readMasking={readMasking}
         createTableModalOpen={createTableOpenedOn !== null}
         createTableContainer={createTableOpenedOn?.container}
         onCloseCreateTable={closeCreateTable}
@@ -2041,7 +2180,7 @@ export default function Studio() {
         onShowDiagram={handleShowDiagram}
         onFormatQuery={handleFormatQuery}
         onOpenSaveQuery={openSaveQuery}
-        onAskAgent={agentEnabled ? askAgentAboutTab : undefined}
+        onAskAgent={agentEntries.ask}
         onShowShortcuts={handleShowShortcuts}
         onLogout={handleLogout}
         shortcutsDialogRef={shortcutsDialogRef}
@@ -2049,6 +2188,8 @@ export default function Studio() {
         onMobileTabChange={changeMobileTab}
         hasResult={!!tabMgr.currentTab.result}
         onOpenAgent={showsAgent ? agent.show : undefined}
+        uploadRequest={uploadRequest}
+        onCloseObjectUpload={() => setUploadRequest(null)}
       />
     </div>
   );

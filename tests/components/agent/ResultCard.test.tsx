@@ -5,7 +5,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { type AgentResultRows, ResultCard } from "@/components/agent/ResultCard";
 import { visibleColumns } from "@/components/agent/result-columns";
-import type { AgentTurnFact, AgentTurnResult } from "@/components/agent/turn";
+import type { AgentTurnFact, AgentTurnResult } from "@/components/agent/turn-types";
 import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
 import { turnResult } from "../../helpers/agent-turn";
 
@@ -100,6 +100,11 @@ describe("the rows of an answer", () => {
     expect(
       card(held(TWO), { result: { chart }, onShowAll: () => {} }).getByRole("button", { name: "Show chart" }),
     ).toBeTruthy();
+  });
+
+  test("a cell its row does not have is empty when its column is called constructor", () => {
+    const { container } = card(held([{ id: 1, constructor: "Lotus" }, { id: 2 }]));
+    expect(cells(container)).toEqual(["1", "Lotus", "2", "NULL"]);
   });
 
   test("a masked column is masked", () => {

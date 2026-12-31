@@ -112,6 +112,16 @@ describe("control 3.17: providerCacheKey frames the file-access posture of an en
     });
   });
 
+  test("a confined administrator keys apart from another denied caller, and the mark alone adds nothing", async () => {
+    await inPlaceOfFileCatalog(READS, async () => {
+      const denied = await providerCacheKey(store, false);
+      const administrator = await providerCacheKey(store, false, undefined, true);
+      expect(administrator).toBe(`${denied}22:confined-administrator`);
+      expect(await providerCacheKey(store, true, undefined, true)).toBe(await providerCacheKey(store, true));
+    });
+    expect(await providerCacheKey(base, false, undefined, true)).toBe(await providerCacheKey(base));
+  });
+
   test("the posture segment follows the mode, length-framed like every other part", async () => {
     await inPlaceOfFileCatalog(READS, async () => {
       expect((await providerCacheKey(store, false)).endsWith("10:read-write24:libredb-deny-file-access")).toBe(true);

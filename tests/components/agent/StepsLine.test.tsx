@@ -4,7 +4,7 @@ import React from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { StepsLine } from "@/components/agent/StepsLine";
-import type { AgentTurn, AgentTurnResult, AgentTurnStep } from "@/components/agent/turn";
+import type { AgentTurn, AgentTurnResult, AgentTurnStep } from "@/components/agent/turn-types";
 import { agentTurn, turnResult } from "../../helpers/agent-turn";
 
 afterEach(cleanup);
@@ -99,11 +99,50 @@ describe("the line under an answer", () => {
   });
 
   test("the schema is one line, whether it was read or not", () => {
-    const { container } = opened({ steps: [{ kind: "schema", objectCount: 120 }, { kind: "schema-unread" }] });
+    const { container } = opened({
+      steps: [{ kind: "schema", objectCount: 120 }, { kind: "schema-unread" }, { kind: "column-values-unread" }],
+    });
     expect([...container.querySelectorAll("li")].map((line) => line.textContent)).toEqual([
       "Read the names of 120 tables",
       "The schema could not be read",
+      "The values of columns could not be read, so the model worked without them",
     ]);
+  });
+
+  test("what the reading left out is told in lines of the engine's own words, a name as text", () => {
+    const { container } = opened({
+      steps: [
+        { kind: "schema", objectCount: 5_000 },
+        {
+          kind: "schema-read-in-part",
+          container: "Sales.erp",
+          held: { label: "Table", labelPlural: "Tables", count: 6_000, held: 5_000 },
+        },
+        {
+          kind: "schema-left-out",
+          container: "<b>dbo</b>",
+          kinds: [{ label: "Table", labelPlural: "Tables", count: 5_200, held: 0 }],
+        },
+        {
+          kind: "schema-left-out-more",
+          counts: [{ count: 25, label: "Schema", labelPlural: "Schemas" }],
+          named: true,
+        },
+        { kind: "schema-more-in-part", count: { count: 1, label: "Schema", labelPlural: "Schemas" } },
+        { kind: "schema-columns-left-out", objectCount: 1 },
+        { kind: "schema-reading-ended", afterMs: 10_000 },
+      ],
+    });
+    expect([...container.querySelectorAll("li")].map((line) => line.textContent)).toEqual([
+      "Read the names of 5,000 tables",
+      "Read 5,000 of the 6,000 tables of Sales.erp",
+      'Did not read "<b>dbo</b>": 5,200 tables',
+      "Did not read 25 more schemas",
+      "Read 1 more schema in part",
+      "Did not read the columns of 1 table",
+      "The reading ended after 10 seconds",
+    ]);
+    expect(container.querySelector("b")).toBeNull();
   });
 
   test("the model and the window it used are in the fold", () => {
@@ -113,7 +152,7 @@ describe("the line under an answer", () => {
 
   test("a follow-up says what the model has of the earlier questions", () => {
     expect(opened({ steps: [read()] }, undefined, "sent").container.textContent).toContain(
-      "The model has the earlier questions, answers and queries, not their rows.",
+      "The model has the earlier questions, answers and queries, and may have rows of their results.",
     );
   });
 

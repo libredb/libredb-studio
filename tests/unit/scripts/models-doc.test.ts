@@ -42,7 +42,7 @@ const STATED = {
   refusalExamples: false,
 };
 
-const SECOND_HEADING = "## Measured with protocol 2, at 32K";
+const SECOND_HEADING = "## Measured with protocol 2";
 const FIRST_HEADING = "## Measured before it";
 
 /** A planted entry: the stated defaults with `changes` over them. */
@@ -118,9 +118,9 @@ function rows(text: string): string[] {
 }
 
 describe("the generated model roster", () => {
-  test("states the roster's size from the document and keeps the text around the block", () => {
+  test("opens with how many models each protocol measured and keeps the text around the block", () => {
     const text = generated({ [PROFILES]: profiles(MODELS), [MODELS_DOC]: README });
-    expect(text).toContain("**3 models are supported.**");
+    expect(text).toContain("\n3 models were measured, all with protocol 1.\n");
     expect(text).toContain("six surfaces, five consecutive passing runs each");
     expect(text.startsWith("# Models\n\nBefore the roster.\n\n")).toBe(true);
     expect(text.endsWith("\n\nAfter the roster.\n")).toBe(true);
@@ -170,7 +170,7 @@ describe("the generated model roster", () => {
     expect(text).not.toContain(SECOND_HEADING);
     expect(text).not.toContain(FIRST_HEADING);
     expect(text).toContain(
-      "\n\nThese models were measured with protocol 1: six surfaces, five consecutive passing runs each.\n",
+      "\n\nThese models were measured with protocol 1: six surfaces, five consecutive passing runs each.\nEach model below passed all six surfaces.\n",
     );
     expect(text).toContain(
       "\nNo model has been measured with protocol 2 yet: five tasks, five passes in a row for each.\n\n| Model |",
@@ -184,7 +184,10 @@ describe("the generated model roster", () => {
       [MODELS_DOC]: README,
     });
     const [second, first] = text.split(`${FIRST_HEADING}\n`);
-    expect(text).toContain("**4 models are supported.**");
+    expect(text).toContain(
+      "\n4 models were measured: 1 with protocol 2, the current one, and 3 with protocol 1, the one before it.\nThe two protocols ask different questions, so their results do not compare: a model that passed protocol 1 is not shown to be better than one that missed a task of protocol 2.\nOnly the model of protocol 2 was asked with a known context window.\n",
+    );
+    expect(text).not.toContain("supported");
     expect(text).not.toContain("No model has been measured");
     expect(rows(second)).toEqual([
       "| `beta:9b` | 32,768 | llama.cpp b9100 | `retryEmptyTurn: true` |",
@@ -204,7 +207,7 @@ describe("the generated model roster", () => {
       [PROFILES]: profiles([{ ...entry("beta:9b"), ...SECOND, largerWindows: [larger(262144), larger(131072)] }]),
       [MODELS_DOC]: README,
     });
-    expect(text).toContain("**1 model is supported.**");
+    expect(text).toContain("\n1 model was measured, with protocol 2.\n");
     expect(rows(text)).toEqual([
       "| `beta:9b` | 32,768 | llama.cpp b9100 | none |",
       "| `beta:9b` | 131,072 | vLLM 0.9 | none |",
@@ -213,8 +216,49 @@ describe("the generated model roster", () => {
       `| \`beta:9b\` | 131,072 |${ALL_PASSED}`,
       `| \`beta:9b\` | 262,144 |${ALL_PASSED}`,
     ]);
+    expect(text).toContain("\nWith a window of 131,072 tokens `beta:9b` passed the same tasks as with 32,768.\n");
     // Every model was measured again, so the second heading has nothing left to say.
     expect(text).not.toContain(FIRST_HEADING);
+  });
+
+  test("compares a larger window with the smallest one of the same model, task by task", () => {
+    const passed = (runs: number, right: number) => ({ runs, passed: right, inARow: right, rowAtEnd: right });
+    const missed = (runs: number, right: number) => ({ runs, passed: right, inARow: Math.min(right, 2), rowAtEnd: 0 });
+    const at = (contextWindow: number, tasks: Record<string, unknown>) => ({
+      contextWindow,
+      server: SECOND.server,
+      measured: "m",
+      tasks: { ...TASKS, ...tasks },
+    });
+    const text = generated({
+      [PROFILES]: profiles([
+        {
+          ...entry("beta:9b"),
+          ...SECOND,
+          tasks: {
+            ...TASKS,
+            "cost on app-500": missed(10, 5),
+            "slow on sample": missed(6, 0),
+            "suggest on sample": missed(6, 0),
+          },
+          largerWindows: [
+            // The follow-up was not judged here, so there is nothing of it to compare.
+            at(131072, {
+              "cost on app-500": missed(6, 0),
+              "large on app-500": missed(0, 0),
+              "slow on sample": missed(8, 0),
+              "suggest on sample": missed(6, 0),
+            }),
+            at(262144, { "slow on sample": passed(5, 5), "suggest on sample": missed(6, 0) }),
+          ],
+        },
+      ]),
+      [MODELS_DOC]: README,
+    });
+    expect(text.split("\n").filter((line) => line.startsWith("With a window of"))).toEqual([
+      "With a window of 131,072 tokens `beta:9b` passed 3 of 7 tasks, against 4 with 32,768; the question on 500 tables was right less often, in 0 of 6 runs against 5 of 10.",
+      "With a window of 262,144 tokens `beta:9b` passed 6 of 7 tasks, against 4 with 32,768; the question on 500 tables was right more often, in 5 of 5 runs against 5 of 10; the slow query was right more often, in 5 of 5 runs against 0 of 6.",
+    ]);
   });
 
   test("says how many runs of a task passed, so four of five in a row does not look like none", () => {
@@ -259,14 +303,16 @@ describe("the generated model roster", () => {
     expect(text).not.toContain("not finished");
   });
 
-  test("puts a model of which a task did not pass under the known limits with the reason, and does not count it", () => {
+  test("puts a model of which a task did not pass under the known limits with the reason", () => {
     const cost = { runs: 6, passed: 0, inARow: 0, rowAtEnd: 0, note: "names no department." };
     const failed = { ...entry("gamma:1b"), ...SECOND, tasks: { ...TASKS, "cost on sample": cost } };
     const text = generated({
       [PROFILES]: profiles([...MODELS, { ...entry("beta:9b"), ...SECOND }, failed]),
       [MODELS_DOC]: README,
     });
-    expect(text).toContain("**4 models are supported.**");
+    expect(text).toContain(
+      "\n5 models were measured: 2 with protocol 2, the current one, and 3 with protocol 1, the one before it.\n",
+    );
     const [second, limits] = text.split("\n## Known limits\n");
     expect(second).toContain("`beta:9b`");
     expect(second).not.toContain("gamma:1b");
@@ -275,8 +321,34 @@ describe("the generated model roster", () => {
     expect(known).toContain("- `gamma:1b` at 32,768 tokens, question on the sample: names no department.\n");
 
     const alone = generated({ [PROFILES]: profiles([failed]), [MODELS_DOC]: README });
-    expect(alone).toContain("**0 models are supported.**");
-    expect(alone).toContain("No model has passed every task yet.\n\n## Known limits\n");
+    expect(alone).toContain("\n1 model was measured, with protocol 2.\n");
+    expect(alone).toContain(
+      "No model has passed every task yet; the known limits say which tasks each one passed.\n\n## Known limits\n",
+    );
+  });
+
+  test("says why the first question is hard while no model of the table passed it once, and stops when one did", () => {
+    const hard =
+      "leave out past salaries and past departments by itself, or say that it counted all years: none of these";
+    const page = (passed: number) => {
+      const cost = { runs: 7, passed, inARow: passed, rowAtEnd: 0 };
+      return generated({
+        [PROFILES]: profiles([{ ...entry("beta:9b"), ...SECOND, tasks: { ...TASKS, "cost on sample": cost } }]),
+        [MODELS_DOC]: README,
+      });
+    };
+    expect(page(0)).toContain(hard);
+    expect(page(1)).not.toContain(hard);
+  });
+
+  test("states the turn limit of protocol 2 as the one Studio runs with, since its runs had another", () => {
+    const text = generated({
+      [PROFILES]: profiles([...MODELS, { ...entry("beta:9b"), ...SECOND }]),
+      [MODELS_DOC]: README,
+    });
+    const [second, first] = text.split(`${FIRST_HEADING}\n`);
+    expect(second).toContain("Studio's turn limit is 90 seconds unless a row sets `turnTimeoutMs`.");
+    expect(first).toContain("The turn limit was 90 seconds unless a row sets `turnTimeoutMs`.");
   });
 
   test("a write over a current README writes nothing", () => {

@@ -37,6 +37,15 @@ import {
   setSummaryFromRow,
   setVersionFromRow,
 } from "../provider-set-row";
+import {
+  boundedColumn,
+  boundedSealed,
+  settingsFromRow,
+  type StoredSettingsRow,
+  versionAfter,
+  versionFromRow,
+  versionNumber,
+} from "../settings-row";
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
@@ -52,6 +61,8 @@ import type {
   ProviderSetVersion,
   ProviderSetVersionSummary,
   SealableStorageProvider,
+  SettingsVersionRow,
+  SettingsWrite,
   SpentChallenge,
   StorageCollection,
   StorageData,
@@ -65,6 +76,7 @@ import type {
   StoredPasskey,
   StoredProviderPlan,
   StoredReplica,
+  StoredSettings,
   CredentialEnvelopeState,
 } from "../types";
 import {
@@ -78,6 +90,7 @@ import {
   PasskeyRemovalConflict,
   PasskeySignInConflict,
   ProviderSetConflict,
+  SettingsConflict,
 } from "../types";
 import type { DatabaseConnection } from "@/lib/types";
 import type BetterSqlite3 from "better-sqlite3";
@@ -118,7 +131,12 @@ const STORE_TABLES = [
   "provider_set_plans",
   "provider_replicas",
   "storage_owner_claims",
+  "settings_versions",
+  "settings_secrets",
 ] as const;
+
+/** SQLite keeps a BLOB in a TEXT column as it was given, and the driver hands it over as a Buffer; the cast makes it text. */
+const SETTINGS_COLUMNS = `version, ${boundedColumn("document", "CAST(document AS TEXT)")}, ${boundedColumn("signature", "CAST(signature AS TEXT)")}`;
 
 export class SQLiteStorageProvider implements SealableStorageProvider {
   private db: BetterSqlite3.Database | null = null;
@@ -260,6 +278,15 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
         );
         CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_key ON storage_owner_claims (legacy_key) WHERE state = 'moved';
         CREATE UNIQUE INDEX IF NOT EXISTS storage_owner_claims_moved_subject ON storage_owner_claims (subject) WHERE state = 'moved';
+        CREATE TABLE IF NOT EXISTS settings_versions (
+          version    INTEGER PRIMARY KEY,
+          document   TEXT NOT NULL,
+          signature  TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS settings_secrets (
+          name       TEXT PRIMARY KEY,
+          sealed     TEXT NOT NULL
+        );
       `);
         if (existed === undefined) {
           this.db!.prepare("INSERT INTO storage_meta (key, value) VALUES (?, ?)").run(
@@ -774,6 +801,69 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
       "SELECT user_id, data FROM user_storage WHERE collection = 'connections' ORDER BY user_id",
     ).all() as { user_id: string; data: string }[];
     return connectionEnginesOf(rows);
+  }
+
+  async readNewestSettings(): Promise<StoredSettings> {
+    this.ensureDb();
+    const row = this.db!.prepare(
+      `SELECT v.version, v.document, v.signature,
+         ${boundedSealed("json_group_object(CAST(name AS TEXT), CAST(sealed AS TEXT))", "settings_secrets")} AS sealed
+       FROM (SELECT 1) one
+       LEFT JOIN (SELECT ${SETTINGS_COLUMNS} FROM settings_versions WHERE version > 0 ORDER BY version DESC LIMIT 1) v ON 1 = 1`,
+    ).get() as StoredSettingsRow;
+    return settingsFromRow(row);
+  }
+
+  async listSettingsVersions(limit: number): Promise<SettingsVersionRow[]> {
+    this.ensureDb();
+    const rows = this.db!.prepare(
+      `SELECT ${SETTINGS_COLUMNS} FROM settings_versions WHERE version > 0 ORDER BY version DESC LIMIT ?`,
+    ).all(versionNumber("limit", limit)) as SettingsVersionRow[];
+    return rows.map(versionFromRow);
+  }
+
+  async readSettingsVersion(version: number): Promise<SettingsVersionRow | null> {
+    this.ensureDb();
+    const row = this.db!.prepare(`SELECT ${SETTINGS_COLUMNS} FROM settings_versions WHERE version = ?`).get(
+      versionNumber("version", version),
+    ) as SettingsVersionRow | undefined;
+    return row ? versionFromRow(row) : null;
+  }
+
+  /**
+   * `SettingsStore.saveSettings`: one IMMEDIATE transaction, so the write lock is held from the comparison to the commit
+   * and a second save, in this process or another, reads the version this one wrote.
+   */
+  async saveSettings(write: SettingsWrite): Promise<void> {
+    this.ensureDb();
+    const version = versionAfter(write.base);
+    const save = this.db!.transaction(() => {
+      const highest = this.db!.prepare(
+        "SELECT COALESCE(MAX(version), 0) AS version FROM settings_versions WHERE version > 0",
+      ).get() as { version: number };
+      if (highest.version !== write.base) throw new SettingsConflict(highest.version);
+      this.db!.prepare("INSERT INTO settings_versions (version, document, signature) VALUES (?, ?, ?)").run(
+        version,
+        write.document,
+        write.signature,
+      );
+      const seal = this.db!.prepare(
+        "INSERT INTO settings_secrets (name, sealed) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET sealed = excluded.sealed",
+      );
+      for (const [name, sealed] of Object.entries(write.seal)) seal.run(name, sealed);
+      // A key column that is TEXT takes NULL in SQLite, and NULL is neither in a list nor not in it.
+      const [isRemoved, names] =
+        "allBut" in write.remove ? ["name IS NULL OR name NOT IN", write.remove.allBut] : ["name IN", write.remove];
+      this.db!.prepare(`DELETE FROM settings_secrets WHERE ${isRemoved} (SELECT value FROM json_each(?))`).run(
+        JSON.stringify(names),
+      );
+    });
+    save.immediate();
+  }
+
+  /** SQLite has no roles: whoever opens the file may do anything in it. */
+  async storeRoleIsSuperuser(): Promise<null> {
+    return null;
   }
 
   async listOwnerKeys(): Promise<StoredOwnerKey[]> {

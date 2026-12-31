@@ -349,7 +349,7 @@ describe("readOnlyStatementSession", () => {
       {
         connection: packageConnection,
         engine: packageEngine,
-        context: { allowExternalFileAccess: true },
+        context: { allowExternalFileAccess: false, confinedAdministrator: true },
         rest: [wait],
       },
     ]);

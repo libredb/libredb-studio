@@ -6,6 +6,8 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { useAgentShell } from "@/components/agent/use-agent-shell";
 import { railLanguageOf } from "@/lib/agent/posture";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
+import type { MaskingRules } from "@/lib/agent/column-values-masking";
 import type { DatabaseConnection } from "@/lib/types";
 import { AgentConversationServer, closing, DRIVER, ended, ran } from "../../helpers/agent-conversation-server";
 import { defaultClientCatalog } from "../../helpers/engine-catalog";
@@ -30,16 +32,17 @@ afterEach(() => {
   restoreGlobalFetch();
 });
 
-const shell = (connection: DatabaseConnection, over: { enabled?: boolean } = {}) => {
-  const state = {
+const shell = (connection: DatabaseConnection, over: Partial<Parameters<typeof useAgentShell>[0]> = {}) => {
+  const state: Parameters<typeof useAgentShell>[0] = {
     enabled: true,
     person: "ada",
     connection,
-    resolved: { id: "seed:shop" } as const,
+    resolved: { id: "seed:shop" },
     catalog: undefined,
     connections: [connection],
     engineCatalog: catalog,
-    saveOwnConnections: async () => ({ ok: true }) as const,
+    saveOwnConnections: async () => ({ ok: true }),
+    readMasking: () => DEFAULT_MASKING_CONFIG,
     ...over,
   };
   return renderHook(() => useAgentShell(state)).result;
@@ -51,6 +54,41 @@ describe("what the shell holds of the agent", () => {
     expect(shell(connectionOf(speaks(true)), { enabled: false }).current.place).toBeNull();
     expect(shell(connectionOf({ id: "acme-db" as ClientEngine["id"] })).current.place).toBeNull();
     expect(server.requests).toEqual([]);
+  });
+
+  test("the open database is known also where nothing can be asked there, and nobody is asked without an agent", () => {
+    const own = { ...connectionOf(speaks(true)), id: "c1", seedId: undefined, managed: undefined };
+    const resolved = { id: null, reason: "own-connections-unavailable", unmet: ["SWITCH_OFF"] } as const;
+    const { open, place, target } = shell(own, { resolved, catalog: "sales" }).current;
+    expect(open).toEqual({ connectionId: "own:c1", catalog: "sales" });
+    expect(place).toBeNull();
+    expect(target?.name).toBe("shop, database sales");
+    expect(shell(own, { resolved, enabled: false }).current.open).toBeNull();
+    const copy = { ...connectionOf(speaks(true)), managed: false };
+    expect(shell(copy, { resolved: { id: null, reason: "browser-only" } }).current.open).toBeNull();
+  });
+
+  test("column values are asked for where the connection says so and every masking rule is a plain name", async () => {
+    const own = (columnPatterns: string[]): MaskingRules => ({
+      ...DEFAULT_MASKING_CONFIG,
+      patterns: [
+        { id: "custom-1", name: "Own", columnPatterns, maskType: "full", enabled: true, isBuiltin: false },
+        ...DEFAULT_MASKING_CONFIG.patterns,
+      ],
+    });
+    const on = { ...connectionOf(speaks(true)), agentColumnValues: true };
+    const asked = async (connection: DatabaseConnection, rules: MaskingRules) => {
+      const { conversation } = shell(connection, { readMasking: () => rules }).current;
+      await act(async () => {
+        conversation.startNew();
+        await conversation.send({ question: "Who?", permission: "read-data", attachments: [] });
+      });
+      return server.questions.at(-1)?.columnValues;
+    };
+    expect(await asked(on, own(["city"]))).toEqual({ except: ["city"] });
+    expect(await asked(on, own(["city.*"]))).toBeUndefined();
+    expect(await asked({ ...on, agentColumnValues: undefined }, own(["city"]))).toBeUndefined();
+    expect(server.questions).toHaveLength(3);
   });
 
   test.each([
@@ -65,5 +103,23 @@ describe("what the shell holds of the agent", () => {
     await act(async () => server.record("arun_1", DRIVER, ...read, closing("Acme."), ended()));
     await waitFor(() => expect(conversation.snapshot().turns[0].turn.state).toBe("answered"));
     expect(conversation.snapshot().turns[0].turn.tables).toEqual(tables);
+  });
+
+  test("a schema too large to read is said with the engine's own levels", async () => {
+    const engine = catalog.engines.find(({ agentContainers }) => agentContainers !== null) as ClientEngine;
+    const { conversation } = shell(connectionOf(engine)).current;
+    await act(async () => {
+      await conversation.send({ question: "Who?", permission: "read-data", attachments: [] });
+    });
+    const refused = {
+      kind: "event",
+      event: { kind: "context-unavailable", atMs: 2, reasonCode: "CATALOG_READ_REFUSED", detail: "", tooLarge: true },
+    } as const;
+    await act(async () => server.record("arun_1", DRIVER, refused, closing("Acme."), ended()));
+    await waitFor(() => expect(conversation.snapshot().turns[0].turn.state).toBe("answered"));
+    expect(conversation.snapshot().turns[0].turn.facts).toContainEqual({
+      kind: "schema-too-large",
+      levels: engine.agentContainers?.levels ?? [],
+    });
   });
 });

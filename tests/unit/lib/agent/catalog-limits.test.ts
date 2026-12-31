@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { PAGE_MAX_BYTES, rowsSource } from "@libredb/provider-sdk/calls";
 import { captureContextSnapshot, packOperationsInventory } from "@/lib/agent/context-snapshot";
-import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { AGENT_WORKFLOW_BUDGETS, type AgentResultLimits, CATALOG_READ_LIMITS } from "@/lib/agent/execution-policy";
 import { inventoryGaps } from "@/lib/agent/inventory-objects";
 import { readSchemaStatistics } from "@/lib/agent/schema-stats";
 import { findUnindexedForeignKeys } from "@/lib/agent/table-profile";
@@ -329,14 +329,14 @@ describe("a refused foreign key or index read costs that part", () => {
 describe("a refused read of the tables", () => {
   test("is told without the advice a model's own statement gets, because the model wrote none", async () => {
     const failure = new QueryError('relation "information_schema.tables" does not exist', "postgres");
-    const refusal = async (limits?: "catalog") => {
+    const refusal = async (limits?: AgentResultLimits) => {
       const { context } = runOn("postgres", { columns: failure });
       return (await readCatalogForGrounding(context, { kind: "columns" }, limits)) as { modelText: string };
     };
     const advice = "That catalog belongs to another engine";
 
     expect((await refusal()).modelText).toContain(advice);
-    const { modelText } = await refusal("catalog");
+    const { modelText } = await refusal(CATALOG_READ_LIMITS);
     expect(modelText).toContain(failure.message);
     expect(modelText).not.toContain(advice);
     expect(modelText).toEndWith("<<<END UNTRUSTED DATABASE CONTENT>>>");
@@ -353,7 +353,7 @@ describe("the limits themselves", () => {
   test("50,000 rows pass and 50,001 do not", async () => {
     const rows = range(CATALOG_READ_MAX_ROWS).map((n) => ({ name: `t${n}` }));
     const read = (columns: readonly Row[]) =>
-      readCatalogForGrounding(runOn("postgres", { columns }).context, { kind: "columns" }, "catalog");
+      readCatalogForGrounding(runOn("postgres", { columns }).context, { kind: "columns" }, CATALOG_READ_LIMITS);
 
     expect((await read(rows)).kind).toBe("completed");
     expect(await read([...rows, { name: "one more" }])).toMatchObject({
@@ -368,7 +368,7 @@ describe("the limits themselves", () => {
       readCatalogForGrounding(
         runOn("postgres", { columns: [{ name: "x".repeat(bytes - wrapper) }] }).context,
         { kind: "columns" },
-        "catalog",
+        CATALOG_READ_LIMITS,
       );
 
     expect((await read(CATALOG_READ_MAX_BYTES)).kind).toBe("completed");

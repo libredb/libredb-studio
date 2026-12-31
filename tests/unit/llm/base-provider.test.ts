@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { type LLMConfig, type LLMStreamOptions, LLMConfigError } from "@/lib/llm/types";
 import { BaseLLMProvider } from "@/lib/llm/base-provider";
+import { MODEL_KEY_WITHHELD } from "@/lib/llm/utils/model-secrets";
 
 // ============================================================================
 // Concrete Test Provider (BaseLLMProvider is abstract)
@@ -92,12 +93,13 @@ describe("BaseLLMProvider", () => {
       const provider = new ExposedProvider(makeConfig());
       const expected = new ReadableStream<Uint8Array>({
         start(controller) {
+          controller.enqueue(new TextEncoder().encode("Hello"));
           controller.close();
         },
       });
 
       const result = await provider.exposedStreamWithRetry(async () => expected);
-      expect(result).toBe(expected);
+      expect(await new Response(result).text()).toBe("Hello");
     });
   });
 
@@ -237,7 +239,9 @@ describe("BaseLLMProvider", () => {
       const provider = new ExposedProvider(makeConfig());
       const calls = captureConsoleError(() => {
         provider.exposedLogError("stream", new Error("boom"));
+        provider.exposedLogError("stream", new Error("boom for test-api-key"));
       });
+      expect(calls.pop()?.[1]).toBe(MODEL_KEY_WITHHELD);
 
       expect(calls).toHaveLength(1);
       expect(calls[0][0]).toBe("[LLM:gemini] stream failed:");

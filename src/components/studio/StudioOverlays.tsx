@@ -3,15 +3,17 @@
 import React from "react";
 import type { DatabaseConnection } from "@/lib/types";
 import type { DetailedObject } from "@/lib/db/detailed-object";
-import type { ProviderCapabilities } from "@/lib/db/types";
+import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { MobileNav } from "@/components/MobileNav";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ShortcutsDialog, type ShortcutsDialogRef } from "@/components/ShortcutsDialog";
 import { CreateTableModal } from "@/components/CreateTableModal";
 import { ChunkBoundary } from "@/components/LazyView";
+import { ObjectUploadDialog, type ObjectUploadRequest } from "@/components/object-upload";
 import { lazyRetry } from "@/lib/lazy";
 import { quoteObjectPath, quoteTypedName } from "@/lib/query-generators";
 import { servedEngine } from "@/lib/catalog/client-catalog";
+import type { MaskingRules } from "@/lib/agent/column-values-masking";
 import type { OwnConnectionsKnown } from "@/lib/connection-policy";
 import { ConnectionAiAccess } from "@/components/agent/ConnectionAiAccess";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
@@ -47,12 +49,16 @@ interface StudioOverlaysProps {
   activeConnection: DatabaseConnection | null;
   schema: readonly DetailedObject[];
   capabilities?: ProviderCapabilities;
+  /** Forwarded to `CommandPalette` so it names objects and rows in the provider's own words. */
+  labels?: ProviderLabels;
   connectionModalOpen: boolean;
   editingConnection: DatabaseConnection | null;
   onCloseConnectionModal: () => void;
   onConnectConnection: (connection: DatabaseConnection) => void;
   /** What the browser knows of whether Agent, Plan and MCP may use the user's own connections, for the AI access panel. */
   ownConnections: OwnConnectionsKnown;
+  /** The person's masking rules, for the AI access panel. */
+  readMasking: () => MaskingRules;
   createTableModalOpen: boolean;
   /** Where the table is created: the container path of the folder it was asked for in. */
   createTableContainer?: readonly string[];
@@ -81,6 +87,9 @@ interface StudioOverlaysProps {
   onMobileTabChange: (tab: "database" | "schema" | "editor") => void;
   hasResult: boolean;
   onOpenAgent?: () => void;
+  /** The upload whose dialog is open, or null (#3874). */
+  uploadRequest: ObjectUploadRequest | null;
+  onCloseObjectUpload: () => void;
 }
 
 export function StudioOverlays({
@@ -88,11 +97,13 @@ export function StudioOverlays({
   activeConnection,
   schema,
   capabilities,
+  labels,
   connectionModalOpen,
   editingConnection,
   onCloseConnectionModal,
   onConnectConnection,
   ownConnections,
+  readMasking,
   createTableModalOpen,
   createTableContainer,
   onCloseCreateTable,
@@ -119,6 +130,8 @@ export function StudioOverlays({
   onMobileTabChange,
   hasResult,
   onOpenAgent,
+  uploadRequest,
+  onCloseObjectUpload,
 }: StudioOverlaysProps) {
   // The active connection's served engine, whose catalog entry the create-table names are quoted by.
   const engineCatalog = useEngineCatalog();
@@ -144,6 +157,7 @@ export function StudioOverlays({
                   form={form}
                   fromSeedFile={edited !== null && hasSeedOrigin(edited)}
                   ownConnections={ownConnections}
+                  readMasking={readMasking}
                 />
               )}
             />
@@ -208,6 +222,7 @@ export function StudioOverlays({
         activeConnection={activeConnection}
         schema={schema}
         capabilities={capabilities}
+        labels={labels}
         onSelectConnection={onSelectConnection}
         onTableClick={onTableClick}
         onAddConnection={onAddConnection}
@@ -223,6 +238,8 @@ export function StudioOverlays({
         onShowShortcuts={onShowShortcuts}
         onLogout={onLogout}
       />
+
+      {uploadRequest !== null && <ObjectUploadDialog request={uploadRequest} onClose={onCloseObjectUpload} />}
 
       <ShortcutsDialog ref={shortcutsDialogRef} />
 

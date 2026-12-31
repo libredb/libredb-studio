@@ -438,9 +438,9 @@ describe("proxy", () => {
       expect(isRedirect(res)).toBe(false);
     });
 
-    test("redirects user role from /admin to /", async () => {
+    test.each(["/admin", "/admin/settings"])("redirects user role from %s to /", async (page) => {
       const token = await createToken("user");
-      const req = createNextRequest("/admin", token);
+      const req = createNextRequest(page, token);
       const res = await proxy(req);
 
       expect(isRedirect(res)).toBe(true);

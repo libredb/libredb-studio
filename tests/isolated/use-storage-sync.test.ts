@@ -1659,6 +1659,7 @@ describe("useStorageSync", () => {
         isSyncing: false,
         // Outside server mode nothing is read before the copy is used.
         isReady: true,
+        hasServerRows: true,
         lastSyncedAt: null,
         syncError: null,
         hold: null,

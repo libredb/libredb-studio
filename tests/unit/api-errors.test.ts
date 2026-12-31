@@ -197,6 +197,13 @@ describe("createErrorResponse", () => {
     expect(body.statusCode).toBe(503);
   });
 
+  test("a model setting that is not known returns 503 LLM_CONFIG with its sentence", async () => {
+    const sentence = "Studio could not read its stored settings, so it does not know LLM_MODEL. Try again in a moment.";
+    const res = createErrorResponse(new LLMConfigError(sentence, undefined, "settings_unknown"));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: sentence, code: "LLM_CONFIG", statusCode: 503 });
+  });
+
   test.each(["gemini", "openai"] as const)("missing %s credentials have their own code", async (provider) => {
     let failure: unknown;
     try {

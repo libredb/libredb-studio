@@ -24,6 +24,7 @@ import * as auth from "@/lib/auth";
 import { logger } from "@/lib/logger";
 import * as accountCheck from "@/lib/mcp/account-check";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
+import { closeWorld, openFilesUnder } from "../helpers/local-world";
 import { countMethod, pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../helpers/mcp-fixtures";
 import { legacyPost, readJsonRpc } from "../helpers/mcp-harness";
 import { mintTestToken, useMcpChannel } from "../helpers/mcp-token";
@@ -129,8 +130,11 @@ afterEach(async () => {
     if (value === undefined) delete process.env[name];
     else process.env[name] = value;
   }
+  // Windows refuses to remove a file that is still open; Linux removes it and says nothing, so the list is read first.
+  const open = existsSync(ledgerDir) ? openFilesUnder(ledgerDir) : [];
   rmSync(ledgerDir, { recursive: true, force: true });
   await resetMcpTestState();
+  expect(open).toEqual([]);
 });
 
 afterAll(() => {
@@ -284,10 +288,16 @@ describe("control 1.12, 3.30: the Kubernetes access review holds MCP and the age
       expect((await readJsonRpc(await mcpServe(runReadQuery(token)))).error).toBeUndefined();
       const asked = await callAgentHandler("runs", "POST", (await runs[1]()).POST as unknown as Handler);
       expect(asked.status).toBe(202);
-      // Its drive goes on behind the answer and needs the ledger's directory, so the test waits for its end.
-      await endOfRun(((await asked.json()) as { runId: string }).runId);
-      const probe = await callAgentHandler("config", "GET", (await config[1]()).GET as unknown as Handler);
-      expect(await probe.json()).toMatchObject({ enabled: true, ledgerVerified: true });
+      try {
+        // Its drive goes on behind the answer and needs the ledger's directory, so the test waits for its end.
+        await endOfRun(((await asked.json()) as { runId: string }).runId);
+        const probe = await callAgentHandler("config", "GET", (await config[1]()).GET as unknown as Handler);
+        expect(await probe.json()).toMatchObject({ enabled: true, ledgerVerified: true });
+      } finally {
+        // The accepted question built the runtime's world, closed here so that the ledger's folder can be removed.
+        const { getWorld } = await import("workflow/runtime");
+        await closeWorld(await getWorld());
+      }
     });
 
     expect(builds).toEqual({ connects: 1, models: 2 });

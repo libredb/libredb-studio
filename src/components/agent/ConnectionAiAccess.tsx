@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { ConnectionForm } from "@/hooks/use-connection-form";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { columnValuesOf, type MaskingRules } from "@/lib/agent/column-values-masking";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import type { OwnConnectionsKnown } from "@/lib/connection-policy";
 import {
@@ -23,28 +24,33 @@ import {
   ownEngineLimitSentences,
   ownMcpCredentialRequiredSentence,
   ownNoAgentCredentialSentence,
+  SEED_COLUMN_VALUES_OFF_SENTENCE,
+  SEED_COLUMN_VALUES_ON_SENTENCE,
   SEED_CONNECTION_AI_ACCESS_SENTENCE,
 } from "@/lib/own-connections/sentences";
 import { cn } from "@/lib/utils";
 
 /**
  * The AI access panel of the standalone app's connection dialog (#3632): whether Agent, Plan and MCP may use a user's
- * own connections on this server, what the chosen engine never allows, the agent credential its grant takes, and the
- * tick that lists the connection to the owner's MCP tokens. `ConnectionModal` draws it only where a shell hands it in
+ * own connections on this server, what the chosen engine never allows, the agent credential its grant takes, the tick
+ * that lists the connection to the owner's MCP tokens, and the one that sends the values of its columns to the model. `ConnectionModal` draws it only where a shell hands it in
  * (`aiAccessPanel`), which only src/components/studio/StudioOverlays.tsx does, so the published library draws none.
  *
  * Every control stays editable whatever the server answers: the connection still serves the editor, and the server
  * refuses the AI paths by the same rules. A refusal of the agent credential is drawn under its field and never blocks
- * Save. A connection from the operator's seed file shows one line and no controls.
+ * Save. A connection from the operator's seed file shows what is set there and no controls.
  */
 export function ConnectionAiAccess({
   form,
   fromSeedFile,
   ownConnections,
+  readMasking,
 }: {
   readonly form: ConnectionForm;
   readonly fromSeedFile: boolean;
   readonly ownConnections: OwnConnectionsKnown;
+  /** The person's masking rules as they are at the call. */
+  readonly readMasking: () => MaskingRules;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -69,7 +75,59 @@ export function ConnectionAiAccess({
           ) : (
             <OwnConnectionAiAccess form={form} ownConnections={ownConnections} />
           )}
+          <ColumnValues form={form} fromSeedFile={fromSeedFile} readMasking={readMasking} />
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Whether the values of columns go to the agent's model, drawn only for an engine that declares their reading: a tick on
+ * a user's own connection, one line on a seed connection, and while it is on, the masking rule that keeps them back.
+ */
+function ColumnValues({
+  form,
+  fromSeedFile,
+  readMasking,
+}: {
+  readonly form: ConnectionForm;
+  readonly fromSeedFile: boolean;
+  readonly readMasking: () => MaskingRules;
+}) {
+  const engine = servedEngine(useEngineCatalog(), form.type);
+  if (!engine.declaredColumnValues) return null;
+  const on = form.agentColumnValues;
+  const answer = on ? columnValuesOf(readMasking()) : null;
+  return (
+    <div className="space-y-1">
+      {fromSeedFile ? (
+        <p className="text-xs text-fg-muted">{on ? SEED_COLUMN_VALUES_ON_SENTENCE : SEED_COLUMN_VALUES_OFF_SENTENCE}</p>
+      ) : (
+        <>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              data-testid="connection-ai-access-column-values"
+              checked={on}
+              onChange={(event) => form.setAgentColumnValues(event.target.checked)}
+              className="rounded border-edge bg-panel"
+            />
+            <span className="text-xs font-medium text-fg-secondary">
+              Send the values of columns with few different values
+            </span>
+          </label>
+          <p className="text-xs text-fg-muted">
+            With Can read data, the agent&apos;s model is sent the values of text columns that hold few different ones,
+            such as an order&apos;s statuses, so it can compare with them as they are stored. A value that repeats can
+            be sent whatever it is, a person&apos;s name among them. Masked columns are left out.
+          </p>
+        </>
+      )}
+      {answer !== null && "refusal" in answer && (
+        <p data-testid="connection-ai-access-column-values-refusal" role="alert" className="text-xs text-warning">
+          {answer.refusal}
+        </p>
       )}
     </div>
   );

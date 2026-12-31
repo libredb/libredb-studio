@@ -76,7 +76,7 @@ describe("the documented storage schema", () => {
     await provider.initialize();
     await provider.close();
     const created = definitions(sent.join(";"));
-    expect(created).toHaveLength(14);
+    expect(created).toHaveLength(16);
     expect(printed("postgres")).toEqual([created]);
   });
 });

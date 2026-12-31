@@ -26,6 +26,8 @@ import type {
   ResealedOwnerConnections,
   SealableStorageProvider,
   SealedStorageProvider,
+  SettingsVersionRow,
+  SettingsWrite,
   StorageCollection,
   StorageData,
   StoredAccount,
@@ -37,16 +39,17 @@ import type {
   StoredPasskey,
   StoredProviderPlan,
   StoredReplica,
+  StoredSettings,
 } from "./types";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
  * Credential encryption, applied ABOVE the ServerStorageProvider boundary.
  *
- * Why here and not inside each provider: one implementation means sqlite and postgres cannot
- * drift, a third provider inherits the control instead of having to remember it, and the
+ * Why here and not inside each provider: one implementation means the stores cannot
+ * drift, a new provider inherits the control instead of having to remember it, and the
  * ciphertext stays portable so copying rows from a SQLite store into PostgreSQL still opens.
- * Neither shipped provider knows this exists; both simply receive a connection list whose secret
+ * No provider knows this exists; each simply receives a connection list whose secret
  * fields are already sealed and JSON.stringify it into their `data` column. The list comes from the callback each
  * calls with the list as stored, inside the transaction that writes it (`SealableStorageProvider`), since a record
  * whose engine is unserved is checked against the values the store already holds.
@@ -89,6 +92,29 @@ export const V1_ACCEPTED_WARNING =
  */
 export const RETIRED_IN_STORE_WARNING =
   "This store refuses version 1 envelopes and unsealed values because its storage_meta row credential_envelope records version 1 as retired, and nothing but that row holds it: set STORAGE_ENCRYPTION_REQUIRE_V2=true and start again, to have the server refuse them whatever the store holds (docs/STORAGE.md, Requiring version 2).";
+
+const LOGGED_STATES_KEY = Symbol.for("libredb-studio.logged-envelope-states");
+
+type LoggedStatesHolder = { [LOGGED_STATES_KEY]?: Set<CredentialEnvelopeState> };
+
+/**
+ * Logs the line of `state`, once per process. Which lines were logged is kept on `globalThis`, since Next.js bundles the
+ * instrumentation apart from the route handlers, and each opens the store through a provider of its own.
+ */
+function logEnvelopeState(state: CredentialEnvelopeState): void {
+  const holder = globalThis as LoggedStatesHolder;
+  const logged = (holder[LOGGED_STATES_KEY] ??= new Set());
+  if (logged.has(state)) return;
+  logged.add(state);
+  logger.warn(state === "v1-accepted" ? V1_ACCEPTED_WARNING : RETIRED_IN_STORE_WARNING, {
+    provider: "storage-encryption",
+  });
+}
+
+/** Test seam: forgets which lines were logged, so the next initialize logs as a new process does. */
+export function forgetLoggedEnvelopeStates(): void {
+  delete (globalThis as LoggedStatesHolder)[LOGGED_STATES_KEY];
+}
 
 const UNOPENABLE_ADVICE =
   "A value marked unopenable does not open for the place it is stored in with the current key: restore the previous JWT_SECRET (or STORAGE_ENCRYPTION_KEY) BEFORE the app writes again, or re-enter the affected credentials.";
@@ -272,9 +298,7 @@ class CredentialEncryptingProvider implements SealedStorageProvider {
       return;
     }
     this.state = recorded;
-    logger.warn(recorded === "v1-accepted" ? V1_ACCEPTED_WARNING : RETIRED_IN_STORE_WARNING, {
-      provider: "storage-encryption",
-    });
+    logEnvelopeState(recorded);
   }
 
   /** The state initialize read; a read or a connection write before it is refused rather than guessed. */
@@ -447,6 +471,29 @@ class CredentialEncryptingProvider implements SealedStorageProvider {
   /** The owner, id, name and type of every stored connection, read by the inner store; nothing is opened. */
   listConnectionEngines(): Promise<StoredConnectionEngines> {
     return this.inner.listConnectionEngines();
+  }
+
+  // The settings tables: the caller signs each document and seals each secret before it gets here, so each method is the
+  // inner store's, unchanged.
+
+  readNewestSettings(): Promise<StoredSettings> {
+    return this.inner.readNewestSettings();
+  }
+
+  listSettingsVersions(limit: number): Promise<SettingsVersionRow[]> {
+    return this.inner.listSettingsVersions(limit);
+  }
+
+  readSettingsVersion(version: number): Promise<SettingsVersionRow | null> {
+    return this.inner.readSettingsVersion(version);
+  }
+
+  saveSettings(write: SettingsWrite): Promise<void> {
+    return this.inner.saveSettings(write);
+  }
+
+  storeRoleIsSuperuser(): Promise<boolean | null> {
+    return this.inner.storeRoleIsSuperuser();
   }
 
   // The owner claims hold no credential: each method is the inner store's, unchanged, except the move.

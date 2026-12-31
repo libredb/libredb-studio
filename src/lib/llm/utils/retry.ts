@@ -64,8 +64,8 @@ export async function withRetry<T>(fn: () => Promise<T>, options: RetryOptions =
   let delay = initialDelay;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    // Checked before every attempt, not left to `fn`: the Gemini SDK (0.24.1) listens for the abort event and
-    // never reads `aborted`, so a request handed a signal that already aborted is sent, unbounded.
+    // Checked before every attempt, not left to `fn`, so that an abort ends the retries with the failure that came
+    // before it and not with one more request.
     if (signal?.aborted) throw lastError ?? signal.reason;
     try {
       return await fn();

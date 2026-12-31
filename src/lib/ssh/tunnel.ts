@@ -213,9 +213,9 @@ function tunnelCredentialDigest(sshConfig: SSHTunnelConfig): string {
  * `SSHTunnelConfig.hostKeyFingerprint` and is authoritative when set - that is the
  * per-connection pin. This map is the first-contact memory, and it is the bastion, not the
  * connection, whose identity is being remembered - exactly what `known_hosts` keys on. It
- * also has to cover the one-shot callers (test-connection, schema-snapshot), which mint a
- * fresh connection id per build: keyed by id, their every attempt would be a first contact
- * and would verify nothing.
+ * also has to cover the one-shot callers (Test Connection, the listing of a typed connection's
+ * names), which mint a fresh connection id per build: keyed by id, their every attempt would be
+ * a first contact and would verify nothing.
  *
  * Scope is this server process. A restart re-enters first contact, which is why a durable
  * pin belongs on the connection.
@@ -288,8 +288,8 @@ export interface CreateSSHTunnelOptions {
    * release of a forward no provider opened on closes it.
    *
    * `false` requests a one-shot tunnel for a caller that owns the whole lifecycle and
-   * closes it itself - the routes that build a provider outside both provider caches
-   * (test-connection, schema-snapshot). Pooling those would leak: the connection dialog
+   * closes it itself - the runs that open a session outside the caches (Test
+   * Connection, the listing of a typed connection's names). Pooling those would leak: the dialog
    * mints a fresh id per build for an unsaved connection, so nothing would ever hold the
    * id needed to close the tunnel again, and neither cache would know to evict it.
    */

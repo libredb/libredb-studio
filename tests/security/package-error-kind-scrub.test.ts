@@ -5,9 +5,10 @@
  * answers it as the Studio class of that kind (`packageFailureAnswer` in src/lib/api/package-errors.ts). Every string
  * the package chose travels with it: its message, its `name`, the engine code and the SQLSTATE of its record, and a key
  * of a forged record. Each passes core's scrub of the connection on every path a kind travels: the query route's
- * answer, the multi-query route's answer beside a warning, Test Connection's open answer and its degraded success, and
- * a read-only statement's refusal with the MCP failure record built from it. Each case runs on an engine whose register
- * row grants its own words through the scrub and on one whose row grants none.
+ * answer, the multi-query route's answer beside a warning, Test Connection's open answer and its degraded success, the
+ * open and the listing of a typed connection's names, and a read-only statement's refusal with the MCP failure record
+ * built from it. Each case runs on an engine whose register row grants its own words through the scrub and on one whose
+ * row grants none.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), and opened by the real factory and the real host core; only `@/lib/auth`
@@ -30,8 +31,10 @@ import { studioFailure } from "@/lib/mcp/output";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
 import { parseResponseJSON } from "../helpers/mock-next";
+import type { EditableEngine } from "../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
+import { SCHEMA_MODEL } from "../helpers/server-level-package";
 
 const realAuth = await import("@/lib/auth");
 mock.module("@/lib/auth", () => ({
@@ -47,6 +50,7 @@ const ROUTES = {
   query: await import("@/app/api/db/query/route"),
   "multi-query": await import("@/app/api/db/multi-query/route"),
   "test-connection": await import("@/app/api/db/test-connection/route"),
+  "connection-containers": await import("@/app/api/db/connection-containers/route"),
 };
 const { clearProviderCache } = await import("@/lib/db/factory");
 
@@ -56,13 +60,20 @@ const GRANTED = "acmekindwords";
 const providers = scratchDirectory("studio-kind-scrub-");
 let engines: Map<string, EngineRecord>;
 
+/** The calls both packages offer, and an object tree whose top names the values of the `database` field. */
+const OFFERED = ["console.endScope", "objects.tree"];
+function listsDatabases(engine: EditableEngine): void {
+  engine.objects = structuredClone(SCHEMA_MODEL) as never;
+  engine.connection.dialog = { ...(engine.connection.dialog as Record<string, unknown>), containerField: "database" };
+}
+
 beforeAll(async () => {
   installHostCore(createHostCore(), "test");
   engines = await admitSessionPackages(
     providers,
     [
-      { name: "acme-kind-code", engine: CODE_ONLY, offered: ["console.endScope"] },
-      { name: "acme-kind-words", engine: GRANTED, offered: ["console.endScope"] },
+      { name: "acme-kind-code", engine: CODE_ONLY, offered: OFFERED, edit: listsDatabases },
+      { name: "acme-kind-words", engine: GRANTED, offered: OFFERED, edit: listsDatabases },
     ],
     { [GRANTED]: { ownWords: "scrubbed" } },
   );
@@ -262,6 +273,32 @@ describe("control 3.43: every word a package's error kind carries to a client pa
           `Connected, but this server answered no health data: ${granted ? PROVIDER_TEXT_WITHHELD : sentence("health", "TIMEOUT_ERROR")}`,
         );
         expect(holdsPassword(health.body, healthPassword)).toBe(false);
+
+        // The names of a typed connection: an open, and a listing on an open session, raising the permission kind.
+        for (const [hook, call] of [
+          ["open", "open"],
+          ["tree", "tree read"],
+        ] as const) {
+          const listPassword = randomUUID();
+          hooksFor(engine, {
+            [hook]: () =>
+              Promise.reject(
+                named(
+                  providerError("permission", { message: `denied ${listPassword}`, engineCode: listPassword }),
+                  listPassword,
+                ),
+              ),
+          });
+          const listed = await post("connection-containers", { connection: connectionOf(engine, listPassword) });
+          expect([engine, call, listed.status, listed.body.kind, listed.body.error]).toEqual([
+            engine,
+            call,
+            403,
+            "permission",
+            granted ? PROVIDER_TEXT_WITHHELD : sentence(call, listed.body.code as string),
+          ]);
+          expect(holdsPassword(listed.body, listPassword)).toBe(false);
+        }
 
         // A read-only statement's refusal before send: the answer's message and the MCP failure record built from it.
         const refusalPassword = randomUUID();

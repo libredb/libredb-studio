@@ -36,13 +36,14 @@
  * the package chose, and each rule alone where none does (`packageDefectAnswer`). A `HostDefectError` whose refusals
  * are each about Studio's own request is Studio's defect, and is answered as Studio's own internal error.
  *
- * Every failure `packageFailureAnswer` answers as the package's (`isPackageFailure`) it logs, once; the query route and
- * the Test Connection route (through `testConnection`'s `failure`, src/lib/api/test-connection.ts), which render the
- * answer, pass `logged` to `createErrorResponse` (src/lib/api/errors.ts), so they write no second line. A request whose
- * facades answer its failures inside (`providerMonitoring`, `providerMaintenance`), an object route's tree or source
- * read (`handleObjectRequest` in src/lib/api/object-route.ts), or a request that answers several calls of one session
- * (the cancel and the transaction routes), holds one `packageAnswers` record, which answers each failure through
- * `packageFailureAnswer` and tells its route which errors it already logged.
+ * Every failure `packageFailureAnswer` answers as the package's (`isPackageFailure`) it logs, once; the query route,
+ * the Test Connection route (through `testConnection`'s `failure`, src/lib/api/test-connection.ts) and the route that
+ * lists a typed connection's names (through `connectionContainers`' `failure`, ./connection-containers), which render
+ * the answer, pass `logged` to `createErrorResponse` (src/lib/api/errors.ts), so they write no second line. A request
+ * whose facades answer its failures inside (`providerMonitoring`, `providerMaintenance`), an object route's tree or
+ * source read (`handleObjectRequest` in src/lib/api/object-route.ts), or a request that answers several calls of one
+ * session (the cancel and the transaction routes), holds one `packageAnswers` record, which answers each failure
+ * through `packageFailureAnswer` and tells its route which errors it already logged.
  *
  * A package's warnings reach the route as the host core checked and rebuilt them (`checkExecuteAnswer`); where no row
  * grants its own words they reach the client only as Studio's sentence naming their count, each logged once through
@@ -119,6 +120,9 @@ const REFUSAL_AUTHOR: Readonly<Record<CallRefusalRule, "studio" | "package">> = 
   "request-content-not-stated": "studio",
   "request-content-version-not-stated": "studio",
   "request-content-value-refused": "studio",
+  "request-upload-not-stated": "studio",
+  "request-upload-parts-not-stated": "studio",
+  "request-upload-value-refused": "studio",
   "request-path-not-admitted": "studio",
   "request-cursor-unreadable": "studio",
   "request-key-scan-level-not-stated": "studio",
@@ -140,6 +144,7 @@ const REFUSAL_AUTHOR: Readonly<Record<CallRefusalRule, "studio" | "package">> = 
   "row-not-positional": "package",
   "row-over-page": "package",
   "batch-empty-not-done": "package",
+  "close-answer-unreadable": "package",
   "transaction-answer-unreadable": "package",
   "execute-answer-unreadable": "package",
   "tree-answer-unreadable": "package",
@@ -155,6 +160,9 @@ const REFUSAL_AUTHOR: Readonly<Record<CallRefusalRule, "studio" | "package">> = 
   "key-scan-answer-unreadable": "package",
   "edit-answer-unreadable": "package",
   "content-answer-unreadable": "package",
+  "upload-answer-unreadable": "package",
+  "upload-write-answer-unreadable": "package",
+  "upload-begin-answer-unreadable": "package",
   "open-answer-unreadable": "package",
   "test-connection-answer-unreadable": "package",
   "agent-reading-answer-unreadable": "package",
@@ -232,13 +240,13 @@ function packageErrorSentence(call: string, code: ErrorRecordCode): string {
  * Studio's classes, which are outside its closure, so it raises the kind as data
  * and this answers it as the class of Studio's errors that kind names. A switch over every kind, so a kind added to
  * `PROVIDER_ERROR_KINDS` fails typecheck here. `notSent` is the record's claim, which only `transaction-lost` reads, as
- * `beforeSend`: `refused-before-send` is not-sent by its class, and the SDK and `packageErrorKind` refuse the claim on
- * every other kind. `execution-profile` takes `reasonCode`, the deny code the record states (one of the SDK's
+ * `beforeSend`: `refused-before-send` and `offset-unsupported` are not-sent by their classes, and the SDK and
+ * `packageErrorKind` refuse the claim on every kind but `transaction-lost` and `refused-before-send`. `execution-profile` takes `reasonCode`, the deny code the record states (one of the SDK's
  * `PROVIDER_PROFILE_DENY_CODES`, each one of Studio's own codes, so the agent run's reason and repair sentence follow
  * it), and `PROFILE_UNSUPPORTED_BY_PROVIDER`, the code Studio answers for a package
  * that cannot serve a statement profile, where it states none. `authentication` takes `fixStatement`, the statement
- * `raisedKindAnswer` carries, as an `AuthenticationError`'s own, and `query` takes `position`, the place
- * `raisedKindAnswer` carries, as a `QueryError`'s own. The provider is left undefined, as on every answer of
+ * `raisedKindAnswer` carries, as an `AuthenticationError`'s own, and `query` and `refused-before-send` take `position`,
+ * the place `raisedKindAnswer` carries, as a `QueryError`'s own. The provider is left undefined, as on every answer of
  * a package's failure.
  */
 function kindErrorBuilder(
@@ -270,7 +278,7 @@ function kindErrorBuilder(
     case "offset-unsupported":
       return (message) => new OffsetUnsupportedError(message);
     case "refused-before-send":
-      return (message) => new RefusedBeforeSendError(message);
+      return (message) => new RefusedBeforeSendError(message, undefined, undefined, position);
     case "row-budget-refusal":
       return (message) => new RowBudgetRefusal(message);
     case "byte-budget-refusal":
@@ -476,6 +484,8 @@ export type PackageCall =
   | "object edit plan"
   | "object edit current read"
   | "object edit apply"
+  | "content read"
+  | "upload"
   | "health"
   | "panel read"
   | "pool statistics read"
@@ -498,9 +508,9 @@ export type PackageCall =
  * code where they are `"code-only"` or the value is no `Error` and has no words. Any other execute's is the error as
  * raised where the words are `"scrubbed"`, answered through core's scrub by the route, and a plain `Error` with
  * Studio's sentence, kind internal and outcome unknown, where they are `"code-only"`, since the statement may have
- * run. A tree read's, a source read's, a key scan's, an object edit call's, a health read's, a panel read's, a pool
- * statistics read's, a maintenance run's, a maintenance preview's, a cancel's and a transaction call's are answered as
- * an execute's.
+ * run. A tree read's, a source read's, a key scan's, an object edit call's, a content read's, an upload's, a health read's, a panel
+ * read's, a pool statistics read's, a maintenance run's, a maintenance preview's, a cancel's and a transaction call's
+ * are answered as an execute's.
  * `call` is the noun Studio's sentence and the log line name the call by.
  */
 export function packageFailureAnswer(

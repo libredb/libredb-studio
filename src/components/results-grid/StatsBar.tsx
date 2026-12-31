@@ -17,9 +17,13 @@ import {
   Lock,
   WrapText,
 } from "lucide-react";
+import { AskAgentButton } from "@/components/ask-agent-button";
 import { Button } from "@/components/ui/button";
 import type { CellChange } from "@/components/results-grid/ResultsGridView";
 import { describeWarning } from "@/components/results-grid/utils";
+
+/** The entry to the agent, drawn here and where a result has no rows and so no strip. */
+export const ASK_ABOUT_RESULT = "Ask about this result";
 
 const MASKED_LABEL = "masked";
 const LOADING_LABEL = "Loading...";
@@ -169,6 +173,8 @@ export interface StatsBarProps {
    */
   hiddenColumns?: ReadonlySet<string>;
   onToggleColumn?: (field: string) => void;
+  /** Asks the agent about this result (#3892). Absent, nothing is drawn. */
+  onAskAgent?: () => void;
 }
 
 export function StatsBar({
@@ -193,6 +199,7 @@ export function StatsBar({
   isLoadingMore,
   hiddenColumns,
   onToggleColumn,
+  onAskAgent,
 }: StatsBarProps) {
   const [columnMenuOpen, setColumnMenuOpen] = useState(false);
   /*
@@ -226,8 +233,8 @@ export function StatsBar({
 
   return (
     <div className="border-b border-hairline bg-surface text-xs text-fg-muted font-mono">
-      <div className="flex items-center justify-between px-4 py-2">
-        <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-success-tint/50" />
             {result.rows.length} rows
@@ -395,7 +402,8 @@ export function StatsBar({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {onAskAgent && <AskAgentButton label={ASK_ABOUT_RESULT} onPress={onAskAgent} className="h-6 px-2 gap-1" />}
           {hasSensitive &&
             (userCanToggle && onToggleMasking ? (
               <Button

@@ -16,8 +16,10 @@ import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-e
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import * as realRunStore from "@/lib/agent/run-store";
+import { USER_CONNECTIONS_AI_ENV } from "@/lib/config/user-connections-ai";
 import { AgentRunServiceError } from "@/lib/agent/run-service";
 import { LLMAuthError, LLMConfigError, LLMContextLengthError, LLMError, LLMRateLimitError } from "@/lib/llm/types";
+import * as realLlmConfig from "@/lib/llm/utils/config";
 import { logger } from "@/lib/logger";
 import {
   ConnectionError,
@@ -40,6 +42,7 @@ import { servedResolveOver } from "../helpers/served-resolve";
 import type { AgentRunFailureReason, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../helpers/local-world";
+import { NOTHING_FOR_THE_AGENT, settingsChecks, useStoredSettings } from "../helpers/stored-settings";
 import * as realLocalAccounts from "@/lib/local-accounts";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { OWN_CONNECTIONS_UNREADABLE_MESSAGE } from "@/lib/own-connections/sentences";
@@ -66,7 +69,9 @@ const CONNECTION = { id: "seed:sales", name: "Sales", type: "postgres" } as unkn
 
 const { SeedConnectionError } = realResolveConnection;
 const mockResolveConnection = mock(async () => CONNECTION);
-const mockCreateAgentModel = mock(async () => ({ provider: "gemini", modelId: "gemini-3-pro" }));
+const readConfig = realLlmConfig.resolveConfig;
+const mockResolveConfig = mock(() => readConfig());
+const mockCreateAgentModel = mock(async (_options?: unknown) => ({ provider: "gemini", modelId: "gemini-3-pro" }));
 const mockAccountAllowsRun = mock<(username: string) => Promise<boolean>>(async () => true);
 
 type InvestigationCall = Pick<AgentInvestigationOptions, "resources" | "readWindow">;
@@ -77,12 +82,14 @@ const mockRunInvestigation = mock(async (runId: string, options: InvestigationCa
   return { runId, status: "succeeded", stopReason: "report-composed", turns: 1, text: "" };
 });
 
-mock.module("@/lib/agent/run-store", () => ({ ...realRunStore, resolveAgentLedgerWorld: async () => world }));
+const mockResolveLedger = mock(async () => world);
+mock.module("@/lib/agent/run-store", () => ({ ...realRunStore, resolveAgentLedgerWorld: mockResolveLedger }));
 mock.module("@/lib/seed/resolve-connection", () => ({
   ...realResolveConnection,
   resolveServedConnection: servedResolveOver(mockResolveConnection),
 }));
 mock.module("@/lib/local-accounts", () => ({ ...realLocalAccounts, accountAllowsRun: mockAccountAllowsRun }));
+mock.module("@/lib/llm/utils/config", () => ({ ...realLlmConfig, resolveConfig: mockResolveConfig }));
 mock.module("@/lib/agent/model-adapter", () => ({ createAgentModel: mockCreateAgentModel }));
 mock.module("@/lib/agent/investigation", () => ({ runInvestigation: mockRunInvestigation }));
 
@@ -178,6 +185,43 @@ describe("driveAgentRun", () => {
     } finally {
       await server.stop(true);
     }
+  });
+
+  test("resolves the model configuration once, and its model and its error text are of that one", async () => {
+    const began = `sk-${crypto.randomUUID()}`;
+    process.env.LLM_API_KEY = began;
+    await openRun("arun_oneconfig");
+    mockResolveConfig.mockClear();
+    mockRunInvestigation.mockImplementationOnce(async () => {
+      process.env.LLM_API_KEY = `sk-${crypto.randomUUID()}`;
+      throw new LLMError(`Incorrect key ${began}`, "gemini");
+    });
+
+    const outcome = await driveAgentRunOutcome("arun_oneconfig");
+
+    expect(mockResolveConfig).toHaveBeenCalledTimes(1);
+    const resolved = mockResolveConfig.mock.results[0].value;
+    expect(mockCreateAgentModel).toHaveBeenLastCalledWith({ resolved });
+    expect(outcome).toMatchObject({ kind: "failed", modelConfig: resolved });
+    expect(JSON.stringify(await (await getAgentRunService()).status("arun_oneconfig"))).not.toContain(began);
+  });
+
+  test("a configuration that does not resolve ends the run as an unusable model does, with its own sentence", async () => {
+    const sentence = "The model settings could not be read.";
+    await openRun("arun_noconfig");
+    mockCreateAgentModel.mockClear();
+    mockResolveConfig.mockImplementationOnce(() => {
+      throw new LLMConfigError(sentence, "gemini");
+    });
+
+    await expect(driveAgentRun("arun_noconfig")).rejects.toThrow(sentence);
+
+    expect(mockCreateAgentModel).not.toHaveBeenCalled();
+    const finished = (await (await getAgentRunService()).status("arun_noconfig"))?.record.events.find(
+      (event) => event.kind === "run-finished",
+    );
+    expect(finished).toMatchObject({ status: "failed", reason: "model-unavailable" });
+    expect(finished).not.toHaveProperty("modelError");
   });
 
   test("refuses a run that does not exist", async () => {
@@ -294,6 +338,23 @@ describe("driveAgentRun", () => {
 
     expect(investigationCalls[1].resources.tracker).toBe(investigationCalls[0].resources.tracker);
     expect(investigationCalls[1].resources.artifacts).toBe(investigationCalls[0].resources.artifacts);
+  });
+
+  test("a drive that cannot resolve the connection leaves a run alone that another drive holds", async () => {
+    await openRun("arun_heldelsewhere");
+    const service = await getAgentRunService();
+    await service.claimDrive("arun_heldelsewhere");
+    mockResolveConnection.mockImplementationOnce(async () => {
+      throw new Error("the connection could not be read");
+    });
+    try {
+      await expect(driveAgentRun("arun_heldelsewhere")).rejects.toThrow("the connection could not be read");
+      expect((await service.status("arun_heldelsewhere"))?.record.status).toBe("queued");
+      // The claim is still the first drive's.
+      await expect(service.claimDrive("arun_heldelsewhere")).rejects.toThrow("already being driven");
+    } finally {
+      await service.releaseDrive("arun_heldelsewhere");
+    }
   });
 
   test("a refused second drive does not end the run the first drive is carrying", async () => {
@@ -889,6 +950,22 @@ describe("control 3.43: driveAgentRun, a failure whose text carries the connecti
     } as never);
   });
 
+  test("a drive has the stored settings checked before it opens the ledger", async () => {
+    await openRun("arun_outcome_checked");
+    mockResolveLedger.mockClear();
+    let openedBefore = -1;
+    const remove = useStoredSettings(NOTHING_FOR_THE_AGENT, () => {
+      openedBefore = mockResolveLedger.mock.calls.length;
+    });
+    try {
+      expect((await driveAgentRunOutcome("arun_outcome_checked")).kind).toBe("finished");
+      expect([settingsChecks(), openedBefore]).toEqual([1, 0]);
+      expect(mockResolveLedger).toHaveBeenCalled();
+    } finally {
+      remove();
+    }
+  });
+
   test("a run that does not exist is thrown, since there is no connection to scrub with", async () => {
     const error = await driveAgentRunOutcome("arun_outcome_none").then(
       () => null,
@@ -1211,7 +1288,13 @@ describe("driveAgentRun on an own: connection", () => {
     return report?.record.events.find((event) => event.kind === "run-finished") as Record<string, unknown> | undefined;
   }
 
+  const savedSwitch = process.env[USER_CONNECTIONS_AI_ENV];
+  beforeEach(() => {
+    process.env[USER_CONNECTIONS_AI_ENV] = "true";
+  });
   afterEach(() => {
+    if (savedSwitch === undefined) delete process.env[USER_CONNECTIONS_AI_ENV];
+    else process.env[USER_CONNECTIONS_AI_ENV] = savedSwitch;
     mockResolveConnection.mockImplementation(async () => CONNECTION);
     mockAccountAllowsRun.mockImplementation(async () => true);
   });

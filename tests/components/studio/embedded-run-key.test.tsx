@@ -135,6 +135,8 @@ mock.module("@monaco-editor/react", () => {
           const selection = state.selection;
           return selection === null ? null : { ...selection, isEmpty: () => selection.start === selection.end };
         },
+        // One cursor, which is all this file drives.
+        getSelections: () => null,
         getPosition: () => positionAt(state.caret),
         getModel: () => ({
           getValue: () => state.buffer,

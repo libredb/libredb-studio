@@ -14,7 +14,7 @@ import {
   serverSaid,
 } from "./failure-copy";
 import { Fold } from "./Fold";
-import type { AgentTurnFact, AgentTurnFailure } from "./turn";
+import type { AgentTurnFact, AgentTurnFailure } from "./turn-types";
 
 /**
  * What the server knows and the model's text does not say. Set apart from that text by a mark and a smaller size, and
@@ -22,13 +22,16 @@ import type { AgentTurnFact, AgentTurnFailure } from "./turn";
  */
 export function FactLines({
   facts,
+  canChoose = false,
   also = null,
 }: {
   readonly facts: readonly AgentTurnFact[];
+  /** Whether the button the schemas are chosen with stands under the box, which a fact may send the person to. */
+  readonly canChoose?: boolean;
   /** One more, in Studio's own words, that is no fact of the turn's own record. */
   readonly also?: string | null;
 }) {
-  const sentences = [...facts.map(factSentence), ...(also === null ? [] : [also])];
+  const sentences = [...facts.map((fact) => factSentence(fact, canChoose)), ...(also === null ? [] : [also])];
   if (sentences.length === 0) return null;
   return (
     <ul className="space-y-1">
@@ -56,8 +59,8 @@ export type AgentActions = Partial<
   Readonly<Record<Exclude<AgentFailureAction, "details">, () => void | Promise<boolean>>>
 >;
 
-/** An action that asks a new question or leaves the panel happens once; checking a server can be tried again. */
-const REPEATABLE: ReadonlySet<AgentFailureAction> = new Set(["check-again"]);
+/** An action that asks a new question or leaves the panel happens once; the others can be pressed again. */
+const REPEATABLE: ReadonlySet<AgentFailureAction> = new Set(["check-again", "choose-again"]);
 
 function ActionButton({
   action,

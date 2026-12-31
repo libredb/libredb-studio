@@ -16,7 +16,8 @@
  *   whose deadline is computed from it, so the open and its calls read one value;
  * - the editor routes' checks (`queryTimeoutError` in src/lib/api/editor-query.ts), which answer the same sentence 400
  *   before any provider resolves.
- * Test Connection reads none of it: it hands its own statement timeout to both layouts.
+ * The open of a one-shot run (`withOneShotSession` in src/lib/api/one-shot-session.ts) reads none of it: it is handed
+ * that run's own statement timeout.
  *
  * Pure: it imports the SDK's range check, the error classes and Studio's default only.
  */

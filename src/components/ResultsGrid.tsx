@@ -7,7 +7,8 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 
 export type { CellChange } from "@/components/results-grid/ResultsGridView";
 
-type ResultsGridProps = Omit<ResultsGridViewProps, "resultGrammar">;
+// The library has no agent, so its grid takes no handler that asks one (#3892).
+type ResultsGridProps = Omit<ResultsGridViewProps, "resultGrammar" | "onAskAgent">;
 
 /**
  * The published results grid: the grid's body (`ResultsGridView` in src/components/results-grid/) rendered with the

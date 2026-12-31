@@ -18,7 +18,6 @@ mock.module("@/components/ui/sonner", () => ({
   Toaster: (props: Record<string, unknown>) =>
     React.createElement("div", {
       "data-testid": "toaster",
-      "data-position": props.position,
       "data-theme": props.theme,
     }),
 }));
@@ -101,7 +100,6 @@ describe("RootLayout", () => {
     );
     const toaster = getByTestId("toaster");
     expect(toaster).not.toBeNull();
-    expect(toaster.getAttribute("data-position")).toBe("bottom-right");
     expect(toaster.getAttribute("data-theme")).toBeNull();
   });
 

@@ -116,7 +116,7 @@ export interface LLMProvider {
  * Base error class for LLM-related errors
  */
 export class LLMError extends Error {
-  /** What the endpoint itself answered, where the agent's adapter could read it. Never the request or a header. */
+  /** What the endpoint itself answered, where the agent's adapter or a chat provider could read it. Never the request or a header. */
   public stated?: EndpointStatement;
   /** The endpoint's words repeat what a person asked or what was read for them, so they are kept nowhere. */
   public repeatsSent?: true;
@@ -135,15 +135,18 @@ export class LLMError extends Error {
 /**
  * Configuration error - missing or invalid config.
  *
- * `reason` marks the two cases a caller treats apart: `missing_credentials`, an AI setup that may be
- * absent on purpose, and `effort_refused`, an `LLM_MODEL_EFFORT` the configured model does not take,
- * which the agent's start path refuses in every mode rather than letting a run reach it.
+ * `reason` marks the cases a caller treats apart: `missing_credentials`, an AI setup that may be
+ * absent on purpose; `effort_refused`, an `LLM_MODEL_EFFORT` the configured model does not take;
+ * and `settings_unknown`, a stored setting whose value Studio does not know. The agent's start path
+ * refuses the last two in every mode rather than letting a run reach them.
  */
 export class LLMConfigError extends LLMError {
   constructor(
     message: string,
     provider?: LLMProviderType,
-    public readonly reason?: "missing_credentials" | "effort_refused",
+    public readonly reason?: "missing_credentials" | "effort_refused" | "settings_unknown",
+    /** What is missing or not known, without the way to Admin, Settings: for that page itself. */
+    public readonly missing?: string,
   ) {
     super(message, provider);
     this.name = "LLMConfigError";
@@ -152,7 +155,7 @@ export class LLMConfigError extends LLMError {
 }
 
 /**
- * Authentication error - invalid API key (401/403)
+ * Authentication error - invalid API key (401, 403, or a body that names the key)
  */
 export class LLMAuthError extends LLMError {
   constructor(message: string, provider?: LLMProviderType) {
@@ -193,6 +196,25 @@ export class LLMStreamError extends LLMError {
     this.name = "LLMStreamError";
     Object.setPrototypeOf(this, LLMStreamError.prototype);
   }
+}
+
+/**
+ * A stream error whose sentence is Studio's own and holds no word of the server or of the runtime, as "Cannot connect
+ * to Ollama at ...". It is shown as it is, also where the key is one of its words (`utils/model-secrets.ts`).
+ * It keeps the `name` of its parent, which is what a program that uses the package can read of it.
+ */
+export class LLMOwnStreamError extends LLMStreamError {
+  constructor(message: string, provider?: LLMProviderType) {
+    super(message, provider);
+    Object.setPrototypeOf(this, LLMOwnStreamError.prototype);
+  }
+}
+
+/** A stream error with the server's words, and the status it answered them with. */
+export function refusedStream(message: string, provider: LLMProviderType, status: number | undefined): LLMStreamError {
+  const refused = new LLMStreamError(message, provider);
+  if (status !== undefined) refused.stated = { status };
+  return refused;
 }
 
 /**

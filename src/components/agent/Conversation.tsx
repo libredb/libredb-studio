@@ -6,7 +6,7 @@ import { BUTTONS, NAMES, READING_CONVERSATION } from "./copy";
 import type { AgentActions } from "./Notice";
 import type { ResultRows } from "./result-rows";
 import { Turn, type TurnHost } from "./Turn";
-import type { AgentTurn } from "./turn";
+import type { AgentTurn } from "./turn-types";
 import { useFollowEnd } from "./use-follow-end";
 import { useSpokenStatus } from "./use-spoken-status";
 
@@ -40,6 +40,7 @@ export function Conversation({
   rows,
   host,
   actions,
+  canChoose,
   fix,
   details,
   onCorrect,
@@ -52,6 +53,8 @@ export function Conversation({
   readonly host: TurnHost;
   /** What can be done about the last question where it was not answered. */
   readonly actions: AgentActions;
+  /** Whether the button the schemas are chosen with stands under the box. */
+  readonly canChoose: boolean;
   readonly fix?: string;
   readonly details?: string;
   /** Left out where the box is not this conversation's. */
@@ -98,6 +101,7 @@ export function Conversation({
                 host={host}
                 reconnecting={isLast && reconnecting}
                 actions={isLast ? actions : NO_ACTIONS}
+                canChoose={canChoose}
                 fix={isLast ? fix : undefined}
                 details={details}
                 earlierStatement={earlierStatement(turn.turn, turns)}

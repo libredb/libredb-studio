@@ -10,8 +10,9 @@
  *
  * Three rules are worth naming, because each enforces something no mechanism enforces today:
  *
- * 1. COMPLETENESS. Every setting that has a compiled default must be stated on every model
- *    entry. The modules this replaces wrote `sampling: DEFAULT_SAMPLING` — a LIVE reference — so
+ * 1. COMPLETENESS. Every setting that has a compiled default and that a question can reach must be
+ *    stated on every model entry; the ones no question reaches are for an operator's document.
+ *    The modules this replaces wrote `sampling: DEFAULT_SAMPLING` — a LIVE reference — so
  *    each file's own promise, that moving a default could not reach its measurement, was false.
  *    A literal number keeps the promise, and resolves identically.
  *
@@ -86,8 +87,14 @@ const settingsShape = {
   sampling: samplingSchema,
   unreportedCallCeiling: z.int().min(1).max(100),
   reportReminderLimit: countSchema,
-  planStatementRetries: countSchema,
-  presentReminderLimit: countSchema,
+  /*
+    No run that a question opens reads this one, `presentReminderLimit`, `compareHoldLimit`, `retryUnreadStop` or
+    `unreadStopAsks`: a permission opens an investigation or an operations run, and each of the five belongs to another
+    workflow or to an ending those two no longer have. They are optional because Studio's own entries state none of
+    them, and they stay because an operator's document may, and because a run of an earlier release can be resumed.
+  */
+  planStatementRetries: countSchema.optional(),
+  presentReminderLimit: countSchema.optional(),
   /**
    * Absent means the compiled two, which is what every entry written before this bound became
    * per-model was measured under. Optional for the reason `suppressAgentReasoning` is: making
@@ -103,7 +110,7 @@ const settingsShape = {
    */
   compareHoldLimit: countSchema.optional(),
   retryEmptyTurn: z.boolean(),
-  retryUnreadStop: z.boolean(),
+  retryUnreadStop: z.boolean().optional(),
   /**
    * How many times a stop that read nothing is answered. Absent means once, which is what every
    * entry written before this field existed was measured under.
@@ -292,12 +299,12 @@ const measuredAgainstSchema = z.strictObject({
     sampling: samplingSchema,
     unreportedCallCeiling: z.int().positive(),
     reportReminderLimit: countSchema,
-    planStatementRetries: countSchema,
-    presentReminderLimit: countSchema,
+    planStatementRetries: countSchema.optional(),
+    presentReminderLimit: countSchema.optional(),
     verdictHoldLimit: countSchema,
-    compareHoldLimit: countSchema,
+    compareHoldLimit: countSchema.optional(),
     retryEmptyTurn: z.boolean(),
-    retryUnreadStop: z.boolean(),
+    retryUnreadStop: z.boolean().optional(),
     unreadStopAsks: countSchema.optional(),
     suppressPlanReasoning: z.boolean(),
     suppressAgentReasoning: z.boolean().optional(),

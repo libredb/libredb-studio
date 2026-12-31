@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
+import { memoryLines, readServerMemory } from "@/lib/server-memory";
 import { printStartupBanner } from "@/lib/startup-banner";
 
 const ENV_KEYS = [
@@ -156,7 +157,7 @@ describe("printStartupBanner", () => {
     process.env.STORAGE_PROVIDER = "local";
     const localStore = capture();
     expect(localStore).toContain(
-      "Passkeys are unavailable: Passkeys need STORAGE_PROVIDER=sqlite or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in.",
+      "Passkeys are unavailable: Passkeys need STORAGE_PROVIDER=sqlite, libredb or postgres: with STORAGE_PROVIDER=local there is no account registry to keep them in.",
     );
     expect(localStore).not.toContain("Passkeys  ->");
 
@@ -177,6 +178,18 @@ describe("printStartupBanner", () => {
 
     expect(output).toContain("LibreDB Studio");
     expect(lines(output).some((line) => line.startsWith("Passkeys"))).toBe(false);
+  });
+
+  test("says what memory the server has, after the passkey line", () => {
+    process.env.STORAGE_PROVIDER = "sqlite";
+    process.env.PASSKEY_ORIGIN = "http://localhost:3000";
+
+    const printed = lines(capture());
+    const passkeys = printed.indexOf("Passkeys  ->  http://localhost:3000");
+    const memory = memoryLines(readServerMemory());
+
+    expect(passkeys).toBeGreaterThan(0);
+    expect(printed.slice(passkeys + 1, passkeys + 1 + memory.length)).toEqual(memory);
   });
 
   test("LIBREDB_NO_BANNER still silences everything", () => {

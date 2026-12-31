@@ -31,6 +31,8 @@ export interface ObjectKindView {
   readonly labelPlural: string;
   readonly hasSource?: boolean;
   readonly sourceLanguage?: string | null;
+  readonly hasContent?: boolean;
+  readonly takesUpload?: { readonly maxBytes: number } | null;
   readonly hasColumns?: boolean;
   readonly acceptsSourceEdits?: boolean;
   readonly childKinds?: readonly string[];
@@ -441,6 +443,12 @@ export function isCountSampled(count: KindCount): count is { readonly count: num
   return "sampledFrom" in count && count.sampledFrom !== undefined;
 }
 
+/** The number a count answered and whether it is a floor, or nothing where the engine gave no number. */
+export function countedObjects(count: KindCount | undefined): { readonly count?: number; readonly atLeast?: true } {
+  if (count === undefined || isCountUnavailable(count)) return {};
+  return { count: count.count, ...(isCountSampled(count) ? { atLeast: true } : {}) };
+}
+
 /**
  * Whether THIS KIND's count and listing are one read, so a refused count is a refused listing
  * (#1089 3.4, 4.7).
@@ -477,6 +485,28 @@ export function kindNamesWithheld(kind: ObjectKindView | undefined): boolean {
 export function kindHasSource(model: ObjectModelView, id: string): boolean {
   return findKind(model, id)?.hasSource === true;
 }
+
+/**
+ * Whether THIS KIND has stored bytes that can be downloaded as a file (#3855).
+ *
+ * Absent and undeclared both read as FALSE. It is a different question from `kindHasSource`: a source is text the engine
+ * writes about an object, and content is what the object holds.
+ */
+export function kindHasContent(model: ObjectModelView, id: string): boolean {
+  return findKind(model, id)?.hasContent === true;
+}
+
+/** Whether a file can be put under the name of an object of THIS KIND (#3874). Absent and undeclared both read as FALSE. */
+export function kindTakesUpload(model: ObjectModelView, id: string): boolean {
+  return stated(findKind(model, id)?.takesUpload);
+}
+
+/**
+ * Whether a kind's label can stand as a word in a sentence of Studio's that the agent's model reads (#3892): letters and
+ * digits, joined by single blanks, hyphens or underscores. A manifest may state any short text as a label.
+ */
+export const isKindWord = (label: string): boolean =>
+  label.length <= 100 && /^[\p{L}\p{N}]+(?:[ _-][\p{L}\p{N}]+)*$/u.test(label);
 
 /**
  * Whether THIS KIND has columns (#789, columns under an object row).

@@ -40,7 +40,7 @@ beforeAll(async () => {
   );
   records = [...catalog.engines.values()];
   installServerCatalog(catalog);
-});
+}, 30_000); // Each package's code imported once.
 
 afterAll(() => {
   forgetServerCatalog();
@@ -105,14 +105,14 @@ function coreSchemaOf(dottedPath: string): z.ZodType | undefined {
 
 describe("the governed catalog of the bundled engines", () => {
   test("lists every bundled engine, governable exactly where its grants open no local file, keep no single handle and scope the server", () => {
-    expect(records).toHaveLength(44);
+    expect(records).toHaveLength(85);
     for (const record of records) {
       const entry = governedEngine(record);
       const { opensLocalFile, singleWriterFile, serverLevelAtAdmission } = record.grants;
       const expected = !opensLocalFile && !singleWriterFile && serverLevelAtAdmission?.field !== null;
       expect([record.id, entry.governable]).toEqual([record.id, expected]);
     }
-    expect(governable()).toHaveLength(41);
+    expect(governable()).toHaveLength(81);
   });
 
   test("each engine a control plane governs today lists every TLS mode, so its ssl rows keep their outcome", () => {
@@ -317,7 +317,39 @@ describe("the published rules of the bundled engines", () => {
         }
       }
     }
-    expect(ruledEngines).toEqual(["databend", "kubernetes", "rabbitmq", "redis", "s3", "snowflake", "spark"]);
+    expect(ruledEngines).toEqual([
+      "athena",
+      "couchdb",
+      "cubrid",
+      "databend",
+      "databricks",
+      "dynamodb",
+      "exasol",
+      "googlesheets",
+      "hbase",
+      "hive",
+      "impala",
+      "ignite",
+      "iotdbtable",
+      "iris",
+      "kubernetes",
+      "nats",
+      "pulsar",
+      "rabbitmq",
+      "redis",
+      "redshift",
+      "s3",
+      "salesforce",
+      "saphana",
+      "snowflake",
+      "solr",
+      "spanner",
+      "spannerpg",
+      "spark",
+      "surrealdb",
+      "tdengine",
+      "thethingsstack",
+    ]);
   });
 
   test("every governable engine that takes a host refuses at host, before any envelope, a host holding a user name, a path, a port, a query, a fragment, a list or whitespace", () => {
@@ -389,6 +421,6 @@ describe("the published rules of the bundled engines", () => {
       expect([record.id, opened]).toEqual([record.id, []]);
       checked += 1;
     }
-    expect(checked).toBe(39);
+    expect(checked).toBe(77);
   });
 });

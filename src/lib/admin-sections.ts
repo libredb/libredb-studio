@@ -7,6 +7,7 @@ export const ADMIN_SECTIONS = [
   "storage-owners",
   "audit",
   "providers",
+  "settings",
 ] as const;
 
 export type AdminSection = (typeof ADMIN_SECTIONS)[number];

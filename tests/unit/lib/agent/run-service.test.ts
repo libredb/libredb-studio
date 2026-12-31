@@ -1190,7 +1190,7 @@ describe("AgentRunService — drive ownership", () => {
     expect(refusal.message).toBe(`agent run "${runId}" is already being driven`);
   });
 
-  test("a release the ledger cannot record is logged, and the claim lapses at its expiry instead", async () => {
+  test("a release the ledger cannot record is logged, and the next claim in this process records it", async () => {
     const h = harness();
     const { runId } = await h.service.start(START_INPUT);
     await h.service.claimDrive(runId);
@@ -1203,15 +1203,18 @@ describe("AgentRunService — drive ownership", () => {
       await h.service.releaseDrive(runId);
 
       expect(error).toHaveBeenCalledWith(
-        `agent run ${runId}: failed to record the drive release; the claim lapses at its expiry`,
+        `agent run ${runId}: failed to record the drive release; the next claim here records it, or it lapses`,
         failure,
         { runId },
       );
-      // The durable claim is still there, so the next drive is refused until it lapses.
+      // The durable claim is still there, and a next drive cannot take it while the ledger is not written.
       expect((await h.reader().read(runId))?.driveClaim).not.toBeNull();
-      expect((await captureServiceError(async () => h.service.claimDrive(runId))).reasonCode).toBe(
-        "RUN_ALREADY_DRIVEN",
-      );
+      await expect(h.service.claimDrive(runId)).rejects.toBe(failure);
+
+      release.mockRestore();
+      await h.service.claimDrive(runId);
+      await h.service.releaseDrive(runId);
+      expect((await h.reader().read(runId))?.driveClaim).toBeNull();
     } finally {
       release.mockRestore();
       error.mockRestore();
@@ -1234,6 +1237,20 @@ describe("AgentRunService — run history", () => {
     expect(page.conversations[0]?.threadId).toBe(runId);
     expect(page.conversations[0]?.steps[0]).toMatchObject({ runId, status: "succeeded" });
     expect(page.nextCursor).toBeNull();
+  });
+
+  test("a finished run is indexed with the database it read", async () => {
+    const h = harness();
+    const recorded = spyOn(h.store, "recordHistoryFinish");
+    for (const over of [{ catalog: "sales" }, {}]) {
+      const { runId } = await h.service.start({ ...START_INPUT, ...over });
+      await h.service.markRunning(runId);
+      await h.service.finish(runId, "succeeded");
+    }
+    const [named, unnamed] = recorded.mock.calls.map(([line]) => line);
+    expect(named?.catalog).toBe("sales");
+    expect(unnamed).not.toHaveProperty("catalog");
+    recorded.mockRestore();
   });
 
   test("a history-index write that fails is logged, not fatal to the finish", async () => {

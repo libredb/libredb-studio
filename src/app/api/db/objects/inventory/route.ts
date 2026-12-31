@@ -1,4 +1,6 @@
 import { NextRequest } from "next/server";
+import { HeldList } from "@/lib/api/held-list";
+import { jsonAnswer } from "@/lib/api/json-answer";
 import {
   assertContainerAddress,
   handleObjectRequest,
@@ -10,7 +12,7 @@ import {
   resolveKinds,
   type ObjectInventory,
 } from "@/lib/api/object-route";
-import { objectTree } from "@/lib/api/object-tree";
+import { folderDescriptions, objectTree } from "@/lib/api/object-tree";
 import {
   type ContainerEnumeration,
   type ContainerSource,
@@ -21,7 +23,7 @@ import {
   namedContainerListings,
 } from "@/lib/db/container-walk";
 import { assertNotWholeServer } from "@/lib/db/catalog-scope";
-import { scanInventory } from "@/lib/db/inventory-scan";
+import { type DescribePair, scanInventory } from "@/lib/db/inventory-scan";
 import { applicableKinds } from "@/lib/db/object-kinds";
 import { providerSentence, scrubObjectDetail } from "@/lib/db/operations/provider-text";
 
@@ -62,6 +64,13 @@ export const dynamic = "force-dynamic";
  * under more parents than `INVENTORY_PAIR_LIMIT` is refused before any listing, since a scan that
  * long would be cut by the pair limit anyway.
  *
+ * WHAT AN INVENTORY WITH COLUMNS TAKES IN MEMORY. 5,000 tables of 60 columns are 36 MB of JSON, and three times that as
+ * values, for every person who opens the connection. So only one folder's description stands in memory as values: it
+ * becomes text as soon as it was read, held deflated in about 2 MB (`HeldList` in src/lib/api/held-list.ts), and the
+ * answer is written from that a piece at a time as its client takes it. A package answers a folder in one piece, so a
+ * folder waits for room for as many objects before it is described (`folderDescriptions` in src/lib/api/object-tree.ts),
+ * whoever else reads one.
+ *
  * `includeColumns` is back, and it is a DIFFERENT read from the one that was removed. The first
  * spelling called `describeObject` once per object, up to 5000 sequential round trips, and was
  * taken out as an N+1 this epic should not ship. This one calls `describeObjects` once per
@@ -98,7 +107,7 @@ export async function POST(req: NextRequest) {
   return handleObjectRequest(
     req,
     "api/db/objects/inventory",
-    async (target, body, ctx): Promise<ObjectInventory> => {
+    async (target, body, ctx): Promise<Response> => {
       const tree = objectTree(target, req.signal, ctx.route);
       const kinds = resolveKinds(tree.objectModel, ctx.engine.id, optionalStringArray(body, "kinds"));
       const named = optionalContainerList(body, "containers");
@@ -131,19 +140,20 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // The scan, its bounds and which bound is reported are src/lib/db/inventory-scan.ts's, shared with the providers
-      // entry's `readSchemaObjects`.
-      const scan = await scanInventory(
-        tree,
-        pairs,
-        includeColumns ? { includeColumns, includeDefaultSql } : { includeColumns },
-      );
-      const { objects } = scan;
       // Each detail, and the provider's own bound on a column read, is kept in the provider's own words as each
       // detail's index sentence is: through the connection's scrub where the record grants them, Studio's sentence
       // where it does not. The object and pair bounds are Studio's sentences, answered as written. Only the reported
       // bound's words are logged: a column bound another bound outranks, or a later pair's replaces, is not.
-      const details = scan.details.map((detail) => scrubObjectDetail(ctx.words, detail));
+      const details = new HeldList();
+      const describeFolder = folderDescriptions(target, req.signal, ctx.route);
+      const describe: DescribePair = ({ container, kind }, bound) =>
+        describeFolder({ container, kind, limit: bound, defaultSql: includeDefaultSql }, async (batch) => {
+          await details.add(batch.details.map((detail) => scrubObjectDetail(ctx.words, detail)));
+          return batch.truncated;
+        });
+      // The scan, its bounds and which bound is reported are src/lib/db/inventory-scan.ts's, shared with the providers
+      // entry's `readSchemaObjects`.
+      const scan = await scanInventory(tree, pairs, includeColumns ? describe : undefined);
       const truncated: ObjectInventory["truncated"] =
         scan.truncated === undefined
           ? undefined
@@ -161,16 +171,20 @@ export async function POST(req: NextRequest) {
       // an omitted key and an explicit `undefined` are the same bytes on the wire and a reader
       // testing `"defaultContainer" in body` must see the absence.
       const { defaultContainer } = enumerated;
-      return {
-        objects,
+      const inventory: SentInventory = {
+        objects: scan.objects,
         ...(includeColumns ? { details } : {}),
         ...(truncated === undefined ? {} : { truncated }),
         ...(defaultContainer === undefined ? {} : { defaultContainer }),
       };
+      return jsonAnswer(inventory, { signal: req.signal, route: ctx.route });
     },
     { reads: "tree" },
   );
 }
+
+/** An `ObjectInventory` as it is sent: its details held as text. */
+type SentInventory = Omit<ObjectInventory, "details"> & { readonly details?: HeldList };
 
 /**
  * The containers a body NAMED, with the kinds the provider answers for each, refusing one its listing

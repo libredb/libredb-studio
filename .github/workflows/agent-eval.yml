@@ -23,8 +23,7 @@ name: Agent Eval (real model)
 # this is what tells you whether the shipped model still does it.
 #
 # Cron slot 07:12 Tue; the taken slots are 03:37 daily (security-scan), 05:23 daily
-# (helm-index-check), 06:00 Mon (update-sponsors), 06:20 Fri (codeql) and 06:41 Mon
-# (distribution-check).
+# (helm-index-check), 06:20 Fri (codeql) and 06:41 Mon (distribution-check).
 
 on:
   schedule:

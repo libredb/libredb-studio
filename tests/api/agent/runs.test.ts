@@ -24,6 +24,7 @@ import { LLMConfigError } from "@/lib/llm/types";
 import { AgentRunStoreError, AgentRunUnavailableError } from "@/lib/agent/run-store";
 import { noAdapterSentence } from "@/lib/agent/posture";
 import { AGENT_PERMISSIONS } from "@/lib/agent/permission";
+import { packSnapshot } from "@/lib/agent/packed-snapshot";
 import type { AgentPermission } from "@/lib/agent/types";
 import { craftedCatalog } from "../../helpers/package-catalog";
 import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
@@ -451,7 +452,7 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
 
     expect(res.status).toBe(400);
     expect(body.error).toBe(
-      "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.",
+      'The agent takes no operational reading on this engine: it is offered none of the session, slow-query, table, index, storage or health readings, so there is no server activity for it to read. Use "Can read data" or "Only suggests queries" here.',
     );
     expect(body.refused).toBe("engine-unsupported");
     expect(mockStart).not.toHaveBeenCalled();
@@ -480,7 +481,7 @@ describe("control 3.4, 3.42: POST /api/agent/runs", () => {
 
     expect(res.status).toBe(400);
     expect(body.error).toBe(
-      "This connection declares no read roots: agent mode reads its engine only beneath read roots an operator declares on its seed entry (agentReadRoots). Nothing was sent.",
+      "This connection declares no read roots: the agent reads its engine only beneath read roots an operator declares on its seed entry (agentReadRoots). Nothing was sent.",
     );
     expect(body.refused).toBe("read-roots-required");
     expect(mockStart).not.toHaveBeenCalled();
@@ -831,6 +832,35 @@ describe("GET /api/agent/runs/[runId]", () => {
       record: fakeRun({ events: [started, { ...capture, snapshot: { ...snapshot, objects: [], objectCount: 1 } }] }),
       cancellationRequested: false,
     });
+  });
+
+  test("sends a capture with its objects packed as the one that lists them, on this route and on the stream", async () => {
+    const snapshot = {
+      objects: [{ name: "orders", columns: [], indexes: [] }],
+      connectionId: "seed:sales",
+      fingerprint: "ctx_1",
+      capturedAtMs: 2,
+    };
+    const capture = { kind: "context-captured", atMs: 2, fingerprint: "ctx_1", tableCount: 1 };
+    const sent = async (event: Record<string, unknown>) => {
+      runs.set("arun_1", fakeRun({ events: [event] }));
+      const report = await GET(createMockRequest("/api/agent/runs/arun_1"), params("arun_1"));
+      mockStream.mockResolvedValueOnce(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue({ kind: "event", event });
+            controller.close();
+          },
+        }),
+      );
+      const stream = await STREAM(createMockRequest("/api/agent/runs/arun_1/stream"), params("arun_1"));
+      return [await report.text(), await stream.text()];
+    };
+
+    const packed = await sent({ ...capture, packedSnapshot: await packSnapshot(snapshot) });
+
+    expect(packed).toEqual(await sent({ ...capture, snapshot }));
+    for (const text of packed) expect(text).toContain('"objects":[],');
   });
 
   test("another session cannot read the run, and is not told it exists", async () => {
@@ -1190,7 +1220,7 @@ describe("control 3.42: POST /api/agent/runs on a provider package's engine", ()
     expect(operations.status).toBe(400);
     expect(operations.body).toEqual({
       error:
-        "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.",
+        'The agent takes no operational reading on this engine: it is offered none of the session, slow-query, table, index, storage or health readings, so there is no server activity for it to read. Use "Only suggests queries" here.',
       refused: "engine-unsupported",
     });
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
@@ -1206,7 +1236,7 @@ describe("control 3.42: POST /api/agent/runs on a provider package's engine", ()
     const refused = await startOn(EXECUTING, { permission: "read-data" });
     expect(refused.status).toBe(400);
     expect(refused.body).toEqual({
-      error: realManifest.noStatementSessionSentence(record.displayName, false),
+      error: realManifest.noStatementSessionSentence(record.displayName),
       refused: "engine-unsupported",
     });
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
@@ -1233,11 +1263,11 @@ describe("control 3.42: POST /api/agent/runs on a provider package's engine", ()
       error: noAdapterSentence(refused.displayName, false, refused.executing),
       refused: "engine-unsupported",
     });
-    expect(refused.body.error).toContain(`On ${refused.displayName} a run whose workflow sends a statement is refused`);
-    expect(refused.body.error).not.toContain("operations workflow");
-    // An engine with no language that offers a reading opens the operations workflow, and its refusal names it.
+    expect(refused.body.error).toContain(`On ${refused.displayName} a question that reads data is refused`);
+    expect(refused.body.error).not.toContain("Reads server activity");
+    // An engine with no language that offers a reading opens the operations workflow, and its refusal names it by its permission.
     expect(noAdapterSentence("Acme Store", true, servedExecutingNames())).toContain(
-      "The operations workflow still runs here",
+      '"Reads server activity" still works here',
     );
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
     expect(mockStart).not.toHaveBeenCalled();
@@ -1278,7 +1308,7 @@ describe("control 3.42: POST /api/agent/runs on a provider package's engine", ()
     const refused = await startSpoken({ permission: "read-data" });
     expect(refused.status).toBe(400);
     expect(refused.body).toEqual({
-      error: realManifest.noStatementSessionSentence(refused.displayName, true),
+      error: realManifest.noStatementSessionSentence(refused.displayName),
       refused: "engine-unsupported",
     });
     expect(refused.persisted).toBeUndefined();

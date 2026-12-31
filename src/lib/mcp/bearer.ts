@@ -10,14 +10,15 @@ import { clientAddress } from "@/lib/api/client-address";
 import { consumeRateLimit } from "@/lib/api/rate-limit";
 import { emitAuditEvent, MAX_AUDIT_FIELD_LENGTH } from "@/lib/audit";
 import { logger } from "@/lib/logger";
-import { MCP_PATH } from "./config";
+import { MCP_PATH } from "./setting-rules";
 import type { McpOriginHostReason } from "./origin-policy";
 import { redactError } from "./serializer";
 import { MCP_TOKEN_INVALID_MESSAGE, MCP_TOKEN_SCOPE, McpTokenError, mcpTokenVerifier } from "./token";
 
 /**
- * The one bearer gate /api/mcp has (#246), called by src/proxy.ts and again by the route, because
- * the proxy is an optimisation and not the authorization boundary.
+ * The one bearer gate /api/mcp has (#246). The route calls it for every request. src/proxy.ts calls
+ * it first while the environment holds the address and the token label, and for a method the route
+ * does not serve. That is an optimisation, not the authorization boundary.
  *
  * Both call sites pass MCP_BEARER_OPTIONS, so their 401s are byte-identical by construction. The
  * 401 carries WWW-Authenticate and no Location, so an SDK client sees an authentication failure

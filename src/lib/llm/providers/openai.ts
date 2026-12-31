@@ -10,7 +10,15 @@
 
 import { BaseLLMProvider } from "../base-provider";
 import type { RetryOptions } from "../utils/retry";
-import { type LLMConfig, type LLMStreamOptions, LLMAuthError, LLMRateLimitError, LLMStreamError } from "../types";
+import {
+  type LLMConfig,
+  type LLMStreamOptions,
+  LLMAuthError,
+  LLMOwnStreamError,
+  LLMRateLimitError,
+  LLMStreamError,
+  refusedStream,
+} from "../types";
 import { createStreamFromSSEResponse } from "../utils/streaming";
 import { DEFAULT_API_URLS, validModelEffort } from "../utils/config";
 import { logger } from "@/lib/logger";
@@ -75,7 +83,7 @@ export class OpenAIProvider extends BaseLLMProvider {
   ): Promise<Response> {
     const apiKey = this.ensureApiKey();
 
-    const response = await fetch(`${this.baseUrl}/chat/completions`, {
+    const response = await this.send(this.chatCompletionsUrl(this.baseUrl), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -121,13 +129,17 @@ export class OpenAIProvider extends BaseLLMProvider {
       throw new LLMRateLimitError("Rate limit exceeded. Please try again later or upgrade your plan.", "openai");
     }
 
-    throw new LLMStreamError(`OpenAI API error: ${errorMessage}`, "openai");
+    throw refusedStream(`OpenAI API error: ${errorMessage}`, "openai", response.status);
   }
 
   /**
    * Map errors to LLM error types
    */
   protected mapError(error: unknown): Error {
+    if (error instanceof LLMStreamError) {
+      return error;
+    }
+
     if (!(error instanceof Error)) {
       return new LLMStreamError(String(error), "openai");
     }
@@ -136,7 +148,7 @@ export class OpenAIProvider extends BaseLLMProvider {
 
     // Network errors
     if (message.includes("fetch") || message.includes("network")) {
-      return new LLMStreamError("Network error. Please check your connection.", "openai");
+      return new LLMOwnStreamError("Network error. Please check your connection.", "openai");
     }
 
     return new LLMStreamError(error.message, "openai");

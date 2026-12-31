@@ -37,6 +37,7 @@ import {
   PackageOpen,
   RefreshCw,
   TriangleAlert,
+  Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 import { writeToClipboard } from "@/components/copy-button";
@@ -44,6 +45,7 @@ import { RowMenu, type RowMenuAnchor } from "@/components/object-tree/RowMenu";
 import { RowMenuTrigger } from "@/components/object-tree/RowMenuTrigger";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useStableCallback } from "@/hooks/use-stable-callback";
 import { cn } from "@/lib/utils";
 import type { DatabaseConnection } from "@/lib/types";
 import { keyScanShape, type ContainerLevelSpec, type KeyScanCapability } from "@/lib/db/types";
@@ -51,12 +53,14 @@ import {
   buildKeyTree,
   filterKeyTree,
   flattenKeyTree,
+  isFolder,
   keyName,
   keyRowNames,
   mountedKeyRows,
   KEY_ROW_HEIGHT,
   levelScope,
   pathKey,
+  pathPattern,
   sentPattern,
   splitKey,
   type KeyTreeNode,
@@ -114,6 +118,16 @@ export interface KeyBrowserProps {
   readonly rowActions?: readonly KeyRowAction[];
   /** Run one of `rowActions` on a key, by its full name. Absent where the shell runs none, and none is then drawn. */
   readonly onRowAction?: (key: string, actionId: string) => void;
+  /** Save a key's bytes as a file, by its full name. Absent where the engine hands none over or the shell saves none. */
+  readonly onDownload?: (key: string) => void;
+  /**
+   * Upload a file into the folder of the row the reader is on, or of the walk where they are on none: its full name as
+   * keys spell it, separator included, and empty at the top. `written` is told the name of the key a file was put under,
+   * and the panel then lists that key's folder. Absent where the engine's keys take no file or the shell sends none.
+   */
+  readonly onUpload?: (folder: string, written: (key: string) => void) => void;
+  /** The key whose value was last replaced outside this panel, a new value each time. Its row then says what it is now. */
+  readonly rewritten?: { readonly connectionId: string; readonly key: string };
 }
 
 /**
@@ -237,6 +251,10 @@ function copyKeyName(name: string): void {
   });
 }
 
+/** `Scan more` and `Scan all`, which are off by `aria-disabled` alone (see `walkOver`). */
+const WALK_CONTROL =
+  "rounded px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground aria-disabled:pointer-events-none aria-disabled:opacity-50";
+
 export function KeyBrowser({
   connection,
   capability,
@@ -245,6 +263,9 @@ export function KeyBrowser({
   onOpenKey,
   rowActions = [],
   onRowAction,
+  onDownload,
+  onUpload,
+  rewritten,
 }: KeyBrowserProps) {
   const [pattern, setPattern] = useState(request?.pattern ?? "");
   const [term, setTerm] = useState("");
@@ -256,14 +277,28 @@ export function KeyBrowser({
   const [databaseOpen, setDatabaseOpen] = useState(true);
   const [answered, setAnswered] = useState<KeyPatternRequest | undefined>(request);
 
+  /**
+   * The walk's shape, read once through the one helper (spec 3.4). Every text below that names a
+   * separator or a pattern is derived from it, so a `glob` declaration draws today's panel byte for
+   * byte and a `prefix` one draws a prefix walk's.
+   */
+  const shape = useMemo(() => keyScanShape(capability), [capability]);
+  /**
+   * Whether this engine lists its key space one level at a time (Keys panel levels, spec 3.6). Every
+   * behaviour and every sentence below that differs from today's is gated on it, so an engine without
+   * `levels` draws and asks exactly what it did.
+   */
+  const levels = capability.levels !== undefined;
+
   /*
    * A REQUEST IS APPLIED ON THE RENDER IT ARRIVES, which is React's own escape hatch for state derived
    * from a prop and the shape `useProviderMetadata` uses for its reset. An effect would commit one
    * render showing the OLD pattern — and that render already walks, because the walk follows the
    * pattern — so the panel would take a page of the previous question and then throw it away.
    *
-   * IDENTITY IS THE QUESTION AND NOT THE TEXT: a request for the pattern already on screen changes
-   * nothing, because the sample in the tree IS the answer to it.
+   * IDENTITY IS THE QUESTION AND NOT THE TEXT: a request for the pattern already on screen is still an
+   * ask to see it, so what it names is opened again if the reader had closed it. It lists nothing again,
+   * because the sample in the tree IS the answer to it, unless that listing failed (see `retryFailed`).
    */
   if (answered !== request) {
     setAnswered(request);
@@ -275,25 +310,20 @@ export function KeyBrowser({
       // The filter belongs to the keys that were on screen, and those are about to be replaced: left
       // on, it would hide the answer to the request that was just made.
       setTerm("");
+      setDatabaseOpen(true);
+      // From the request's own pattern, because `scope` below is still the last one's on this render.
+      // Added to what is open: where the question is a new one, the block below replaces the set.
+      if (levels) {
+        const asks = scopeChain(levelScope(sentPattern(request.pattern, shape), shape));
+        setOpen((previous) => new Set([...previous, ...asks]));
+      }
     }
   }
 
-  /**
-   * The walk's shape, read once through the one helper (spec 3.4). Every text below that names a
-   * separator or a pattern is derived from it, so a `glob` declaration draws today's panel byte for
-   * byte and a `prefix` one draws a prefix walk's.
-   */
-  const shape = useMemo(() => keyScanShape(capability), [capability]);
   const separator = shape.separator;
   const prefixed = shape.pattern === "prefix";
   /** What the box sends for the text in it: the text under `glob`, the text as a prefix under `prefix`. */
   const sent = sentPattern(pattern, shape);
-  /**
-   * Whether this engine lists its key space one level at a time (Keys panel levels, spec 3.6). Every
-   * behaviour and every sentence below that differs from today's is gated on it, so an engine without
-   * `levels` draws and asks exactly what it did.
-   */
-  const levels = capability.levels !== undefined;
   /** The path whose level the panel's own walk lists, and its identity as a map key. */
   const scope = useMemo(() => levelScope(sent, shape), [sent, shape]);
   const scopeKey = pathKey(scope);
@@ -388,6 +418,8 @@ export function KeyBrowser({
     scanMore,
     scanAll,
     loadMoreUnder,
+    retryFailed,
+    rereadKey,
     stop,
     reset,
   } = useKeyScan({ connection, capability, pattern: sent, database });
@@ -444,6 +476,18 @@ export function KeyBrowser({
     if (waitingForChosenDatabase) return;
     restart();
   }, [restart, waitingForChosenDatabase]);
+
+  /*
+   * A request handed over again asks again where the walk's last page failed.
+   *
+   * AFTER THE EFFECT ABOVE, and the order matters: a request that changed the question has restarted the
+   * walk by now, which cleared the failure, so it is not asked twice. It waits for the database list as
+   * that effect does, because until then the walk still points at the database the request left.
+   */
+  useEffect(() => {
+    if (request === undefined || waitingForChosenDatabase) return;
+    retryFailed();
+  }, [request, retryFailed, waitingForChosenDatabase]);
 
   /**
    * Hand a leaf to the shell, with the type this panel already has for it.
@@ -647,6 +691,23 @@ export function KeyBrowser({
     if (last !== undefined && panelRowId(last) === focused.id) return focused.index;
     return panelRows.findIndex((row) => panelRowId(row) === focused.id);
   }, [panelRows, focused]);
+  /*
+   * A LOAD-MORE ROW THAT GOES WITH THE FOCUS ON IT HANDS IT TO THE ROW THAT TOOK ITS PLACE (#3868), or the browser
+   * drops it on the document and the next Tab starts at the top of the page. The row's own ref cleanup is what knows,
+   * because React runs it while the element is still in the document: a reader who has gone on to the editor or to the
+   * filter, whose first letter takes every such row away, keeps the focus where they put it. The effect is the same
+   * commit's, so nothing that lands later is taken for the row leaving. The place is the one the row was last drawn at:
+   * each page pushes it down with the focus still on it, and `focused` keeps the place of the focus event. That may be
+   * far below the window, where no row is mounted: the scroll brings its row in, and the effect of that commit ends it.
+   * A row the window unmounted is still listed, and keeps no focus to hand over, as any row scrolled out of sight.
+   */
+  const loadMoreLeftAt = useRef<number | null>(null);
+  const watchLoadMore = useCallback(
+    (element: HTMLButtonElement | null) => () => {
+      if (element !== null && document.activeElement === element) loadMoreLeftAt.current = Number(element.dataset.row);
+    },
+    [],
+  );
   const mountedRows = mountedKeyRows(panelRows.length, scrollTop, viewportHeight, pinned ? focusedRow : -1);
 
   /*
@@ -691,6 +752,20 @@ export function KeyBrowser({
       }),
     [stripDepths, panelRows, scrollTop, viewportHeight, shape, levels],
   );
+  useEffect(() => {
+    const leftAt = loadMoreLeftAt.current;
+    const tree = treeRef.current;
+    if (leftAt === null || tree === null) return;
+    const place = Math.min(leftAt, panelRows.length - 1);
+    const heir = tree.querySelector<HTMLElement>(`[data-row="${place}"]`);
+    const lost = focusedRow === -1 && place >= 0 && document.activeElement === document.body;
+    if (lost && heir === null) {
+      tree.scrollTop = revealOffset(stripDepths, place, KEY_ROW_HEIGHT);
+      return;
+    }
+    loadMoreLeftAt.current = null;
+    if (lost) heir?.focus();
+  });
   // The strip overlays the top of the scroll box, so the box reserves the strip's height as scroll
   // PADDING: a row brought in by keyboard focus - the browser's own scrolling on Tab - stops BELOW
   // the strip instead of under it.
@@ -818,6 +893,53 @@ export function KeyBrowser({
     return `${listed.toLocaleString("en-US")} entr${listed === 1 ? "y" : "ies"} listed in this folder${more}`;
   };
 
+  /*
+   * WHEN THE TWO WALK CONTROLS ARE OFF. Neither is ever `disabled`: a browser takes the focus off a button that turns
+   * `disabled` under a press, and the next Tab starts at the top of the page (#3868). `aria-disabled` says the same to
+   * a reader, and the handler is what refuses the press.
+   *
+   * A REFUSED LEVEL TAKES BOTH CONTROLS WITH IT. A level that answered an error has no cursor to continue from, so
+   * pressing either of these fires nothing: measured in a browser with the prefix `nosuch/`, where the panel showed its
+   * refusal and `List all of this level` still took the press and did nothing at all. `error` is the level's own
+   * refusal; the walk's end is `exhausted` beside it.
+   *
+   * `exhausted` ends both. Without it `Scan all` stays on for an engine whose walk is over and does nothing when
+   * pressed: measured on a message broker connection, a press fired zero requests while the panel's own sentence advised
+   * reading again, so the screen recommended an action its only working button could not perform. For every other engine
+   * `exhausted` is true exactly when the cursor says the walk ended, which is when `Scan all` has nothing left to ask
+   * for either.
+   */
+  const walkOver = exhausted || heldFull || error !== null;
+  const scanMoreOff = busy || scanningAll || walkOver;
+  const scanAllOff = (busy && !scanningAll) || walkOver;
+
+  /** The folder an upload goes to, by its path: the focused row's, being it or holding it, or the walk's own. */
+  const focusedNode = panelRows[focusedRow];
+  const uploadPath =
+    focusedNode?.kind !== "node"
+      ? scope
+      : isFolder(focusedNode.node)
+        ? focusedNode.node.path
+        : focusedNode.node.path.slice(0, -1);
+  const uploadFolder = uploadPath.length === 0 ? "" : keyName([...uploadPath, ""], shape);
+  /** Lists the folder of a key that was just written, in place of whatever the panel showed: that key may be in none of it. */
+  const written = useStableCallback((on: string, key: string) => {
+    // The reader may have gone to another connection while the file was on its way.
+    if (on !== connection.id) return;
+    const folder = levelScope(key, shape);
+    const text = folder.length === 0 ? "" : pathPattern(folder, shape);
+    setTerm("");
+    if (text === pattern) refresh();
+    else setPattern(text);
+  });
+
+  const reread = useStableCallback(({ connectionId, key }: NonNullable<typeof rewritten>) => {
+    if (connectionId === connection.id) void rereadKey(key);
+  });
+  useEffect(() => {
+    if (rewritten !== undefined) reread(rewritten);
+  }, [reread, rewritten]);
+
   const [menu, setMenu] = useState<KeyMenu | null>(null);
   /** The key the open menu is about, read from the rows drawn now: a key the walk no longer holds has no menu. */
   const menuIndex =
@@ -928,6 +1050,18 @@ export function KeyBrowser({
         >
           <RefreshCw strokeWidth={1.5} className="h-3.5 w-3.5" />
         </button>
+        {onUpload !== undefined && (
+          <button
+            type="button"
+            data-testid="key-browser-upload"
+            onClick={() => onUpload(uploadFolder, (key) => written(connection.id, key))}
+            aria-label="Upload a file"
+            title={uploadFolder === "" ? "Upload a file" : `Upload a file into ${uploadFolder}`}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-brand"
+          >
+            <Upload strokeWidth={1.5} className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
 
       <div className="flex items-center justify-between gap-2 px-1 pb-2">
@@ -942,32 +1076,23 @@ export function KeyBrowser({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => void scanMore()}
-            /*
-             * A REFUSED LEVEL TAKES BOTH CONTROLS WITH IT. A level that answered an error has no
-             * cursor to continue from, so pressing either of these fires nothing: measured in a
-             * browser with the prefix `nosuch/`, where the panel showed its refusal and `List all of
-             * this level` still took the press and did nothing at all. `error` is the level's own
-             * refusal; the walk's end is `exhausted` beside it.
-             */
-            disabled={busy || scanningAll || exhausted || heldFull || error !== null}
-            className="rounded px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+            onClick={() => {
+              if (!scanMoreOff) void scanMore();
+            }}
+            aria-disabled={scanMoreOff}
+            className={WALK_CONTROL}
           >
             {levels ? "List more" : "Scan more"}
           </button>
           <button
             type="button"
-            onClick={() => (scanningAll ? stop() : void scanAll())}
-            /*
-             * `exhausted` joins the guard, as it already does on `Scan more` above. Without it the control
-             * stays enabled on an engine whose walk is over and does nothing when pressed: measured on a
-             * message broker connection, a press fired zero requests while the panel's own sentence advised reading
-             * again, so the screen recommended an action its only enabled button could not perform. For every
-             * other engine `exhausted` is true exactly when the cursor says the walk ended, which is when
-             * `Scan all` has nothing left to ask for either.
-             */
-            disabled={(busy && !scanningAll) || exhausted || heldFull || error !== null}
-            className="rounded px-2 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+            onClick={() => {
+              if (scanAllOff) return;
+              if (scanningAll) stop();
+              else void scanAll();
+            }}
+            aria-disabled={scanAllOff}
+            className={WALK_CONTROL}
           >
             {scanningAll ? "Stop" : levels ? "List all of this level" : "Scan all"}
           </button>
@@ -1198,6 +1323,7 @@ export function KeyBrowser({
               return (
                 <div
                   key="database"
+                  data-row={index}
                   role="treeitem"
                   aria-level={1}
                   aria-setsize={1}
@@ -1257,9 +1383,13 @@ export function KeyBrowser({
                 <button
                   key={`more:${key}`}
                   type="button"
+                  data-row={index}
+                  ref={watchLoadMore}
                   data-testid="key-browser-load-more"
-                  disabled={loading}
-                  onClick={() => void (ownLevel ? scanMore() : loadMoreUnder(row.path))}
+                  aria-disabled={loading}
+                  onClick={() => {
+                    if (!loading) void (ownLevel ? scanMore() : loadMoreUnder(row.path));
+                  }}
                   /*
                    * THE ROW SAYS WHAT A PRESS IS WORTH BEFORE IT IS PRESSED, in the declared shape.
                    * Under `glob`, `MATCH` is applied per batch and is not indexed; under `prefix`, a
@@ -1281,7 +1411,7 @@ export function KeyBrowser({
                   // `pr-7` and not a token gutter: the object tree reserves the same 28px on every
                   // row so that a right-hand number is never under the scrollbar, which is a
                   // measured defect this project has already fixed once (`TreeRow`).
-                  className="absolute inset-x-0 flex h-6 items-center gap-1 rounded pr-7 text-left outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-brand disabled:pointer-events-none disabled:opacity-50"
+                  className="absolute inset-x-0 flex h-6 items-center gap-1 rounded pr-7 text-left outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-brand aria-disabled:pointer-events-none aria-disabled:opacity-50"
                 >
                   <span className="h-3.5 w-3.5 shrink-0" />
                   {loading ? (
@@ -1364,6 +1494,7 @@ export function KeyBrowser({
             return (
               <div
                 key={key}
+                data-row={index}
                 ref={focusKey === key ? focusReturned : undefined}
                 role="treeitem"
                 aria-labelledby={ROW_NAME_PARTS.map((part) => `${rowId}-${part}`).join(" ")}
@@ -1594,6 +1725,7 @@ export function KeyBrowser({
         <RowMenu
           actions={keyRowActions(rowActions, {
             ...(onOpenKey === undefined ? {} : { open: () => openKey(menuNode) }),
+            ...(onDownload === undefined ? {} : { download: () => onDownload(keyName(menuNode.path, shape)) }),
             copyName: () => copyKeyName(keyName(menuNode.path, shape)),
             ...(onRowAction === undefined
               ? {}

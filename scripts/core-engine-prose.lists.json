@@ -130,7 +130,7 @@
       "reason": "Studio's own storage, governance store or agent ledger backend, not an engine"
     },
     {
-      "paths": "^(src/lib/kubernetes-access/|src/lib/seed/|src/lib/openshift-auth/|src/lib/auth\\.ts|src/app/api/(auth|admin|connections)/|src/components/admin/|src/lib/distribution/|src/lib/audit\\.ts|src/instrumentation\\.ts|src/lib/mcp/|src/components/login/|charts/|operator/|deploy/|distribution/|\\.env\\.example|bin/|docker/discover|scripts/(distribution-check|generate-channel-showcase|operator-catalog)|Dockerfile|next\\.config|desktop/|\\.gitleaksignore)",
+      "paths": "^(src/lib/kubernetes-access/|src/lib/seed/|src/lib/settings/|src/lib/openshift-auth/|src/lib/auth\\.ts|src/app/api/(auth|admin|connections)/|src/components/admin/|src/lib/distribution/|src/lib/audit\\.ts|src/instrumentation\\.ts|src/lib/mcp/|src/components/login/|charts/|operator/|deploy/|distribution/|\\.env\\.example|bin/|docker/discover|scripts/(distribution-check|generate-channel-showcase|operator-catalog)|Dockerfile|next\\.config|desktop/|\\.gitleaksignore)",
       "words": [
         "kubernetes",
         "K8s",
@@ -168,6 +168,20 @@
         "pgsql"
       ],
       "reason": "the ids of third-party VS Code extensions Studio's extension coexists with"
+    },
+    {
+      "paths": "^src/lib/charts/palette\\.ts$",
+      "words": [
+        "chroma"
+      ],
+      "reason": "chroma as a colour's saturation, one of the palette validator's checks, not the engine"
+    },
+    {
+      "paths": "^src/(components/results-grid/clipboard|lib/export/csv)\\.ts$",
+      "words": [
+        "Google Sheets"
+      ],
+      "reason": "the spreadsheet program a user pastes or opens an export into, not the engine"
     }
   ],
   "markers": [
@@ -365,15 +379,6 @@
         "kubernetes"
       ],
       "reason": "the platform Studio reviews access with (the Kubernetes access review and its security test), not the engine"
-    },
-    {
-      "file": "src/app/login/login-form.tsx",
-      "line": "src/lib/storage/encryption.ts covers the sqlite/postgres server store only.",
-      "words": [
-        "sqlite",
-        "postgres"
-      ],
-      "reason": "Studio's own server storage store, which the at-rest encryption covers, not an engine"
     },
     {
       "file": "src/lib/agent/config.ts",

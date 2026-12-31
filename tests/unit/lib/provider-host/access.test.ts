@@ -182,6 +182,38 @@ describe("the accessor", () => {
     expect((mixed as HostDefectError).refusals).toEqual([other, source]);
   });
 
+  test("a content or an upload request refused by the object model is Studio's model refusal, not-sent, in Studio's words", () => {
+    const view = { caller: callerOf(), deadlineSentence };
+    for (const [rule, pointer, message] of [
+      [
+        "request-content-not-stated",
+        "/kind",
+        "The request names an object kind this connection's object model states no content for, so Studio did not call the provider.",
+      ],
+      [
+        "request-content-version-not-stated",
+        "/version",
+        "The request names a version of an object kind whose versions this connection's object model does not state, so Studio did not call the provider.",
+      ],
+      [
+        "request-upload-not-stated",
+        "/kind",
+        "The request names an object kind this connection's object model states takes no file, so Studio did not call the provider.",
+      ],
+      [
+        "request-upload-parts-not-stated",
+        "/action",
+        "The request puts a file in parts under an object kind whose files fit one part, so Studio did not call the provider.",
+      ],
+    ] as const) {
+      const error = refusalError(refused([{ rule, pointer }], false), view);
+      expect(error).toBeInstanceOf(StudioObjectModelRefusal);
+      expect(error.message).toBe(message);
+      expect(errorKind(error)).toBe("studio-object-model-refusal");
+      expect(errorOutcome(error)).toBe("not-sent");
+    }
+  });
+
   test("a refused record holding an object model refusal beside a refusal no row reads is a host defect naming every refusal, none dropped", () => {
     const level: CallRefusal = { rule: "request-level-not-stated", pointer: "/container" };
     const kind: CallRefusal = { rule: "request-kind-not-stated", pointer: "/kind" };
@@ -196,6 +228,10 @@ describe("the accessor", () => {
       "request-level-not-stated",
       "request-kind-not-stated",
       "request-source-not-stated",
+      "request-content-not-stated",
+      "request-content-version-not-stated",
+      "request-upload-not-stated",
+      "request-upload-parts-not-stated",
       "request-path-not-admitted",
     ]);
     const others = CALL_REFUSAL_RULES.filter((rule) => !handled.has(rule));
@@ -288,6 +324,10 @@ describe("the accessor", () => {
       "request-level-not-stated",
       "request-kind-not-stated",
       "request-source-not-stated",
+      "request-content-not-stated",
+      "request-content-version-not-stated",
+      "request-upload-not-stated",
+      "request-upload-parts-not-stated",
       "request-path-not-admitted",
     ]);
     const others = CALL_REFUSAL_RULES.filter((rule) => !handled.has(rule));
@@ -304,7 +344,7 @@ describe("the accessor", () => {
       expect(Object.hasOwn(error, "outcome")).toBe(false);
       expect(errorKind(error)).toBe("internal");
     }
-    expect(others).toHaveLength(CALL_REFUSAL_RULES.length - 9);
+    expect(others).toHaveLength(CALL_REFUSAL_RULES.length - 13);
   });
 
   test("a host defect's message opens with the host's sentence, which names no bridge", () => {

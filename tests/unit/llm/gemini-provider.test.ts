@@ -1,110 +1,54 @@
-import { describe, test, expect, mock, beforeEach } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { GeminiProvider } from "@/lib/llm/providers/gemini";
 import {
   LLMAuthError,
-  LLMRateLimitError,
-  LLMSafetyError,
-  LLMStreamError,
   LLMConfigError,
   type LLMConfig,
+  LLMRateLimitError,
+  LLMSafetyError,
   type LLMStreamOptions,
+  LLMStreamError,
 } from "@/lib/llm/types";
 import { NO_BACKOFF } from "../../helpers/llm-no-backoff";
 
-// ============================================================================
-// Mock State
-// ============================================================================
+type Candidate = { content?: { parts?: unknown[] }; finishReason?: string };
 
-let mockGenerateContentStream: (prompt: string) => Promise<unknown>;
-let capturedModelParams: Record<string, unknown> | undefined;
-let capturedRequestOptions: Record<string, unknown> | undefined;
-let capturedStreamRequestOptions: { signal?: AbortSignal } | undefined;
-
-// ============================================================================
-// Module Mocks (must be before await import)
-// ============================================================================
-
-mock.module("@google/generative-ai", () => ({
-  GoogleGenerativeAI: function () {
-    return {
-      getGenerativeModel: function (modelParams: Record<string, unknown>, requestOptions?: Record<string, unknown>) {
-        capturedModelParams = modelParams;
-        capturedRequestOptions = requestOptions;
-        return {
-          generateContentStream: async (prompt: string, streamRequestOptions?: { signal?: AbortSignal }) => {
-            capturedStreamRequestOptions = streamRequestOptions;
-            // The SDK's result always carries `response`, the aggregate of the same chunks, beside `stream`.
-            // These cases are about the stream, so the stand-in's aggregate resolves; an aggregate that
-            // rejects is held with the real SDK in `gemini-stream-failure.test.ts`.
-            const result = (await mockGenerateContentStream(prompt)) as Record<string, unknown>;
-            return { response: Promise.resolve({}), ...result };
-          },
-        };
-      },
-    };
-  },
-}));
-
-// ============================================================================
-// Import module under test (after mocks)
-// ============================================================================
-
-const { GeminiProvider } = await import("@/lib/llm/providers/gemini");
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-async function* mockStreamChunks(texts: string[]) {
-  for (const t of texts) {
-    yield { text: () => t };
-  }
-}
-
-async function readStream(stream: ReadableStream<Uint8Array>): Promise<string> {
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let result = "";
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    result += decoder.decode(value);
-  }
-  return result;
-}
+const textCandidate = (text: string, finishReason?: string): Candidate => ({
+  content: { parts: [{ text }] },
+  finishReason,
+});
+const event = (body: unknown, end = "\r\n\r\n") => `data: ${JSON.stringify(body)}${end}`;
+const answer = (...events: string[]) => new Response(events.join(""));
+const saying = (...texts: string[]) => answer(...texts.map((text) => event({ candidates: [textCandidate(text)] })));
+const refusal = (status: number, statusText: string, message: string, details?: unknown) =>
+  new Response(JSON.stringify({ error: { message, details } }), { status, statusText });
 
 function makeConfig(overrides?: Partial<LLMConfig>): LLMConfig {
-  return {
-    provider: "gemini",
-    apiKey: "test-gemini-api-key",
-    model: "gemini-2.0-flash",
-    ...overrides,
-  };
+  return { provider: "gemini", apiKey: "test-gemini-api-key", model: "gemini-2.0-flash", ...overrides };
 }
 
 function makeStreamOptions(overrides?: Partial<LLMStreamOptions>): LLMStreamOptions {
-  return {
-    messages: [{ role: "user", content: "Hello" }],
-    ...overrides,
-  };
+  return { messages: [{ role: "user", content: "Hello" }], ...overrides };
 }
 
-// ============================================================================
-// Tests
-// ============================================================================
+let fetchSpy: ReturnType<typeof spyOn>;
+beforeEach(() => {
+  fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () => saying("Hello", " World")) as never);
+});
+afterEach(() => {
+  fetchSpy.mockRestore();
+});
+
+const requested = () => {
+  const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+  return { url, init, body: JSON.parse(init.body as string) };
+};
+const failureOf = (options = makeStreamOptions()) =>
+  new GeminiProvider(makeConfig(), NO_BACKOFF).stream(options).catch((error: unknown) => error);
+const textOf = async (options = makeStreamOptions(), config = makeConfig()) =>
+  new Response(await new GeminiProvider(config, NO_BACKOFF).stream(options)).text();
 
 describe("GeminiProvider", () => {
-  beforeEach(() => {
-    capturedModelParams = undefined;
-    capturedRequestOptions = undefined;
-    mockGenerateContentStream = async () => ({
-      stream: mockStreamChunks(["Hello", " World"]),
-    });
-  });
-
-  // --------------------------------------------------------------------------
-  // constructor
-  // --------------------------------------------------------------------------
-
   describe("constructor", () => {
     test("creates instance with valid config", () => {
       const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
@@ -117,235 +61,210 @@ describe("GeminiProvider", () => {
     });
   });
 
-  // --------------------------------------------------------------------------
-  // stream()
-  // --------------------------------------------------------------------------
-
-  describe("stream()", () => {
-    test("returns ReadableStream on success", async () => {
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      const stream = await provider.stream(makeStreamOptions());
-
-      expect(stream).toBeInstanceOf(ReadableStream);
-      const text = await readStream(stream);
-      expect(text).toBe("Hello World");
-    });
-
-    test("passes model from options", async () => {
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      const stream = await provider.stream(makeStreamOptions({ model: "gemini-pro" }));
-      expect(stream).toBeInstanceOf(ReadableStream);
-    });
-
-    test("passes system instruction", async () => {
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      const stream = await provider.stream(
-        makeStreamOptions({
-          messages: [
-            { role: "system", content: "You are helpful." },
-            { role: "user", content: "Hello" },
-          ],
-        }),
+  describe("the request", () => {
+    test("asks Google's own server when no address is configured", async () => {
+      await textOf();
+      const { url, init } = requested();
+      expect(url).toBe(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse",
       );
-      expect(stream).toBeInstanceOf(ReadableStream);
+      expect(init.method).toBe("POST");
+      expect(init.headers).toEqual({ "Content-Type": "application/json", "x-goog-api-key": "test-gemini-api-key" });
     });
 
-    // B20: an operator behind an egress proxy or on a regional endpoint sets
-    // LLM_API_URL and this SDK's RequestOptions.baseUrl is where it has to land.
-    test("routes through config.apiUrl when one is configured", async () => {
-      const provider = new GeminiProvider(makeConfig({ apiUrl: "https://proxy.example.com/v1beta" }), NO_BACKOFF);
-      await provider.stream(makeStreamOptions());
-
-      // The origin, not the versioned URL: this SDK appends the version itself.
-      expect(capturedRequestOptions?.baseUrl).toBe("https://proxy.example.com");
+    test.each([
+      ["https://proxy.example.com/v1beta", "https://proxy.example.com/v1beta"],
+      ["https://proxy.example.com/v1", "https://proxy.example.com/v1beta"],
+      ["https://gw.example.com/google/", "https://gw.example.com/google/v1beta"],
+    ])("a configured %s is asked at %s", async (apiUrl, base) => {
+      await textOf(makeStreamOptions(), makeConfig({ apiUrl }));
+      expect(requested().url).toBe(`${base}/models/gemini-2.0-flash:streamGenerateContent?alt=sse`);
     });
 
-    test("leaves baseUrl unset when no apiUrl is configured, keeping the SDK's Google default", async () => {
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      await provider.stream(makeStreamOptions());
-
-      expect(capturedRequestOptions?.baseUrl).toBeUndefined();
-      expect(capturedModelParams?.model).toBe("gemini-2.0-flash");
+    test("the model of the options wins, and one that names its collection keeps it", async () => {
+      await textOf(makeStreamOptions({ model: "tunedModels/mine" }));
+      expect(requested().url).toContain("/v1beta/tunedModels/mine:streamGenerateContent");
     });
 
-    test("handles empty stream", async () => {
-      mockGenerateContentStream = async () => ({
-        stream: mockStreamChunks([]),
+    test("sends the system message as the instruction and the others as one prompt", async () => {
+      await textOf({
+        messages: [
+          { role: "system", content: "You are helpful." },
+          { role: "user", content: "a" },
+          { role: "assistant", content: "b" },
+        ],
       });
-
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      const stream = await provider.stream(makeStreamOptions());
-      const text = await readStream(stream);
-      expect(text).toBe("");
+      expect(requested().body).toEqual({
+        systemInstruction: { role: "system", parts: [{ text: "You are helpful." }] },
+        contents: [{ role: "user", parts: [{ text: "a\n\nb" }] }],
+      });
     });
 
-    test("skips a safety-blocked chunk and keeps the rest of the stream", async () => {
-      // The SDK's chunk.text() throws when the candidate was blocked by a safety rating.
-      async function* withBlockedChunk() {
-        yield { text: () => "Hello" };
-        yield {
-          text: () => {
-            throw new Error("Candidate was blocked due to SAFETY");
-          },
-        };
-        yield { text: () => " World" };
-      }
-      mockGenerateContentStream = async () => ({ stream: withBlockedChunk() });
-
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      const stream = await provider.stream(makeStreamOptions());
-      expect(await readStream(stream)).toBe("Hello World");
+    test("sends no instruction without a system message", async () => {
+      await textOf();
+      expect(requested().body).toEqual({ contents: [{ role: "user", parts: [{ text: "Hello" }] }] });
     });
   });
 
-  // --------------------------------------------------------------------------
-  // error mapping
-  // --------------------------------------------------------------------------
+  describe("the answer", () => {
+    test("is the text of its events", async () => {
+      expect(await textOf()).toBe("Hello World");
+    });
+
+    test.each([["\n\n"], ["\r\r"], ["\r\n\r\n"]])("an event may end in %j", async (end) => {
+      const events = ["a", "b"].map((text) => event({ candidates: [textCandidate(text)] }, end));
+      fetchSpy.mockResolvedValue(answer(...events));
+      expect(await textOf()).toBe("ab");
+    });
+
+    test("an event and a character may arrive in pieces", async () => {
+      const bytes = new TextEncoder().encode(event({ candidates: [textCandidate("sipariş")] }));
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+          controller.close();
+        },
+      });
+      fetchSpy.mockResolvedValue(new Response(body));
+      expect(await textOf()).toBe("sipariş");
+    });
+
+    test("joins the texts of one event and passes over what has none", async () => {
+      const candidates = [{ content: { parts: [{ text: "a" }, { inlineData: {} }, { text: "b" }] } }];
+      fetchSpy.mockResolvedValue(
+        answer(
+          event({ candidates }),
+          event({ usageMetadata: {} }),
+          event({ candidates: [{ finishReason: "STOP" }] }),
+          event({ candidates: [] }),
+        ),
+      );
+      expect(await textOf()).toBe("ab");
+    });
+
+    test("is the text of the first candidate", async () => {
+      fetchSpy.mockResolvedValue(answer(event({ candidates: [textCandidate("first"), textCandidate("second")] })));
+      expect(await textOf()).toBe("first");
+    });
+
+    test("a candidate that ended for another reason keeps its text", async () => {
+      fetchSpy.mockResolvedValue(answer(event({ candidates: [textCandidate("cut", "OTHER")] })));
+      expect(await textOf()).toBe("cut");
+    });
+
+    test("a line separator inside a text does not end its event", async () => {
+      fetchSpy.mockResolvedValue(saying("a\u2028b\u2029c"));
+      expect(await textOf()).toBe("a\u2028b\u2029c");
+    });
+
+    test.each([
+      ["text in front of an event", `:\n\n${event({ candidates: [textCandidate("lost")] })}`, "Failed to parse"],
+      ["an event that is null", event(null), "The answer has a shape Gemini does not have"],
+    ])("%s ends the answer with an error", async (_, body, sentence) => {
+      fetchSpy.mockResolvedValue(answer(body));
+      const failure = (await textOf().catch((error: unknown) => error)) as Error;
+      expect(failure).toBeInstanceOf(LLMStreamError);
+      expect(failure.message).toContain(sentence);
+    });
+
+    test("an answer without events is empty", async () => {
+      fetchSpy.mockResolvedValue(answer());
+      expect(await textOf()).toBe("");
+    });
+
+    test.each([["SAFETY"], ["RECITATION"], ["LANGUAGE"]])(
+      "skips a chunk blocked for %s and keeps the rest",
+      async (reason) => {
+        const candidates = [textCandidate("Hello"), textCandidate("hidden", reason), textCandidate(" World")];
+        fetchSpy.mockResolvedValue(answer(...candidates.map((candidate) => event({ candidates: [candidate] }))));
+        expect(await textOf()).toBe("Hello World");
+      },
+    );
+
+    test("a response without a body is an error", async () => {
+      fetchSpy.mockImplementation((async () => new Response(null)) as never);
+      const failure = await failureOf();
+      expect(failure).toBeInstanceOf(LLMStreamError);
+      expect((failure as Error).message).toBe("Response body is empty");
+    });
+  });
 
   describe("error mapping", () => {
-    test("api key error maps to LLMAuthError", async () => {
-      mockGenerateContentStream = async () => {
-        throw new Error("Invalid API key provided");
-      };
-
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      await expect(provider.stream(makeStreamOptions())).rejects.toBeInstanceOf(LLMAuthError);
+    test.each([
+      [400, "Bad Request", "API key not valid. Please pass a valid API key.", LLMAuthError],
+      [401, "Unauthorized", "no", LLMAuthError],
+      [403, "Forbidden", "Permission denied on resource", LLMAuthError],
+      [429, "Too Many Requests", "Slow down", LLMRateLimitError],
+      [400, "Bad Request", "Quota exceeded for this project", LLMRateLimitError],
+      [400, "Bad Request", "Rate limit reached", LLMRateLimitError],
+      [400, "Bad Request", "Content blocked by safety filters", LLMSafetyError],
+      [400, "Bad Request", "Response was blocked", LLMSafetyError],
+      [400, "Bad Request", "This is an invalid key", LLMAuthError],
+      [400, "Bad Request", "Resource exhausted", LLMRateLimitError],
+      [400, "Bad Request", "The prompt could cause harm", LLMSafetyError],
+    ])("%i %s: %s", async (status, statusText, message, errorClass) => {
+      fetchSpy.mockImplementation((async () => refusal(status, statusText, message)) as never);
+      expect(await failureOf()).toBeInstanceOf(errorClass);
     });
 
-    test("unauthorized error maps to LLMAuthError", async () => {
-      mockGenerateContentStream = async () => {
-        throw new Error("Unauthorized access");
-      };
-
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      await expect(provider.stream(makeStreamOptions())).rejects.toBeInstanceOf(LLMAuthError);
-    });
-
-    test("quota error maps to LLMRateLimitError", async () => {
-      mockGenerateContentStream = async () => {
-        throw new Error("Quota exceeded for this project");
-      };
-
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      await expect(provider.stream(makeStreamOptions())).rejects.toBeInstanceOf(LLMRateLimitError);
-    });
-
-    test("rate limit error maps to LLMRateLimitError", async () => {
-      mockGenerateContentStream = async () => {
-        throw new Error("Rate limit reached");
-      };
-
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      await expect(provider.stream(makeStreamOptions())).rejects.toBeInstanceOf(LLMRateLimitError);
-    });
-
-    test("a status of 429 maps to LLMRateLimitError", async () => {
-      mockGenerateContentStream = async () => {
-        throw new Error("Error fetching from https://example.test/v1beta: [429 Too Many Requests] Slow down");
-      };
-
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      await expect(provider.stream(makeStreamOptions())).rejects.toBeInstanceOf(LLMRateLimitError);
-    });
-
-    test("a token count that contains 429 is not a rate limit", async () => {
+    test("any other refusal keeps its sentence, its details and its status", async () => {
       const sentence = "The input token count (1142900) exceeds the maximum number of tokens allowed (1048576).";
-      mockGenerateContentStream = async () => {
-        throw new Error(`Error fetching from https://example.test/v1beta: [400 Bad Request] ${sentence}`);
-      };
-
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      const failure = await provider.stream(makeStreamOptions()).catch((error: unknown) => error);
-      expect(failure).not.toBeInstanceOf(LLMRateLimitError);
+      fetchSpy.mockImplementation((async () =>
+        refusal(400, "Bad Request", sentence, [{ reason: "TOO_LONG" }])) as never);
+      const failure = (await failureOf()) as LLMStreamError;
       expect(failure).toBeInstanceOf(LLMStreamError);
-      expect((failure as LLMStreamError).message).toContain(sentence);
+      expect(failure).not.toBeInstanceOf(LLMRateLimitError);
+      expect(failure.message).toEndWith(`: [400 Bad Request] ${sentence} [{"reason":"TOO_LONG"}]`);
+      expect(failure.stated?.status).toBe(400);
     });
 
-    test("safety error maps to LLMSafetyError", async () => {
-      mockGenerateContentStream = async () => {
-        throw new Error("Content blocked by safety filters");
-      };
-
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      await expect(provider.stream(makeStreamOptions())).rejects.toBeInstanceOf(LLMSafetyError);
+    test("a refusal that is not Google's keeps its status", async () => {
+      fetchSpy.mockImplementation(
+        (async () => new Response("<html>", { status: 502, statusText: "Bad Gateway" })) as never,
+      );
+      const failure = (await failureOf()) as LLMStreamError;
+      expect(failure.message).toEndWith(": [502 Bad Gateway] ");
+      expect(failure.stated?.status).toBe(502);
     });
 
-    test("blocked error maps to LLMSafetyError", async () => {
-      mockGenerateContentStream = async () => {
-        throw new Error("Response was blocked");
-      };
-
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      await expect(provider.stream(makeStreamOptions())).rejects.toBeInstanceOf(LLMSafetyError);
-    });
-
-    test("generic error maps to LLMStreamError", async () => {
-      mockGenerateContentStream = async () => {
-        throw new Error("Something unexpected happened");
-      };
-
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      await expect(provider.stream(makeStreamOptions())).rejects.toBeInstanceOf(LLMStreamError);
-    });
-
-    test("non-Error value maps to LLMStreamError", async () => {
-      mockGenerateContentStream = async () => {
-        throw "string error value";
-      };
-
-      const provider = new GeminiProvider(makeConfig(), NO_BACKOFF);
-      await expect(provider.stream(makeStreamOptions())).rejects.toBeInstanceOf(LLMStreamError);
+    test("a server that is not reached is an LLMStreamError with the reason", async () => {
+      fetchSpy.mockRejectedValue(new TypeError("fetch failed"));
+      const failure = (await failureOf()) as LLMStreamError;
+      expect(failure).toBeInstanceOf(LLMStreamError);
+      expect(failure.message).toEndWith(":streamGenerateContent?alt=sse: fetch failed");
     });
   });
 });
 
-// The SDK takes the signal per request, beside the prompt: a signal left out of that call bounds nothing,
-// and the query safety route relies on it to stop a model that does not answer.
+// The query safety route relies on the signal to stop a model that does not answer.
 describe("GeminiProvider abort signal", () => {
-  beforeEach(() => {
-    capturedStreamRequestOptions = undefined;
-    mockGenerateContentStream = async () => ({ stream: mockStreamChunks(["Hi"]) });
+  test("hands the caller's signal to fetch", async () => {
+    const { signal } = new AbortController();
+    await textOf(makeStreamOptions({ signal }));
+    expect(requested().init.signal).toBe(signal);
   });
 
-  test("hands the caller's signal to the SDK request", async () => {
-    const controller = new AbortController();
-    await new GeminiProvider(makeConfig(), NO_BACKOFF).stream(makeStreamOptions({ signal: controller.signal }));
-    expect(capturedStreamRequestOptions?.signal).toBe(controller.signal);
-  });
-
-  // The real SDK (0.24.1) only listens for the abort event, so a signal that already aborted does not stop
-  // its request. This stand-in behaves the same: it ignores the signal and answers.
-  test("a request whose signal already aborted is never sent, though the SDK would send it", async () => {
+  test("a request whose signal already aborted is never sent", async () => {
     const controller = new AbortController();
     controller.abort();
-    let calls = 0;
-    mockGenerateContentStream = async () => {
-      calls += 1;
-      return { stream: mockStreamChunks(["sent anyway"]) };
-    };
     await expect(
       new GeminiProvider(makeConfig(), NO_BACKOFF).stream(makeStreamOptions({ signal: controller.signal })),
     ).rejects.toThrow();
-    expect(calls).toBe(0);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   test("an abort during the retry backoff sends no second request", async () => {
-    // THE ONE CASE HERE THAT KEEPS THE REAL BACKOFF, because the backoff is what it asserts: the
-    // abort has to land inside the wait, and `NO_BACKOFF` leaves no wait to land in. With a zero
-    // delay the second attempt goes out before the 10 ms abort and `toHaveBeenCalledTimes(1)`
-    // reads 3 (MEASURED - all four provider files failed exactly this case).
+    // The one case here that keeps the real backoff, because the abort has to land inside the wait.
     const controller = new AbortController();
-    let calls = 0;
-    mockGenerateContentStream = async () => {
-      calls += 1;
+    fetchSpy.mockImplementation((async () => {
       setTimeout(() => controller.abort(), 10);
       throw new Error("upstream connection reset");
-    };
+    }) as never);
     const started = Date.now();
     await expect(
       new GeminiProvider(makeConfig()).stream(makeStreamOptions({ signal: controller.signal })),
     ).rejects.toThrow();
-    expect(calls).toBe(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(Date.now() - started).toBeLessThan(900);
   });
 });

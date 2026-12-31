@@ -3,10 +3,10 @@
  * result's rows are read once, when its card needs them, and kept as long as the shell is on the page.
  */
 import { hydrateAgentArtifact } from "./hydration";
-import { answered } from "./conversation-wire";
+import { answered, sentenceOf } from "./conversation-wire";
 import { gridBar, ROWS_NOT_HELD, ROWS_UNREADABLE } from "./copy";
 import type { AgentResultRows } from "./ResultCard";
-import type { AgentTurnResult } from "./turn";
+import type { AgentTurnResult } from "./turn-types";
 import type { ReadArtifact } from "./use-agent-artifact";
 
 type ReadResult = Pick<AgentTurnResult, "runId" | "correlationId" | "resultId">;
@@ -53,7 +53,7 @@ export class ResultRows {
     const answer = await answered(`${runPath(result.runId)}/artifacts/${encodeURIComponent(result.correlationId)}`);
     if ("value" in answer) this.hold(result, answer.value, null);
     else if (answer.status === RELEASED_STATUS) this.set(result, { state: "released" });
-    else this.set(result, { state: "unreadable", sentence: answer.refusal.sentence });
+    else this.set(result, { state: "unreadable", sentence: sentenceOf(answer.refusal) });
   }
 
   /** Runs the result's query again, by a press, after its rows were gone. */
@@ -64,7 +64,7 @@ export class ResultRows {
       method: "POST",
     });
     if ("refusal" in answer) {
-      this.set(result, { state: "unreadable", sentence: answer.refusal.sentence });
+      this.set(result, { state: "unreadable", sentence: sentenceOf(answer.refusal) });
       return;
     }
     const body = answer.value as { readonly readAtMs?: unknown } | null;

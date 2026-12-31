@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { LocalWorld } from "@workflow/world-local";
 import { logger } from "@/lib/logger";
 import { agentResumeSweepIntervalMs, agentStaleRunAfterMs } from "@/lib/agent/config";
@@ -16,6 +17,9 @@ import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import type { QueryResult } from "@/lib/types";
 import { ledgerFolder, localWorldAt, releaseLedgerFolders } from "../../../helpers/local-world";
+import { NOTHING_FOR_THE_AGENT, settingsChecks, useStoredSettings } from "../../../helpers/stored-settings";
+
+const RUNS = { available: true, ledgerVerified: false } as const;
 
 const ACTOR = { sessionId: "sess_1", role: "admin" } as const;
 
@@ -381,7 +385,7 @@ describe("runResumeSweepOnce", () => {
       async () => {
         throw new Error("the runtime must not be touched");
       },
-      () => false,
+      () => ({ available: false, reason: "OPERATOR_DISABLED", detail: "off" }),
       async () => {
         throw new Error("the sweep must not run");
       },
@@ -396,7 +400,7 @@ describe("runResumeSweepOnce", () => {
     try {
       const outcome = await runResumeSweepOnce(
         async () => ({ driveAgentRun: async () => {}, getAgentRunService: async () => h.service }),
-        () => true,
+        () => RUNS,
         async () => ({ claimed: 1, skipped: 1, unavailable: 0 }),
       );
 
@@ -418,7 +422,7 @@ describe("runResumeSweepOnce", () => {
     try {
       const outcome = await runResumeSweepOnce(
         async () => ({ driveAgentRun: async () => {}, getAgentRunService: async () => h.service }),
-        () => true,
+        () => RUNS,
         async () => ({ claimed: 0, skipped: 0, unavailable: 0 }),
       );
 
@@ -434,7 +438,7 @@ describe("runResumeSweepOnce", () => {
     try {
       const outcome = await runResumeSweepOnce(
         async () => ({ driveAgentRun: async () => {}, getAgentRunService: async () => harness().service }),
-        () => true,
+        () => RUNS,
         async () => ({ claimed: 0, skipped: 0, unavailable: 2 }),
       );
 
@@ -452,7 +456,7 @@ describe("runResumeSweepOnce", () => {
         async () => {
           throw new Error("world unavailable");
         },
-        () => true,
+        () => RUNS,
         async () => ({ claimed: 0, skipped: 0, unavailable: 0 }),
       );
 
@@ -461,6 +465,166 @@ describe("runResumeSweepOnce", () => {
     } finally {
       error.mockRestore();
     }
+  });
+});
+
+describe("a sweep on a server that nobody asks anything of", () => {
+  const NOTHING = { ...NOTHING_FOR_THE_AGENT, LIBREDB_AI_ON_USER_CONNECTIONS: null };
+  const NAMES = Object.keys(NOTHING);
+  const saved = new Map(NAMES.map((name) => [name, process.env[name]]));
+  let remove = () => {};
+
+  beforeEach(() => {
+    for (const name of NAMES) delete process.env[name];
+    process.env.LLM_API_KEY = randomUUID();
+  });
+  afterEach(() => {
+    remove();
+    remove = () => {};
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  /** One pass with the real gate; answers whether it came to look for runs. */
+  async function looked(): Promise<boolean> {
+    let swept = false;
+    await runResumeSweepOnce(
+      async () => ({ driveAgentRun: async () => {}, getAgentRunService: async () => harness().service }),
+      undefined,
+      async () => {
+        swept = true;
+        return { claimed: 0, skipped: 0, unavailable: 0 };
+      },
+    );
+    return swept;
+  }
+
+  test.each(["LIBREDB_AGENT_ENABLED", "LLM_MODEL"] as const)(
+    "has the stored settings checked while %s is not known, and goes on once it is",
+    async (name) => {
+      const stored: Record<string, null | { readonly unknown: "unread" }> = {
+        ...NOTHING_FOR_THE_AGENT,
+        [name]: { unknown: "unread" },
+      };
+      let answers = false;
+      remove = useStoredSettings(stored, () => {
+        if (answers) stored[name] = null;
+      });
+      expect(await looked()).toBe(false);
+      expect(settingsChecks()).toBe(1);
+      answers = true;
+      expect(await looked()).toBe(true);
+      expect(settingsChecks()).toBe(2);
+      // From here on the settings are known, and an idle store is left alone.
+      expect(await looked()).toBe(true);
+      expect(settingsChecks()).toBe(2);
+    },
+  );
+
+  /** One pass with the real gate over a ledger that holds a run on each connection, begun long ago or just now. */
+  async function drivenOf(
+    begun: "long ago" | "just now",
+    {
+      connections = ["seed:one", "seed:two"],
+      whileDriven = () => {},
+    }: { readonly connections?: readonly string[]; readonly whileDriven?: () => void } = {},
+  ): Promise<{ driven: string[]; runIds: string[] }> {
+    const h = harness(() => (begun === "long ago" ? 1_700_000_000_000 : Date.now()));
+    const runIds: string[] = [];
+    for (const connectionId of connections) {
+      const { runId } = await h.service.start({ ...START_INPUT, connectionId });
+      await h.service.markRunning(runId);
+      runIds.push(runId);
+    }
+    const driven: string[] = [];
+    await runResumeSweepOnce(
+      async () => ({
+        driveAgentRun: async (runId) => {
+          driven.push(runId);
+          whileDriven();
+        },
+        getAgentRunService: async () => h.service,
+      }),
+      undefined,
+      (options) => sweepOnce({ ...options, listRunIds: async () => runIds }),
+    );
+    return { driven, runIds };
+  }
+
+  test.each([
+    ["is no longer known", { unknown: "refused" }],
+    ["now switches the agent off", "false"],
+  ] as const)("leaves a stale run as it is when the check before its drive finds that a setting %s", async (_, now) => {
+    const stored: Record<string, null | string | { readonly unknown: "refused" }> = { ...NOTHING };
+    remove = useStoredSettings(stored, () => {
+      stored.LIBREDB_AGENT_ENABLED = now;
+    });
+    expect((await drivenOf("long ago")).driven).toEqual([]);
+    expect(settingsChecks()).toBe(1);
+
+    remove();
+    remove = useStoredSettings(NOTHING);
+    const later = await drivenOf("long ago");
+    expect(later.driven).toEqual(later.runIds);
+  });
+
+  test.each([
+    ["is no longer known", { unknown: "refused" }],
+    ["now switches the agent off", "false"],
+  ] as const)("has the settings checked before every drive: during the first one a setting %s", async (_, now) => {
+    const stored: Record<string, null | string | { readonly unknown: "refused" }> = { ...NOTHING };
+    remove = useStoredSettings(stored);
+    const { driven, runIds } = await drivenOf("long ago", {
+      whileDriven: () => {
+        stored.LIBREDB_AGENT_ENABLED = now;
+      },
+    });
+    expect(driven).toEqual(runIds.slice(0, 1));
+    expect(settingsChecks()).toBe(2);
+  });
+
+  test("leaves only the runs on own connections while it is not known whether they may be used", async () => {
+    const connections = ["own:mine", "seed:shop"];
+    remove = useStoredSettings({ ...NOTHING, LIBREDB_AI_ON_USER_CONNECTIONS: { unknown: "invalid" } });
+    const unknown = await drivenOf("long ago", { connections });
+    expect(unknown.driven).toEqual(unknown.runIds.slice(1));
+
+    remove();
+    // A switch that is known to be off ends the run, which is the drive's to record.
+    remove = useStoredSettings({ ...NOTHING, LIBREDB_AI_ON_USER_CONNECTIONS: "false" });
+    const known = await drivenOf("long ago", { connections });
+    expect(known.driven).toEqual(known.runIds);
+  });
+
+  test.each(["LIBREDB_AGENT_ENABLED", "LLM_PROVIDER"])("names a typo in %s once for a pass", async (name) => {
+    delete process.env.LLM_API_KEY;
+    process.env[name] = "maybe";
+    const printed = (["warn", "error"] as const).map((level) => spyOn(console, level).mockImplementation(() => {}));
+    try {
+      expect(await looked()).toBe(false);
+      const lines = printed.flatMap(({ mock }) => mock.calls.map(([line]) => String(line)));
+      expect(lines.filter((line) => line.includes(name))).toHaveLength(1);
+    } finally {
+      for (const spy of printed) spy.mockRestore();
+    }
+  });
+
+  test("leaves the store alone while no run is stale", async () => {
+    remove = useStoredSettings(NOTHING);
+    expect((await drivenOf("just now")).driven).toEqual([]);
+    expect(settingsChecks()).toBe(0);
+  });
+
+  test("leaves the store alone while the agent is off for a reason that is known", async () => {
+    remove = useStoredSettings({ ...NOTHING_FOR_THE_AGENT, LIBREDB_AGENT_ENABLED: "false" });
+    expect(await looked()).toBe(false);
+    remove();
+    remove = useStoredSettings("unread");
+    process.env.LIBREDB_AGENT_ENABLED = "false";
+    expect(await looked()).toBe(false);
+    expect(settingsChecks()).toBe(0);
   });
 });
 

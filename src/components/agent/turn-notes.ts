@@ -1,6 +1,6 @@
 /**
- * What a run notes beside its ledger for the person who waits (#3890): a look into the schema, words before a tool, and
- * that earlier messages were shortened. A note comes on the stream of the answer's text, or as `notes` with a turn that
+ * What a run notes beside its ledger for the person who waits (#3890): a look into the schema, words before a tool,
+ * that earlier messages were shortened, and that the values of columns could not be read again. A note comes on the stream of the answer's text, or as `notes` with a turn that
  * is read again, and its time says where it stands.
  */
 import type { AgentConversationTurn } from "@/lib/agent/conversations";
@@ -11,13 +11,17 @@ import type { AgentRunNote } from "@/lib/agent/types";
 export type TurnEntry = AgentFollowedEntry;
 
 export const isNote = (entry: TurnEntry): entry is AgentRunNote =>
-  entry.kind === "schema-looked-up" || entry.kind === "text-before-call" || entry.kind === "request-shortened";
+  entry.kind === "schema-looked-up" ||
+  entry.kind === "text-before-call" ||
+  entry.kind === "request-shortened" ||
+  entry.kind === "column-values-unread";
 
 /** Whether a line of the stream is a note with what the panel reads of it. */
 export function isNoteLine(line: Readonly<Record<string, unknown>>): boolean {
   if (typeof line.atMs !== "number") return false;
   if (line.kind === "schema-looked-up") return Array.isArray(line.tables);
-  return line.kind === "request-shortened" || (line.kind === "text-before-call" && typeof line.text === "string");
+  if (line.kind === "text-before-call") return typeof line.text === "string";
+  return line.kind === "request-shortened" || line.kind === "column-values-unread";
 }
 
 type EventEntry = Extract<TurnEntry, { readonly kind: "event" }>;

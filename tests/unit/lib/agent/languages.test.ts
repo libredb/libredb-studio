@@ -9,7 +9,6 @@ import {
   AGENT_PACK_READING_REFUSAL_HEADLINES,
   AGENT_PACK_SHORTFALL_SENTENCES,
   agentLanguageOfGrant,
-  languageClientPack as moduleClientPack,
   MODULE_CLIENT_PACKS,
 } from "@/lib/agent/languages/client";
 import { languageToolArms, agentLanguagePack } from "@/lib/agent/languages/index";
@@ -75,6 +74,7 @@ const UNAVAILABLE_CODES: Readonly<Record<AgentToolUnavailableCode, true>> = {
   TABLE_SPELLING_AMBIGUOUS: true,
   OBJECT_NOT_PROFILABLE: true,
   PROFILE_UNREADABLE: true,
+  TABLE_COLUMNS_UNREAD: true,
   NO_COLUMNS_AT_OFFSET: true,
   IDENTICAL_PLANS: true,
   RECOMMENDATION_SHAPE_MISMATCH: true,
@@ -89,6 +89,7 @@ const UNAVAILABLE_CODES: Readonly<Record<AgentToolUnavailableCode, true>> = {
   CHART_TOO_FEW_ROWS: true,
   CHART_SHAPE_MISMATCH: true,
   STATEMENT_NOT_ADMITTED: true,
+  STATEMENT_OUTSIDE_CHOSEN: true,
   INVENTORY_CHECK_REFUSED: true,
   RUN_DEADLINE_EXCEEDED: true,
   INSUFFICIENT_TIME_REMAINING: true,
@@ -368,7 +369,7 @@ describe("the module languages' registries, against their own modules", () => {
       const own = (file: string) => path.join(LANGUAGES_DIRECTORY, language, file);
       const client = (await import(own("client.ts"))) as Record<string, unknown>;
       const server = (await import(own("server.ts"))) as Record<string, unknown>;
-      expect({ language, client: moduleClientPack(id) === client[`${upper}_CLIENT_PACK`] }).toEqual({
+      expect({ language, client: MODULE_CLIENT_PACKS[id] === client[`${upper}_CLIENT_PACK`] }).toEqual({
         language,
         client: true,
       });

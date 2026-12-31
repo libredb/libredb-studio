@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { answerReady, NAMES, WORKING } from "./copy";
 import type { ShownTurn } from "./conversation-turns";
-import type { AgentTurn } from "./turn";
+import type { AgentTurn } from "./turn-types";
 import { workingWords } from "./WorkingLine";
 
 /** A step is said at most this often, so that a reader hears the end of one before the next. */

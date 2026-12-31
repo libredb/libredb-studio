@@ -1,8 +1,9 @@
 /**
  * The bundled review: Studio's readable copy of what each bundled provider package states that decides what Studio
- * confirms before a write runs and what it grants, `distribution/bundled-review.json` (`BUNDLED_REVIEW`), so a bump of
- * the SDK or of a bundled package that changes a grant or a confirmation record is a diff its pull request shows, and
- * the write confirmation set (tests/unit/write-confirmation-set.test.ts) fails until that diff is committed.
+ * confirms before a write runs, what it grants and what can be written, `distribution/bundled-review.json`
+ * (`BUNDLED_REVIEW`), so a bump of the SDK or of a bundled package that changes a grant, a confirmation record or a
+ * write path is a diff its pull request shows, and the write confirmation set
+ * (tests/unit/write-confirmation-set.test.ts) fails until that diff is committed.
  *
  * What it reads: the bundled packages of the list `distribution/bundled/package.json`, through `bundledPackages`
  * (scripts/bundled-set.mjs), each with its name and manifest file; nothing else, so it reads whatever the bundled set
@@ -18,7 +19,11 @@
  * - `confirmation`: its `statementLanguageData.confirmation` composed by the SDK (`composeStatementLanguageData`), or
  *   null where it states no statement language data;
  * - `consoleData`: the whole console it states as data (`editor.language.consoleData`), its dialect and the routes whose
- *   classes a console-route reader confirms by, composed (`composedAt`), or null where it states none.
+ *   classes a console-route reader confirms by, composed (`composedAt`), or null where it states none;
+ * - `writes`: what the engine can write. `paths` is the reach it states of each write path
+ *   (`safeguards.writePaths`), or null where it states none, which Studio reads as open on every path; `uploadKinds` is
+ *   each object kind that takes a file (`takesUpload`) and the most bytes of one. No digest of the grants covers
+ *   either, so a package that gains a write is seen here alone.
  * Composed is the SDK's sense: each member the SDK's table of absent readings (`ABSENT_READINGS`) names below the part
  * and the declaration leaves out is written at that reading, so the review states no default of its own.
  * No version is held, so a bump that changes none of these needs no new review. Each part is written in a canonical
@@ -60,6 +65,10 @@ export interface EngineReview {
   readonly grammar: Readonly<Record<string, unknown>> | null;
   readonly confirmation: ComposedStatementLanguageData["confirmation"] | null;
   readonly consoleData: Readonly<Record<string, unknown>> | null;
+  readonly writes: {
+    readonly paths: Readonly<Record<string, string>> | null;
+    readonly uploadKinds: Readonly<Record<string, number>>;
+  };
 }
 
 /** The review: each package's engines' reviews, by package name, then by engine id. */
@@ -107,6 +116,24 @@ function canonical<T>(value: T): T {
   ) as T;
 }
 
+/** What `engine` can write, its reach on each path and the kinds that take a file; see the module's docblock. */
+function writesOf({ safeguards, objects }: ProviderManifest["engines"][number]): EngineReview["writes"] {
+  const paths = safeguards?.writePaths;
+  return {
+    paths:
+      paths === undefined
+        ? null
+        : Object.fromEntries(
+            Object.entries({ objectUpload: { reach: "absent" }, ...paths }).map(([name, { reach }]) => [name, reach]),
+          ),
+    uploadKinds: Object.fromEntries(
+      (objects?.objectKinds ?? []).flatMap(({ id, takesUpload }) =>
+        takesUpload === undefined ? [] : [[id, takesUpload.maxBytes]],
+      ),
+    ),
+  };
+}
+
 /**
  * The review of `packages`, in their order and each manifest's engine order.
  *
@@ -141,6 +168,7 @@ export function bundledReview(packages: readonly ReviewedPackage[]): BundledRevi
                     : (composedAt(consoleData, "engines[].editor.language.consoleData") as Readonly<
                         Record<string, unknown>
                       >),
+                writes: writesOf(engine),
               }),
             ];
           }),
@@ -244,7 +272,7 @@ function reordered(held: readonly string[], current: readonly string[]): boolean
 }
 
 /** The parts of an engine's review, in the order a sentence names them. */
-const PARTS = ["grants", "grammar", "confirmation", "consoleData"] as const;
+const PARTS = ["grants", "grammar", "confirmation", "consoleData", "writes"] as const;
 
 /**
  * One sentence per difference between `held`, the committed review, and `current`, the bundled set's: in the review's

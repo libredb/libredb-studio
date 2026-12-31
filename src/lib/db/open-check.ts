@@ -6,8 +6,8 @@
  * session, so one connection is refused by one sentence whichever package serves
  * its engine. Every cached session of a package's record (`openPackageEntry` in ./factory) also runs it before its cache
  * key and before its SSH tunnel opens, on the context it then opens with, as `assertOpenableBeforeTunnel`, which takes a
- * tunnel that is on and not yet opened, since the caller opens it next. Test Connection's one-shot open
- * (`openEngineOnce` in ./factory, read by `testConnection` in src/lib/api/test-connection.ts) runs it through the one
+ * tunnel that is on and not yet opened, since the caller opens it next. The one-shot open
+ * (`openEngineOnce` in ./factory, read by `withOneShotSession` in src/lib/api/one-shot-session.ts) runs it through the one
  * open function before the open, and, for a record that offers an SSH tunnel, inside the one-shot tunnel scope
  * (`withEngineOneShotTunnel` in ./factory) after the tunnel opens.
  *
@@ -65,8 +65,8 @@
  * `grants.sshTunnel`, and the host file refusal follows `offers.hostFiles`. Every refusal `assertOpenable` throws is marked not-sent:
  * nothing was opened. So is every refusal `assertOpenableBeforeTunnel` throws, run before a package session's cache key
  * and tunnel by its two callers, `openPackageEntry` in ./factory and the session's `validate` in
- * src/lib/provider-host/session-backed-provider.ts. The step functions it exports run outside this module in Test
- * Connection's one-shot tunnel scope alone (`withEngineOneShotTunnel` in ./factory), ahead of its tunnel. They mark
+ * src/lib/provider-host/session-backed-provider.ts. The step functions it exports run outside this module in the
+ * one-shot tunnel scope alone (`withEngineOneShotTunnel` in ./factory), ahead of its tunnel. They mark
  * nothing themselves: `withEngineOneShotTunnel` marks the refusals it raises before its dial not-sent, as
  * `assertOpenable` does.
  *
@@ -181,6 +181,26 @@ export function assertOwnerPoolHonoured(engine: EngineRecord, execution: Provide
   );
 }
 
+/** The refusal of an administrator the server's setting alone denies, on an engine that cannot confine a handle. */
+export const ADMINISTRATOR_NOT_CONFINED_SENTENCE =
+  "This engine's provider cannot keep an administrator's statements to the connection's own database file, so its connections open only where the server sets LIBREDB_ADMIN_FILE_ACCESS=full, which lets them reach every file the server can";
+
+/**
+ * The sentence an open under `execution` is refused with for its file access, or null: `grants.deniedFileAccessRefusal`
+ * where the posture is denied. An administrator only the server's setting denies (`confinedAdministrator`) is no caller
+ * that refusal is about: the engine opens confined where its package confines a denied handle
+ * (`grants.confinesDeniedFileAccess`), and is refused with a sentence that names the setting where it cannot. MCP's
+ * listing reads the same answer (src/lib/mcp/availability.ts), so a listed connection and its open agree.
+ */
+export function fileAccessRefusal(
+  grants: Pick<EngineRecord["grants"], "deniedFileAccessRefusal" | "confinesDeniedFileAccess">,
+  execution: ProviderExecutionContext,
+): string | null {
+  if (execution.allowExternalFileAccess !== false || grants.deniedFileAccessRefusal === null) return null;
+  if (execution.confinedAdministrator !== true) return grants.deniedFileAccessRefusal;
+  return grants.confinesDeniedFileAccess ? null : ADMINISTRATOR_NOT_CONFINED_SENTENCE;
+}
+
 /**
  * Refuse a denied file-access posture (`allowExternalFileAccess: false`, the provider's own condition) where the
  * record's `grants.deniedFileAccessRefusal` refuses one, with that sentence, before the storage location, the
@@ -189,8 +209,8 @@ export function assertOwnerPoolHonoured(engine: EngineRecord, execution: Provide
  * check it (`openWritable` and `openPackageEntry` in ./factory), so a cached open refuses it.
  */
 function assertFileAccessPostureHonoured(engine: EngineRecord, execution: ProviderExecutionContext): void {
-  const sentence = engine.grants.deniedFileAccessRefusal;
-  if (sentence !== null && execution.allowExternalFileAccess === false) throw refusal(sentence);
+  const sentence = fileAccessRefusal(engine.grants, execution);
+  if (sentence !== null) throw refusal(sentence);
 }
 
 /**

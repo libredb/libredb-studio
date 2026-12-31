@@ -455,6 +455,18 @@ describe("control 3.49: Studio's grant of each policy and MCP claim", () => {
     expect(refusalOf(null)).toBe(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE);
   });
 
+  test("an engine confines a denied handle exactly where its declaration requests no refusal of one, reviewed or not", () => {
+    const leavesOut = leftOutRequests("acmeconfines", "policy", "deniedFileAccessRefusal");
+    const refuses = request({ deniedFileAccessRefusal: "This engine cannot confine a handle." });
+    const row = rowWith(UNRECORDED, { deniedFileAccessRefusal: "Connections of this engine require an administrator" });
+    const confines = (requested: typeof refuses, reviewed: RegisterRow | null) =>
+      grantOf(UNRECORDED, requested, reviewed).confinesDeniedFileAccess;
+
+    expect(confines(leavesOut, row)).toBe(true);
+    expect(confines(leavesOut, null)).toBe(true);
+    expect(confines(refuses, row)).toBe(false);
+  });
+
   test("a denied file access refusal requested keeps its own sentence, one offered against a record's refusal takes the record's, and one offered where no record exists takes core's own", () => {
     const own = "Connections of this engine refuse a denied file access for a reason of their own.";
     // A record that refuses a denied file access, crafted on libredb, whose committed row refuses none.
@@ -847,6 +859,7 @@ describe("control 3.49: Studio's grant of each connection claim", () => {
     label: "Pluggable database",
     labelPlural: "Pluggable databases",
   });
+  const ALSO_LEVEL = Object.freeze({ ...SERVICE_LEVEL, alsoNamedBy: Object.freeze(["database"] as const) });
   /** The server level a declaration that leaves the member out requests, as the projection reads it (#3252). */
   const leftOutLevel = () => {
     const [leftOut] = admittedManifest("acmenolevel", (engine) => {
@@ -866,10 +879,13 @@ describe("control 3.49: Studio's grant of each connection claim", () => {
     [SERVICE_LEVEL, false, { field: "serviceName" }, null],
     [SERVICE_LEVEL, true, { field: "serviceName" }, SERVICE_LEVEL],
     [SERVICE_LEVEL, undefined, { field: "serviceName" }, null],
+    [ALSO_LEVEL, false, { field: "serviceName", alsoNamedBy: ["database"] }, null],
+    [ALSO_LEVEL, true, { field: "serviceName", alsoNamedBy: ["database"] }, ALSO_LEVEL],
+    [ALSO_LEVEL, undefined, { field: "serviceName", alsoNamedBy: ["database"] }, null],
   ] as const;
 
   test.each(SERVER_LEVEL_CASES)(
-    "a server level request is read per gate: at governance admission the field its request names, or no field where it requests none and its row grants the level or no row exists; at the choice of database the requested record only where its row grants it: request %p, record %p",
+    "a server level request is read per gate: at governance admission the field its request names and the others it says name a database too, or no field where it requests none and its row grants the level or no row exists; at the choice of database the requested record only where its row grants it: request %p, record %p",
     (requested, row, atAdmission, atCatalogChoice) => {
       const engine = row === undefined ? UNRECORDED : "libredb";
       const against = row === undefined ? null : rowWith(engine, { serverLevelWithoutDatabase: row });
@@ -884,10 +900,19 @@ describe("control 3.49: Studio's grant of each connection claim", () => {
       expect(Object.isFrozen(granted.serverLevelAtAdmission ?? Object.freeze({}))).toBe(true);
       expect(Object.isFrozen(granted.serverLevelAtCatalogChoice ?? Object.freeze({}))).toBe(true);
       if (granted.serverLevelAtCatalogChoice !== null) expect(granted.serverLevelAtCatalogChoice).not.toBe(asked);
+      for (const level of [granted.serverLevelAtAdmission, granted.serverLevelAtCatalogChoice]) {
+        expect(Object.isFrozen(level?.alsoNamedBy ?? Object.freeze([]))).toBe(true);
+        // A request that names no other field is granted without the member, never with an empty or undefined one.
+        const asksAnother = asked !== null && Object.hasOwn(asked, "alsoNamedBy");
+        expect(level !== null && Object.hasOwn(level, "alsoNamedBy")).toBe(level !== null && asksAnother);
+      }
+      if (granted.serverLevelAtCatalogChoice?.alsoNamedBy !== undefined) {
+        expect(granted.serverLevelAtCatalogChoice.alsoNamedBy).not.toBe(asked?.alsoNamedBy);
+      }
     },
   );
 
-  test("a server level request that is neither null nor a record of three texts is refused by name", () => {
+  test("a server level request that is neither null nor a record of three texts and a list of texts is refused by name", () => {
     const refusedLevel = (value: unknown, written: string) =>
       expect(() => grantOf(UNRECORDED, request({}, {}, { serverLevel: value as never }))).toThrow(
         `${UNRECORDED} requests connection.serverLevel ${written}, which is not a value of the claim`,
@@ -902,6 +927,14 @@ describe("control 3.49: Studio's grant of each connection claim", () => {
       '{"field":1,"label":"Database","labelPlural":"Databases"}',
     );
     refusedLevel(["database"], '["database"]');
+    refusedLevel(
+      { field: "database", label: "Database", labelPlural: "Databases", alsoNamedBy: "serviceName" },
+      '{"field":"database","label":"Database","labelPlural":"Databases","alsoNamedBy":"serviceName"}',
+    );
+    refusedLevel(
+      { field: "database", label: "Database", labelPlural: "Databases", alsoNamedBy: ["serviceName", 1] },
+      '{"field":"database","label":"Database","labelPlural":"Databases","alsoNamedBy":["serviceName",1]}',
+    );
   });
 
   test("a declared connection field is granted its class only where the row grants that class, and secret otherwise", () => {
@@ -2278,6 +2311,7 @@ describe("control 3.49: the claims of an admitted provider package's engine", ()
       writeReach: "open",
       readsFileAccessPosture: true,
       deniedFileAccessRefusal: UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
+      confinesDeniedFileAccess: true,
       singleWriterFile: false,
       readRootsRequired: true,
       agentCredentialForm: "none",

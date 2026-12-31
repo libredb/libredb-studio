@@ -46,7 +46,8 @@ import {
  * declares for itself (`connectionFieldClasses`, in declaration order), which the connection dialog reads to mask and
  * require a declared secret, empty for an engine that declares none; and the grants the standalone app's AI access
  * panel reads for a user's own connection (#3632): the agent credential's form, whether an agent read needs one, whether
- * the engine is read only beneath read roots, and whether it is offered to MCP clients.
+ * the engine is read only beneath read roots, and whether it is offered to MCP clients; and the server level at the
+ * choice of database, whose field tells a connection that reaches a whole server from one that names its own database.
  */
 export type ClientEngineGrants = Pick<
   EngineGrants,
@@ -65,13 +66,14 @@ export type ClientEngineGrants = Pick<
   | "agentCredentialRequired"
   | "readRootsRequired"
   | "exposable"
+  | "serverLevelAtCatalogChoice"
 >;
 
 /**
  * The agent rail's words for an engine granted a statement language declared as data: the reads arm's qualifier, title
  * and body, composed by the server from the language's declared text and filled with the per-statement bounds agent
  * mode runs under, and the plan posture's, present exactly where the language's data states one (`agentRailOf` in
- * src/lib/agent/posture.ts). Display text: the safety strip draws it, and no browser module sends it anywhere. The
+ * src/lib/agent/posture.ts). Display text: the panel shows the `readings` words, and no module of Studio shows `reads` or `plan`. The
  * members are the posture copy's (`AgentPostureCopy` in src/lib/agent/languages/pack.ts), written out rather than
  * imported, since the published package's declarations reach this module and may reach no agent module
  * (tests/unit/agent-package-boundary.test.ts).
@@ -172,10 +174,19 @@ export interface ClientSqlText {
   readonly explainReading: EngineRecord["explainReading"];
 }
 
+/** What a question to the agent can be limited to on an engine, by the words of the engine's own levels. */
+export interface ClientAgentContainers {
+  /** The levels, the outer one first. Of a connection that reaches a whole server, those below its database. */
+  readonly levels: readonly { readonly label: string; readonly labelPlural: string }[];
+  /** What a question without a choice covers: every container, or only the one the connection opens on. */
+  readonly reads: "all" | "default";
+}
+
 /**
  * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants, its SQL
  * text where a register row reviewed its grammar, its agent rail's words, its declared relatives, its declared
- * presentation and whether its package declares a catalog capture.
+ * presentation, whether its package declares a catalog capture, a reading of its columns' values and the object tree,
+ * and what a question to the agent can be limited to.
  */
 export interface ClientEngine {
   readonly id: string;
@@ -199,9 +210,26 @@ export interface ClientEngine {
   /**
    * Whether the engine's package declares a catalog capture on the dialect its register row grants (declared data,
    * `grantedDialect` in src/lib/db/granted-dialect.ts), which is exactly where the server composes the engine's
-   * grounding as a composed catalog read. Plan mode's posture names the engines whose grounding is a composed catalog read from it.
+   * grounding as a composed catalog read. No browser module of Studio reads it.
    */
   readonly declaredCatalogCapture: boolean;
+  /**
+   * Whether that dialect declares a reading of the values of columns with few different values (declared data): the AI
+   * access panel draws the setting only where it does.
+   */
+  readonly declaredColumnValues: boolean;
+  /**
+   * Whether the engine's package offers the object tree (`objects.tree`, declared data), so its sessions list objects:
+   * the connection dialog offers the choice not to read the object list on connect only where it does. An object model
+   * alone does not say it, since a package may state one for its key scan and offer no tree.
+   */
+  readonly declaredObjectTree: boolean;
+  /**
+   * What a question can be limited to, as the route that takes a choice reads it (`questionLimitOf` in
+   * src/lib/db/question-limit.ts): null where the engine has no level of containers, where its record says that an
+   * agent's session lists nothing, and where Studio cannot tell which tables a request names.
+   */
+  readonly agentContainers: ClientAgentContainers | null;
   /**
    * Null where the engine is granted no statement language or a module language, whose words are Studio's code.
    * The published library's catalog (`LIBRARY_CATALOG` in src/workspace/library-catalog.ts) serves null for every

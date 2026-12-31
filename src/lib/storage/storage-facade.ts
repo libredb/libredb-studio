@@ -72,6 +72,17 @@ export const storage = {
     dispatchChange("connections", connections);
   },
 
+  /**
+   * Writes the stored copy of a seed as the file now states it, and raises no change: a change sends this browser's
+   * whole list to the server storage, over a connection another browser saved since the last pull.
+   */
+  followSeed: (copy: DatabaseConnection) => {
+    writeJSON(
+      "connections",
+      storage.getConnections().map((stored) => (stored.id === copy.id ? copy : stored)),
+    );
+  },
+
   getDismissedSeeds: (): string[] => {
     return readJSON<string[]>("dismissed_seeds") ?? [];
   },

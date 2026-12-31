@@ -201,6 +201,42 @@ export const OLLAMA_LOAD_DONE = {
 };
 
 /**
+ * Ollama Cloud, `POST https://ollama.com/api/show`, recorded on 2026-12-25. Its `GET /api/ps` answers 401 also with a
+ * key, and its `GET /v1/models` states no window.
+ */
+export const OLLAMA_CLOUD_MODEL = {
+  capabilities: ["completion", "tools", "thinking"],
+  details: {
+    parent_model: "gpt-oss:120b",
+    format: "",
+    family: "gptoss",
+    families: null,
+    parameter_size: "116829156672",
+    quantization_level: "MXFP4",
+  },
+  model_info: {
+    "general.architecture": "gptoss",
+    "general.parameter_count": 116829156672,
+    "gptoss.context_length": 131072,
+    "gptoss.embedding_length": 2880,
+  },
+  modified_at: "2025-08-05T00:00:00Z",
+};
+
+/** The same request for `nemotron-3-ultra`, whose architecture has no name. */
+export const OLLAMA_CLOUD_UNNAMED_MODEL = {
+  capabilities: ["completion", "thinking", "tools"],
+  details: { parent_model: "nemotron-3-ultra", format: "", family: "", families: null, quantization_level: "" },
+  model_info: {
+    ".context_length": 262144,
+    ".embedding_length": 4096,
+    "general.architecture": "",
+    "general.parameter_count": 550000000000,
+  },
+  modified_at: "2026-06-04T00:00:00Z",
+};
+
+/**
  * LM Studio, from its REST API v1 document (`GET /api/v1/models`): two instances of one model with different windows, and
  * a second model that is on disk only.
  */

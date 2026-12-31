@@ -15,4 +15,4 @@
  * open answer it for every engine so granted.
  */
 export const READ_ROOTS_REQUIRED_SENTENCE =
-  "This connection declares no read roots: agent mode reads its engine only beneath read roots an operator declares on its seed entry (agentReadRoots). Nothing was sent.";
+  "This connection declares no read roots: the agent reads its engine only beneath read roots an operator declares on its seed entry (agentReadRoots). Nothing was sent.";

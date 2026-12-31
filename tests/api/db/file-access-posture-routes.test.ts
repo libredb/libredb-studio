@@ -280,6 +280,32 @@ afterAll(() => {
 });
 
 const ROUTES = Object.keys(handlers);
+
+/** An administrator's posture on a connection no other role can use, by what the server's setting grants them. */
+const ADMIN_POSTURES = [
+  [undefined, { allowExternalFileAccess: false, confinedAdministrator: true }],
+  ["full", { allowExternalFileAccess: true }],
+] as const;
+
+/** Runs `check` for each value of LIBREDB_ADMIN_FILE_ACCESS with the posture it gives an administrator. */
+async function underEachSetting(check: (posture: object) => Promise<void>): Promise<void> {
+  try {
+    for (const [value, posture] of ADMIN_POSTURES) {
+      if (value === undefined) delete process.env.LIBREDB_ADMIN_FILE_ACCESS;
+      else process.env.LIBREDB_ADMIN_FILE_ACCESS = value;
+      const openers = [
+        mockCreateDatabaseProvider,
+        mockGetOrCreateEditorSession,
+        mockGetOrCreateMetadataProvider,
+        mockGetOrCreateProvider,
+      ];
+      for (const opener of openers) opener.mockClear();
+      await check(posture);
+    }
+  } finally {
+    delete process.env.LIBREDB_ADMIN_FILE_ACCESS;
+  }
+}
 const OPEN_TO_EVERY_ROLE = ROUTES.filter((route) => !ADMIN_ONLY.has(route));
 
 describe("control 3.17: each handle-opening route passes the posture the session and the connection decide", () => {
@@ -288,10 +314,13 @@ describe("control 3.17: each handle-opening route passes the posture the session
     expect(await postureFrom(route, INLINE)).toEqual({ allowExternalFileAccess: false });
   });
 
-  test.each(ROUTES)("%s: an admin's inline LibreDB connection keeps the full reach", async (route) => {
-    role = "admin";
-    expect(await postureFrom(route, INLINE)).toEqual({ allowExternalFileAccess: true });
-  });
+  test.each(ROUTES)(
+    "%s: an admin's inline LibreDB connection has the reach the server grants an admin",
+    async (route) => {
+      role = "admin";
+      await underEachSetting(async (posture) => expect(await postureFrom(route, INLINE)).toEqual(posture));
+    },
+  );
 
   test.each(ROUTES)("%s: an admin on a seed every role can use is denied too", async (route) => {
     role = "admin";
@@ -303,10 +332,15 @@ describe("control 3.17: each handle-opening route passes the posture the session
     expect(await postureFrom(route, { connectionId: "seed:store-pair" })).toEqual({ allowExternalFileAccess: false });
   });
 
-  test.each(ROUTES)("%s: an admin on a seed only admins can use keeps the full reach", async (route) => {
-    role = "admin";
-    expect(await postureFrom(route, { connectionId: "seed:store-admin" })).toEqual({ allowExternalFileAccess: true });
-  });
+  test.each(ROUTES)(
+    "%s: an admin on a seed only admins can use has the reach the server grants an admin",
+    async (route) => {
+      role = "admin";
+      await underEachSetting(async (posture) =>
+        expect(await postureFrom(route, { connectionId: "seed:store-admin" })).toEqual(posture),
+      );
+    },
+  );
 
   // "test-connection asks the single-writer borrow under the same posture" went with the borrow of an open legacy
   // provider (`findOpenSingleWriterProvider`) in M18a (#3204): Test Connection now asks which posture holds the file
@@ -386,8 +420,8 @@ describe("control 3.17: POST /api/admin/fleet-health passes the same file-access
     return mockGetOrCreateMetadataProvider.mock.calls[0]?.[2];
   }
 
-  test("an inline connection keeps the admin's full reach", async () => {
-    expect(await fleetPosture(INLINE.connection)).toEqual({ allowExternalFileAccess: true });
+  test("an inline connection has the reach the server grants an admin", async () => {
+    await underEachSetting(async (posture) => expect(await fleetPosture(INLINE.connection)).toEqual(posture));
   });
 
   test("a managed seed every role can use is resolved, and denied", async () => {

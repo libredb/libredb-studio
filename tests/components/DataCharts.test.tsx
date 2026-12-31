@@ -759,6 +759,40 @@ describe("DataCharts", () => {
     });
   });
 
+  // Every object inherits a `constructor`, which a row without the field was drawn with.
+  describe("a row without a column that is called constructor", () => {
+    test("is a NULL category", () => {
+      const result: QueryResult = {
+        rows: [
+          { id: "a", constructor: "Lotus", n: 1 },
+          { id: "b", n: 2 },
+        ],
+        fields: ["constructor", "n"],
+        rowCount: 2,
+        executionTime: 1,
+      };
+      render(React.createElement(DataCharts, { result }));
+      expect(capturedPieProps.at(-1)?.data).toEqual([
+        { constructor: "Lotus", n: 1, __libredb_chart_row: 0 },
+        { constructor: "NULL", n: 2, __libredb_chart_row: 1 },
+      ]);
+    });
+
+    test("does not keep the column's numbers from being drawn", () => {
+      const result: QueryResult = {
+        rows: [{ id: "a", constructor: 10 }, { id: "b" }],
+        fields: ["id", "constructor"],
+        rowCount: 2,
+        executionTime: 1,
+      };
+      render(React.createElement(DataCharts, { result }));
+      expect(capturedPieProps.at(-1)?.data).toEqual([
+        { id: "a", constructor: 10, __libredb_chart_row: 0 },
+        { id: "b", constructor: 0, __libredb_chart_row: 1 },
+      ]);
+    });
+  });
+
   test("suggests pie for few categorical rows", () => {
     const { queryByTestId } = render(React.createElement(DataCharts, { result: fewCategoricalResult }));
     expect(queryByTestId("mock-pie-chart")).not.toBeNull();

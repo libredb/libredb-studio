@@ -12,6 +12,7 @@ export function FirstOpen({
   hasActivity,
   model,
   window,
+  sendsColumnValues,
   onAsk,
 }: {
   readonly connection: string;
@@ -22,6 +23,8 @@ export function FirstOpen({
   readonly hasActivity: boolean;
   readonly model: string;
   readonly window: ModelWindowView;
+  /** Whether a question that may read data sends the values of columns here. */
+  readonly sendsColumnValues: boolean;
   /** Sends the suggestion. Left out while nothing can be sent. */
   readonly onAsk?: (question: string) => void;
 }) {
@@ -56,7 +59,9 @@ export function FirstOpen({
       )}
       {window.answer !== null && (
         <p className="break-words text-xs text-fg-secondary">
-          {[dataNotice(model, permission, windowOf(window)), unread].filter((sentence) => sentence !== null).join(" ")}
+          {[dataNotice(model, permission, windowOf(window), sendsColumnValues), unread]
+            .filter((sentence) => sentence !== null)
+            .join(" ")}
         </p>
       )}
     </div>

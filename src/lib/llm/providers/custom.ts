@@ -12,9 +12,11 @@ import {
   LLMRateLimitError,
   LLMStreamError,
   LLMConfigError,
+  LLMOwnStreamError,
+  refusedStream,
 } from "../types";
 import { createStreamFromSSEResponse } from "../utils/streaming";
-import { validModelEffort } from "../utils/config";
+import { missingAddress, shownAddress, validModelEffort } from "../utils/config";
 import { logger } from "@/lib/logger";
 
 // ============================================================================
@@ -35,7 +37,7 @@ export class CustomProvider extends BaseLLMProvider {
    */
   public validate(): void {
     if (!this.config.apiUrl || this.config.apiUrl.trim() === "") {
-      throw new LLMConfigError("Custom provider requires LLM_API_URL environment variable.", "custom");
+      throw missingAddress();
     }
 
     if (!this.config.model || this.config.model.trim() === "") {
@@ -97,7 +99,7 @@ export class CustomProvider extends BaseLLMProvider {
       headers.Authorization = `Bearer ${this.config.apiKey}`;
     }
 
-    const response = await fetch(`${this.baseUrl}/chat/completions`, {
+    const response = await this.send(this.chatCompletionsUrl(this.baseUrl), {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -139,7 +141,7 @@ export class CustomProvider extends BaseLLMProvider {
       throw new LLMRateLimitError("Rate limit exceeded. Please try again later.", "custom");
     }
 
-    throw new LLMStreamError(`Custom API error: ${errorMessage}`, "custom");
+    throw refusedStream(`Custom API error: ${errorMessage}`, "custom", response.status);
   }
 
   /**
@@ -158,8 +160,8 @@ export class CustomProvider extends BaseLLMProvider {
 
     // Connection errors
     if (message.includes("econnrefused") || message.includes("fetch failed") || message.includes("network")) {
-      return new LLMStreamError(
-        `Cannot connect to custom endpoint at ${this.baseUrl}. Make sure the service is running.`,
+      return new LLMOwnStreamError(
+        `Cannot connect to custom endpoint at ${shownAddress(this.baseUrl, this.config.apiKey)}. Make sure the service is running.`,
         "custom",
       );
     }

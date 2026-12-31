@@ -9,6 +9,7 @@
         "tests/fixtures/provider-install-boot/run-installer-child.ts",
         "tests/fixtures/seed-yaml-output/parse-probe.ts",
         "tests/fixtures/setup-env/probe.ts",
+        "tests/helpers/store-holder.ts",
         "tests/integration/storage/sqlite-credential-encryption-node-harness.ts",
         "tests/live/*-live-check.ts",
         "tests/live/*-live.ts",

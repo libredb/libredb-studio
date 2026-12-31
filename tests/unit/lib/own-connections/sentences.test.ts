@@ -11,6 +11,7 @@ import {
   ownConnectionsUnavailableSentence,
   ownEngineLimitSentences,
   ownMcpCredentialRequiredSentence,
+  ownMcpAdministratorFileAccessSentence,
   ownMcpFileAccessSentence,
   ownMcpNotOfferedSentence,
   ownMcpTooLargeSentence,
@@ -22,11 +23,13 @@ import {
 } from "@/lib/own-connections/sentences";
 
 const SWITCH_OFF =
-  "Agent, Plan and MCP are off for your own connections on this server. The operator who runs Studio turns them on by setting LIBREDB_AI_ON_USER_CONNECTIONS to true.";
+  "Agent, Plan and MCP are off for your own connections on this server. An administrator turns them on with LIBREDB_AI_ON_USER_CONNECTIONS.";
 const STORAGE_LOCAL =
-  "Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to sqlite or postgres.";
+  "Your connections are kept only in this browser, so the server cannot open them for Agent, Plan or MCP. The operator who runs Studio turns this on by setting STORAGE_PROVIDER to sqlite, libredb or postgres.";
 const CUSTOM_CONNECTIONS_OFF =
   "This server opens only the operator's connections (ALLOW_CUSTOM_CONNECTIONS is off), so your own connections cannot be used here.";
+const SETTINGS_UNKNOWN =
+  "Studio cannot use its stored settings, so it does not know whether Agent, Plan and MCP may use your own connections, and keeps them off. An administrator can see why on Admin, Settings.";
 const POLICY_UNREAD =
   "Studio could not read this server's connection policy, so it cannot tell whether Agent, Plan and MCP can use your own connections. Reload the page to read it again.";
 
@@ -35,6 +38,10 @@ describe("ownConnectionsUnavailableSentence", () => {
     expect(ownConnectionsUnavailableSentence("SWITCH_OFF")).toBe(SWITCH_OFF);
     expect(ownConnectionsUnavailableSentence("STORAGE_LOCAL")).toBe(STORAGE_LOCAL);
     expect(ownConnectionsUnavailableSentence("CUSTOM_CONNECTIONS_OFF")).toBe(CUSTOM_CONNECTIONS_OFF);
+  });
+
+  test("says that the switch is not known, and not that it is off", () => {
+    expect(ownConnectionsUnavailableSentence("SETTINGS_UNKNOWN")).toBe(SETTINGS_UNKNOWN);
   });
 
   test("names a policy the browser could not read", () => {
@@ -181,6 +188,10 @@ describe("the MCP sentences of a user's own connections", () => {
     expect(ownMcpFileAccessSentence("Acme")).toBe(
       "Acme opens only with full file access, which Studio grants an admin alone, so your tokens cannot read this connection. Untick Expose to MCP clients in this connection's AI access.",
     );
+  });
+
+  test("where the server's setting denies an administrator, the sentence names it", () => {
+    expect(ownMcpAdministratorFileAccessSentence("Acme")).toContain("LIBREDB_ADMIN_FILE_ACCESS=full");
   });
 });
 

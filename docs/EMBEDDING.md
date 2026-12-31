@@ -20,6 +20,7 @@ It holds no connection and no credential: it reaches your server through the cal
 Four props are required, `connections`, `onQueryExecute`, `onSchemaFetch` and `onObjectsFetch`, and the smallest host forwards each callback to an endpoint of its own:
 
 ```tsx
+// app/editor.tsx
 "use client";
 
 import { StudioWorkspace, type WorkspaceConnection } from "@libredb/studio/workspace";
@@ -49,6 +50,45 @@ export function Editor({ connections }: { connections: WorkspaceConnection[] }) 
   );
 }
 ```
+
+Each connection also needs its engine's `capabilities`, which your server reads from the provider.
+Without them the workspace draws no object tree, and its sidebar stays on "Reading the connection...".
+`labels`, the engine's own wording, is optional: `provider.getLabels()` answers it, and throws for an engine that declares none.
+
+In a Next.js app, the page reads the `capabilities` on your server and renders `Editor` through a client component that loads it in the browser only:
+
+```tsx
+// app/page.tsx
+import { createDatabaseProvider } from "@libredb/studio/providers";
+import { connectionOf } from "@/lib/studio-server";
+import { EditorClient } from "./editor-client";
+
+export default async function Page() {
+  const connection = connectionOf("shop");
+  const provider = await createDatabaseProvider(connection);
+  const { id, name, type } = connection;
+  return (
+    <main className="h-screen">
+      <EditorClient connections={[{ id, name, type, capabilities: provider.getCapabilities() }]} />
+    </main>
+  );
+}
+```
+
+```tsx
+// app/editor-client.tsx
+"use client";
+
+import dynamic from "next/dynamic";
+
+export const EditorClient = dynamic(() => import("./editor").then((module) => module.Editor), { ssr: false });
+```
+
+`connectionOf` stands for your own lookup of the `DatabaseConnection` a workspace connection id names; of it, only the `id`, `name` and `type` go to the browser.
+`createDatabaseProvider` opens no database connection by itself, so the page renders while the database is down.
+Keep `ssr: false`: Next.js renders client components on its server too, with its own copy of React, while the package, which `serverExternalPackages` keeps out of the bundle ([below](#answering-the-workspace-on-your-server)), loads the copy in `node_modules`.
+Without it the workspace's first hook throws there, and `next build` stops with `Cannot read properties of null (reading 'useRef')`.
+The workspace fills the element around it, so give that element a height.
 
 A connection's `type` is an engine's type id, as [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md) lists them.
 `onQueryExecute` must apply `options.limit` and `options.offset`: a schema tree click sends a statement with no row bound in its text and the bound in `options.limit`.
@@ -162,11 +202,12 @@ A refused input is thrown as an `Error` whose message is a plain sentence and wh
 It asks the model on every call and has no session and no rate limit of its own, so its route belongs behind your own session and limits, or any caller spends your model's quota.
 `createDatabaseProvider` answers an uncached provider and opens no SSH tunnel; `withOneShotTunnel(connection, run)` opens the connection's tunnel for one call.
 `readStatementVerdict(connection, statement)` answers `onStatementVerdict`, and `writeObjectRequest` and `writeEngineSql` answer the optional `onObjectsFetch` methods of the same names.
+Hand `readStatementVerdict` the whole connection your server opens, with its `readOnly` and its engine's own fields: a field you leave out reads as one the connection does not set, so an engine whose field allows its writes answers `refuse` for each of them.
 `isProviderPackageOpenFailure(error)` tells a connect refused by the package's own open from one refused by Studio.
 The first open admits the carried packages; `admitBundledProviders()` admits them on an explicit call and answers which packages it admitted and which it refused.
 `removeProvider`, `clearProviderCache` and `getProviderCacheStats` act on the provider cache, and `createLLMProvider`, `getDefaultProvider` and `resetDefaultProvider` build the AI model clients.
 
-The schema endpoint of the browser example above is one line on your server, where `connectionOf` stands for your own lookup of the `DatabaseConnection` a workspace connection id names:
+The schema endpoint of the browser example above is one line on your server, with the `connectionOf` of the page above:
 
 ```ts
 // app/api/studio/schema/route.ts
@@ -237,14 +278,15 @@ The file a connection names under a grant that opens a local file (`opensLocalFi
 Each file a connection names in a field its engine's grant names as a host path (`hostPathFields`) passes the same check, refused by name with its field.
 Core makes these checks for every role in the package's open context, before the package's `open` is called, and hands the package the absolute paths it admitted (control 3.45 of [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#controls)).
 A connection the posture denies file access, on an engine whose grant refuses such a handle (`deniedFileAccessRefusal`), is refused with that grant's sentence before Studio reads any path it names.
-Such a connection needs trusted file access: Studio denies it to non-admin callers and on managed connections shared with non-admin roles, agent and MCP use included, and an embedder grants it with `{ allowExternalFileAccess: true }` in the server-owned execution context.
+Such a connection needs trusted file access: Studio denies it to non-admin callers, on managed connections shared with non-admin roles, and to an administrator unless the server sets `LIBREDB_ADMIN_FILE_ACCESS=full`, agent and MCP use included, and an embedder grants it with `{ allowExternalFileAccess: true }` in the server-owned execution context.
 
 ## What the providers entry reads in your server's process
 
-On its first open the providers entry takes Studio's storage location for the life of the process from `STORAGE_SQLITE_PATH`, by default `./data/libredb-storage.db` resolved against the working directory at that moment.
+On its first open the providers entry takes Studio's storage location for the life of the process from `STORAGE_SQLITE_PATH`, by default `./data/libredb-storage.db`, and `STORAGE_LIBREDB_PATH`, by default `libredb-storage.libredb` beside that file, each resolved against the working directory at that moment.
 Taking it creates no file and takes no lock.
-That file, its `-wal` and `-shm` sidecars, its `.pre-reseal-` backups, and the bootstrap credentials file `auth-bootstrap.json` beside it with its `.bak` backup and temporary names are refused as a connection's database file, while other files in that directory stay usable.
-So is every path in the state directory an engine's manifest declares, both under its name in the directory that holds that file and under the absolute path in the variable the engine names for it.
+The first file with its `-wal` and `-shm` sidecars, the second with its `.lock` and `.libredb-compact` ones, the `.pre-reseal-` backups of both, and the bootstrap credentials file `auth-bootstrap.json` beside the first with its `.bak` backup and temporary names are refused as a connection's database file, while other files in their directories stay usable.
+So is the agent's ledger, `world.db` with its `-wal` and `-shm` files in the directory `WORKFLOW_LOCAL_DATA_DIR` names, by default `.workflow-data` under the working directory.
+So is every path in the state directory an engine's manifest declares, both under its name in the directory that holds the first file and under the absolute path in the variable the engine names for it.
 An engine whose manifest declares a state directory keeps it under that name in that directory, created by its provider package on that engine's first open, unless the variable the engine names holds an absolute path elsewhere; with the default location, a read-only working directory then refuses that open.
 `LIBREDB_PROVIDERS_DIR` and `LIBREDB_BUNDLED_PROVIDERS_DIR` are read only to refuse those directories as connection targets: the library loads the provider packages it carries and reads no providers directory.
 `DB_HTTP_BLOCK_PRIVATE_HOSTS` decides whether the dials Studio guards may reach a private address, as control 0.6 of [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#controls) and its [known limits](./SECURITY_CONTROLS.md#known-limits) describe.

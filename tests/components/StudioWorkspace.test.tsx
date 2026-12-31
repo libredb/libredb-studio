@@ -1306,6 +1306,8 @@ describe("StudioWorkspace", () => {
     try {
       for (const features of [undefined, ALL_FEATURES_OFF, ALL_FEATURES_ON]) {
         capturedBottomPanelProps = {};
+        capturedQueryEditorProps = {};
+        capturedSidebarProps = {};
         const { baseElement, unmount } = renderWorkspace(features === undefined ? {} : { features });
 
         // Prefix-matched, not a list of today's ids: a surface added later would
@@ -1319,6 +1321,14 @@ describe("StudioWorkspace", () => {
         // `agentArtifact` assertion with nothing captured.
         expect(capturedBottomPanelProps.onSetMode).toBeDefined();
         expect(capturedBottomPanelProps.agentArtifact).toBeUndefined();
+        // Each entry point of the agent is drawn from a handler of its own (#3892), and this shell hands none.
+        expect(capturedQueryEditorProps.onContentChange).toBeDefined();
+        const handed = [
+          capturedBottomPanelProps,
+          capturedQueryEditorProps,
+          capturedSidebarProps.objectActions as Record<string, unknown>,
+        ].flatMap((props) => Object.keys(props));
+        expect(handed.filter((name) => /agent|onMakeFaster|onAskAbout/i.test(name))).toEqual([]);
 
         unmount();
       }
@@ -1465,10 +1475,9 @@ describe("StudioWorkspace", () => {
     expect(mockUpdateTabById).toHaveBeenCalledWith("tab-1", { query: "SELECT 2" });
   });
 
-  test("the editor's document is the tab manager's, which names the workspace beside the tab (#3880)", () => {
-    tabMgrOverride = { currentDocumentId: "workspace and tab" };
+  test("the editor's document is the open tab (#3880)", () => {
     renderWorkspace();
-    expect(capturedQueryEditorProps.documentId).toBe("workspace and tab");
+    expect(capturedQueryEditorProps.documentId).toBe("tab-1");
   });
 
   test("editor language defaults to sql", () => {
@@ -1509,6 +1518,7 @@ describe("StudioWorkspace", () => {
       expect(capturedQueryToolbarProps.metadata).toBe(plantedMetadata);
       expect(capturedBottomPanelProps.metadata).toBe(plantedMetadata);
       expect(capturedQueryEditorProps.capabilities).toBe(plantedMetadata.capabilities);
+      expect(capturedQueryEditorProps.labels).toBe(plantedMetadata.labels);
     });
 
     test("a planted engine's connection here generates its own request, not SQL", () => {

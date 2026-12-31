@@ -11,6 +11,12 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { activeTuning, operatorTuningStatus, resetTuning, tuningProvenance } from "@/lib/agent/model-tuning";
+import { endsInText } from "@/lib/agent/goal-rule-of-run";
+import { DECLARED_INVESTIGATION_TOOLS } from "@/lib/agent/languages/declared-client";
+import { SQL_CLIENT_PACK } from "@/lib/agent/languages/sql/client";
+import { AGENT_PERMISSIONS } from "@/lib/agent/permission";
+import { AGENT_WORKFLOW_PRESENTS_ANSWER, type AgentRunWorkflowType } from "@/lib/agent/types";
+import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
 import bundled from "@/lib/agent/model-tuning/measured-profiles.json";
 import {
   ModelTuningError,
@@ -24,14 +30,10 @@ import {
 import { ceilingFor, retriesEmptyTurn } from "@/lib/agent/models";
 import { BASELINE_NOTICES } from "@/lib/agent/models/notices";
 import {
-  DEFAULT_PLAN_STATEMENT_RETRIES,
-  DEFAULT_PRESENT_REMINDER_LIMIT,
-  DEFAULT_COMPARE_HOLD_LIMIT,
   DEFAULT_VERDICT_HOLD_LIMIT,
   DEFAULT_REFUSAL_EXAMPLES,
   DEFAULT_REPORT_REMINDER_LIMIT,
   DEFAULT_RETRY_EMPTY_TURN,
-  DEFAULT_RETRY_UNREAD_STOP,
   DEFAULT_SUPPRESS_PLAN_REASONING,
   DEFAULT_SAMPLING,
   DEFAULT_UNREPORTED_CALL_CEILING,
@@ -151,15 +153,47 @@ describe("the document Studio ships with", () => {
       sampling: DEFAULT_SAMPLING,
       unreportedCallCeiling: DEFAULT_UNREPORTED_CALL_CEILING,
       reportReminderLimit: DEFAULT_REPORT_REMINDER_LIMIT,
-      planStatementRetries: DEFAULT_PLAN_STATEMENT_RETRIES,
-      presentReminderLimit: DEFAULT_PRESENT_REMINDER_LIMIT,
       verdictHoldLimit: DEFAULT_VERDICT_HOLD_LIMIT,
-      compareHoldLimit: DEFAULT_COMPARE_HOLD_LIMIT,
       retryEmptyTurn: DEFAULT_RETRY_EMPTY_TURN,
-      retryUnreadStop: DEFAULT_RETRY_UNREAD_STOP,
       suppressPlanReasoning: DEFAULT_SUPPRESS_PLAN_REASONING,
       refusalExamples: DEFAULT_REFUSAL_EXAMPLES,
     });
+  });
+
+  test("states no setting that no question reads", () => {
+    // What a permission opens, and what those runs are offered and end with, in every language.
+    const opened = new Set<AgentRunWorkflowType>(
+      Object.values(AGENT_PERMISSIONS).map(({ workflowType }) => workflowType),
+    );
+    expect([...opened].sort()).toEqual(["investigation", "operations"]);
+    const { investigation } = SQL_CLIENT_PACK.variants;
+    const offered = [...investigation.tools, ...DECLARED_INVESTIGATION_TOOLS, ...OPERATIONS_VARIANT.tools];
+    // `compareHoldLimit` waits for a run that holds this, and `presentReminderLimit` for one that presents.
+    expect(offered).not.toContain("compare_plans");
+    for (const workflow of opened) expect(AGENT_WORKFLOW_PRESENTS_ANSWER[workflow]).toBe(false);
+    // `retryUnreadStop` and `unreadStopAsks` wait for a run that files a report and holds `inspect_plan`.
+    expect(endsInText({ mode: "agent", workflowType: "investigation", verifier: investigation.verifier })).toBe(true);
+    expect([...DECLARED_INVESTIGATION_TOOLS, ...OPERATIONS_VARIANT.tools]).not.toContain("inspect_plan");
+    // `planStatementRetries` waits for a plan without the permission that every plan is opened with now.
+    const plans = Object.entries(AGENT_PERMISSIONS).filter(([, { mode }]) => mode === "planning");
+    expect(plans.map(([permission]) => permission)).toEqual(["suggest-only"]);
+
+    const unread = [
+      "planStatementRetries",
+      "presentReminderLimit",
+      "compareHoldLimit",
+      "retryUnreadStop",
+      "unreadStopAsks",
+    ];
+    for (const { id, settings, rationale } of bundled.models) {
+      const stated: Record<string, unknown> = settings;
+      const workflows = Object.keys((stated.perWorkflow as object | undefined) ?? {});
+      expect({
+        id,
+        unread: unread.filter((key) => key in stated || key in (rationale ?? {})),
+        workflows: workflows.filter((workflow) => !opened.has(workflow as AgentRunWorkflowType)),
+      }).toEqual({ id, unread: [], workflows: [] });
+    }
   });
 
   test("carries no wording, so no prompt text can arrive as data", () => {
@@ -182,8 +216,7 @@ describe("the document Studio ships with", () => {
       absence above is a fact about today's file, this is a fact about every file that will ever
       be accepted.
 
-      Note what is NOT asserted. `PLAN_NO_STATEMENT_MARKER` does appear in the shipped document —
-      inside the prose two entries use to explain why they ask for an extra plan turn. That is a
+      Note what is NOT asserted. A shipped entry's prose may quote `PLAN_NO_STATEMENT_MARKER`. That is a
       justification quoting the bar, not prompt text being shipped as data, and a test that
       confused the two would be a test nobody could satisfy while still explaining the setting.
     */

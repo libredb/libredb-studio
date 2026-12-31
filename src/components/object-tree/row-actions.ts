@@ -59,6 +59,7 @@
  */
 
 import {
+  Bot,
   ChartColumn,
   Code,
   FileCode,
@@ -75,6 +76,7 @@ import {
 } from "lucide-react";
 import {
   findKind,
+  isKindWord,
   kindAcceptsRowWrites,
   kindHasSource,
   offersTestDataGeneration,
@@ -141,6 +143,11 @@ export interface TreeRowActionHandlers {
    * declared action is drawn.
    */
   readonly onRowAction?: (object: DatabaseObject, actionId: string) => void;
+  /**
+   * Ask the agent about a relation (#3892). The second argument is the engine's own word for it, as the item says it. A
+   * shell without an agent does not pass it.
+   */
+  readonly onAskAgent?: (object: DatabaseObject, objectKind: string) => void;
   /**
    * Why Studio writes no generated statement for the active engine's objects, or null where it writes them: the
    * sentence `generatorRefusalFor` (src/lib/query-generators.ts) answers for the engine's catalog entry. Where it is a
@@ -388,6 +395,13 @@ function objectActions(
         run: () => runRowAction(object, action.id),
       });
     }
+  }
+
+  // The agent answers about what holds rows, and names it in the engine's word, which the server takes as a word only. Under all the others, so no existing row's menu is reordered.
+  const askAgent = handlers.onAskAgent;
+  if (isRelation && askAgent !== undefined && isKindWord(kind.label)) {
+    const noun = kind.label.toLowerCase();
+    actions.push({ id: "ask-agent", label: `Ask about this ${noun}`, icon: Bot, run: () => askAgent(object, noun) });
   }
   return actions;
 }

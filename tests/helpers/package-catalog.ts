@@ -525,6 +525,7 @@ export function withLoosestClaims(engine: EditableEngine): void {
         dialect: {
           catalogCapture: { kindWords: { kind: string }[] } | null;
           catalogRead: { commandShaped: boolean; retry?: unknown };
+          columnValues?: unknown;
         };
       };
     };
@@ -564,6 +565,7 @@ export function withLoosestClaims(engine: EditableEngine): void {
   dialect.catalogRead.commandShaped = true;
   delete dialect.catalogRead.retry;
   dialect.catalogCapture = null;
+  delete dialect.columnValues;
   (engine as Record<string, unknown>).agent = postgres.agent;
   (engine as Record<string, unknown>).objects = kindWordsModel(kindWords);
 }

@@ -19,6 +19,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactElement } from "react";
 import { setupFramerMotionMock, setupMonacoMock } from "../../helpers/mock-monaco";
 import { publishedLibraryPackageEngines } from "../../helpers/planted-client-catalog";
 import { plantedSqlEngine, withPlantedSqlWriting } from "../../helpers/planted-sql-engine";
@@ -83,11 +84,17 @@ const reader: WorkspaceObjectReader = {
   listObjects: async () => [{ path: ["app", "users"], name: "users", kind: "table" }],
 };
 
-/** The workspace over `connections`, the host's run `onQueryExecute`, and every connection id whose schema was read. */
+type HostRun = (id: string, sql: string) => Promise<WorkspaceQueryResult>;
+
+/**
+ * The workspace over `connections`, the host's run `onQueryExecute`, and every connection id whose schema was read. The
+ * read of `SECOND` answers once `second` has.
+ */
 function workspace(
   connections: WorkspaceConnection[],
-  onQueryExecute: (id: string, sql: string) => Promise<WorkspaceQueryResult>,
+  onQueryExecute: HostRun,
   schemaReads: string[],
+  second: Promise<void> = Promise.resolve(),
 ) {
   return (
     <StudioWorkspace
@@ -95,6 +102,7 @@ function workspace(
       onQueryExecute={onQueryExecute}
       onSchemaFetch={async (id) => {
         schemaReads.push(id);
+        if (id === SECOND.id) await second;
         return [USERS];
       }}
       onObjectsFetch={reader}
@@ -137,6 +145,24 @@ async function testDataFromTheTree() {
   fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /users/ }));
   fireEvent.click(within(screen.getByRole("menu")).getByText("Generate Test Data"));
   return screen.findByText("Execute");
+}
+
+/** The open dialog's button that runs its statement, by the words on it. */
+function runButton(name: string) {
+  return within(screen.getByRole("dialog")).getByRole("button", { name }) as HTMLButtonElement;
+}
+
+/**
+ * Drops `FIRST` from the host's list while a dialog is open and lets the shell read `SECOND`, which it falls back to.
+ * Until that read answers, the dialog knows no table and holds no statement, so its run is off.
+ */
+async function dropFirst(rerender: (ui: ReactElement) => void, run: HostRun, schemaReads: string[], name: string) {
+  const second = Promise.withResolvers<void>();
+  rerender(workspace([SECOND], run, schemaReads, second.promise));
+  await waitFor(() => expect(schemaReads).toEqual([FIRST.id, SECOND.id]));
+  expect(runButton(name).disabled).toBe(true);
+  second.resolve();
+  await waitFor(() => expect(runButton(name).disabled).toBe(false));
 }
 
 /** A host that records every run and answers each with an empty result. */
@@ -183,11 +209,10 @@ describe("a statement an embedded dialog runs for the user", () => {
     const { rerender } = render(workspace([FIRST, SECOND], run, schemaReads));
     await waitFor(() => expect(schemaReads).toEqual([FIRST.id]));
     const { dialog } = await importToReview();
-    rerender(workspace([SECOND], run, schemaReads));
-    await waitFor(() => expect(schemaReads).toEqual([FIRST.id, SECOND.id]));
+    await dropFirst(rerender, run, schemaReads, "Execute Import");
 
     await act(async () => {
-      fireEvent.click(within(dialog).getByText("Execute Import"));
+      fireEvent.click(runButton("Execute Import"));
     });
 
     expect((await within(dialog).findByRole("alert")).textContent).toContain(DIALOG_ELSEWHERE_SENTENCE);
@@ -201,11 +226,10 @@ describe("a statement an embedded dialog runs for the user", () => {
     const { rerender } = render(workspace([FIRST, SECOND], run, schemaReads));
     await waitFor(() => expect(schemaReads).toEqual([FIRST.id]));
     await testDataFromTheTree();
-    rerender(workspace([SECOND], run, schemaReads));
-    await waitFor(() => expect(schemaReads).toEqual([FIRST.id, SECOND.id]));
+    await dropFirst(rerender, run, schemaReads, "Execute");
 
     await act(async () => {
-      fireEvent.click(screen.getByText("Execute"));
+      fireEvent.click(runButton("Execute"));
     });
 
     const dialog = screen.getByRole("dialog");

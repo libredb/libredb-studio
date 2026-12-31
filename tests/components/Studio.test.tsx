@@ -94,6 +94,15 @@ const mockToast = mock((_params?: unknown) => {});
 // Named rather than inline in the module mock below, because one test turns masking ON
 // for the length of that test: an inline `mock(() => false)` has no handle to do it.
 const mockShouldMask = mock(() => false);
+const NO_MASKING = {
+  enabled: false,
+  patterns: [] as MaskingPattern[],
+  roles: {
+    admin: { canToggleMasking: true, canRevealValues: true },
+    user: { canToggleMasking: false, canRevealValues: false },
+  },
+};
+const mockLoadMaskingConfig = mock(() => NO_MASKING);
 const mockApplyMaskingToRows = mock((rows: unknown, _fields?: unknown, _masked?: unknown) => rows);
 const mockDetectSensitiveColumns = mock(() => new Map<string, unknown>());
 // Storage
@@ -290,6 +299,7 @@ mock.module("@/hooks/use-storage-sync", () => ({
     isServerMode: false,
     isSyncing: false,
     isReady: true,
+    hasServerRows: true,
     lastSyncedAt: null,
     syncError: null,
     hold: null,
@@ -320,14 +330,8 @@ mock.module("@/lib/storage", () => ({
 }));
 
 mock.module("@/lib/data-masking", () => ({
-  loadMaskingConfig: mock(() => ({
-    enabled: false,
-    patterns: [],
-    roles: {
-      admin: { canToggleMasking: true, canRevealValues: true },
-      user: { canToggleMasking: false, canRevealValues: false },
-    },
-  })),
+  DEFAULT_MASKING_CONFIG: NO_MASKING,
+  loadMaskingConfig: mockLoadMaskingConfig,
   saveMaskingConfig: mockSaveMaskingConfig,
   shouldMask: mockShouldMask,
   canToggleMasking: mock(() => true),
@@ -526,10 +530,10 @@ mock.module("@/components/agent/AgentPanel", () => ({
     capturedAgentPanelProps = props;
     return React.createElement("div", { "data-testid": "agent-panel" });
   },
-  AgentNotSetUp: ({ details }: { details: string }) => {
+  AgentNotSetUp: ({ cause, details }: { cause: string; details: string }) => {
     // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
-    return React.createElement("div", { "data-testid": "agent-not-set-up" }, details);
+    return React.createElement("div", { "data-testid": "agent-not-set-up" }, `${cause}: ${details}`);
   },
 }));
 
@@ -557,6 +561,7 @@ const { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } =
   await import("../helpers/package-engine-capabilities");
 const { SQL_EXPORT_REFUSED_SENTENCE } = await import("@/lib/export/result-export");
 import type { ConversationStore } from "@/components/agent/conversation-store";
+import type { MaskingPattern } from "@/lib/data-masking";
 import type { DatabaseConnection } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
 import type { MigrationControl } from "@/lib/schema-diff/apply-migration";
@@ -687,6 +692,7 @@ describe("Studio", () => {
     // Set rather than restored: one test turns masking on, and `mockRestore` in bun
     // drops the implementation entirely instead of returning it to this default.
     mockShouldMask.mockImplementation(() => false);
+    mockLoadMaskingConfig.mockImplementation(() => NO_MASKING);
     mockApplyMaskingToRows.mockImplementation((rows: unknown) => rows);
     mockDetectSensitiveColumns.mockImplementation(() => new Map());
     mockCreateObjectURL.mockClear();
@@ -1845,6 +1851,7 @@ describe("Studio", () => {
       agentUser: "agent_ro",
       agentPassword: "fixture_agent",
       mcp: true,
+      agentColumnValues: true,
       ssl: { mode: "verify-full", caCert: "fixture-ca" },
       sshTunnel: {
         enabled: true,
@@ -1873,6 +1880,7 @@ describe("Studio", () => {
       seedId: undefined,
       managed: false,
       mcp: undefined,
+      agentColumnValues: undefined,
     });
     // A copy starts unexposed: exposing a connection to MCP is a deliberate act on that one connection.
     expect(copy.mcp).toBeUndefined();
@@ -2720,6 +2728,17 @@ describe("Studio", () => {
     const fn = capturedCommandPaletteProps.onShowDiagram as () => void;
     await act(async () => fn());
     expect(queryByTestId("schemadiagram")).not.toBeNull();
+  });
+
+  test("CommandPalette receives provider labels through StudioOverlays (#3866)", () => {
+    render(<Studio />);
+    expect(capturedCommandPaletteProps.labels).toEqual({
+      entityName: "Table",
+      entitiesName: "Tables",
+      selectAction: "SELECT * FROM",
+      searchPlaceholder: "Search...",
+      editorLanguage: "sql",
+    });
   });
 
   // --- QueryToolbar callbacks ---
@@ -3658,10 +3677,9 @@ describe("Studio", () => {
     expect(mockUpdateTabById).toHaveBeenCalledWith("tab-1", { query: "SELECT 2" });
   });
 
-  test("QueryEditor's document is the tab manager's, which names the workspace beside the tab (#3880)", () => {
-    tabMgrOverride = { currentDocumentId: "workspace and tab" };
+  test("QueryEditor's document is the open tab (#3880)", () => {
     render(<Studio />);
-    expect(capturedQueryEditorProps.documentId).toBe("workspace and tab");
+    expect(capturedQueryEditorProps.documentId).toBe("tab-1");
   });
 
   test("QueryEditor, the Test Data dialog and the import dialog are handed the active connection's type, which picks an SQL engine's quoting", () => {
@@ -3670,6 +3688,17 @@ describe("Studio", () => {
     expect(capturedQueryEditorProps.databaseType).toBe("libredb");
     expect(capturedTestDataProps.databaseType).toBe("libredb");
     expect(capturedDataImportProps.databaseType).toBe("libredb");
+  });
+
+  test("QueryEditor receives provider labels (#3866)", () => {
+    render(<Studio />);
+    expect(capturedQueryEditorProps.labels).toEqual({
+      entityName: "Table",
+      entitiesName: "Tables",
+      selectAction: "SELECT * FROM",
+      searchPlaceholder: "Search...",
+      editorLanguage: "sql",
+    });
   });
 
   test("the Test Data dialog is handed a writer that asks this application's route for the whole insert request of the active connection", async () => {
@@ -3825,12 +3854,15 @@ describe("Studio", () => {
     expect(capturedMobileNavProps.onOpenAgent).toBeUndefined();
   });
 
-  test("a server without a model says so to an administrator and shows nobody else anything", async () => {
-    const answer = { enabled: false, reason: "NO_MODEL_CONFIGURED", detail: "LLM_PROVIDER is not set." };
+  test.each([
+    ["NO_MODEL_CONFIGURED", "model-not-set-up"],
+    ["SETTINGS_UNKNOWN", "settings-unknown"],
+  ])("%s is said to an administrator and nobody else is shown anything", async (reason, cause) => {
+    const answer = { enabled: false, reason, detail: "LLM_PROVIDER is not known." };
     const fetchMock = mock(async () => new Response(JSON.stringify(answer), { status: 200 }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     const { findByTestId, queryByTestId, unmount } = render(<Studio />);
-    expect((await findByTestId("agent-not-set-up")).textContent).toBe("LLM_PROVIDER is not set.");
+    expect((await findByTestId("agent-not-set-up")).textContent).toBe(`${cause}: LLM_PROVIDER is not known.`);
     expect(queryByTestId("agent-panel")).toBeNull();
     expect(capturedCommandPaletteProps.onAskAgent).toBeUndefined();
     expect(capturedMobileNavProps.onOpenAgent).toBeDefined();
@@ -3855,7 +3887,8 @@ describe("Studio", () => {
     await findByTestId("agent-panel");
 
     expect(capturedAgentPanelProps.place).toEqual({ connectionId: "seed:sales", catalog: "eu" });
-    expect(agentTargetName()).toBe("Sales");
+    expect(capturedAgentPanelProps.open).toEqual({ connectionId: "seed:sales", catalog: "eu" });
+    expect(agentTargetName()).toBe("Sales, database eu");
     expect(agentRefusals()).toEqual([]);
     expect((capturedAgentPanelProps.nameOf as (id: string) => string | null)("seed:sales")).toBe("Sales");
     expect((capturedAgentPanelProps.nameOf as (id: string) => string | null)("seed:gone")).toBeNull();
@@ -3884,6 +3917,31 @@ describe("Studio", () => {
     expect(conversation().draft().text).toBe("unsent");
   });
 
+  test("the schemas chosen on one connection stay with it while another one is open", async () => {
+    mockAgentConfig(true);
+    // Its engine has two levels, so a choice there is a schema in a database.
+    const other = { ...managedConn, id: "m2", seedId: "other", name: "Other", type: "mssql" as const };
+    const opened = (activeConnection: typeof managedConn | typeof other) => {
+      connMgrOverride = { activeConnection, connections: [managedConn, other] };
+    };
+    const conversation = () => capturedAgentPanelProps.conversation as ConversationStore;
+    opened(managedConn);
+    const view = render(<Studio />);
+    await view.findByTestId("agent-panel");
+    act(() => conversation().chooseContainers([["erp"]]));
+    expect(conversation().containers()).toEqual([["erp"]]);
+    opened(other);
+    view.rerender(<Studio />);
+    await waitFor(() => expect(capturedAgentPanelProps.place).toEqual({ connectionId: "seed:other" }));
+    expect(conversation().containers()).toBeNull();
+    act(() => conversation().chooseContainers([["Sales", "erp"]]));
+    expect(conversation().containers()).toEqual([["Sales", "erp"]]);
+    opened(managedConn);
+    view.rerender(<Studio />);
+    await waitFor(() => expect(capturedAgentPanelProps.place).toEqual({ connectionId: "seed:sales" }));
+    expect(conversation().containers()).toEqual([["erp"]]);
+  });
+
   // A connection of the user's own is opened by the server from the copy it stores (#3632).
   test("a user's own connection is asked about by its own: id while the server offers it, else with what keeps it off", async () => {
     mockAgentConfig(true);
@@ -3902,6 +3960,38 @@ describe("Studio", () => {
     await render(<Studio />).findByTestId("agent-panel");
     expect(capturedAgentPanelProps.place).toBeNull();
     expect(agentRefusals()).toHaveLength(1);
+    // Its conversation can still be read there, and nothing else in Studio leads to the agent.
+    expect(capturedAgentPanelProps.open).toEqual({ connectionId: "own:c1" });
+    expect(capturedCommandPaletteProps.onAskAgent).toBeUndefined();
+  });
+
+  // The person's rule `nickname`, with masking switched on or off.
+  test.each([
+    ["the name of the person's rule", true, {}, { except: ["nickname"] }],
+    ["the name of the person's rule, also with masking switched off", false, {}, { except: ["nickname"] }],
+    ["no values while the copy is held", true, { hold: { reason: "unread", legacyKeys: [] } }, undefined],
+    ["no values before the browser copy is open", true, { isReady: false }, undefined],
+    ["no values after a pull that failed", true, { hasServerRows: false }, undefined],
+  ])("a question on a connection that sends column values goes with %s", async (_, enabled, sync, columnValues) => {
+    const fetchMock = mockAgentConfig(true);
+    const rule = { id: "custom-1", name: "Nick", columnPatterns: ["nickname"], enabled: true, isBuiltin: false };
+    mockShouldMask.mockImplementation(() => enabled);
+    mockLoadMaskingConfig.mockImplementation(() => ({
+      ...NO_MASKING,
+      enabled,
+      patterns: [{ ...rule, maskType: "full" }],
+    }));
+    storageSyncOverride = sync;
+    const sending = { ...managedConn, agentColumnValues: true };
+    connMgrOverride = { activeConnection: sending, connections: [sending] };
+    await render(<Studio />).findByTestId("agent-panel");
+    // The panel's notice asks for the same as the question.
+    expect((capturedAgentPanelProps.columnValues as () => unknown)()).toEqual(columnValues ?? null);
+    const conversation = capturedAgentPanelProps.conversation as ConversationStore;
+    await act(() => conversation.send({ question: "Who?", permission: "read-data", attachments: [] }));
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit?][];
+    const sent = calls.flatMap(([url, init]) => (String(url).endsWith("/api/agent/runs") ? [String(init?.body)] : []));
+    expect(sent.map((body) => JSON.parse(body).columnValues)).toEqual([columnValues]);
   });
 
   // The two connections a default deployment ships are editable seed copies, so this is the path that decides whether
@@ -3929,6 +4019,8 @@ describe("Studio", () => {
     connMgrOverride = { activeConnection: edited, connections: [edited], servedSeeds };
     await render(<Studio />).findByTestId("agent-panel");
     expect(capturedAgentPanelProps.place).toBeNull();
+    // The server's id names another database than the open one.
+    expect(capturedAgentPanelProps.open).toBeNull();
     expect(agentRefusals()[0]).toContain("The server does not have Sample");
   });
 
@@ -3949,25 +4041,114 @@ describe("Studio", () => {
     expect(capturedAgentPanelProps.place).toBeNull();
   });
 
+  const openPlace = (place: unknown) => {
+    const answers: (string | null)[] = [];
+    act(() => {
+      answers.push((capturedAgentPanelProps.openPlace as (place: unknown) => string | null)(place));
+    });
+    return answers[0];
+  };
+  const leftMoved = () =>
+    [mockSetActiveCatalog, mockSetActiveConnection, mockStorageSetActiveCatalog].some(
+      ({ mock }) => mock.calls.length > 0,
+    );
+  const WHOLE_SERVER = { catalogSessions: true, containerLevels: [{ id: "catalog" }, { id: "schema" }] };
+
+  /** Reaches a whole server: it names no database of its own. */
+  const serverConn = { ...pgConn, id: "server", name: "Server", database: "" };
+
   test("a conversation's connection becomes the open one, in the conversation's database", async () => {
     mockAgentConfig(true);
-    connMgrOverride = { activeConnection: managedConn, connections: [managedConn, pgConn] };
+    capabilitiesOverride = WHOLE_SERVER;
+    connMgrOverride = { activeConnection: managedConn, connections: [managedConn, serverConn] };
     await render(<Studio />).findByTestId("agent-panel");
-    const switchTo = (place: unknown) =>
-      act(() => (capturedAgentPanelProps.onSwitchTo as (place: unknown) => void)(place));
-
-    switchTo({ connectionId: "own:gone" });
-    // Nothing to switch to, so the panel offers no button for it: the open connection, and no database.
-    switchTo({ connectionId: "seed:sales" });
-    expect(mockSetActiveCatalog).not.toHaveBeenCalled();
-    expect(mockSetActiveConnection).not.toHaveBeenCalled();
-    switchTo({ connectionId: "own:c1", catalog: "eu" });
-    expect(mockStorageSetActiveCatalog).toHaveBeenCalledWith("c1", "eu");
-    expect(mockSetActiveConnection).toHaveBeenCalledWith(pgConn);
+    expect(openPlace({ connectionId: "own:server", catalog: "eu" })).toBeNull();
+    expect(mockSetActiveConnection.mock.calls).toEqual([[serverConn, "eu"]] as never);
+    // Whether the server still has it is known only once it is open, so what it remembers stays until then.
+    expect(mockStorageSetActiveCatalog).not.toHaveBeenCalled();
     mockSetActiveConnection.mockClear();
-    switchTo({ connectionId: "seed:sales", catalog: "us" });
-    expect(mockSetActiveCatalog).toHaveBeenCalledWith("us");
+    mockMarkActiveUsed.mockClear();
+    expect(openPlace({ connectionId: "seed:sales", catalog: "us" })).toBeNull();
+    expect(mockSetActiveCatalog.mock.calls).toEqual([["us"]]);
+    // A connection that waits for its first use reads its databases now.
+    expect(mockMarkActiveUsed).toHaveBeenCalledTimes(1);
     expect(mockSetActiveConnection).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["names its own database now", pgConn],
+    ["names it in a connection string", { ...serverConn, id: "c1", connectionString: "postgres://localhost/test" }],
+    ["is of an engine without a server level", { ...serverConn, id: "c1", type: "sqlite" }],
+  ])("a conversation of one of a server's databases leaves alone a connection that %s", async (_, named) => {
+    mockAgentConfig(true);
+    connMgrOverride = { activeConnection: managedConn, connections: [managedConn, named] };
+    // Nothing would open, so nothing has to be ended for it either.
+    txnOverride = { transactionActive: true };
+    await render(<Studio />).findByTestId("agent-panel");
+    expect(openPlace({ connectionId: "own:c1", catalog: "eu" })).toBeNull();
+    expect(leftMoved()).toBe(false);
+  });
+
+  test("a transaction and rows that are not applied keep the open database, with the reason", async () => {
+    mockAgentConfig(true);
+    capabilitiesOverride = WHOLE_SERVER;
+    connMgrOverride = { activeConnection: managedConn, connections: [managedConn, pgConn], activeCatalog: "eu" };
+    editingOverride = { pendingChanges: [{ rowIndex: 0 }] };
+    const { findByTestId, rerender } = render(<Studio />);
+    await findByTestId("agent-panel");
+    const elsewhere = [{ connectionId: "own:c1" }, { connectionId: "seed:sales", catalog: "us" }];
+    const rows =
+      "Rows you changed on Sales, database eu are not applied yet. Apply or discard them, then open this conversation.";
+    expect(elsewhere.map(openPlace)).toEqual([rows, rows]);
+    txnOverride = { transactionActive: true };
+    rerender(<Studio />);
+    const transaction =
+      "A transaction is open on Sales, database eu. Commit or roll it back, then open this conversation.";
+    expect(elsewhere.map(openPlace)).toEqual([transaction, transaction]);
+    // One that cannot be opened ends neither, so it can be read.
+    expect(openPlace({ connectionId: "own:gone" })).toBeNull();
+    expect(leftMoved()).toBe(false);
+  });
+
+  test("a conversation that no connection here opens moves nothing", async () => {
+    mockAgentConfig(true);
+    const own = { ...pgConn, id: "acme", type: "acme-db" };
+    const edited = { ...seedCopy, database: "somewhere-else" };
+    connMgrOverride = {
+      activeConnection: managedConn,
+      connections: [managedConn, edited, own],
+      servedSeeds: { loaded: true, seeds: [servedSeed] },
+    };
+    await render(<Studio />).findByTestId("agent-panel");
+    for (const place of [
+      { connectionId: "own:gone" },
+      // A copy that reaches another database under the server's id.
+      { connectionId: "seed:sample" },
+      { connectionId: "own:acme" },
+      // The open connection: a conversation that names no database, and one of when it reached a whole server.
+      { connectionId: "seed:sales" },
+      { connectionId: "seed:sales", catalog: "eu" },
+    ])
+      expect(openPlace(place)).toBeNull();
+    expect(leftMoved()).toBe(false);
+  });
+
+  test("of two connections that open the database the open one stays, else the server's own is taken", async () => {
+    mockAgentConfig(true);
+    capabilitiesOverride = WHOLE_SERVER;
+    const managed = { ...servedSeed, id: "managed", managed: true };
+    const both = { connections: [pgConn, seedCopy, managed], servedSeeds: { loaded: true, seeds: [servedSeed] } };
+    connMgrOverride = { activeConnection: seedCopy, ...both };
+    const { findByTestId, unmount } = render(<Studio />);
+    await findByTestId("agent-panel");
+    openPlace({ connectionId: "seed:sample", catalog: "eu" });
+    expect(mockSetActiveConnection).not.toHaveBeenCalled();
+    expect(mockSetActiveCatalog).toHaveBeenCalledWith("eu");
+    unmount();
+    connMgrOverride = { activeConnection: pgConn, ...both };
+    await render(<Studio />).findByTestId("agent-panel");
+    openPlace({ connectionId: "seed:sample" });
+    expect(mockSetActiveConnection.mock.calls).toEqual([[managed, undefined]] as never);
   });
 
   test("signing in again comes back to this page", async () => {
@@ -4136,29 +4317,20 @@ describe("Studio", () => {
   }
   const agentDraft = () => (capturedAgentPanelProps.conversation as ConversationStore).draft();
 
-  test("the palette and the mobile header attach the tab's text, send nothing and ask for the box", async () => {
+  // What the panel does with it is held in studio-agent-ask.test.tsx, where the panel is real.
+  test("the palette asks the panel about nothing and the mobile header about the tab, both for the box", async () => {
     await renderWithAgent("SELECT *\nFROM checkout");
-    act(() => (capturedAgentPanelProps.conversation as ConversationStore).writeDraft({ text: "Why slow?" }));
+    const ask = mock((_entry: string, _attachment: unknown) => null);
+    (capturedAgentPanelProps.ref as { current: unknown }).current = { ask };
 
     act(() => (capturedCommandPaletteProps.onAskAgent as () => void)());
     expect(capturedAgentPanelProps.asks).toBe(1);
     act(() => (capturedMobileHeaderProps.onAskAgent as () => void)());
     expect(capturedAgentPanelProps.asks).toBe(2);
-
-    expect(agentDraft()).toMatchObject({
-      text: "Why slow?",
-      attachments: [
-        {
-          kind: "editor-text",
-          tab: { id: "tab-1", name: "Query 1" },
-          range: { startLine: 1, startColumn: 1, endLine: 2, endColumn: 14 },
-          whole: true,
-          text: "SELECT *\nFROM checkout",
-        },
-      ],
-    });
-    const asked = (globalThis.fetch as unknown as ReturnType<typeof mock>).mock.calls;
-    expect(asked.filter(([url]) => String(url).includes("/api/agent/runs"))).toEqual([]);
+    expect(ask.mock.calls).toEqual([
+      ["ask", null],
+      ["ask", expect.objectContaining({ kind: "editor-text", whole: true, text: "SELECT *\nFROM checkout" })],
+    ]);
     // Beside the editor there is no sheet, and none that would open once the window is narrow.
     expect(sheetOpen()).toBeUndefined();
   });
@@ -4428,6 +4600,22 @@ describe("Studio", () => {
       rerender(<Studio />);
     });
 
+    expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
+  });
+
+  test.each([
+    ["another connection", { activeConnection: { ...managedConn, id: "seed:other" } }],
+    ["another database of the open connection", { activeConnection: managedConn, activeCatalog: "us" }],
+  ])("%s takes it away, though its first tab has the same id", async (_, next) => {
+    mockAgentArtifactFetch(200, ARTIFACT_BODY);
+    connMgrOverride = { activeConnection: managedConn, activeCatalog: "eu", connections: [managedConn] };
+    const { findByTestId, rerender } = render(<Studio />);
+    await findByTestId("agent-panel");
+    await showAgentRows();
+    expect(capturedBottomPanelProps.agentArtifact).not.toBeNull();
+
+    connMgrOverride = { ...connMgrOverride, ...next };
+    await act(async () => rerender(<Studio />));
     expect(capturedBottomPanelProps.agentArtifact ?? null).toBeNull();
   });
 

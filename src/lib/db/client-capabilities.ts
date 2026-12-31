@@ -525,6 +525,8 @@ function capabilityKind(kind: ComposedObjectKind): ObjectKindSpec {
     labelPlural: kind.labelPlural,
     ...(kind.hasSource ? { hasSource: true } : {}),
     ...(kind.sourceLanguage === null ? {} : { sourceLanguage: kind.sourceLanguage }),
+    ...(kind.hasContent ? { hasContent: true } : {}),
+    ...(kind.takesUpload === null ? {} : { takesUpload: Object.freeze({ maxBytes: kind.takesUpload.maxBytes }) }),
     ...(kind.hasColumns ? { hasColumns: true } : {}),
     ...(kind.acceptsSourceEdits ? { acceptsSourceEdits: true } : {}),
     ...(kind.childKinds.length === 0 ? {} : { childKinds: Object.freeze([...kind.childKinds]) }),

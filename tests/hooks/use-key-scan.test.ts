@@ -1691,6 +1691,49 @@ describe("a walk listed one level at a time", () => {
     expect(result.current.nodeCursors.get(pathKey(["a"]))).toBe("0");
   });
 
+  test("a key read again is one page from the start of its own name, and a type nobody states changes nothing", async () => {
+    let types: Record<string, string> = { top: "1 KB" };
+    const fetchMock = mockGlobalFetch({ "/api/db/keys/scan": async () => page(["top"], "c1", 0, types) });
+    const { result } = levelHook();
+    await act(async () => void (await result.current.scanMore()));
+    types = { top: "2 KB" };
+    await act(async () => result.current.rereadKey("top"));
+    expect(bodiesOf(fetchMock)[1]).toMatchObject({ cursor: "0", pattern: "top", level: true });
+    expect(result.current.types.get("top")).toBe("2 KB");
+    types = {};
+    await act(async () => result.current.rereadKey("top"));
+    expect(result.current.types.get("top")).toBe("2 KB");
+    // The walk goes on from where it stood.
+    await act(async () => void (await result.current.scanMore()));
+    expect(bodiesOf(fetchMock)[3]).toMatchObject({ cursor: "c1" });
+  });
+
+  test("a key read again for a walk that was thrown away writes nothing into the next one", async () => {
+    const held: ((answer: MockFetchResponse) => void)[] = [];
+    let holding = false;
+    mockGlobalFetch({
+      "/api/db/keys/scan": async () =>
+        holding
+          ? await new Promise<MockFetchResponse>((resolve) => held.push(resolve))
+          : page(["top"], "0", 0, { top: "1 KB" }),
+    });
+    const { result } = levelHook();
+    await act(async () => void (await result.current.scanMore()));
+    holding = true;
+    let reads: Promise<unknown> = Promise.resolve();
+    act(() => {
+      reads = Promise.all([result.current.rereadKey("top"), result.current.rereadKey("top")]);
+    });
+    await waitFor(() => expect(held).toHaveLength(2));
+    holding = false;
+    act(() => result.current.reset());
+    await act(async () => void (await result.current.scanMore()));
+    held[0]?.(page(["top"], "0", 0, { top: "9 KB" }));
+    held[1]?.({ ok: false, status: 500, json: { error: "The store is away." } });
+    await act(async () => void (await reads));
+    expect([result.current.types.get("top"), result.current.error]).toEqual(["1 KB", null]);
+  });
+
   test("a spent level stops the panel's walk and leaves a folder's own listing working", async () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/keys/scan": async (req) => {

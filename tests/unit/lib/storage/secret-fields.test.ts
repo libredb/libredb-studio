@@ -139,6 +139,15 @@ describe("the classes of a record's engine", () => {
     expect(secretFields.unclassifiedFields(ticked, null)).toEqual([]);
   });
 
+  test("a connection's column values setting is a core field read as public: never sealed, never part of the identity", () => {
+    const ticked = { ...everySecret, agentColumnValues: true } as SecretFieldRecord;
+
+    expect(CONNECTION_FIELDS.agentColumnValues).toBe("public");
+    expect(secretFields.identityFields(ticked, null)).toEqual(secretFields.identityFields(everySecret, null));
+    expect(withoutSecretFields(ticked, null)).toMatchObject({ agentColumnValues: true });
+    expect(secretFields.unclassifiedFields(ticked, null)).toEqual([]);
+  });
+
   test("with classes, a declared field is read at its class, and a stored record's other text key as secret, a list left as it is", () => {
     const declared = [
       { field: "routeNote", class: "public" },

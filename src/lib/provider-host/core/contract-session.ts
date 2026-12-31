@@ -27,11 +27,12 @@
  * 7. The session's calls are `sessionCalls` of the manifest's calls and the refinement, its maintenance
  *    `sessionMaintenance` of the engine's, and it is a read-only statement session exactly when the open policy says
  *    `readOnly` and `sendsStatements`. A session that offers `objects.tree`, `objects.source`,
- *    `objects.keyScan` or `objects.edit` states the object model the engine's admitted declaration states, by
+ *    `objects.keyScan`, `objects.edit`, `objects.content` or `objects.upload` states the object model the engine's admitted
+ *    declaration states, by
  *    reference, or, where its refinement names kinds its engine states as served only where an open names them
  *    (`objectKinds`), that model with those kinds served (`sessionObjectModel`, refused at step 5 as
- *    `refinement-widens` for a kind it does not state so), which the host core holds every tree, source, key scan and
- *    edit call to;
+ *    `refinement-widens` for a kind it does not state so), which the host core holds every tree, source, key scan,
+ *    edit, content and upload call to;
  *    one that offers none of them states none, since nothing reads it. A session opened under a `readOnly`
  *    policy that offers `objects.tree`, on an engine whose object model states an agent walk scope of `none`, withholds
  *    its inventory (`withholdsInventory`), and the host core refuses a tree answer of it that lists or counts an entry.
@@ -46,7 +47,7 @@
  * `teardownContractSession` tears a session down under the teardown's deadlines: its close under a cleanup
  * context with the package's environment, waited for at most the close deadline, with no rollback step, since a contract
  * session holds no transaction the host reads. The provider factory (src/lib/db/factory.ts) tears its cached sessions
- * down with it, and Test Connection its one session.
+ * down with it, and a one-shot run (`withOneShotSession` in src/lib/api/one-shot-session.ts) its one session.
  *
  * The session (`ContractSession`) is the object the host core's calls take: frozen, each facet member present exactly
  * when its calls offer it, the agent reading (`agentReading`) among them, each calling the package's own function as a
@@ -282,7 +283,7 @@ function narrowed(
  * exactly when `calls` offers it, each calling the package's function as a method of the object that holds it, and
  * `objectModel`, the session's composed model with the kinds its open names (`sessionObjectModel`), where the
  * declaration states one and `calls` offers
- * `objects.tree`, `objects.source`, `objects.keyScan` or `objects.edit`, and `metadataOnly`, the declaration's, where it states some
+ * `objects.tree`, `objects.source`, `objects.keyScan`, `objects.edit`, `objects.content` or `objects.upload`, and `metadataOnly`, the declaration's, where it states some
  * and the session is a read-only statement session, and `withholdsInventory` where `readOnly`, the open's policy, is
  * true, `calls` offers `objects.tree` and the model states an agent walk scope of `none`, and
  * `runsStatementsOnHostThread` where `onHostThread`, the claim its open stated, is true, and `explainFormat` where
@@ -342,6 +343,12 @@ function bindSession(
     }),
     ...(offered(checkObjectsFacet(calls, "edit")) && {
       edit: (request, ctx) => objects?.edit?.(handle, request, ctx),
+    }),
+    ...(offered(checkObjectsFacet(calls, "content")) && {
+      content: (request, ctx) => objects?.content?.(handle, request, ctx),
+    }),
+    ...(offered(checkObjectsFacet(calls, "upload")) && {
+      upload: (request, ctx) => objects?.upload?.(handle, request, ctx),
     }),
     ...(offered(checkMaintenanceFacet(calls, "run")) && {
       run: (request, ctx) => maintenanceImpl?.run?.(handle, request, ctx),

@@ -84,7 +84,7 @@
  * - `offers`: what the engine offers each server path that reads an offer, one member per path (`EngineOffers`).
  *
  * Every server path reads a connection's record through `servedEngineRecord`, which refuses a refused package's engine
- * as `ProviderUnavailableError` and every other value as `UnknownProviderError` with `typeIdRefusal`'s answer (./type-id). Test Connection, the query route, its cancel and a
+ * as `ProviderUnavailableError` and every other value as `UnknownProviderError` with `typeIdRefusal`'s answer (./type-id). Test Connection, the listing of a typed connection's names, the query route, its cancel and a
  * transaction, a multi-statement script, a disconnect, the object tree's and the object source's reads, the monitoring,
  * health and maintenance requests, the provider metadata read, MCP and agent mode each read the type through
  * `servedEngineRecord`, the routes when they resolve the connection with its record through `resolveServedConnection` (src/lib/seed/resolve-connection.ts); Test Connection

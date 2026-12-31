@@ -133,8 +133,8 @@ describe("control 3.17: every provider factory call opens under the server-deriv
   test(
     "the scan found the real call sites, so it is not vacuously green",
     async () => {
-      // A path or parse bug that found fewer calls would pass every assertion below. The API cores, the test
-      // connection core, the library's provider and the factory call the session openers 14 times (measured in M18a,
+      // A path or parse bug that found fewer calls would pass every assertion below. The API cores, the
+      // one-shot session, the library's provider and the factory call the session openers 14 times (measured in M18a,
       // #3204), so the total number of calls (postured and not) may not fall below that.
       const total = (await parseFiles(SRC_DIR, listSources(SRC_DIR))).reduce(
         (sum, sourceFile) => sum + factoryCalls(sourceFile).length,

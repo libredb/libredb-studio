@@ -3,7 +3,7 @@ import { accountFailureResponse } from "@/lib/api/account-response";
 import { readBoundedJson } from "@/lib/api/bounded-json";
 import { withLoginBudget } from "@/lib/api/login-budget";
 import { guardRoute } from "@/lib/api/require-session";
-import { login, type UserPayload } from "@/lib/auth";
+import { renewSession, type UserPayload } from "@/lib/auth";
 import { isRecord } from "@/lib/is-record";
 import {
   beginPasskeyRegistration,
@@ -47,7 +47,7 @@ const ACTIONS: Record<string, PasskeyAction> = {
   remove: async (request, session, body) => {
     const next = await withLoginBudget(request, session.username, POST_ROUTE, () => removeOwnPasskey(session, body));
     // The removal ended every session of the account; the caller's own continues on the new version.
-    await login(session.role, session.username, next);
+    await renewSession(session, session.role, next);
     return NextResponse.json({ ok: true });
   },
 };
