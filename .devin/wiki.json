@@ -1,7 +1,7 @@
 {
   "repo_notes": [
     {
-      "content": "One browser tab for PostgreSQL, MySQL, Oracle, SQL Server, MongoDB, Redis, SQLite, Couchbase, ClickHouse, Druid, DuckDB, Turso and more. An open-source SQL IDE with SSO, audit trail and AI-assisted queries MIT licensed, with nothing held back behind an enterprise wall."
+      "content": "A browser-based, open-source database IDE with SSO, audit trail and AI-assisted queries, MIT licensed, with nothing held back behind an enterprise wall. Each engine is a provider package; docs/DATABASE_PROVIDERS.md is the generated list of them."
     }
   ],
   "pages": [
@@ -64,7 +64,7 @@
       ]
     },
     {
-      "title": "SQL Providers (PostgreSQL, MySQL, SQLite, Oracle, MSSQL, Trino, Cassandra)",
+      "title": "SQL Providers",
       "purpose": "Per-provider details for SQL engines: connection config, schema introspection, transactions, cancellation, maintenance ops, dialect quoting, and query generators.",
       "parent": "Core Architecture",
       "page_notes": [
@@ -74,8 +74,8 @@
       ]
     },
     {
-      "title": "Non-SQL & Analytics Providers (MongoDB, Redis, LibreDB, Couchbase, ClickHouse, Druid, Elasticsearch/OpenSearch)",
-      "purpose": "Document, key-value, embedded, messaging, time-series, vector, object storage (S3), industrial (OPC UA, Modbus, NETCONF) and HTTP-transport providers: query formats, schema representation, capability flags, and UI differences from SQL providers.",
+      "title": "Non-SQL & Analytics Providers",
+      "purpose": "Document, key-value, embedded, messaging, time-series, vector, object storage, industrial and HTTP-transport providers: query formats, schema representation, capability flags, and UI differences from SQL providers.",
       "parent": "Core Architecture",
       "page_notes": [
         {
@@ -234,7 +234,7 @@
     },
     {
       "title": "Governance Control Plane",
-      "purpose": "src/lib/governance/: GOVERNANCE_SOURCE=postgres control plane — bridge contract, signed snapshots, lsb1 credential sealing, row admission, governed engine catalog, grant-diff checks, query events, Kubernetes access review, and governance sign-in/holds.",
+      "purpose": "src/lib/governance/: GOVERNANCE_SOURCE control plane — bridge contract, signed snapshots, lsb1 credential sealing, row admission, governed engine catalog, grant-diff checks, query events, cluster access review, and governance sign-in/holds.",
       "parent": "Authentication & Security",
       "page_notes": [
         {
