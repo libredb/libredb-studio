@@ -1069,6 +1069,58 @@ channels:
         with provider local, so it did not use the Postgres the template provisions; check storage on a
         fresh deploy.
 
+  - id: weeny-cloud
+    name: Weeny Cloud one-click app
+    short_name: Weeny Cloud
+    status: live
+    category: paas-catalogs
+    platforms: [cloud]
+    runtime: channel_supplied
+    tier: 4
+    kind: paas-template
+    update:
+      method: manual_ui
+      sla: on_demand
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/pull/3087
+      catalog: https://weeny.cloud/recipes/libredb-studio
+      get: https://weeny.cloud/deploy/libredb-studio
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://weeny.cloud/deploy/libredb-studio
+      extract: 'install LibreDB Studio (\d+\.\d+\.\d+)'
+      note: Weeny Cloud keeps the recipe on its own side and added the README button (#3087), so there is
+        no upstream repository or pull request. It pins a release, tests an update before rolling it out
+        and asked on that pull request to be told when a release is out, so a bump is a comment there.
+        The pin reads the deploy page, which names the version a new deployment installs; the recipe
+        page is a guide with an image tag of its own.
+
+  - id: hostim
+    name: Hostim template catalog
+    short_name: Hostim
+    status: live
+    category: paas-catalogs
+    platforms: [cloud]
+    runtime: channel_supplied
+    tier: 4
+    kind: paas-template
+    update:
+      method: manual_ui
+      sla: on_demand
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/pull/3924
+      catalog: https://hostim.dev/docs/templates/libredb-studio/
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://api.hostim.dev/api/templates
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: Hostim keeps the template on its own side and added the README button (#3924), so there is no
+        upstream repository or pull request. It says it bumps the template itself after a release. The
+        pin reads its public template list; on that pull request Hostim agreed to a weekly read without a
+        login and to keep the URL stable.
+
   - id: digitalocean
     name: DigitalOcean Marketplace
     status: live
