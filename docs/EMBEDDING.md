@@ -20,6 +20,7 @@ It holds no connection and no credential: it reaches your server through the cal
 Four props are required, `connections`, `onQueryExecute`, `onSchemaFetch` and `onObjectsFetch`, and the smallest host forwards each callback to an endpoint of its own:
 
 ```tsx
+// app/editor.tsx
 "use client";
 
 import { StudioWorkspace, type WorkspaceConnection } from "@libredb/studio/workspace";
@@ -49,6 +50,45 @@ export function Editor({ connections }: { connections: WorkspaceConnection[] }) 
   );
 }
 ```
+
+Each connection also needs its engine's `capabilities`, which your server reads from the provider.
+Without them the workspace draws no object tree, and its sidebar stays on "Reading the connection...".
+`labels`, the engine's own wording, is optional: `provider.getLabels()` answers it, and throws for an engine that declares none.
+
+In a Next.js app, the page reads the `capabilities` on your server and renders `Editor` through a client component that loads it in the browser only:
+
+```tsx
+// app/page.tsx
+import { createDatabaseProvider } from "@libredb/studio/providers";
+import { connectionOf } from "@/lib/studio-server";
+import { EditorClient } from "./editor-client";
+
+export default async function Page() {
+  const connection = connectionOf("shop");
+  const provider = await createDatabaseProvider(connection);
+  const { id, name, type } = connection;
+  return (
+    <main className="h-screen">
+      <EditorClient connections={[{ id, name, type, capabilities: provider.getCapabilities() }]} />
+    </main>
+  );
+}
+```
+
+```tsx
+// app/editor-client.tsx
+"use client";
+
+import dynamic from "next/dynamic";
+
+export const EditorClient = dynamic(() => import("./editor").then((module) => module.Editor), { ssr: false });
+```
+
+`connectionOf` stands for your own lookup of the `DatabaseConnection` a workspace connection id names; of it, only the `id`, `name` and `type` go to the browser.
+`createDatabaseProvider` opens no database connection by itself, so the page renders while the database is down.
+Keep `ssr: false`: Next.js renders client components on its server too, with its own copy of React, while the package, which `serverExternalPackages` keeps out of the bundle ([below](#answering-the-workspace-on-your-server)), loads the copy in `node_modules`.
+Without it the workspace's first hook throws there, and `next build` stops with `Cannot read properties of null (reading 'useRef')`.
+The workspace fills the element around it, so give that element a height.
 
 A connection's `type` is an engine's type id, as [DATABASE_PROVIDERS.md](./DATABASE_PROVIDERS.md) lists them.
 `onQueryExecute` must apply `options.limit` and `options.offset`: a schema tree click sends a statement with no row bound in its text and the bound in `options.limit`.
@@ -167,7 +207,7 @@ Hand `readStatementVerdict` the whole connection your server opens, with its `re
 The first open admits the carried packages; `admitBundledProviders()` admits them on an explicit call and answers which packages it admitted and which it refused.
 `removeProvider`, `clearProviderCache` and `getProviderCacheStats` act on the provider cache, and `createLLMProvider`, `getDefaultProvider` and `resetDefaultProvider` build the AI model clients.
 
-The schema endpoint of the browser example above is one line on your server, where `connectionOf` stands for your own lookup of the `DatabaseConnection` a workspace connection id names:
+The schema endpoint of the browser example above is one line on your server, with the `connectionOf` of the page above:
 
 ```ts
 // app/api/studio/schema/route.ts
