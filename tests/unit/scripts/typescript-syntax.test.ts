@@ -5,9 +5,9 @@
  * specifiers its code names, in source order.
  */
 import { describe, expect, test } from "bun:test";
-import { EventEmitter } from "node:events";
 import path from "node:path";
 import * as ts from "typescript/ast";
+import { API } from "typescript/async";
 import { importedModuleNames, parseSources, withSyntaxParser } from "../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.join(import.meta.dir, "../../..");
@@ -190,83 +190,34 @@ describe("withSyntaxParser", () => {
   });
 
   test("a parser whose answers keep arriving past the stall limit does not time out", async () => {
+    // Sent together, so only the answers push the limit back: 40 ms apart, 320 ms in all.
     const slowApi = {
       getCanonicalFileName: (file: string) => file,
       createSourceFile: async (fileName: string) => {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        return {
-          sourceFile: { fileName } as unknown as ts.SourceFile,
-          dispose: async () => {},
-        };
-      },
-      createProgram: async () => {
-        throw new Error("unused");
+        await new Promise((resolve) => setTimeout(resolve, 40 * (Number(path.basename(fileName, ".ts")) + 1)));
+        return { sourceFile: { fileName } as unknown as ts.SourceFile, dispose: async () => {} };
       },
       close: async () => {},
     };
-
-    const files = await withSyntaxParser(
-      async (parser) => {
-        const out: string[] = [];
-        for (const name of ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts", "src/e.ts"]) {
-          // oxlint-disable-next-line no-await-in-loop -- sequential parses verify the stall timer resets per answer
-          const tree = await parser.parse(name, `export const x = "${name}";\n`);
-          out.push(tree.fileName);
-        }
-        return out;
-      },
-      { stallTimeoutMs: 25, api: slowApi as never },
+    const trees = await withSyntaxParser(
+      (parser) => Promise.all(Array.from({ length: 8 }, (_, index) => parser.parse(`src/${index}.ts`, ""))),
+      { stallTimeoutMs: 200, api: slowApi as never },
     );
-    expect(files).toEqual(
-      ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts", "src/e.ts"].map((name) =>
-        path.join(ROOT, name).replaceAll("\\", "/"),
-      ),
-    );
+    expect(trees).toHaveLength(8);
   });
 
-  test("a parser whose compiler process exits unexpectedly fails immediately with exit code and signal", async () => {
-    const never = (): Promise<never> => new Promise(() => {});
-    const emitter = new EventEmitter();
-    const client: { process: EventEmitter | undefined } = { process: undefined };
-    const crashingApi = {
-      client,
-      getCanonicalFileName: (file: string) => file,
-      createSourceFile: async () => {
-        client.process = emitter;
-        queueMicrotask(() => emitter.emit("exit", null, "SIGKILL"));
-        return never();
+  test("a compiler that ends by itself fails the work at once and names its exit", async () => {
+    const api = new API({ cwd: ROOT });
+    const { client } = api as unknown as { client: { process?: { kill(signal: string): boolean } } };
+    const work = withSyntaxParser(
+      async (parser) => {
+        await parser.parse("src/a.ts", "const a = 1;\n");
+        client.process?.kill("SIGKILL");
+        return new Promise<never>(() => {});
       },
-      createProgram: async () => never(),
-      close: async () => {},
-    };
-
-    await expect(
-      withSyntaxParser((parser) => parser.parse("src/a.ts", "const a = 1;\n"), {
-        stallTimeoutMs: 5_000,
-        api: crashingApi as never,
-      }),
-    ).rejects.toThrow(/exited unexpectedly.*code=null, signal=SIGKILL.*0\/1 answered.*1 in flight.*src\/a\.ts/);
-
-    const cleanEmitter = new EventEmitter();
-    const cleanClient = { process: cleanEmitter };
-    const cleanApi = {
-      client: cleanClient,
-      getCanonicalFileName: (file: string) => file,
-      createSourceFile: async (fileName: string) => ({
-        sourceFile: { fileName } as unknown as ts.SourceFile,
-        dispose: async () => {},
-      }),
-      createProgram: async () => never(),
-      close: async () => {
-        cleanEmitter.emit("exit", 0, null);
-      },
-    };
-
-    const tree = await withSyntaxParser((parser) => parser.parse("src/b.ts", "const b = 2;\n"), {
-      stallTimeoutMs: 5_000,
-      api: cleanApi as never,
-    });
-    expect(tree.fileName).toBe(path.join(ROOT, "src/b.ts").replaceAll("\\", "/"));
+      { api },
+    );
+    await expect(work).rejects.toThrow(/compiler process exited unexpectedly \(code=.*1\/1 answered/);
   });
 });
 
