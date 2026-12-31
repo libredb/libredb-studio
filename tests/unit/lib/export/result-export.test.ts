@@ -285,6 +285,50 @@ describe("buildResultExport — sql-insert", () => {
     expect(file.content).toContain("VALUES ('2026-08-17T06:31:49.000Z');");
   });
 
+  test("skips a row holding an invalid date with the #1386 comment instead of throwing or writing NULL", () => {
+    const file = exportFile(
+      "sql-insert",
+      source({
+        rows: [
+          { id: 1, at: new Date("2026-08-17T06:31:49.000Z") },
+          { id: 2, at: new Date("invalid") },
+          { id: 3, at: new Date("2026-08-18T00:00:00.000Z") },
+        ],
+        fields: ["id", "at"],
+        dialect: "mysql",
+      }),
+    );
+
+    expect(file.content).toBe(
+      [
+        "INSERT INTO users (`id`, `at`) VALUES (1, '2026-08-17T06:31:49.000Z');",
+        '-- Row 2 skipped: column "at" holds an invalid date, which mysql has no literal for.',
+        "INSERT INTO users (`id`, `at`) VALUES (3, '2026-08-18T00:00:00.000Z');",
+      ].join("\n"),
+    );
+  });
+
+  test("preserves an own __proto__ key in a JSON value across SQL INSERT, JSON and CSV exports", () => {
+    const meta = JSON.parse('{"__proto__":{"a":1},"ok":true}') as Record<string, unknown>;
+    const rows = [{ meta }];
+    const fields = ["meta"];
+
+    expect(exportFile("sql-insert", source({ rows, fields, dialect: "mysql" })).content).toBe(
+      'INSERT INTO users (`meta`) VALUES (\'{"__proto__":{"a":1},"ok":true}\');',
+    );
+    expect(exportFile("json", source({ rows, fields })).content).toBe(
+      '[\n  {\n    "meta": {\n      "__proto__": {\n        "a": 1\n      },\n      "ok": true\n    }\n  }\n]',
+    );
+    expect(exportFile("csv", source({ rows, fields })).content).toBe('meta\n"{""__proto__"":{""a"":1},""ok"":true}"');
+  });
+
+  test("preserves an own column named __proto__ in the JSON export", () => {
+    const row = JSON.parse('{"__proto__":"value","id":1}') as Record<string, unknown>;
+    const file = exportFile("json", source({ rows: [row], fields: ["__proto__", "id"] }));
+
+    expect(file.content).toBe('[\n  {\n    "__proto__": "value",\n    "id": 1\n  }\n]');
+  });
+
   test("writes a structured value as JSON rather than as [object Object]", () => {
     const file = exportFile("sql-insert", source({ rows: [{ meta: { a: 1 } }], fields: ["meta"] }));
 

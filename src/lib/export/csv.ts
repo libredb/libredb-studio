@@ -47,7 +47,7 @@ export type CsvDelimiter = "," | ";" | "\t";
  */
 export function renderValue(value: unknown): string {
   if (value === null || value === undefined) return "";
-  if (value instanceof Date) return value.toISOString();
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? "" : value.toISOString();
   // Before the object branch, and through the same module the grid renders with:
   // a `bytea`/`BLOB` value used to be written as its serialized-Buffer JSON — four
   // bytes of digits per byte of data, unrecoverable — and the file has to say what

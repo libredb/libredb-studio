@@ -81,6 +81,17 @@ describe("jsonText", () => {
     const bson = { toJSON: () => ({ $numberLong: BigInt(42) }) };
     expect(jsonText({ count: bson })).toBe('{"count":{"$numberLong":"42"}}');
   });
+
+  test("keeps an own __proto__ key instead of changing the prototype and dropping it", () => {
+    const doc = JSON.parse('{"__proto__":{"a":1},"ok":true}') as Record<string, unknown>;
+    expect(jsonText(doc)).toBe('{"__proto__":{"a":1},"ok":true}');
+
+    const nested = Object.fromEntries([
+      ["__proto__", Object.fromEntries([["n", BigInt(10)]])],
+      ["ok", true],
+    ]);
+    expect(jsonText({ doc: nested })).toBe('{"doc":{"__proto__":{"n":"10"},"ok":true}}');
+  });
 });
 
 describe("binaryCellsAsHex", () => {
@@ -124,5 +135,24 @@ describe("binaryCellsAsHex", () => {
     binaryCellsAsHex(row);
 
     expect(row.payload).toEqual({ type: "Buffer", data: [1] });
+  });
+
+  test("keeps an own column named __proto__ without changing the prototype", () => {
+    const plain = Object.fromEntries([
+      ["__proto__", "value"],
+      ["id", 1],
+    ]);
+    const writtenPlain = binaryCellsAsHex(plain);
+    expect(Object.getPrototypeOf(writtenPlain)).toBe(Object.prototype);
+    expect(Object.hasOwn(writtenPlain, "__proto__")).toBe(true);
+    expect(writtenPlain["__proto__"]).toBe("value");
+    expect(writtenPlain.id).toBe(1);
+    expect(JSON.stringify(writtenPlain)).toBe('{"__proto__":"value","id":1}');
+
+    const binary = Object.fromEntries([["__proto__", { type: "Buffer", data: [0xde, 0xad] }]]);
+    const writtenBinary = binaryCellsAsHex(binary);
+    expect(Object.getPrototypeOf(writtenBinary)).toBe(Object.prototype);
+    expect(Object.hasOwn(writtenBinary, "__proto__")).toBe(true);
+    expect(writtenBinary["__proto__"]).toBe("\\xdead");
   });
 });
