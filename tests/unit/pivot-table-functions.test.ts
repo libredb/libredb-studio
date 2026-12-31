@@ -73,4 +73,20 @@ describe("aggregate", () => {
   test("avg of single value", () => {
     expect(aggregate([42], "avg")).toBe("42.00");
   });
+
+  test("numeric aggregates skip nulls but keep real zeros", () => {
+    expect(aggregate([10, null, 20], "avg")).toBe("15.00");
+    expect(aggregate([10, null, 20], "min")).toBe("10");
+    expect(aggregate([-10, null, -20], "max")).toBe("-10");
+    expect(aggregate([10, null, 0], "avg")).toBe("5.00");
+  });
+
+  test("an all-null group keeps its row count and the empty numeric results", () => {
+    const values = [null, null];
+    expect(aggregate(values, "count")).toBe("2");
+    expect(aggregate(values, "sum")).toBe("0");
+    expect(aggregate(values, "avg")).toBe("0");
+    expect(aggregate(values, "min")).toBe("-");
+    expect(aggregate(values, "max")).toBe("-");
+  });
 });

@@ -963,6 +963,103 @@ channels:
         chart README, plus the chart version, then a Helm 3 package into docs/ and a regenerated
         docs/index.yaml.
 
+  - id: truecharts
+    name: TrueCharts (truecharts.org, trueforge-org/truecharts)
+    short_name: TrueCharts
+    status: live
+    category: kubernetes-operators
+    platforms: [kubernetes]
+    runtime: channel_supplied
+    tier: 3
+    kind: helm-chart
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      first_pr: https://github.com/trueforge-org/truecharts/pull/52403
+      catalog: https://truecharts.org/charts/stable/libredb-studio/
+      upstream_repo: https://github.com/trueforge-org/truecharts
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/trueforge-org/truecharts/master/charts/stable/libredb-studio/values.yaml
+      extract: 'ghcr\.io/libredb/libredb-studio\s+tag:\s*(\d+\.\d+\.\d+)'
+      note: Merged in trueforge-org/truecharts#52403 (15 Sep 2026) and moved to the stable train by
+        trueforge-org/truecharts#52724. It is a chart of its own on their common library, not a copy of
+        ours. Their bot bumps the image after each of our releases, so a drift row for a day is that
+        schedule. The pin reads the image tag in values.yaml and stops before the digest that follows it.
+
+  - id: proxmox-community-scripts
+    name: Proxmox VE Helper-Scripts (community-scripts/ProxmoxVE)
+    short_name: Proxmox VE Helper-Scripts
+    status: live
+    category: paas-catalogs
+    platforms: [linux]
+    runtime: channel_supplied
+    tier: 3
+    kind: one-click-template
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      first_pr: https://github.com/community-scripts/ProxmoxVE/pull/18699
+      catalog: https://community-scripts.org/scripts/libredbstudio
+      upstream_repo: https://github.com/community-scripts/ProxmoxVE
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: none
+      note: Merged in community-scripts/ProxmoxVE#18699 (14 Nov 2026). The script creates a Debian LXC and
+        installs the .deb of our latest GitHub release in it, and its update command does the same, so
+        there is no version to pin. The package brings its own Node.js and no container image is pulled,
+        which is why platforms is linux. What can break it is a renamed .deb asset, because
+        ct/libredbstudio.sh and install/libredbstudio-install.sh match libredb-studio_*_<arch>.deb.
+
+  - id: proxmenux
+    name: ProxMenux OCI catalog (MacRimi/ProxMenux)
+    short_name: ProxMenux
+    status: live
+    category: paas-catalogs
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 3
+    kind: one-click-template
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      catalog: https://github.com/MacRimi/ProxMenux/blob/main/oci/catalog/apps/libredb-studio.json
+      upstream_repo: https://github.com/MacRimi/ProxMenux
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: none
+      note: ProxMenux generated this entry from our CasaOS template, so there is no pull request of ours. It
+        runs libredb/libredb-studio:latest from Docker Hub as an LXC on Proxmox VE, which leaves no
+        version to measure. The entry ships in their stable releases and can be installed, but ProxMenux
+        still marks it generated-unvalidated, meaning nobody has filed their test report for it yet.
+
+  - id: nixpkgs
+    name: nixpkgs (libredb-studio)
+    short_name: nixpkgs
+    status: pending
+    category: package-managers
+    platforms: [linux]
+    runtime: channel_supplied
+    tier: 3
+    kind: package-manager
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/issues/970
+      first_pr: https://github.com/NixOS/nixpkgs/pull/603774
+      upstream_repo: https://github.com/NixOS/nixpkgs
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: none
+      note: NixOS/nixpkgs#603774 is open, so nothing is listed yet. The package repackages the standalone
+        linux tarball and runs it on the nodejs_24 of nixpkgs. When it merges, flip the row to live and
+        add a remote_file pin on the version in pkgs/by-name/li/libredb-studio/sources.json.
+
   - id: yunohost
     name: YunoHost app catalog
     short_name: YunoHost
@@ -1068,6 +1165,85 @@ channels:
         2026-10-06 the reference deploy at libredb-studio.apps.railyard.run answered /api/storage/config
         with provider local, so it did not use the Postgres the template provisions; check storage on a
         fresh deploy.
+
+  - id: weeny-cloud
+    name: Weeny Cloud one-click app
+    short_name: Weeny Cloud
+    status: live
+    category: paas-catalogs
+    platforms: [cloud]
+    runtime: channel_supplied
+    tier: 4
+    kind: paas-template
+    update:
+      method: manual_ui
+      sla: on_demand
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/pull/3087
+      catalog: https://weeny.cloud/recipes/libredb-studio
+      get: https://weeny.cloud/deploy/libredb-studio
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://weeny.cloud/deploy/libredb-studio
+      extract: 'install LibreDB Studio (\d+\.\d+\.\d+)'
+      note: Weeny Cloud keeps the recipe on its own side and added the README button (#3087), so there is
+        no upstream repository or pull request. It pins a release, tests an update before rolling it out
+        and asked on that pull request to be told when a release is out, so a bump is a comment there.
+        The pin reads the deploy page, which names the version a new deployment installs; the recipe
+        page is a guide with an image tag of its own.
+
+  - id: hostim
+    name: Hostim template catalog
+    short_name: Hostim
+    status: live
+    category: paas-catalogs
+    platforms: [cloud]
+    runtime: channel_supplied
+    tier: 4
+    kind: paas-template
+    update:
+      method: manual_ui
+      sla: on_demand
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/pull/3924
+      catalog: https://hostim.dev/docs/templates/libredb-studio/
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://api.hostim.dev/api/templates
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: Hostim keeps the template on its own side and added the README button (#3924), so there is no
+        upstream repository or pull request. It says it bumps the template itself after a release. The
+        pin reads its public template list; on that pull request Hostim agreed to a weekly read without a
+        login and to keep the URL stable.
+
+  - id: fygoos
+    name: FygoOS App Center
+    short_name: FygoOS
+    status: live
+    category: paas-catalogs
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 4
+    kind: one-click-template
+    update:
+      method: manual_ui
+      sla: on_demand
+    links:
+      tracking_issue: null
+      first_pr: null
+      last_bump_pr: null
+      catalog: https://www.reddit.com/r/FygoOS/comments/1yxwpd4/fygoos_update_notes_20261231
+      upstream_repo: null
+      docs: null
+    pin:
+      strategy: none
+      note: Announced by the Fygo team in its update notes of 2026-12-31, which is the page the catalog link
+        opens, because we found no public listing page. We did not submit the package, and who
+        maintains it, which version it installs and whether it runs our image are not published, so those
+        links stay null and there is no version to pin. platforms cannot be empty; container follows the
+        other NAS app stores here and is to be corrected if the package turns out to be a native one.
 
   - id: digitalocean
     name: DigitalOcean Marketplace

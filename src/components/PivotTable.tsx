@@ -75,7 +75,8 @@ const AGG_LABELS: Record<AggFunction, string> = {
 };
 
 export function aggregate(values: unknown[], fn: AggFunction): string {
-  const nums = values.map((v) => Number(v)).filter((n) => !isNaN(n));
+  // Number(null) is zero, but a missing value should not contribute to a numeric aggregate.
+  const nums = values.map((v) => (v === null ? NaN : Number(v))).filter((n) => !isNaN(n));
 
   switch (fn) {
     case "count":

@@ -139,8 +139,12 @@ describe("the LibreDB Results view in a real extension host against PostgreSQL",
       vscode.ConfigurationTarget.Global,
     );
     await settings().update("query.rowLimit", 2, vscode.ConfigurationTarget.Global);
-    // The view is shown and its webview ready before any run, so every message the host posts reaches it.
-    await readyAfter(focusView);
+    // The view is shown and its webview ready before any run, so every message the host posts reaches it. A suite that
+    // ran before may have left the panel open, and a view already shown sends no ready on the focus: close it first.
+    await readyAfter(async () => {
+      await vscode.commands.executeCommand("workbench.action.closePanel");
+      await focusView();
+    });
   });
 
   beforeEach(() => {
