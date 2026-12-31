@@ -1,0 +1,305 @@
+{
+  "repo_notes": [
+    {
+      "content": "One browser tab for PostgreSQL, MySQL, Oracle, SQL Server, MongoDB, Redis, SQLite, Couchbase, ClickHouse, Druid, DuckDB, Turso and more. An open-source SQL IDE with SSO, audit trail and AI-assisted queries MIT licensed, with nothing held back behind an enterprise wall."
+    }
+  ],
+  "pages": [
+    {
+      "title": "LibreDB Studio — Overview",
+      "purpose": "High-level introduction to LibreDB Studio: self-hosted web-based SQL IDE for native engines plus wire-compatible relatives, decoupled provider-package architecture, dual distribution (standalone app + npm package), and how major subsystems relate. Links to child sections.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Getting Started & Configuration",
+      "purpose": "Local dev setup, .env.example variables, zero-config bootstrap, docker-compose quickstart, bind-address policy, launcher path resolution, and reverse-proxy configuration.",
+      "parent": "LibreDB Studio — Overview",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Feature Overview",
+      "purpose": "Index of user-facing features: Monaco SQL IDE, tabs, data grid, charts, ER diagrams, schema diff, monitoring, masking, runtime settings, Database Agent, MCP server, and dynamic provider packages. Links to detailed subsystem pages.",
+      "parent": "LibreDB Studio — Overview",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Toolchain & Development Workflow",
+      "purpose": "Build/test/lint toolchain: Bun scripts, Biome, oxlint, knip, tsup lib build, coverage gates, accepted coverage lines, contributing guide, and multilingual README drift guard.",
+      "parent": "LibreDB Studio — Overview",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Core Architecture",
+      "purpose": "Architectural patterns (Strategy Pattern, factory, server catalog, provider host, write-through cache, runtime settings), Next.js App Router layering, and how frontend, API routes and provider packages connect. Links to child pages.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Database Provider Layer",
+      "purpose": "Provider abstraction, factory dynamic imports, server catalog composition, provider cache keys, SSH tunneling, open-check validation, query limiter, error classification, and capability/label metadata. Links to child pages.",
+      "parent": "Core Architecture",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "SQL Providers (PostgreSQL, MySQL, SQLite, Oracle, MSSQL, Trino, Cassandra)",
+      "purpose": "Per-provider details for SQL engines: connection config, schema introspection, transactions, cancellation, maintenance ops, dialect quoting, and query generators.",
+      "parent": "Core Architecture",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Non-SQL & Analytics Providers (MongoDB, Redis, LibreDB, Couchbase, ClickHouse, Druid, Elasticsearch/OpenSearch)",
+      "purpose": "Document, key-value, embedded, messaging, time-series, vector, object storage (S3), industrial (OPC UA, Modbus, NETCONF) and HTTP-transport providers: query formats, schema representation, capability flags, and UI differences from SQL providers.",
+      "parent": "Core Architecture",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Wire Compatibility Registry",
+      "purpose": "src/lib/db/compatibility.ts: WIRE_COMPATIBLE_ENGINES, compatibility tiers, probed versions, COMPOSE_SERVICE_BY_ENGINE mapping to database-compose.yml profiles, docker/*-init fixtures, and data-driven UI hints.",
+      "parent": "Core Architecture",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Adding a Provider (Tri-Sync Invariant)",
+      "purpose": "Process for adding or integrating a DatabaseType and provider package: provider SDK contract, call-surface parity, query generators, dialect templates, docs, and doc citation tests.",
+      "parent": "Core Architecture",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Object Surface & Object Tree",
+      "purpose": "The object surface: object-kinds registry, catalog scoping, source reads and guarded edits (object-edit-plan-token, object-edit-seal), object image preview, object upload/download, object-tree and object-source UI components, and conformance tests.",
+      "parent": "Core Architecture",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Provider SDK, Provider Host & Grant Register",
+      "purpose": "@libredb/provider-sdk integration, src/lib/provider-host (open-context, boot, admission, package-states, session-backed-provider, providers-lock, provider-artifact, access) and provider-loader runtime boot/admission, plus src/lib/grant-register reviewed claim rows and claim-grants.",
+      "parent": "Core Architecture",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Provider Package Installation & Rollout",
+      "purpose": "src/lib/provider-install/ and bundled/runtime provider package management: store mode, boot-install, staging, tarball & Sigstore provenance verification, provider sets, lockfiles, admin rollout plans, replica reports, and isolation ratchet.",
+      "parent": "Core Architecture",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "API Routes",
+      "purpose": "Reference for Next.js API handlers under src/app/api/: db query/transaction/maintenance/profile/objects, admin settings/providers/audit/accounts/governance/discovery/storage-owners/fleet-health, agent, auth, storage, and error codes/package-errors taxonomy.",
+      "parent": "Core Architecture",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Middleware & RBAC (proxy.ts)",
+      "purpose": "src/proxy.ts middleware: JWT verification, public vs admin-only routes, origin checking, rate limiting, cookie handling, recent sign-in gates, and integration with local, OIDC, and OpenShift auth.",
+      "parent": "Core Architecture",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "MCP Server (AI Client Integration)",
+      "purpose": "src/lib/mcp/: MCP server surface for external AI clients — scoped bearer tokens, origin/host policy, account checks, configuration precedence and holds, tool registry (run-statement, statement-arms), execution fence, output serialization, audit, and /api/mcp route.",
+      "parent": "Core Architecture",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Runtime Settings Management",
+      "purpose": "Server-side runtime configuration store (src/lib/settings/), /api/admin/settings/* routes (save, revert, copy, model-test), environment-vs-store precedence and locks, versioned history and optimistic concurrency (baseVersion), secret sealing, and the SettingsTab / useAdminSettings UI.",
+      "parent": "Core Architecture",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Authentication & Security",
+      "purpose": "Overview of auth modes (local, OIDC, OpenShift, passkeys), JWT sessions, zero-config bootstrap, RBAC, masking, audit logging, governance control plane, and security scanning policy. Links to child pages.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Local Authentication & Bootstrap",
+      "purpose": "Local login flow, local accounts, session record store, jose HS256 JWT signing, session cookies, logout, recent sign-in checks, auth-bootstrap.json generation and auth-preflight strict mode.",
+      "parent": "Authentication & Security",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "OIDC SSO Authentication",
+      "purpose": "Authorization Code Flow with PKCE: discovery, state/nonce, callback handling, role claim mapping, OIDC identity normalization, reverse-proxy origin checks, and OpenShift OAuth/token-store auth.",
+      "parent": "Authentication & Security",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Data Masking & Audit Logging",
+      "purpose": "RBAC-enforced display masking (regex patterns, MaskingConfig, applyMaskingToRows), audit ring buffer and emitAuditEvent sanitization, query events, and SecurityTab/AuditTab.",
+      "parent": "Authentication & Security",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Security Scanning & Disclosure Policy",
+      "purpose": "SECURITY.md disclosure process, .gitleaksignore fingerprint hygiene, security-check.mjs, CodeQL and security-scan workflows, next.config.ts security headers, release provenance attestations, and egress policy.",
+      "parent": "Authentication & Security",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Passkeys & TOTP Two-Factor",
+      "purpose": "src/lib/passkey/: WebAuthn ceremony, registration/management, sign-in flow, origin and readiness policy, PASSKEY_ORIGIN config; TOTP enrollment and verification endpoints and auth UI components.",
+      "parent": "Authentication & Security",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Governance Control Plane",
+      "purpose": "src/lib/governance/: GOVERNANCE_SOURCE=postgres control plane — bridge contract, signed snapshots, lsb1 credential sealing, row admission, governed engine catalog, grant-diff checks, query events, Kubernetes access review, and governance sign-in/holds.",
+      "parent": "Authentication & Security",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Frontend Components & UI",
+      "purpose": "Overview of the React component architecture: Studio shell, sidebar, editor, results grid, schema explorer, modals, admin console, and theming. Links to child pages.",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Studio Shell & Tab Manager",
+      "purpose": "Studio.tsx layout orchestration, resizable panels, useTabManager workspace persistence, source tabs, StudioModals, BottomPanel, QueryToolbar, mobile/desktop headers, theme toggle, command palette and shortcuts.",
+      "parent": "Frontend Components & UI",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Query Editor (Monaco Integration)",
+      "purpose": "QueryEditor.tsx: Monaco setup and loader wiring, schema-aware completion, alias resolution, effective statement extraction, formatting, query safety dialog, transaction controls, and SQL grammar helpers.",
+      "parent": "Frontend Components & UI",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Results Grid & Data Visualization",
+      "purpose": "ResultsGrid, column sizing, cell renderers, StatsBar, RowDetailSheet, DataCharts, PivotTable, DataProfiler, VisualExplain, host/package pagination, import/export formats (CSV/JSON/SQL), and inline editing.",
+      "parent": "Frontend Components & UI",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Schema Explorer & ER Diagrams",
+      "purpose": "SchemaExplorer panel, TableItem/ColumnList, key browser for key-value engines, SchemaDiagram (React Flow + layout engine), SchemaDiff (diff-engine, migration-safety, normalized-type), SnapshotTimeline, and code/test-data generators.",
+      "parent": "Frontend Components & UI",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    },
+    {
+      "title": "Connection Management UI",
+      "purpose": "ConnectionModal and ConnectionFieldControl across all database types, data-driven connection-form and field layout, SSH tunnel and SSL fields, useConnectionForm, sidebar ConnectionItem, and wire-compat hints.",
+      "parent": "Frontend Components & UI",
+      "page_notes": [
+        {
+          "content": ""
+        }
+      ]
+    }
+  ]
+}
