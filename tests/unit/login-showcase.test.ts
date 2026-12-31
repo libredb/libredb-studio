@@ -83,6 +83,8 @@ describe("the login showcase", () => {
       "iris",
       // After Db2: a relational engine of the same group, less known than the four before it.
       "firebird",
+      // Behind Firebird: one more relational engine, read beside it.
+      "cubrid",
       // Behind Firebird: the file many offices keep their tables in, opened from the Studio server's disk.
       "msaccess",
       "elasticsearch",
@@ -114,6 +116,8 @@ describe("the login showcase", () => {
       "druid",
       // Behind ClickHouse and Druid: the third analytical database.
       "exasol",
+      // Behind Exasol: the database whose queries go on over a stream as its rows arrive.
+      "timeplus",
       "trino",
       // Directly behind Trino: the project it was forked from, read as one pair.
       "presto",
@@ -129,10 +133,11 @@ describe("the login showcase", () => {
       // connection type per query language.
       "influxdb",
       "influxdb3",
-      // Behind InfluxDB: the two time-series databases that are read in SQL.
+      // Behind InfluxDB: the three time-series databases that are read in SQL.
       "questdb",
       "tdengine",
-      // Behind TDengine: the time-series database of industrial devices, one connection type for each of its two
+      "greptimedb",
+      // Behind GreptimeDB: the time-series database of industrial devices, one connection type for each of its two
       // models.
       "iotdb",
       "iotdbtable",

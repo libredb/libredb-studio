@@ -51,6 +51,8 @@ export const LIVE_CHANNELS: readonly ShowcaseChannel[] = [
   { id: "yunohost", label: "YunoHost", group: "paas" },
   { id: "rancher-partner", label: "Rancher Partner Charts", group: "kubernetes" },
   { id: "railyard", label: "Railyard template catalog", group: "paas" },
+  { id: "weeny-cloud", label: "Weeny Cloud", group: "paas" },
+  { id: "hostim", label: "Hostim", group: "paas" },
   { id: "digitalocean", label: "DigitalOcean Marketplace", group: "paas" },
   { id: "gcp-marketplace", label: "Google Cloud Marketplace", group: "paas" },
   { id: "azure-marketplace", label: "Azure Marketplace", group: "paas" },
