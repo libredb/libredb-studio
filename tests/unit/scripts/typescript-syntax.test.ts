@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import * as ts from "typescript/ast";
+import { API } from "typescript/async";
 import { importedModuleNames, parseSources, withSyntaxParser } from "../../../scripts/typescript-syntax.mjs";
 
 const ROOT = path.join(import.meta.dir, "../../..");
@@ -130,6 +131,93 @@ describe("withSyntaxParser", () => {
       }),
     ).rejects.toThrow("the callback failed");
     await expect(escaped?.parse("src/a.ts", "const a = 1;\n")).rejects.toThrow();
+  });
+
+  test("a parser that stalls at the start, on answers, or at the end fails by name with what it was waiting for", async () => {
+    const never = (): Promise<never> => new Promise(() => {});
+    const fakeApi = (mode: "start" | "after-init" | "answers" | "end") => {
+      let calls = 0;
+      return {
+        getCanonicalFileName: (file: string) => {
+          if (mode === "start") throw new Error("API has not been initialized");
+          return file;
+        },
+        createSourceFile: async (fileName: string) => {
+          calls++;
+          if (mode === "start" || mode === "after-init" || (mode === "answers" && calls > 1)) return never();
+          return {
+            sourceFile: { fileName } as unknown as ts.SourceFile,
+            dispose: async () => {},
+          };
+        },
+        createProgram: async () => never(),
+        close: async () => {
+          if (mode === "end") return never();
+        },
+      };
+    };
+
+    await expect(
+      withSyntaxParser((parser) => parser.parse("src/a.ts", "const a = 1;\n"), {
+        stallTimeoutMs: 20,
+        api: fakeApi("start") as never,
+      }),
+    ).rejects.toThrow(/waiting for the start.*0\/1 answered.*1 in flight.*src\/a\.ts/);
+
+    await expect(
+      withSyntaxParser((parser) => parser.parse("src/a.ts", "const a = 1;\n"), {
+        stallTimeoutMs: 20,
+        api: fakeApi("after-init") as never,
+      }),
+    ).rejects.toThrow(/waiting for 1 answers.*0\/1 answered.*1 in flight.*src\/a\.ts/);
+
+    await expect(
+      withSyntaxParser(
+        async (parser) => {
+          await parser.parse("src/a.ts", "const a = 1;\n");
+          await parser.parse("src/b.ts", "const b = 2;\n");
+        },
+        { stallTimeoutMs: 20, api: fakeApi("answers") as never },
+      ),
+    ).rejects.toThrow(/waiting for 1 answers.*1\/2 answered.*1 in flight.*src\/b\.ts/);
+
+    await expect(
+      withSyntaxParser((parser) => parser.parse("src/a.ts", "const a = 1;\n"), {
+        stallTimeoutMs: 20,
+        api: fakeApi("end") as never,
+      }),
+    ).rejects.toThrow(/waiting for the end.*api\.close\(\).*1\/1 answered/);
+  });
+
+  test("a parser whose answers keep arriving past the stall limit does not time out", async () => {
+    // Sent together, so only the answers push the limit back: 40 ms apart, 320 ms in all.
+    const slowApi = {
+      getCanonicalFileName: (file: string) => file,
+      createSourceFile: async (fileName: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 40 * (Number(path.basename(fileName, ".ts")) + 1)));
+        return { sourceFile: { fileName } as unknown as ts.SourceFile, dispose: async () => {} };
+      },
+      close: async () => {},
+    };
+    const trees = await withSyntaxParser(
+      (parser) => Promise.all(Array.from({ length: 8 }, (_, index) => parser.parse(`src/${index}.ts`, ""))),
+      { stallTimeoutMs: 200, api: slowApi as never },
+    );
+    expect(trees).toHaveLength(8);
+  });
+
+  test("a compiler that ends by itself fails the work at once and names its exit", async () => {
+    const api = new API({ cwd: ROOT });
+    const { client } = api as unknown as { client: { process?: { kill(signal: string): boolean } } };
+    const work = withSyntaxParser(
+      async (parser) => {
+        await parser.parse("src/a.ts", "const a = 1;\n");
+        client.process?.kill("SIGKILL");
+        return new Promise<never>(() => {});
+      },
+      { api },
+    );
+    await expect(work).rejects.toThrow(/compiler process exited unexpectedly \(code=.*1\/1 answered/);
   });
 });
 
