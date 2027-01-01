@@ -6,13 +6,15 @@ if (typeof globalThis.window === "undefined") {
 }
 
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
-import { joinServerRows } from "@/lib/storage/join-copy";
+import { joinServerRows, withRecordedConnections } from "@/lib/storage/join-copy";
 import {
   claimAccountWorkspace,
   getKey,
   holdsServerRows,
   keepUnsavedCollections,
+  removeUnsavedCollections,
   SERVER_MIGRATED_KEY,
+  UNSAVED_COLLECTIONS_KEY,
   unsentCollections,
   WORKSPACE_OWNER_KEY,
   writeCollection,
@@ -186,6 +188,25 @@ describe("joinServerRows", () => {
     expect(unsentCollections()).toEqual(["saved_queries"]);
   });
 
+  test("of a copy an earlier version used, a connection recorded by itself is added, and a list recorded by name too", () => {
+    for (const record of [() => removeUnsavedCollections([], ["refused"]), "older"] as const) {
+      localStorage.clear();
+      localModeCopy({ connections: [{ id: "refused" }, { id: "both", from: "browser" }, { id: "other" }] });
+      localStorage.setItem(SERVER_MIGRATED_KEY, "2026-12-01");
+      if (record === "older") localStorage.setItem(UNSAVED_COLLECTIONS_KEY, '["connections"]');
+      else record();
+
+      joinServerRows(rows({ connections: [{ id: "both", from: "server" }] }));
+
+      expect(held("connections")).toEqual([
+        { id: "both", from: "server" },
+        { id: "refused" },
+        ...(record === "older" ? [{ id: "other" }] : []),
+      ]);
+      expect(unsentCollections()).toEqual(["connections"]);
+    }
+  });
+
   test("a collection the browser cannot read leaves the server's, and a value that is no list is not replaced", () => {
     localModeCopy({ saved_charts: "{not json", connections: [{ id: "local" }] });
 
@@ -232,5 +253,40 @@ describe("joinServerRows", () => {
 
     expect(holdsServerRows()).toBe(false);
     expect(localStorage.getItem(SERVER_MIGRATED_KEY)).toBeNull();
+  });
+});
+
+describe("withRecordedConnections", () => {
+  test("puts the browser's version in the place of the server's, and at the end where the server holds none", () => {
+    const stored = [{ id: "a", from: "server" }, { id: "b", from: "server" }, { id: "elsewhere" }];
+
+    expect(
+      withRecordedConnections(stored, [{ id: "new" }, { id: "b", from: "browser" }, { name: "no id" }]),
+    ).toEqual([{ id: "a", from: "server" }, { id: "b", from: "browser" }, { id: "elsewhere" }, { id: "new" }, { name: "no id" }]);
+  });
+
+  test("leaves the server's list as it is with nothing recorded, and keeps an entry that is no connection", () => {
+    expect(withRecordedConnections([{ id: "a" }, null], [])).toEqual([{ id: "a" }, null]);
+    expect(withRecordedConnections([null, { name: "no id" }], [{ name: "no id" }])).toEqual([
+      null,
+      { name: "no id" },
+      { name: "no id" },
+    ]);
+  });
+
+  test("keeps each connection of the browser once when two share an id", () => {
+    expect(
+      withRecordedConnections([{ id: "a", from: "server" }], [
+        { id: "a", from: "first" },
+        { id: "a", from: "second" },
+      ]),
+    ).toEqual([
+      { id: "a", from: "first" },
+      { id: "a", from: "second" },
+    ]);
+  });
+
+  test("a server value that is no list gives way to the recorded connections", () => {
+    expect(withRecordedConnections({ unexpected: true }, [{ id: "a" }])).toEqual([{ id: "a" }]);
   });
 });

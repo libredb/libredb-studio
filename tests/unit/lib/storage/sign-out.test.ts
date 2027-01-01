@@ -15,6 +15,8 @@ import {
   AGENT_PERMISSION_KEY_PREFIX,
   AGENT_THREAD_KEY,
   claimAccountWorkspace,
+  recordOwnerRefusal,
+  removeUnsavedCollections,
   SERVER_MIGRATED_KEY,
   UNSAVED_COLLECTIONS_KEY,
   WORKSPACE_OWNER_KEY,
@@ -125,6 +127,36 @@ describe("releaseAccountWorkspace", () => {
     expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
     expect(localStorage.getItem(UNSAVED_COLLECTIONS_KEY)).toBe(JSON.stringify(["connections"]));
     expect(localStorage.getItem(WORKSPACE_OWNER_KEY)).toBe("admin@libredb.org");
+  });
+
+  test.each([false, true])(
+    "server mode: a connection the server could not store keeps the copy for this account (sync mounted: %p)",
+    async (mounted) => {
+      serverMode(true);
+      localStorage.setItem(SERVER_MIGRATED_KEY, "2026-12-01");
+      removeUnsavedCollections([], ["c1"]);
+      const record = localStorage.getItem(UNSAVED_COLLECTIONS_KEY);
+      const unregister = mounted ? registerWorkspaceSync({ flush: async () => {}, resume: () => {} }) : () => {};
+
+      const result = await releaseAccountWorkspace(signOutAnswering(200));
+      unregister();
+
+      expect(result).toMatchObject({ signedOut: true, changesKept: true });
+      expect(localStorage.getItem("libredb_connections")).toBe(CONNECTIONS);
+      expect(localStorage.getItem(UNSAVED_COLLECTIONS_KEY)).toBe(record);
+    },
+  );
+
+  test("server mode: a sign-out while an administrator's decision is awaited clears the copy, a refused connection with it", async () => {
+    serverMode(true);
+    localStorage.setItem(SERVER_MIGRATED_KEY, "2026-12-01");
+    removeUnsavedCollections([], ["c1"]);
+    recordOwnerRefusal("pending");
+
+    const result = await releaseAccountWorkspace(signOutAnswering(200));
+
+    expect(result).toMatchObject({ signedOut: true, changesKept: false });
+    expect(localStorage.getItem("libredb_connections")).toBeNull();
   });
 
   test("server mode with no sync mounted: local-mode data the server never received stays with the copy", async () => {

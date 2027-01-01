@@ -146,7 +146,7 @@ describe("a copy that has not pulled the server's rows", () => {
 
     expect(puts()).toHaveLength(2);
     expect(result.current.syncError).toBe("Value cannot be sealed");
-    expect(unsaved()).toEqual(["connections"]);
+    expect(unsaved()).toEqual(["connections", "connections:"]);
   });
 
   test("a copy another tab joined meanwhile is not joined again with older rows", async () => {

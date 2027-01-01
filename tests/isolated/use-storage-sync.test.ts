@@ -261,7 +261,7 @@ describe("useStorageSync", () => {
       "a copy bound to a server account is not opened while the storage mode %s, and its record is pushed once it is read",
       async (_what, failure) => {
         boundCopy();
-        localStorage.setItem("libredb_unsaved_collections", JSON.stringify(["connections"]));
+        localStorage.setItem("libredb_unsaved_collections", JSON.stringify(["connections", "connections:"]));
         configAnswer = failure;
 
         const first = renderSync();
@@ -270,7 +270,7 @@ describe("useStorageSync", () => {
 
         expect(first.result.current).toBeNull();
         expect(localStorage.getItem("libredb_connections")).toBe(JSON.stringify([{ id: "c1" }]));
-        expect(unsaved()).toEqual(["connections"]);
+        expect(unsaved()).toEqual(["connections", "connections:"]);
         expect(requests).toEqual(["GET /api/storage/config"]);
 
         cleanup();
@@ -308,7 +308,7 @@ describe("useStorageSync", () => {
       );
       await waitFor(() => expect(requests).toContain("GET /api/storage/owner [owner]"));
 
-      expect(unsaved()).toEqual(["connections"]);
+      expect(unsaved()).toEqual(["connections", "connections:"]);
       expect(puts()).toEqual([]);
 
       await act(async () => answerOwner());
@@ -369,13 +369,13 @@ describe("useStorageSync", () => {
         await pastDebounce();
 
         expect(puts()).toEqual([]);
-        expect(unsaved()).toEqual(["connections"]);
+        expect(unsaved()).toEqual(["connections", "connections:"]);
       },
     );
 
     test("an ask that fails while it opens the copy ends in the same notice", async () => {
       boundCopy();
-      localStorage.setItem("libredb_unsaved_collections", JSON.stringify(["connections"]));
+      localStorage.setItem("libredb_unsaved_collections", JSON.stringify(["connections", "connections:"]));
       let ownerReads = 0;
       ownerAnswer = () =>
         ownerReads++ === 0 ? { status: 503, json: { error: "down" } } : { json: { state: "ready", claims: [] } };
@@ -426,7 +426,7 @@ describe("useStorageSync", () => {
 
       expect(signedOut?.changesKept).toBe(true);
       expect(localStorage.getItem("libredb_connections")).toBe(JSON.stringify([{ id: "added" }]));
-      expect(unsaved()).toEqual(["connections"]);
+      expect(unsaved()).toEqual(["connections", "connections:"]);
       expect(puts()).toEqual([]);
     });
   });
@@ -1209,7 +1209,7 @@ describe("useStorageSync", () => {
         window.dispatchEvent(new CustomEvent("libredb-storage-change", { detail: { collection: "connections" } }));
       });
       await waitFor(() => expect(result.current.syncError).toBe("Value cannot be sealed"), { timeout: 3000 });
-      expect(JSON.parse(localStorage.getItem("libredb_unsaved_collections")!)).toEqual(["connections"]);
+      expect(JSON.parse(localStorage.getItem("libredb_unsaved_collections")!)).toEqual(["connections", "connections:"]);
 
       refuse = false;
       act(() => {
@@ -1221,7 +1221,7 @@ describe("useStorageSync", () => {
 
     test("shows a refusal of a kept unsaved collection at sign-in", async () => {
       heldCopy();
-      localStorage.setItem("libredb_unsaved_collections", JSON.stringify(["connections"]));
+      localStorage.setItem("libredb_unsaved_collections", JSON.stringify(["connections", "connections:"]));
       let attempts = 0;
       mockGlobalFetch({
         "/api/storage/config": { ok: true, status: 200, json: { provider: "postgres", serverMode: true } },
@@ -1243,7 +1243,7 @@ describe("useStorageSync", () => {
 
     test("keeps a kept unsaved collection recorded while its push at sign-in fails on the store", async () => {
       heldCopy();
-      localStorage.setItem("libredb_unsaved_collections", JSON.stringify(["connections"]));
+      localStorage.setItem("libredb_unsaved_collections", JSON.stringify(["connections", "connections:"]));
       mockGlobalFetch({
         "/api/storage/config": { ok: true, status: 200, json: { provider: "postgres", serverMode: true } },
         ...SIGNED_IN,
@@ -1253,7 +1253,7 @@ describe("useStorageSync", () => {
 
       const { result } = renderSync();
       await waitFor(() => expect(result.current.isReady).toBe(true));
-      expect(JSON.parse(localStorage.getItem("libredb_unsaved_collections")!)).toEqual(["connections"]);
+      expect(JSON.parse(localStorage.getItem("libredb_unsaved_collections")!)).toEqual(["connections", "connections:"]);
       expect(localStorage.getItem("libredb_connections")).toBeNull();
     });
 
@@ -2279,7 +2279,7 @@ describe("useStorageSync", () => {
       });
 
       expect(localStorage.getItem("libredb_workspace_owner")).toBe(USERNAME);
-      expect(JSON.parse(localStorage.getItem("libredb_unsaved_collections")!)).toEqual(["connections"]);
+      expect(JSON.parse(localStorage.getItem("libredb_unsaved_collections")!)).toEqual(["connections", "connections:"]);
     });
 
     test("a sign-out the server refused, with nothing held, pushes nothing", async () => {

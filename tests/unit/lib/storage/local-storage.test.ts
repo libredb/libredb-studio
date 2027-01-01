@@ -7,6 +7,7 @@ if (typeof globalThis.window === "undefined") {
 
 import {
   addUnsavedCollections,
+  recordedConnections,
   removeUnsavedCollections,
   readJSON,
   writeJSON,
@@ -242,9 +243,9 @@ describe("local-storage: the collections a sign-out could not push", () => {
     keepUnsavedCollections(["history"]);
 
     addUnsavedCollections(["connections", "history"]);
-    expect(unsentRecord()).toEqual(["history", "connections"]);
+    expect(unsentRecord()).toEqual(["history", "connections", "connections:"]);
     removeUnsavedCollections(["history", "saved_charts"]);
-    expect(unsentRecord()).toEqual(["connections"]);
+    expect(unsentRecord()).toEqual(["connections", "connections:"]);
     removeUnsavedCollections(["connections"]);
     expect(unsentRecord()).toBeNull();
   });
@@ -261,6 +262,113 @@ describe("local-storage: the collections a sign-out could not push", () => {
     expect(takeUnsavedCollections()).toEqual([]);
     removeUnsavedCollections(["connections"]);
     expect(localStorage.getItem(UNSAVED_COLLECTIONS_KEY)).toBe('["connections"]');
+  });
+});
+
+describe("local-storage: connections the server did not take, each recorded by itself", () => {
+  const PG = { id: "pg1", name: "Orders" };
+  const S3 = { id: "s31", name: "Archive" };
+  const unsentRecord = () => JSON.parse(localStorage.getItem(UNSAVED_COLLECTIONS_KEY) ?? "null") as unknown;
+  const ids = () => (recordedConnections() as { id: string }[] | null)?.map(({ id }) => id) ?? null;
+
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem(SERVER_MIGRATED_KEY, "2026-12-01");
+    localStorage.setItem(getKey("connections"), JSON.stringify([PG, S3]));
+  });
+  afterEach(() => holdWorkspaceOwner(null));
+
+  test("none is recorded in a copy the server took whole, or one whose whole list is unsent", () => {
+    expect(recordedConnections()).toBeNull();
+    keepUnsavedCollections(["connections", "history"]);
+    expect(recordedConnections()).toBeNull();
+    expect(unsentCollections()).toEqual(["connections", "history"]);
+  });
+
+  test("a push of the list records the ones it did not take, in a form an earlier version reads as the whole list", () => {
+    addUnsavedCollections(["connections", "history"]);
+
+    removeUnsavedCollections(["connections"], ["s31"]);
+
+    expect(unsentRecord()).toEqual(["history", "connections", "connections:s31"]);
+    expect(recordedConnections()).toEqual([S3]);
+    expect(unsentCollections()).toEqual(["history"]);
+    removeUnsavedCollections(["connections"]);
+    expect(unsentRecord()).toEqual(["history"]);
+    expect(recordedConnections()).toBeNull();
+  });
+
+  test("they stay while other collections are recorded and taken, and a change of the whole list takes their place", () => {
+    removeUnsavedCollections(["connections"], ["s31"]);
+
+    addUnsavedCollections(["history"]);
+    expect(takeUnsavedCollections()).toEqual(["history"]);
+    expect(unsentRecord()).toEqual(["connections", "connections:s31"]);
+    addUnsavedCollections(["history"]);
+    removeUnsavedCollections(["history"]);
+    expect(ids()).toEqual(["s31"]);
+
+    addUnsavedCollections(["connections"]);
+    expect(unsentRecord()).toEqual(["connections", "connections:"]);
+    expect(recordedConnections()).toBeNull();
+    expect(takeUnsavedCollections()).toEqual(["connections"]);
+    expect(unsentRecord()).toBeNull();
+  });
+
+  test("a list that changed while its push was out stays recorded whole, and one not recorded gets the refused ones", () => {
+    removeUnsavedCollections([], ["s31"]);
+    expect(ids()).toEqual(["s31"]);
+
+    addUnsavedCollections(["connections"]);
+    removeUnsavedCollections([], ["s31"]);
+    expect(unsentRecord()).toEqual(["connections", "connections:"]);
+  });
+
+  test("the record enters in one write, and one the browser refuses leaves the record as it was", () => {
+    addUnsavedCollections(["connections", "history"]);
+    const before = unsentRecord();
+    const originalSetItem = localStorage.setItem;
+    localStorage.setItem = () => {
+      throw new DOMException("quota exceeded", "QuotaExceededError");
+    };
+    try {
+      expect(() => removeUnsavedCollections(["connections"], ["s31"])).toThrow("quota exceeded");
+    } finally {
+      localStorage.setItem = originalSetItem;
+    }
+    expect(unsentRecord()).toEqual(before);
+  });
+
+  test("an id comes back whole, and one whose connection is gone from the list adds nothing", () => {
+    const odd = { id: 'a:b"c', name: "Odd" };
+    localStorage.setItem(getKey("connections"), JSON.stringify([odd, PG]));
+
+    removeUnsavedCollections(["connections"], [odd.id, "deleted"]);
+
+    expect(recordedConnections()).toEqual([odd]);
+    localStorage.removeItem(getKey("connections"));
+    expect(recordedConnections()).toEqual([]);
+  });
+
+  test("a record an earlier version wrote names every connection of the list, until a push of it", () => {
+    localStorage.setItem(UNSAVED_COLLECTIONS_KEY, '["connections","history"]');
+
+    expect(recordedConnections()).toEqual([PG, S3]);
+    expect(unsentCollections()).toEqual(["history"]);
+    expect(takeUnsavedCollections()).toEqual(["history"]);
+    expect(unsentRecord()).toEqual(["connections"]);
+
+    removeUnsavedCollections(["connections"]);
+    expect(unsentRecord()).toBeNull();
+  });
+
+  test("none is recorded in a copy that belongs to a different account", () => {
+    holdWorkspaceOwner("ana@libredb.org");
+    localStorage.setItem(WORKSPACE_OWNER_KEY, "bob@libredb.org");
+
+    removeUnsavedCollections(["connections"], ["s31"]);
+
+    expect(unsentRecord()).toBeNull();
   });
 });
 
