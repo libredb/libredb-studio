@@ -13,7 +13,7 @@ Every channel is listed in [distribution/CHANNELS.md](../distribution/CHANNELS.m
 | [.deb and .rpm](#linux-packages-deb--rpm), [AUR](#arch-linux-aur) | Linux servers under systemd |
 | [Snap](#snap) | Ubuntu and other snapd systems |
 | [Windows](#windows-winget--chocolatey--scoop--portable-zip) | winget, Chocolatey, Scoop or a portable zip |
-| [Desktop app](#desktop-app-appimage-debian-package-flatpark) | A Linux desktop window instead of a browser tab |
+| [Desktop app](#desktop-app-appimage-debian-package-flatpark-macos-dmg) | A desktop window instead of a browser tab |
 | [VS Code extension](#vs-code-extension-marketplace) | Studio inside VS Code |
 | [One-click platforms](#one-click-platforms) | A hosted platform that deploys the image from a button or template |
 | [App catalogs](#app-catalogs-unraid-sealos) | Unraid, Sealos, Dokku, Google Cloud Marketplace |

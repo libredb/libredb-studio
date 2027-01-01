@@ -82,7 +82,7 @@ Docker 없이 Node.js 24 이상만 있다면 `npx @libredb/studio`로 같은 작
 | Snap | `sudo snap install libredb-studio` |
 | winget | `winget install LibreDB.Studio` |
 | Debian, Ubuntu (서버) | [릴리스](https://github.com/libredb/libredb-studio/releases)에서 받아 `sudo dpkg -i libredb-studio_<version>_amd64.deb`, RPM과 arm64는 [패키지 가이드](../DISTRIBUTION.md#linux-packages-deb--rpm) 참고 |
-| 데스크톱 앱 | AppImage, Debian 패키지 또는 FlatPark의 Flatpak, [데스크톱 가이드](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark) 참고 |
+| 데스크톱 앱 | AppImage, Debian 패키지, FlatPark의 Flatpak 또는 macOS .dmg, [데스크톱 가이드](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark-macos-dmg) 참고 |
 | VS Code 확장 | `code --install-extension libredb.libredb-studio` |
 
 모든 채널과 각 채널의 설정, 이미지 변형, 업그레이드 방법은 [docs/DISTRIBUTION.md](../DISTRIBUTION.md)에 있습니다.

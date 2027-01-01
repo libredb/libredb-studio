@@ -3,7 +3,7 @@
 A Tauri v2 window around the standalone LibreDB Studio server. The shell adds no
 features: it starts the same `node server.js` payload every other channel ships,
 waits for it to become healthy, logs the local user in and shows the app.
-Installing it is [docs/DISTRIBUTION.md, "Desktop app (AppImage, Debian package, FlatPark)"](../docs/DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark).
+Installing it is [docs/DISTRIBUTION.md, "Desktop app (AppImage, Debian package, FlatPark, macOS .dmg)"](../docs/DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark-macos-dmg).
 
 It ships for Linux only.
 A macOS `.dmg` with a brew cask, Windows code signing, a Microsoft Store MSIX and the Tauri updater all need paid signing identities and are not built.

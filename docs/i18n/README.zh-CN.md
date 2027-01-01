@@ -81,7 +81,7 @@ docker run -p 3000:3000 --memory 1g --restart unless-stopped -v libredb-data:/ap
 | Snap | `sudo snap install libredb-studio` |
 | winget | `winget install LibreDB.Studio` |
 | Debian、Ubuntu（服务器） | `sudo dpkg -i libredb-studio_<version>_amd64.deb`，安装包从[发布页面](https://github.com/libredb/libredb-studio/releases)下载；RPM 和 arm64 见[软件包指南](../DISTRIBUTION.md#linux-packages-deb--rpm) |
-| 桌面应用 | AppImage、Debian 包，或来自 FlatPark 的 Flatpak，见[桌面应用指南](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark) |
+| 桌面应用 | AppImage、Debian 包、来自 FlatPark 的 Flatpak，或 macOS .dmg，见[桌面应用指南](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark-macos-dmg) |
 | VS Code 扩展 | `code --install-extension libredb.libredb-studio` |
 
 每个渠道及其配置、镜像变体和升级方式，见 [docs/DISTRIBUTION.md](../DISTRIBUTION.md)。
