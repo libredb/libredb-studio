@@ -37,7 +37,7 @@
 
 LibreDB Studio представляет собой браузерную IDE для баз данных, рассчитанную на команды и развёртываемую рядом с вашими базами: в виде контейнера, Helm chart, оператора OpenShift, шаблона в один клик на вашей PaaS или библиотеки внутри вашего собственного продукта.
 Studio обращается к каждой базе изнутри её сети, поэтому ни один порт базы данных не нужно открывать в интернет.
-Каждый движок подключается как пакет провайдера, поэтому одни и те же обозреватель, редактор и таблица результатов работают с SQL- и NoSQL-базами, брокерами сообщений, объектными хранилищами и промышленными протоколами.
+Каждый движок подключается как пакет провайдера, поэтому одни и те же обозреватель, редактор и таблица результатов работают с SQL- и NoSQL-базами, брокерами сообщений, объектными хранилищами, хранилищами логов, каталогами и промышленными протоколами.
 Единый вход, роли, журнал аудита и функции ИИ входят в поставку под лицензией MIT.
 
 LibreDB Studio указан в списках проекта PostgreSQL, а также в документации или на страницах экосистемы Oracle, MySQL, Redis, ClickHouse, MariaDB, DuckDB и [многих других проектов](../LISTINGS.md).
@@ -116,14 +116,15 @@ docker run -p 3000:3000 --memory 1g --restart unless-stopped -v libredb-data:/ap
 <tr><td>Apache CouchDB</td><td>Apache Druid</td><td>Apache HBase</td><td>Apache Hive<br><sub>Apache Kyuubi</sub></td></tr>
 <tr><td>Apache Ignite<br><sub>GridGain</sub></td><td>Apache Impala</td><td>Apache IoTDB</td><td>Apache IoTDB (table model)</td></tr>
 <tr><td>Apache Kafka<br><sub>Redpanda, Confluent Platform</sub></td><td>Apache Pulsar</td><td>Apache Solr</td><td>Apache Spark</td></tr>
-<tr><td>Apache ZooKeeper</td><td>BigQuery</td><td>ChirpStack</td><td>Chroma</td></tr>
-<tr><td>ClickHouse</td><td>Cloudflare D1</td><td>Consul</td><td>Couchbase</td></tr>
-<tr><td>CUBRID</td><td>Databend</td><td>Databricks</td><td>Db2 LUW</td></tr>
-<tr><td>Dremio</td><td>DuckDB</td><td>Elasticsearch</td><td>etcd</td></tr>
-<tr><td>Exasol</td><td>Firebird</td><td>Firestore</td><td>gNMI</td></tr>
-<tr><td>Google Cloud Spanner</td><td>Google Cloud Spanner (PostgreSQL)</td><td>Google Sheets</td><td>GreptimeDB</td></tr>
-<tr><td>Harper</td><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td><td>InterSystems IRIS</td></tr>
-<tr><td>Kubernetes</td><td>LibreDB</td><td>libSQL</td><td>Manticore Search</td></tr>
+<tr><td>Apache ZooKeeper</td><td>Azure Storage<br><sub>Azurite</sub></td><td>BigQuery</td><td>ChirpStack</td></tr>
+<tr><td>Chroma</td><td>ClickHouse</td><td>Cloudflare D1</td><td>Consul</td></tr>
+<tr><td>Couchbase</td><td>CUBRID</td><td>Databend</td><td>Databricks</td></tr>
+<tr><td>Db2 LUW</td><td>Dremio</td><td>DuckDB</td><td>Elasticsearch</td></tr>
+<tr><td>etcd</td><td>Exasol</td><td>Firebird</td><td>Firestore</td></tr>
+<tr><td>gNMI</td><td>Google Cloud Spanner</td><td>Google Cloud Spanner (PostgreSQL)</td><td>Google Sheets</td></tr>
+<tr><td>Grafana Loki</td><td>Graylog</td><td>GreptimeDB</td><td>Harper</td></tr>
+<tr><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td><td>InterSystems IRIS</td><td>Kubernetes</td></tr>
+<tr><td>LDAP<br><sub>OpenLDAP, 389 Directory Server, Samba AD</sub></td><td>LibreDB</td><td>libSQL</td><td>Manticore Search</td></tr>
 <tr><td>Meilisearch</td><td>Microsoft Access</td><td>Milvus</td><td>Modbus</td></tr>
 <tr><td>MongoDB<br><sub>FerretDB, Percona Server for MongoDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX, HiveMQ CE, NanoMQ</sub></td><td>MTConnect</td><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore, Dolt, GreatSQL</sub></td></tr>
 <tr><td>NATS</td><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td></tr>
@@ -131,9 +132,9 @@ docker run -p 3000:3000 --memory 1g --restart unless-stopped -v libredb-data:/ap
 <tr><td>Presto</td><td>Prometheus<br><sub>VictoriaMetrics</sub></td><td>Qdrant</td><td>QuestDB</td></tr>
 <tr><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet, FalkorDB, Redict, Kvrocks</sub></td><td>rqlite</td><td>S3-compatible object storage<br><sub>MinIO, Garage, RustFS, Ceph, SeaweedFS</sub></td></tr>
 <tr><td>Salesforce</td><td>SAP HANA</td><td>SNMP</td><td>Snowflake</td></tr>
-<tr><td>Sparkplug B</td><td>SQL Server</td><td>SQLite</td><td>SurrealDB</td></tr>
-<tr><td>TDengine</td><td>The Things Stack</td><td>Timeplus Proton</td><td>Trino</td></tr>
-<tr><td>Weaviate</td><td></td><td></td><td></td></tr>
+<tr><td>Sparkplug B</td><td>SPARQL<br><sub>Apache Jena Fuseki, Eclipse RDF4J, Oxigraph, Virtuoso Open Source, QLever</sub></td><td>SQL Server</td><td>SQLite</td></tr>
+<tr><td>SurrealDB</td><td>TDengine</td><td>The Things Stack</td><td>Timeplus Proton</td></tr>
+<tr><td>Trino</td><td>Typesense</td><td>VictoriaLogs</td><td>Weaviate</td></tr>
 </table>
 
 Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).

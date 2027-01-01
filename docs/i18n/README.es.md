@@ -37,7 +37,7 @@
 
 LibreDB Studio es un IDE de bases de datos para equipos que funciona en el navegador y se despliega junto a tus bases de datos: como contenedor, como chart de Helm, como operador de OpenShift, como plantilla de un clic en tu PaaS o como biblioteca dentro de tu propio producto.
 Studio llega a cada base de datos desde dentro de su red, así que ningún puerto de base de datos tiene que quedar expuesto a internet.
-Cada motor se integra como un paquete de proveedor, de modo que el mismo explorador, el mismo editor y la misma cuadrícula de resultados funcionan con bases de datos SQL y NoSQL, brokers de mensajes, almacenamiento de objetos y protocolos industriales.
+Cada motor se integra como un paquete de proveedor, de modo que el mismo explorador, el mismo editor y la misma cuadrícula de resultados funcionan con bases de datos SQL y NoSQL, brokers de mensajes, almacenamiento de objetos, almacenes de registros, directorios y protocolos industriales.
 El inicio de sesión único, los roles, el registro de auditoría y las funciones de IA se incluyen todos bajo la licencia MIT.
 
 LibreDB Studio aparece en los listados del proyecto PostgreSQL y en las páginas de documentación o de ecosistema de Oracle, MySQL, Redis, ClickHouse, MariaDB, DuckDB y [muchos otros proyectos](../LISTINGS.md).
@@ -116,14 +116,15 @@ Bajo el nombre de un motor, una línea más pequeña enumera los productos compa
 <tr><td>Apache CouchDB</td><td>Apache Druid</td><td>Apache HBase</td><td>Apache Hive<br><sub>Apache Kyuubi</sub></td></tr>
 <tr><td>Apache Ignite<br><sub>GridGain</sub></td><td>Apache Impala</td><td>Apache IoTDB</td><td>Apache IoTDB (table model)</td></tr>
 <tr><td>Apache Kafka<br><sub>Redpanda, Confluent Platform</sub></td><td>Apache Pulsar</td><td>Apache Solr</td><td>Apache Spark</td></tr>
-<tr><td>Apache ZooKeeper</td><td>BigQuery</td><td>ChirpStack</td><td>Chroma</td></tr>
-<tr><td>ClickHouse</td><td>Cloudflare D1</td><td>Consul</td><td>Couchbase</td></tr>
-<tr><td>CUBRID</td><td>Databend</td><td>Databricks</td><td>Db2 LUW</td></tr>
-<tr><td>Dremio</td><td>DuckDB</td><td>Elasticsearch</td><td>etcd</td></tr>
-<tr><td>Exasol</td><td>Firebird</td><td>Firestore</td><td>gNMI</td></tr>
-<tr><td>Google Cloud Spanner</td><td>Google Cloud Spanner (PostgreSQL)</td><td>Google Sheets</td><td>GreptimeDB</td></tr>
-<tr><td>Harper</td><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td><td>InterSystems IRIS</td></tr>
-<tr><td>Kubernetes</td><td>LibreDB</td><td>libSQL</td><td>Manticore Search</td></tr>
+<tr><td>Apache ZooKeeper</td><td>Azure Storage<br><sub>Azurite</sub></td><td>BigQuery</td><td>ChirpStack</td></tr>
+<tr><td>Chroma</td><td>ClickHouse</td><td>Cloudflare D1</td><td>Consul</td></tr>
+<tr><td>Couchbase</td><td>CUBRID</td><td>Databend</td><td>Databricks</td></tr>
+<tr><td>Db2 LUW</td><td>Dremio</td><td>DuckDB</td><td>Elasticsearch</td></tr>
+<tr><td>etcd</td><td>Exasol</td><td>Firebird</td><td>Firestore</td></tr>
+<tr><td>gNMI</td><td>Google Cloud Spanner</td><td>Google Cloud Spanner (PostgreSQL)</td><td>Google Sheets</td></tr>
+<tr><td>Grafana Loki</td><td>Graylog</td><td>GreptimeDB</td><td>Harper</td></tr>
+<tr><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td><td>InterSystems IRIS</td><td>Kubernetes</td></tr>
+<tr><td>LDAP<br><sub>OpenLDAP, 389 Directory Server, Samba AD</sub></td><td>LibreDB</td><td>libSQL</td><td>Manticore Search</td></tr>
 <tr><td>Meilisearch</td><td>Microsoft Access</td><td>Milvus</td><td>Modbus</td></tr>
 <tr><td>MongoDB<br><sub>FerretDB, Percona Server for MongoDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX, HiveMQ CE, NanoMQ</sub></td><td>MTConnect</td><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore, Dolt, GreatSQL</sub></td></tr>
 <tr><td>NATS</td><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td></tr>
@@ -131,9 +132,9 @@ Bajo el nombre de un motor, una línea más pequeña enumera los productos compa
 <tr><td>Presto</td><td>Prometheus<br><sub>VictoriaMetrics</sub></td><td>Qdrant</td><td>QuestDB</td></tr>
 <tr><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet, FalkorDB, Redict, Kvrocks</sub></td><td>rqlite</td><td>S3-compatible object storage<br><sub>MinIO, Garage, RustFS, Ceph, SeaweedFS</sub></td></tr>
 <tr><td>Salesforce</td><td>SAP HANA</td><td>SNMP</td><td>Snowflake</td></tr>
-<tr><td>Sparkplug B</td><td>SQL Server</td><td>SQLite</td><td>SurrealDB</td></tr>
-<tr><td>TDengine</td><td>The Things Stack</td><td>Timeplus Proton</td><td>Trino</td></tr>
-<tr><td>Weaviate</td><td></td><td></td><td></td></tr>
+<tr><td>Sparkplug B</td><td>SPARQL<br><sub>Apache Jena Fuseki, Eclipse RDF4J, Oxigraph, Virtuoso Open Source, QLever</sub></td><td>SQL Server</td><td>SQLite</td></tr>
+<tr><td>SurrealDB</td><td>TDengine</td><td>The Things Stack</td><td>Timeplus Proton</td></tr>
+<tr><td>Trino</td><td>Typesense</td><td>VictoriaLogs</td><td>Weaviate</td></tr>
 </table>
 
 Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).

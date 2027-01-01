@@ -178,6 +178,27 @@
         "Google Sheets"
       ],
       "reason": "the spreadsheet program a user pastes or opens an export into, not the engine"
+    },
+    {
+      "paths": "^src/lib/kubernetes-access/groups\\.ts$",
+      "words": [
+        "LDAP"
+      ],
+      "reason": "the directory a cluster's user groups can come from, not the engine"
+    },
+    {
+      "paths": "^\\.env\\.example$",
+      "words": [
+        "LDAP"
+      ],
+      "reason": "LDAP naming, the way an Oracle client finds a server by a directory, not the engine"
+    },
+    {
+      "paths": "^deploy/aws/ami/scripts/02-configure\\.sh$",
+      "words": [
+        "rq"
+      ],
+      "reason": "the options of grep (grep -rq), not the short name of SPARQL's files"
     }
   ],
   "markers": [

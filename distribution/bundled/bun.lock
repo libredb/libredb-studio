@@ -5,6 +5,7 @@
     "": {
       "dependencies": {
         "@libredb/provider-athena": "0.1.6",
+        "@libredb/provider-azurestorage": "0.1.0",
         "@libredb/provider-bigquery": "0.1.23",
         "@libredb/provider-cassandra": "0.2.5",
         "@libredb/provider-chirpstack": "0.1.8",
@@ -29,6 +30,7 @@
         "@libredb/provider-firestore": "0.1.23",
         "@libredb/provider-gnmi": "0.1.8",
         "@libredb/provider-googlesheets": "0.1.3",
+        "@libredb/provider-graylog": "0.1.0",
         "@libredb/provider-greptimedb": "0.1.2",
         "@libredb/provider-harper": "0.1.1",
         "@libredb/provider-hbase": "0.1.4",
@@ -39,8 +41,10 @@
         "@libredb/provider-iris": "0.1.3",
         "@libredb/provider-kafka": "0.1.23",
         "@libredb/provider-kubernetes": "0.2.16",
+        "@libredb/provider-ldap": "0.1.0",
         "@libredb/provider-libredb": "0.4.1",
         "@libredb/provider-libsql": "0.2.16",
+        "@libredb/provider-loki": "0.1.3",
         "@libredb/provider-manticore": "0.1.3",
         "@libredb/provider-meilisearch": "0.1.6",
         "@libredb/provider-milvus": "0.1.23",
@@ -75,12 +79,15 @@
         "@libredb/provider-spanner": "0.1.7",
         "@libredb/provider-spark": "0.1.23",
         "@libredb/provider-sparkplug": "0.1.24",
+        "@libredb/provider-sparql": "0.1.0",
         "@libredb/provider-sqlite": "0.3.14",
         "@libredb/provider-surrealdb": "0.1.6",
         "@libredb/provider-tdengine": "0.1.6",
         "@libredb/provider-thethingsstack": "0.1.8",
         "@libredb/provider-timeplus": "0.1.2",
         "@libredb/provider-trino": "0.3.5",
+        "@libredb/provider-typesense": "0.1.0",
+        "@libredb/provider-victorialogs": "0.1.1",
         "@libredb/provider-weaviate": "0.1.23",
         "@libredb/provider-zookeeper": "0.1.4",
       },
@@ -104,6 +111,8 @@
     "@duckdb/node-bindings-win32-x64": ["@duckdb/node-bindings-win32-x64@2.0.1-r.2", "", { "os": "win32", "cpu": "x64" }, "sha512-E3QYSYD59h6YHWrUMR9Rw6Dmpv2f6taTJFXFlbQvNbj5GET0u92L9TP2JIuNQhaTN7rg28/b1uMwQCoPRHczrw=="],
 
     "@libredb/provider-athena": ["@libredb/provider-athena@0.1.6", "", {}, "sha512-pKDnSvkWPYRsmlDAX6Q2Hv8cMSqjg41qunwkDKoYIMHvBAlBiqyNjNKiQwnF88QXY/XRDGVxY/DCLfCu+xRmnQ=="],
+
+    "@libredb/provider-azurestorage": ["@libredb/provider-azurestorage@0.1.0", "", {}, "sha512-uBcjX4PmIOfXEOTcmFdOIOPFg5o+3n3vhtx2FhmlTtJKyWHBo2moEMec2dLsaCksVYgg5izhUetocQp5tf9b1g=="],
 
     "@libredb/provider-bigquery": ["@libredb/provider-bigquery@0.1.23", "", {}, "sha512-vx7VZMP048BzvI8uH6wA72oRZVxLOH7+9i8z/F5UiXi/Fe1S7jK/vDmimDJTFdzNbJTWOWiDEwjA6z1M+kz/bw=="],
 
@@ -153,6 +162,8 @@
 
     "@libredb/provider-googlesheets": ["@libredb/provider-googlesheets@0.1.3", "", {}, "sha512-6zz9VmY636cGsbDhMPZMA2ycrwPeUd1UcCjzHkjSBr/jLj/N0TY7TJNuAXnpgOiq6XlpT97mT+qpOtqhNFSpFQ=="],
 
+    "@libredb/provider-graylog": ["@libredb/provider-graylog@0.1.0", "", {}, "sha512-RY77SSkSLeXEaEXi3BRWVxrYo695t3S9vIQ3I7z/CUQPj7Ku6eN+87njDS25A+BLvfFJm3K/DceG1cRUtANazg=="],
+
     "@libredb/provider-greptimedb": ["@libredb/provider-greptimedb@0.1.2", "", {}, "sha512-oE3Ogc0GMyii93RINLRARMTsMxFoT7nqiDLVUhSbrB2+jEdS9WH0easqdbN5xiMc6AjMZ86B/4Fl1EcdqprthA=="],
 
     "@libredb/provider-harper": ["@libredb/provider-harper@0.1.1", "", {}, "sha512-kkIpJ5Rae3DDDPFczmLzmrc3dAVXNWRfxLJapAguMfsZdPQD+Dnha7h5YQAbebE1DoVAP4TUNyNf+Sg38fk7nw=="],
@@ -173,9 +184,13 @@
 
     "@libredb/provider-kubernetes": ["@libredb/provider-kubernetes@0.2.16", "", {}, "sha512-2XWAWHwllP9HOZ/z3+278HDAnBLBBtBLOac/rUdO8f+bRY+W+eLBXgXl0DVLBohIADi8+HifWSDWO5yf5ErDYA=="],
 
+    "@libredb/provider-ldap": ["@libredb/provider-ldap@0.1.0", "", {}, "sha512-yXDwJb2dL1+1AAbQUboToJXxm1d6AbpgNNg9nAH9LZ0tEdxzr6fPgj2C+0tVVy4q3Rhq3mWZ0H/+ka6tMKTSHQ=="],
+
     "@libredb/provider-libredb": ["@libredb/provider-libredb@0.4.1", "", {}, "sha512-Vieob3/FmNLV/0DASL91dJhUz3VU9rRhdOGm4c0g7wcAgBzjW/ONEn8NtZIK3QmGAQ6RZ6EKqa+R0yjBr6MHMQ=="],
 
     "@libredb/provider-libsql": ["@libredb/provider-libsql@0.2.16", "", {}, "sha512-csSbucx9Jy1Q8E+/+9k36qypF6VjdNi1cB9+6v7WF+HCijGcW9dp+/c1UXMhd3iJ6+hvOnlYvGB4oa0V5tlO/w=="],
+
+    "@libredb/provider-loki": ["@libredb/provider-loki@0.1.3", "", {}, "sha512-XIgNGiBIDjVykX2gnjsbgNk79p/Zcy0BJPVabizNMjoU7qkA3FcRNsgOD9J4NsjAgLMub5PgVg3vxF8Sb7mj5w=="],
 
     "@libredb/provider-manticore": ["@libredb/provider-manticore@0.1.3", "", {}, "sha512-nZnar2r0qWeLjzm3KCSCjSGIaA7J6ZNOOwlrscveY21QZzHHUosBwkSoce6+lHHPsgKTZhLR1CecXvLrd9gfBQ=="],
 
@@ -245,6 +260,8 @@
 
     "@libredb/provider-sparkplug": ["@libredb/provider-sparkplug@0.1.24", "", {}, "sha512-yKmkjIQsOJq4dUfbJwdQ8XIaEcIQD6o8HBDEI5ps8fjdsm2I+n9khtkUMw/lxB9aYglbs1K/Cg+IDGUthJCWyQ=="],
 
+    "@libredb/provider-sparql": ["@libredb/provider-sparql@0.1.0", "", {}, "sha512-7uc5kkOe4+LabXUtrNe5b0FTBu7wMNx/d77/3TLmrJOBvfbwdXEWLHXf+mR1HaXGml+1n/b+C7V5yTvu8BUIyw=="],
+
     "@libredb/provider-sqlite": ["@libredb/provider-sqlite@0.3.14", "", {}, "sha512-2lw85sF2LtpyZzK53w/5NucX8//aj+FEdzK9HVRxZc5bOTXOX00t8vjKLsxxlwdvbZLvJe/4siI3uvRAMp07UQ=="],
 
     "@libredb/provider-surrealdb": ["@libredb/provider-surrealdb@0.1.6", "", {}, "sha512-XPEfZpOxk8gTTGXQU8rqRqCbL1abItXWfsLIprkTeX7fY/+Cf2S9yW+nNvYw2kZlheOjAhHWrHDUmHf1yNj1yA=="],
@@ -256,6 +273,10 @@
     "@libredb/provider-timeplus": ["@libredb/provider-timeplus@0.1.2", "", {}, "sha512-3pRC2zuJPZgjpN5quN2Z0crSD76Ejaxp79l3x0XIxkJPhsNzFqQvhbECQg1GX7enoi1BTFmfKPOAdZYawt7BZw=="],
 
     "@libredb/provider-trino": ["@libredb/provider-trino@0.3.5", "", {}, "sha512-X+aqBfZeZmGmIle7tU9JVvYZT3tn0QDvB+BKgPyhPrWeNgL5YRSZ0d3fvlAUkSIQiNapnCNf7Tz4eClEiWTkLg=="],
+
+    "@libredb/provider-typesense": ["@libredb/provider-typesense@0.1.0", "", {}, "sha512-/eG+OthfBj2YeOmjEEneiHyfSxKHN9zTg1selOkw1PmJtiWsJT3DByaNmgqn00CdDiSMfNGMrNSJ6hIZhOppsA=="],
+
+    "@libredb/provider-victorialogs": ["@libredb/provider-victorialogs@0.1.1", "", {}, "sha512-DBM/PQ0bHrETab5dwlFXA1eWzjRdCj/7Zknuf9H18DzqlU9dp7j4AsS5TJ8Nz6LHLPlQCHwQFEYyjkDdWNVhDQ=="],
 
     "@libredb/provider-weaviate": ["@libredb/provider-weaviate@0.1.23", "", {}, "sha512-NQ56M/0YU5altcU42IuD2jD2ryxN1eXenD6WJZWhc2BPeNX5FYpe5L0xiYolUwRPWVhbyLrz+koLrbDXu+M/wQ=="],
 

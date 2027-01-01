@@ -4,7 +4,7 @@
 
 Every engine of the provider packages Studio bundles, as each package's `libredb-provider.json` declares it.
 The packages are the ones `distribution/bundled/package.json` lists.
-This list holds 85 engines from 79 packages.
+This list holds 92 engines from 86 packages.
 A member a manifest leaves out is shown at the value Studio reads its absence as.
 Write reach, the two MCP rows and the agent credential form are the manifest's claims: Studio grants each only as far as the engine's grant allows.
 Write reach `none` means no code of the provider can send a write, `guarded` that every write path is refused while a connection's read-only mode holds, and `open` that at least one path sends a write no Studio gate refuses.
@@ -466,6 +466,34 @@ Notes on Apache Spark:
 | Product | Versions | Tested |
 | :--- | :--- | :--- |
 | Apache ZooKeeper | 3.8.8, 3.9.7, 3.10.0 | 3.8.8 (`zookeeper`), 3.9.7 (`zookeeper`), 3.10.0 (`zookeeper`) |
+
+## Azure Storage
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `azurestorage` |
+| Package | [`@libredb/provider-azurestorage`](https://www.npmjs.com/package/@libredb/provider-azurestorage) |
+| Document | [`providers/azurestorage/docs/azurestorage.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-azurestorage@0.1.0/providers/azurestorage/docs/azurestorage.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `authMethod`, `user`, `password`, `tenantId`, `account`, `database`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 443 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | not offered: Azure Storage does not run through an SSH tunnel: an account answers under one address for blobs, one for tables and one for queues, and a tunnel forwards one. Turn the tunnel off. |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Azure Storage | API-2021-12-02 | API-2021-12-02 (`mcr.microsoft.com/azure-storage/azurite`) |
+| Azurite | 3.38.0 | 3.38.0 (`mcr.microsoft.com/azure-storage/azurite`) |
+
+Notes on Azure Storage:
+
+- An account in Azure has not been measured yet: what differs there is taken from Microsoft's documentation.
+- The version is the one of the Azure Storage services' REST API that every request names. The image is Azurite 3.38.0, Microsoft's emulator, on which the tests and the live checks run.
 
 ## BigQuery
 
@@ -1027,6 +1055,50 @@ Notes on Google Sheets:
 - This package has not been measured on Google Sheets. API-v4 is the version of the Google Sheets API it is written to; its tests run against a server scripted from Google's documentation.
 - Reads alone, one spreadsheet for each connection, which has to be shared with the service account.
 
+## Grafana Loki
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `loki` |
+| Package | [`@libredb/provider-loki`](https://www.npmjs.com/package/@libredb/provider-loki) |
+| Document | [`providers/loki/docs/loki.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-loki@0.1.3/providers/loki/docs/loki.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `tenant`, `user`, `password`, `apiPath`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 3100 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Grafana Loki | 3.0.0, 3.7.11 | 3.0.0 (`grafana/loki`), 3.7.11 (`grafana/loki`) |
+
+## Graylog
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `graylog` |
+| Package | [`@libredb/provider-graylog`](https://www.npmjs.com/package/@libredb/provider-graylog) |
+| Document | [`providers/graylog/docs/graylog.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-graylog@0.1.0/providers/graylog/docs/graylog.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `apiPath`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 9000 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Graylog | 6.0.14, 7.2.3 | 6.0.14 (`graylog/graylog`), 7.2.3 (`graylog/graylog`) |
+
 ## GreptimeDB
 
 | Fact | Value |
@@ -1172,6 +1244,34 @@ Notes on InterSystems IRIS:
 | Product | Versions | Tested |
 | :--- | :--- | :--- |
 | Kubernetes | v1.29.15, v1.30.14, v1.35.5 | v1.29.15, v1.30.14, v1.35.5 |
+
+## LDAP
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `ldap` |
+| Package | [`@libredb/provider-ldap`](https://www.npmjs.com/package/@libredb/provider-ldap) |
+| Document | [`providers/ldap/docs/ldap.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-ldap@0.1.0/providers/ldap/docs/ldap.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `database`, `signIn`, `tlsStart`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 389 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| OpenLDAP | 2.4.57, 2.6.15 | 2.4.57 (`osixia/openldap`), 2.6.15 (`osixia/openldap`) |
+| 389 Directory Server | 3.1.2 | 3.1.2 (`389ds/dirsrv`) |
+| Samba AD | 4.23.15 | 4.23.15 (`smblds/smblds`) |
+
+Notes on Samba AD:
+
+- Measured as a domain controller. Microsoft's Active Directory was not measured.
 
 ## LibreDB
 
@@ -2378,6 +2478,32 @@ Notes on Snowflake:
 | :--- | :--- | :--- |
 | Sparkplug B | 3.0.0 | 3.0.0 (`eclipse-mosquitto`), 3.0.0 (`emqx/emqx`) |
 
+## SPARQL
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `sparql` |
+| Package | [`@libredb/provider-sparql`](https://www.npmjs.com/package/@libredb/provider-sparql) |
+| Document | [`providers/sparql/docs/sparql.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sparql@0.1.0/providers/sparql/docs/sparql.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `apiPath`, `user`, `password`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 3030 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `guarded` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Apache Jena Fuseki | 6.4.0 | 6.4.0 (`secoresearch/fuseki`) |
+| Eclipse RDF4J | 6.1.0 | 6.1.0 (`eclipse/rdf4j-workbench`) |
+| Oxigraph | 0.5.14 | 0.5.14 (`ghcr.io/oxigraph/oxigraph`) |
+| Virtuoso Open Source | 7.2.17 | 7.2.17 (`openlink/virtuoso-opensource-7`) |
+| QLever | 0.7.0 | 0.7.0 (`adfreiburg/qlever`) |
+
 ## SQL Server
 
 | Fact | Value |
@@ -2556,6 +2682,50 @@ Notes on Timeplus Proton:
 Notes on Trino:
 
 - Reached over the client REST protocol, /v1/statement and /v1/query; the JDBC driver is not used.
+
+## Typesense
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `typesense` |
+| Package | [`@libredb/provider-typesense`](https://www.npmjs.com/package/@libredb/provider-typesense) |
+| Document | [`providers/typesense/docs/typesense.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-typesense@0.1.0/providers/typesense/docs/typesense.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `password`, `collection`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 8108 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Typesense | 29.1, 30.2 | 29.1 (`typesense/typesense`), 30.2 (`typesense/typesense`) |
+
+## VictoriaLogs
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `victorialogs` |
+| Package | [`@libredb/provider-victorialogs`](https://www.npmjs.com/package/@libredb/provider-victorialogs) |
+| Document | [`providers/victorialogs/docs/victorialogs.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-victorialogs@0.1.1/providers/victorialogs/docs/victorialogs.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `tenant`, `user`, `password`, `apiPath`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 9428 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| VictoriaLogs | 1.40.0, 1.57.0 | 1.40.0 (`victoriametrics/victoria-logs`), 1.57.0 (`victoriametrics/victoria-logs`) |
 
 ## Weaviate
 
