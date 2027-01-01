@@ -345,7 +345,17 @@ describe("validateConfig", () => {
   });
 
   describe("the sentence about a missing part", () => {
-    const missing = (provider: LLMProviderType) => () => validateConfig({ provider, model: "m" });
+    const missing = (provider: LLMProviderType) => () =>
+      validateConfig({ provider, providerExplicit: true, model: "m" });
+    /** What is refused where nobody named a provider: the default one without a key. */
+    const unnamed = (): LLMConfigError => {
+      try {
+        validateConfig(resolveConfig());
+      } catch (error) {
+        return error as LLMConfigError;
+      }
+      throw new Error("The configuration was not refused.");
+    };
 
     test("names the variable where this server stores no settings", () => {
       expect(missing("gemini")).toThrow("Gemini API key is required. Set LLM_API_KEY environment variable.");
@@ -361,6 +371,29 @@ describe("validateConfig", () => {
         expect(missing("gemini")).toThrow(`Gemini API key is required. ${how("LLM_API_KEY")}`);
         expect(missing("openai")).toThrow(`OpenAI API key is required. ${how("LLM_API_KEY")}`);
         expect(missing("custom")).toThrow(`Custom provider requires an API address. ${how("LLM_API_URL")}`);
+      } finally {
+        uninstall();
+      }
+    });
+
+    test("does not name the default provider where nobody chose one", () => {
+      const { message, missing: onThePage, reason } = unnamed();
+      expect(message).toBe(
+        "No AI provider is chosen. Set LLM_PROVIDER to gemini, openai, ollama or custom, and LLM_API_KEY where it needs a key, in the environment of the server.",
+      );
+      expect(onThePage).toBeUndefined();
+      expect(reason).toBe("missing_credentials");
+    });
+
+    test("leads to the page where nobody chose one, and tells the page, which shows the default, what that one lacks", () => {
+      const uninstall = useStoredSettings(NOTHING_FOR_THE_MODEL);
+      try {
+        const { message, missing: onThePage, reason } = unnamed();
+        expect(message).toBe(
+          "No AI provider is chosen. An administrator chooses one on Admin, Settings, or with LLM_PROVIDER, and LLM_API_KEY where it needs a key, in the environment of the server.",
+        );
+        expect(onThePage).toBe("Gemini API key is required.");
+        expect(reason).toBe("missing_credentials");
       } finally {
         uninstall();
       }

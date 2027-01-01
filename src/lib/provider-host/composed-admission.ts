@@ -41,6 +41,7 @@ import { types } from "node:util";
 import {
   type AdmittedForCatalog,
   catalogConflicts,
+  conflictHolders,
   type RefusedForCatalog,
   sortedConflicts,
 } from "@/lib/db/server-catalog-compose";
@@ -241,18 +242,14 @@ export async function composedAdmission(
       }),
     });
   }
-  const conflicts = sortedConflicts(
-    catalogConflicts(
-      admitted.map(({ serving }) => serving),
-      register,
-    ),
-  );
+  const claimants = admitted.map(({ serving }) => serving);
+  const conflicts = sortedConflicts(catalogConflicts(claimants, register));
   const kept: AdmittedForCatalog[] = [];
   for (const { pkg, serving } of admitted) {
     // The first rule a package breaks names its refusal; conflicts are sorted by name, then by rule.
     const conflict = conflicts.find(({ name }) => name === pkg.name);
     if (conflict !== undefined) {
-      const refusal = catalogConflictRefusal(pkg, conflict.rule);
+      const refusal = catalogConflictRefusal(pkg, conflict.rule, conflictHolders(conflict, claimants, register));
       logRefusal(ROUTE, refusal);
       refused.push(refusedOf(refusal, pkg.engines));
       continue;

@@ -321,7 +321,8 @@ export function admissionRefusal(pkg: PackageName, fault: AdmissionFault): Packa
 /** Why a package is refused by a rule of the server catalog's set rules. */
 const CATALOG_CONFLICT_SENTENCES: Readonly<Record<CatalogConflictRule, string>> = {
   "engine-id": "it serves an engine id Studio's catalog or another package serves",
-  "fence-alias": "it states a fence alias Studio's catalog or another package states, or one that names another engine",
+  "fence-alias":
+    "it states a fence alias Studio's catalog or another package states, or one that names another engine, or it serves an engine id another package states as a fence alias",
   "query-dialect": "it states a query dialect with another row than Studio's catalog or another package",
   "tab-type": "it opens a tab type in another editor language than Studio's catalog or another package",
   "editor-language":
@@ -336,15 +337,22 @@ const CATALOG_CONFLICT_SENTENCES: Readonly<Record<CatalogConflictRule, string>> 
 
 /**
  * The refusal of an admitted package a rule across the whole set of admitted packages and Studio's bundled catalog
- * refuses (`catalogConflicts` in src/lib/db/server-catalog-compose.ts), naming the rule and no value it states.
+ * refuses (`catalogConflicts` in src/lib/db/server-catalog-compose.ts), naming the rule, each of `holders`, the packages
+ * that hold the name (`conflictHolders` there), by the name and version its lock entry gives, and no value a package
+ * states. Where `holders` is empty the sentence ends with the rule's.
  */
-export function catalogConflictRefusal(pkg: PackageName, rule: CatalogConflictRule): PackageRefusal {
+export function catalogConflictRefusal(
+  pkg: PackageName,
+  rule: CatalogConflictRule,
+  holders: readonly PackageName[],
+): PackageRefusal {
+  const named = holders.map((holder) => `${holder.name} ${holder.version}`).join(", ");
   return Object.freeze({
     code: "PROVIDER_CATALOG_CONFLICT",
     rule,
     name: pkg.name,
     version: pkg.version,
-    sentence: `PROVIDER_CATALOG_CONFLICT: ${pkg.name} ${pkg.version}: ${CATALOG_CONFLICT_SENTENCES[rule]}`,
+    sentence: `PROVIDER_CATALOG_CONFLICT: ${pkg.name} ${pkg.version}: ${CATALOG_CONFLICT_SENTENCES[rule]}${named === "" ? "" : `: ${named}`}`,
   });
 }
 

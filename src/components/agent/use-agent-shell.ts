@@ -16,11 +16,14 @@ import type { ConversationPlace } from "./conversation-wire";
 import type { TurnReading } from "./fold-turn";
 import type { AgentSheet } from "./PanelFrame";
 import { ResultRows } from "./result-rows";
+import { type AgentSide, useAgentSide } from "./use-agent-side";
 import { useConversation } from "./use-conversation";
 
 interface ShellState {
   /** Whether this server answers questions at all. */
   readonly enabled: boolean;
+  /** Whether it has no model yet, which an administrator is told in the panel's place. */
+  readonly lacksModel: boolean;
   readonly person: string | null;
   readonly connection: DatabaseConnection | null;
   /** How the server knows the open connection, or why it does not. */
@@ -44,15 +47,18 @@ export interface AgentShell {
   readonly nameOf: (connectionId: string) => string | null;
   /** What a question here asks for of the values of columns, null for none. */
   readonly columnValues: () => AgentColumnValuesRequest | null;
-  /** The panel under 768 px. Beside the editor it is always open. */
+  /** The panel under 768 px. */
   readonly sheet: AgentSheet;
-  /** Opens the panel where it is a sheet. */
+  /** The panel beside the editor. */
+  readonly side: AgentSide;
+  /** Opens the panel where it is, closed or hidden. */
   readonly show: () => void;
 }
 
 /** What the shell holds for the agent above both of the panel's places, so that a change of width loses nothing. */
 export function useAgentShell({
   enabled,
+  lacksModel,
   person,
   connection,
   resolved,
@@ -111,7 +117,12 @@ export function useAgentShell({
     return () => setSheetOpen(false);
   }, [isMobile]);
   const sheet = useMemo(() => ({ open: isSheetOpen && isMobile, onOpenChange: setSheetOpen }), [isSheetOpen, isMobile]);
-  const show = useCallback(() => setSheetOpen(isMobile), [isMobile]);
+  const side = useAgentSide(lacksModel);
+  const { onHiddenChange } = side;
+  const show = useCallback(() => {
+    if (isMobile) setSheetOpen(true);
+    else onHiddenChange(false);
+  }, [isMobile, onHiddenChange]);
 
-  return { conversation, rows, target, open, place, nameOf, columnValues, sheet, show };
+  return { conversation, rows, target, open, place, nameOf, columnValues, sheet, side, show };
 }

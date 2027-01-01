@@ -38,6 +38,7 @@ let capturedConnectionsListProps: Record<string, unknown> = {};
 let capturedQueryEditorProps: Record<string, unknown> = {};
 let capturedMobileNavProps: Record<string, unknown> = {};
 let capturedAgentPanelProps: Record<string, unknown> = {};
+let setUpIsHidden: boolean | undefined;
 // The three modals the row menu opens. What they were HANDED is the whole of Task 35: the
 // shell used to hand them a label and resolve it with a find-by-name (#789).
 let capturedProfilerProps: Record<string, unknown> = {};
@@ -545,9 +546,10 @@ mock.module("@/components/agent/AgentPanel", () => ({
     capturedAgentPanelProps = props;
     return React.createElement("div", { "data-testid": "agent-panel" });
   },
-  AgentNotSetUp: ({ cause, details }: { cause: string; details: string }) => {
+  AgentNotSetUp: ({ cause, details, side }: { cause: string; details: string; side?: { isHidden: boolean } }) => {
     // oxlint-disable-next-line typescript/no-require-imports
     const React = require("react");
+    setUpIsHidden = side?.isHidden;
     return React.createElement("div", { "data-testid": "agent-not-set-up" }, `${cause}: ${details}`);
   },
 }));
@@ -3891,14 +3893,15 @@ describe("Studio", () => {
   });
 
   test.each([
-    ["NO_MODEL_CONFIGURED", "model-not-set-up"],
-    ["SETTINGS_UNKNOWN", "settings-unknown"],
-  ])("%s is said to an administrator and nobody else is shown anything", async (reason, cause) => {
+    ["NO_MODEL_CONFIGURED", "model-not-set-up", true],
+    ["SETTINGS_UNKNOWN", "settings-unknown", false],
+  ])("%s is said to an administrator and nobody else is shown anything", async (reason, cause, beginsHidden) => {
     const answer = { enabled: false, reason, detail: "LLM_PROVIDER is not known." };
     const fetchMock = mock(async () => new Response(JSON.stringify(answer), { status: 200 }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     const { findByTestId, queryByTestId, unmount } = render(<Studio />);
     expect((await findByTestId("agent-not-set-up")).textContent).toBe(`${cause}: LLM_PROVIDER is not known.`);
+    expect(setUpIsHidden).toBe(beginsHidden);
     expect(queryByTestId("agent-panel")).toBeNull();
     expect(capturedCommandPaletteProps.onAskAgent).toBeUndefined();
     expect(capturedMobileNavProps.onOpenAgent).toBeDefined();
@@ -4704,6 +4707,20 @@ describe("Studio", () => {
     const panel = await findByTestId("agent-panel");
     expect(panel.closest('[data-testid="resizable-panel"]')).toBeNull();
     expect(container.querySelector('[data-testid="agent-panel"]')).not.toBeNull();
+  });
+
+  test("a panel hidden beside the editor comes back when something in Studio asks the agent", async () => {
+    setViewportMobile(false);
+    mockAgentConfig(true);
+    connMgrOverride = { activeConnection: managedConn, connections: [managedConn] };
+    const { findByTestId } = render(<Studio />);
+    await findByTestId("agent-panel");
+    const side = () => capturedAgentPanelProps.side as { isHidden: boolean; onHiddenChange: (to: boolean) => void };
+    expect(capturedAgentPanelProps.sheet).toBeUndefined();
+    act(() => side().onHiddenChange(true));
+    expect(side().isHidden).toBe(true);
+    act(() => (capturedCommandPaletteProps.onAskAgent as () => void)());
+    expect(side().isHidden).toBe(false);
   });
 
   test("and above the breakpoint it is a panel of the group again", async () => {

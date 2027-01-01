@@ -21,10 +21,6 @@
       "engine": "cassandra"
     },
     {
-      "spelling": "MinIO",
-      "engine": "s3"
-    },
-    {
       "spelling": "Percona",
       "engine": "mysql"
     },
@@ -118,7 +114,7 @@
   "debt": [],
   "otherSenses": [
     {
-      "paths": "^(src/lib/storage/|tests/unit/lib/storage/|tests/unit/storage/|tests/api/storage/|tests/fixtures/storage/|src/lib/data-dir\\.ts|src/lib/local-accounts\\.ts|src/lib/passkey/|src/app/api/storage/|src/lib/query-events/postgres-sink\\.ts|src/lib/governance/|tests/unit/lib/governance/|tests/unit/lib/query-events/|tests/security/governance|src/lib/pg-ssl\\.ts|tests/unit/helm-chart-bundled-postgres|charts/libredb-studio/(values|templates/)|scripts/build-(standalone-payload|desktop-appimage)\\.sh$|Dockerfile[^/]*$|bin/)",
+      "paths": "^(src/lib/storage/|tests/unit/lib/storage/|tests/unit/storage/|tests/api/storage/|tests/fixtures/storage/|src/lib/data-dir\\.ts|src/lib/local-accounts\\.ts|src/lib/passkey/|src/app/api/storage/|src/lib/query-events/postgres-sink\\.ts|src/lib/governance/|tests/unit/lib/governance/|tests/unit/lib/query-events/|tests/security/governance|src/lib/pg-ssl\\.ts|tests/unit/helm-chart-bundled-postgres|charts/libredb-studio/(values|templates/)|scripts/build-(standalone-payload|desktop-appimage|desktop-dmg)\\.sh$|Dockerfile[^/]*$|bin/)",
       "words": [
         "postgres",
         "postgresql",
@@ -182,6 +178,27 @@
         "Google Sheets"
       ],
       "reason": "the spreadsheet program a user pastes or opens an export into, not the engine"
+    },
+    {
+      "paths": "^src/lib/kubernetes-access/groups\\.ts$",
+      "words": [
+        "LDAP"
+      ],
+      "reason": "the directory a cluster's user groups can come from, not the engine"
+    },
+    {
+      "paths": "^\\.env\\.example$",
+      "words": [
+        "LDAP"
+      ],
+      "reason": "LDAP naming, the way an Oracle client finds a server by a directory, not the engine"
+    },
+    {
+      "paths": "^deploy/aws/ami/scripts/02-configure\\.sh$",
+      "words": [
+        "rq"
+      ],
+      "reason": "the options of grep (grep -rq), not the short name of SPARQL's files"
     }
   ],
   "markers": [

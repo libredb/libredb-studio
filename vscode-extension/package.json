@@ -338,6 +338,7 @@
     "test:upgrade": "node esbuild.mjs --e2e-tests && node scripts/upgrade-check.mjs",
     "package": "node scripts/package.mjs",
     "publish:marketplace": "node scripts/publish.mjs",
+    "publish:open-vsx": "node scripts/publish-open-vsx.mjs",
     "vscode:prepublish": "npm run build"
   },
   "devDependencies": {
@@ -354,6 +355,7 @@
     "c8": "12.0.0",
     "esbuild": "0.28.2",
     "mocha": "12.0.3",
+    "ovsx": "1.5.1",
     "tsx": "4.23.16",
     "typescript": "7.1.2",
     "yaml": "2.9.1",

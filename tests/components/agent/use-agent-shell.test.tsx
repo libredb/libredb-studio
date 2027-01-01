@@ -35,6 +35,7 @@ afterEach(() => {
 const shell = (connection: DatabaseConnection, over: Partial<Parameters<typeof useAgentShell>[0]> = {}) => {
   const state: Parameters<typeof useAgentShell>[0] = {
     enabled: true,
+    lacksModel: false,
     person: "ada",
     connection,
     resolved: { id: "seed:shop" },
@@ -121,5 +122,55 @@ describe("what the shell holds of the agent", () => {
       kind: "schema-too-large",
       levels: engine.agentContainers?.levels ?? [],
     });
+  });
+});
+
+describe("the panel beside the editor", () => {
+  const beside = (over: Partial<Parameters<typeof useAgentShell>[0]> = {}) => shell(connectionOf(speaks(true)), over);
+  const hide = (result: ReturnType<typeof beside>, isHidden: boolean) =>
+    act(() => result.current.side.onHiddenChange(isHidden));
+
+  test("stands there until it is hidden, which this browser remembers until it is shown again", () => {
+    const first = beside();
+    expect(first.current.side.isHidden).toBe(false);
+    hide(first, true);
+    expect(first.current.side.isHidden).toBe(true);
+    const second = beside();
+    expect(second.current.side.isHidden).toBe(true);
+    hide(second, false);
+    expect(beside().current.side.isHidden).toBe(false);
+  });
+
+  test("what leads to the agent from elsewhere shows it", () => {
+    const view = beside();
+    hide(view, true);
+    act(() => view.current.show());
+    expect(view.current.side.isHidden).toBe(false);
+  });
+
+  test("begins hidden while no model is set up, and opening it then says nothing about the panel of later", () => {
+    const view = beside({ enabled: false, lacksModel: true });
+    expect(view.current.side.isHidden).toBe(true);
+    hide(view, false);
+    expect(view.current.side.isHidden).toBe(false);
+    expect(beside({ enabled: false, lacksModel: true }).current.side.isHidden).toBe(true);
+    hide(view, true);
+    expect(beside().current.side.isHidden).toBe(false);
+  });
+
+  test("is hidden for this page alone where the browser keeps nothing", () => {
+    const real = globalThis.localStorage;
+    const refuse = () => {
+      throw new Error("blocked");
+    };
+    globalThis.localStorage = { ...real, getItem: refuse, setItem: refuse, removeItem: refuse };
+    try {
+      const view = beside();
+      expect(view.current.side.isHidden).toBe(false);
+      hide(view, true);
+      expect(view.current.side.isHidden).toBe(true);
+    } finally {
+      globalThis.localStorage = real;
+    }
   });
 });

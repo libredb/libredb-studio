@@ -1022,6 +1022,117 @@ jobs:
         # dist-desktop/ - the script writes only those four files there.
         run: gh release upload "$TAG" dist-desktop/* --clobber --repo "$GITHUB_REPOSITORY"
 
+  desktop-macos:
+    name: Build desktop .dmg (${{ matrix.arch }})
+    # Turns the darwin standalone tarball into the macOS desktop artifact
+    # (issue #1008): the same Tauri v2 shell the Linux job bundles, with the
+    # payload plus the pinned Node runtime as a sidecar. Built natively per
+    # architecture - the payload carries native addons for one arch and the
+    # bundled node is that arch's binary, so a cross build would produce a .dmg
+    # that cannot run its own sidecar.
+    #
+    # NOT a hard release gate, unlike desktop-appimage. That job is one because
+    # FlatPark resolves its .deb by exact asset name on every release, so a
+    # missing file strands a downstream channel. Nothing resolves this .dmg yet:
+    # the Homebrew Cask submission is a separate follow-up and does not exist,
+    # so a failure here should not hold a release whose other assets are good.
+    # Flip it to a gate in the same commit that opens the cask.
+    needs: [guard, build, draft]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    continue-on-error: true
+    permissions:
+      contents: write
+      # SLSA build provenance (issue #123). Users download and run this .dmg
+      # directly, so a verifiable origin matters as much here as for the
+      # AppImage: those users never see this repo.
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The same runner labels the `build` job already uses for the darwin
+          # tarballs, so the .dmg is built on the machine that built its payload.
+          - arch: x64
+            runner: macos-15-intel
+          - arch: arm64
+            runner: macos-14
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        # The bundle writes its own bundled providers directory with the bundled
+        # step (scripts/build-desktop-dmg.sh), which packs the provider packages
+        # from this checkout.
+        uses: ./.github/actions/bun-install
+
+      - name: Setup Rust toolchain
+        # The runner images ship rustup; the Tauri 2.11 dependency tree needs
+        # rustc >= 1.88, which a stale image toolchain may predate.
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc --version
+
+      - name: Download darwin tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: standalone-darwin-${{ matrix.arch }}
+          path: dist
+
+      - name: Build the .dmg, and smoke test the bundled server
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          # Signing and notarization read these. A fork's pull request has none,
+          # and the script then builds an UNSIGNED bundle and says so rather than
+          # failing - the same pattern the Snap job uses for its store
+          # credentials. An empty value is falsy to the script's check.
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        # dist-desktop, never desktop: the latter is the checked-out Tauri source
+        # tree, and the upload glob below would then hand gh the repo's own
+        # README.md and src/ directories.
+        # --require-signed: a release must never attach an unsigned .dmg. Without
+        # it a run whose secrets went missing would build one, attest it and
+        # upload it, and the user who downloaded it would be told the app is
+        # damaged. With it the job fails instead - and since the job carries
+        # continue-on-error, that failure is visible without holding the release.
+        run: |
+          bash scripts/build-desktop-dmg.sh dist-desktop \
+            --payload "dist/libredb-studio-standalone-${VERSION}-darwin-${ARCH}.tar.gz" \
+            --smoke \
+            --require-signed
+
+      - name: Attest the .dmg
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist-desktop/*.dmg
+
+      - name: Upload the .dmg to the GitHub release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.guard.outputs.version }}
+        # The .dmg plus its .sha256 sidecar, and nothing else, land in
+        # dist-desktop/ - the script writes only those two files there.
+        run: gh release upload "$TAG" dist-desktop/* --clobber --repo "$GITHUB_REPOSITORY"
+
   snap:
     name: Build and publish Snap (${{ matrix.arch }})
     # Builds the server snap (issue #113): unpack the linux standalone

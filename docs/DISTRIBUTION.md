@@ -13,7 +13,7 @@ Every channel is listed in [distribution/CHANNELS.md](../distribution/CHANNELS.m
 | [.deb and .rpm](#linux-packages-deb--rpm), [AUR](#arch-linux-aur) | Linux servers under systemd |
 | [Snap](#snap) | Ubuntu and other snapd systems |
 | [Windows](#windows-winget--chocolatey--scoop--portable-zip) | winget, Chocolatey, Scoop or a portable zip |
-| [Desktop app](#desktop-app-appimage-debian-package-flatpark) | A Linux desktop window instead of a browser tab |
+| [Desktop app](#desktop-app-appimage-debian-package-flatpark-macos-dmg) | A desktop window instead of a browser tab |
 | [VS Code extension](#vs-code-extension-marketplace) | Studio inside VS Code |
 | [One-click platforms](#one-click-platforms) | A hosted platform that deploys the image from a button or template |
 | [App catalogs](#app-catalogs-unraid-sealos) | Unraid, Sealos, Dokku, Google Cloud Marketplace |
@@ -293,10 +293,10 @@ tar -xf .\libredb-studio-standalone-<version>-win32-x64.zip -C libredb-studio
 .\libredb-studio\libredb-studio.exe
 ```
 
-## Desktop app (AppImage, Debian package, FlatPark)
+## Desktop app (AppImage, Debian package, FlatPark, macOS .dmg)
 
 The desktop app is a window, not a server you open in a browser: a Tauri shell starts the payload on a random loopback port, signs you in and shows the workspace.
-It is built for Linux x64 and arm64; [desktop/README.md](../desktop/README.md) describes the shell.
+It is built for Linux x64 and arm64 and for macOS x64 and arm64; [desktop/README.md](../desktop/README.md) describes the shell.
 State lives in `~/.local/share/org.libredb.Studio`, or `~/.var/app/org.libredb.Studio/data/org.libredb.Studio` under Flatpak; deleting it resets the app.
 
 ```bash
@@ -311,6 +311,9 @@ sudo apt install ./libredb-studio-desktop_<version>_amd64.deb
 flatpak --user remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
 flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak --user install flatpark org.libredb.Studio
+
+# macOS: open the .dmg and drag the app onto Applications
+curl -fLO https://github.com/libredb/libredb-studio/releases/download/<version>/libredb-studio-desktop-<version>-macos-arm64.dmg
 ```
 
 Each release asset has a `.sha256` sidecar to check with `sha256sum -c`.
@@ -326,6 +329,10 @@ code --install-extension libredb.libredb-studio
 
 Or search for LibreDB Studio in the Extensions view.
 It runs its own backend rather than this server; [vscode-extension/ARCHITECTURE.md](../vscode-extension/ARCHITECTURE.md) describes it, and [vscode-extension/RELEASING.md](../vscode-extension/RELEASING.md) how it is released.
+
+Editors that read [Open VSX](https://open-vsx.org) instead of the Marketplace - VSCodium, Cursor, Windsurf and others - cannot install it yet.
+The release workflow uploads the same tested VSIX there, and the namespace is waiting on the Eclipse Foundation ([#4103](https://github.com/libredb/libredb-studio/issues/4103)); the `open-vsx` row of [`distribution/channels.yaml`](../distribution/channels.yaml) stays `pending` until it arrives.
+The extension publishes no VSIX of its own anywhere else, so until then those editors have no copy to install.
 
 ## One-click platforms
 
@@ -683,9 +690,10 @@ Each product release attaches, at `https://github.com/libredb/libredb-studio/rel
 | Snap | `libredb-studio_<version>_<arch>.snap` | `amd64`, `arm64` |
 | Desktop AppImage | `libredb-studio-desktop-<version>-linux-<arch>.AppImage` | `x64`, `arm64` |
 | Desktop Debian package | `libredb-studio-desktop_<version>_<arch>.deb` | `amd64`, `arm64` |
+| Desktop macOS disk image | `libredb-studio-desktop-<version>-macos-<arch>.dmg` | `x64`, `arm64` |
 | SBOM | `libredb-studio-<version>.cdx.json` | [Software bill of materials](#software-bill-of-materials) |
 
-Each `.deb`, `.rpm` and `.AppImage` has its own `<artifact>.sha256`.
+Each `.deb`, `.rpm`, `.AppImage` and `.dmg` has its own `<artifact>.sha256`.
 A tarball's entries sit under one `libredb-studio-<version>/` directory, so extract it with `tar xzf <artifact> --strip-components=1`; the Windows zip is flat.
 The payload holds only `server.js`, `package.json`, `.next`, `node_modules`, `public`, `providers`, an empty `data/`, `LICENSE`, `README.md` and `THIRD_PARTY_NOTICES.txt`, and run by hand it needs `LIBREDB_BUNDLED_PROVIDERS_DIR` ([Bundled providers directory](#bundled-providers-directory)).
 

@@ -3,7 +3,7 @@
 A Tauri v2 window around the standalone LibreDB Studio server. The shell adds no
 features: it starts the same `node server.js` payload every other channel ships,
 waits for it to become healthy, logs the local user in and shows the app.
-Installing it is [docs/DISTRIBUTION.md, "Desktop app (AppImage, Debian package, FlatPark)"](../docs/DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark).
+Installing it is [docs/DISTRIBUTION.md, "Desktop app (AppImage, Debian package, FlatPark, macOS .dmg)"](../docs/DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark-macos-dmg).
 
 It ships for Linux only.
 A macOS `.dmg` with a brew cask, Windows code signing, a Microsoft Store MSIX and the Tauri updater all need paid signing identities and are not built.
@@ -92,6 +92,10 @@ sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf
 # directories so `tauri dev` works straight after)
 scripts/build-desktop-appimage.sh dist --smoke --keep-stage
 
+# The same on macOS, which needs no system dependencies beyond the Xcode
+# command line tools
+scripts/build-desktop-dmg.sh dist --smoke --keep-stage
+
 # Iterate on the shell itself against the staged payload
 cd desktop/src-tauri && bunx @tauri-apps/cli@2.11.4 dev
 
@@ -112,8 +116,22 @@ cd desktop/src-tauri && cargo test
   `.github/workflows/release-artifacts.yml`; both artifacts are required release
   assets. `--deb-only` skips the AppImage, which is the way to build on a host
   without the linuxdeploy GTK toolchain (`librsvg2-dev` and friends).
-- **The bundler leaves one file unusable to anyone but its builder, and the
-  build repacks the image to fix it.** linuxdeploy writes `AppRun.wrapped` into
+- **macOS .dmg:** `scripts/build-desktop-dmg.sh` produces
+  `libredb-studio-desktop-<version>-macos-<arch>.dmg` with a `.sha256` sidecar,
+  built natively per architecture. `--smoke` mounts the shipped image and boots
+  the bundled server from inside the mounted `.app` - the artifact is what
+  ships, so the test reads the artifact rather than the tree it was built from.
+  Signing is environment-driven: with `APPLE_SIGNING_IDENTITY` and the rest of
+  the `APPLE_*` variables set, Tauri signs and notarizes; with none set the
+  script builds an **unsigned** bundle and says so, because a fork's pull
+  request has no secrets and must still build something. An unsigned bundle is a
+  build check only - Gatekeeper refuses it on any machine but the one that built
+  it. `desktop/src-tauri/entitlements.plist` carries the three hardened-runtime
+  entitlements the Node sidecar needs, each with its reason; the minimum system
+  version is 13.5, which is what the pinned Node binaries themselves record
+  (`otool -l` reports `minos 13.5` for both architectures).
+- **The Linux bundler leaves one file unusable to anyone but its builder, and
+  the build repacks the image to fix it.** linuxdeploy writes `AppRun.wrapped` into
   the AppDir as `0770 root:root`. The AppImage runtime hides that from the only
   case anyone tests: the squashfs is mounted through FUSE privately to the
   invoking user, and a private FUSE mount skips the kernel permission check, so

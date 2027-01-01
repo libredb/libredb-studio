@@ -45,6 +45,15 @@
       "deb": {
         "desktopTemplate": "desktop-entry.hbs"
       }
+    },
+    "macOS": {
+      "minimumSystemVersion": "13.5",
+      "entitlements": "entitlements.plist",
+      "dmg": {
+        "appPosition": { "x": 180, "y": 180 },
+        "applicationFolderPosition": { "x": 480, "y": 180 },
+        "windowSize": { "width": 660, "height": 400 }
+      }
     }
   }
 }

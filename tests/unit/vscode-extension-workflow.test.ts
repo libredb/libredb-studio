@@ -26,6 +26,7 @@ interface Job {
   permissions?: unknown;
   environment?: unknown;
   "timeout-minutes"?: number;
+  "continue-on-error"?: boolean;
 }
 interface Workflow {
   on?: Record<string, unknown>;
@@ -160,11 +161,12 @@ describe("vscode-extension-release.yml", () => {
     expect(release().on).toEqual({ push: { tags: ["vscode-extension-*"] } });
   });
 
-  test("reads the repository, and only publish widens that, by the OIDC token alone", () => {
+  test("reads the repository, and only the two publish jobs widen that, by the OIDC token alone", () => {
     const workflow = release();
     expect(workflow.permissions).toEqual({ contents: "read" });
     for (const [name, job] of Object.entries(workflow.jobs)) {
-      expect(job.permissions).toEqual(name === "publish" ? { contents: "read", "id-token": "write" } : undefined);
+      const publishes = name === "publish" || name === "publish-open-vsx";
+      expect(job.permissions).toEqual(publishes ? { contents: "read", "id-token": "write" } : undefined);
     }
   });
 
@@ -217,19 +219,46 @@ describe("vscode-extension-release.yml", () => {
     expect(job.some((step) => step.run?.includes("npm run package") || step.run?.includes("npm run build"))).toBe(
       false,
     );
+    // Only Open VSX is allowed to fail quietly. A Marketplace upload that failed has to fail the release.
+    expect(publish?.["continue-on-error"]).toBeUndefined();
   });
 
-  test("publishes to the Marketplace only: no Open VSX, no GitHub Release, no stored Marketplace token", () => {
+  test("creates no GitHub Release and stores no token for either registry", () => {
     const text = readFileSync(join(WORKFLOWS, RELEASE_FILE), "utf8");
     for (const step of allSteps(release())) {
+      // Each registry is reached through its npm script, never by a bare vsce or ovsx call here.
       const command = `${step.run ?? ""} ${step.uses ?? ""}`;
-      expect(command).not.toMatch(/vsce\s+publish|ovsx|gh\s+release/);
+      expect(command).not.toMatch(/vsce\s+publish|ovsx\s+publish|gh\s+release/);
       expect(step.uses?.split("@")[0] ?? "").not.toContain("release");
     }
     expect(text).not.toMatch(/secrets\.|VSCE_PAT|VSCE_TOKEN|OVSX_PAT/);
     for (const [name, job] of Object.entries(release().jobs)) {
-      if (name !== "publish") expect(job.environment).toBeUndefined();
+      const publishes = name === "publish" || name === "publish-open-vsx";
+      if (!publishes) expect(job.environment).toBeUndefined();
     }
+  });
+
+  test("publish-open-vsx uploads the same tested VSIX, after the Marketplace, and cannot undo it", () => {
+    const openVsx = release().jobs["publish-open-vsx"];
+    // It needs publish, so the Marketplace upload is finished before Open VSX is tried, and
+    // continue-on-error keeps a failure here - an unregistered namespace above all - from
+    // marking the release that already reached the Marketplace as failed.
+    expect(openVsx?.needs).toBe("publish");
+    expect(openVsx?.environment).toBe("open-vsx");
+    expect(openVsx?.["continue-on-error"]).toBe(true);
+    const job = steps(release(), "publish-open-vsx");
+    const download = job.findIndex((step) => step.uses?.startsWith("actions/download-artifact@"));
+    expect(job[download]?.with).toEqual({ name: "vscode-extension-vsix", path: "vscode-extension/dist-vsix" });
+    const install = job.findIndex(
+      (step) => step.run === "npm ci --ignore-scripts" && step["working-directory"] === "vscode-extension",
+    );
+    const upload = job.findIndex((step) => step.run === "npm run publish:open-vsx");
+    expect(install).toBeGreaterThan(-1);
+    expect(upload).toBeGreaterThan(Math.max(download, install));
+    expect(job[upload]?.["working-directory"]).toBe("vscode-extension");
+    expect(job.some((step) => step.run?.includes("npm run package") || step.run?.includes("npm run build"))).toBe(
+      false,
+    );
   });
 
   test("the product's tag patterns never match the extension's tags", () => {

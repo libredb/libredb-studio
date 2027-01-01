@@ -44,6 +44,9 @@ const EXPECTED_TIMEOUTS: Record<string, Record<string, number>> = {
     sbom: 15,
     "linux-packages": 20,
     "desktop-appimage": 30,
+    // Higher than the Linux desktop job: the macOS runners compile the Tauri
+    // shell from scratch and the .dmg step runs hdiutil twice on a ~100 MB image.
+    "desktop-macos": 45,
     snap: 30,
     "publish-release": 10,
     "dispatch-downstream": 5,
@@ -54,7 +57,7 @@ const EXPECTED_TIMEOUTS: Record<string, Record<string, number>> = {
   "vscode-extension.yml": { "vscode-extension": 35, "vscode-extension-smoke": 25 },
   "vscode-extension-insiders.yml": { insiders: 30, coexistence: 20, upgrade: 30 },
   // Its gates job calls vscode-extension.yml, whose own jobs carry their timeouts.
-  "vscode-extension-release.yml": { verify: 5, publish: 10 },
+  "vscode-extension-release.yml": { verify: 5, publish: 10, "publish-open-vsx": 10 },
 };
 
 interface WorkflowJob {
