@@ -313,6 +313,9 @@ function isNumericColumn(declared: unknown, vocabulary: ExportTypeVocabulary): b
   return isFloatColumn(type, vocabulary) || vocabulary.exactNumericType.test(type.trim());
 }
 
+/** The reason `UnwritableValue` carries for an invalid `Date`, shared by the browser and server SQL exports. */
+export const INVALID_DATE_REASON = "an invalid date";
+
 /**
  * A value as SQL.
  *
@@ -336,7 +339,7 @@ function sqlValue(value: unknown, writing: SqlWritingSpec, floatColumn = false):
   if (floatColumn && isNonFiniteWord(value)) return nonFiniteLiteral(value, exportSpec);
   if (typeof value === "boolean") return String(value);
   if (value instanceof Date) {
-    if (Number.isNaN(value.getTime())) throw new UnwritableValue("an invalid date");
+    if (Number.isNaN(value.getTime())) throw new UnwritableValue(INVALID_DATE_REASON);
     return writing.escapeLiteral(value.toISOString());
   }
   // Before the object branch, which used to write a `bytea`/`BLOB` cell as the quoted
@@ -361,7 +364,7 @@ function sqlValue(value: unknown, writing: SqlWritingSpec, floatColumn = false):
  * can carry engine output too (a declared type can be the server's own text), so it gets the
  * same replacement.
  */
-function skippedRow(rowIndex: number, column: string, what: string, dialect: string | undefined): string {
+export function skippedRow(rowIndex: number, column: string, what: string, dialect: string | undefined): string {
   const name = JSON.stringify(column).replace(/[^\x20-\x7e]/g, "?");
   const held = what.replace(/[^\x20-\x7e]/g, "?");
   return `-- Row ${rowIndex + 1} skipped: column ${name} holds ${held}, which ${dialect ?? "this dialect"} has no literal for.`;
