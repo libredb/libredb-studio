@@ -200,6 +200,7 @@ beforeAll(() => {
   installServerCatalog({
     engines: new Map([...composed.engines, brief(LISTED_BRIEF), brief(TUNNELLED_BRIEF)]),
     unavailable: composed.unavailable,
+    unloadedFieldClasses: composed.unloadedFieldClasses,
   });
 });
 afterAll(() => {

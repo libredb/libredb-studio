@@ -998,7 +998,11 @@ export function withEngineRecord(
   const engine = engines.get(id);
   if (engine === undefined) throw new Error(`the catalog holds no record of ${id}`);
   engines.set(id, Object.freeze(change(engine)));
-  return Object.freeze({ engines, unavailable: catalog.unavailable });
+  return Object.freeze({
+    engines,
+    unavailable: catalog.unavailable,
+    unloadedFieldClasses: catalog.unloadedFieldClasses,
+  });
 }
 
 /**

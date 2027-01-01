@@ -312,7 +312,7 @@ describe("the server's declared language registries", () => {
     const second = catalogOf([two], [grantingRow(two)]).engines.get(two.engine);
     if (second === undefined) throw new Error(`the composition of ${two.pkg.name} holds no record of ${two.engine}`);
     engines.set(two.engine, second);
-    installServerCatalog(Object.freeze({ engines, unavailable: new Map() }));
+    installServerCatalog(Object.freeze({ engines, unavailable: new Map(), unloadedFieldClasses: new Map() }));
     for (const read of [() => languageServerPack(ACME), () => agentLanguageMcpFacets(), () => workflowToolRules()]) {
       expect(read).toThrow('The statement language "acmeread" is declared as data twice.');
     }

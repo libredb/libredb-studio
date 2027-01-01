@@ -239,7 +239,11 @@ function installEngines({ declare, row, grants = {}, statementGrammar = {}, func
     engines.set(id, { ...(engines.get(id) as EngineRecord), statementGrammar: grammar });
   }
   forgetServerCatalog();
-  installServerCatalog({ engines, unavailable: composed.unavailable });
+  installServerCatalog({
+    engines,
+    unavailable: composed.unavailable,
+    unloadedFieldClasses: composed.unloadedFieldClasses,
+  });
 }
 
 /** A package engine's declaration that requests redaction `sql` with `"` and reads nested block comments. */

@@ -1670,6 +1670,7 @@ describe("POST /api/db/multi-query: a type that declares a console text bound", 
     installServerCatalog({
       engines: new Map([...fileCatalog.engines, [STAND_IN_TYPE, standInRecord({ maxTextBytes: 64 })]]),
       unavailable: fileCatalog.unavailable,
+      unloadedFieldClasses: fileCatalog.unloadedFieldClasses,
     });
     remove = forgetServerCatalog;
     mockQuery.mockClear();

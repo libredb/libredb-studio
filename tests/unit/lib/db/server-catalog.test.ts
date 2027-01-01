@@ -41,6 +41,7 @@ import {
   serverEngine,
   declaredSessionModel,
   unavailableEngines,
+  unloadedFieldClasses,
 } from "@/lib/db/server-catalog";
 import {
   type AdmittedForCatalog,
@@ -3767,5 +3768,80 @@ describe("a package engine's register row", () => {
     ]) {
       expect(grantsOf([loose], register, "acmekey")).toEqual(NO_ROW_GRANTS);
     }
+  });
+});
+
+describe("the connection fields of a package that is on the server and not loaded", () => {
+  const FIELDS = [
+    { name: "plannedRoute", class: "identity", cacheKey: false },
+    { name: "shownNote", class: "public", cacheKey: false },
+    { name: "tenantToken", class: "secret", cacheKey: true },
+  ] as const;
+  const storing = (name: string, id: string, bundled = false) =>
+    admittedFor(name, admittedManifest(id, withDeclaredFields(FIELDS)), { bundled });
+  const refusal = (pkg: AdmittedForCatalog, id: string) => ({
+    name: pkg.name,
+    version: pkg.version,
+    engines: [id],
+    code: "PROVIDER_LOAD_FAILED",
+  });
+
+  test("are classified as the same package's served engine is, with a grant and without one", () => {
+    const pkg = storing("acme-away", "acmeaway");
+    const granting = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, "acmeaway", {
+        connectionFieldClasses: [
+          { field: "plannedRoute", class: "identity" },
+          { field: "shownNote", class: "public" },
+        ],
+      }),
+    ]);
+    const expected = new Map([
+      [granting, ["identity", "public", "secret"]],
+      [STUDIO_GRANT_REGISTER, ["secret", "secret", "secret"]],
+    ]);
+    for (const [register, classes] of expected) {
+      const away = composeServerCatalog([], [refusal(pkg, "acmeaway")], register, [pkg]);
+      const served = composeServerCatalog([pkg], [], register).engines.get("acmeaway")?.grants.connectionFieldClasses;
+
+      expect([...away.engines.keys()]).toEqual([]);
+      expect([...away.unavailable]).toEqual([["acmeaway", ["PROVIDER_LOAD_FAILED"]]]);
+      expect([...away.unloadedFieldClasses] as unknown).toEqual([["acmeaway", served]]);
+      expect(away.unloadedFieldClasses.get("acmeaway")?.map((granted) => granted.class)).toEqual(classes as never);
+      // No record: the engine is still one the server does not serve.
+      installServerCatalog(away);
+      expect(serverEngine("acmeaway").kind).toBe("unavailable");
+      expect(unloadedFieldClasses("acmeaway")).toEqual(served);
+      expect(unloadedFieldClasses("acmenone")).toBeUndefined();
+      forgetServerCatalog();
+      expect(unloadedFieldClasses("acmeaway")).toBeUndefined();
+    }
+  });
+
+  test("are left out for an engine an admitted package serves, whose own record answers", () => {
+    const bundled = storing("acme-shipped", "acmeboth", true);
+    const copy = storing("acme-copy", "acmeboth");
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(copy, "acmeboth", { connectionFieldClasses: [{ field: "shownNote", class: "public" }] }),
+    ]);
+    const catalog = composeServerCatalog([bundled], [], register, [copy]);
+
+    expect([...catalog.unloadedFieldClasses]).toEqual([]);
+    expect(catalog.engines.get("acmeboth")?.grants.connectionFieldClasses.map((granted) => granted.class)).toEqual([
+      "secret",
+      "secret",
+      "secret",
+    ]);
+  });
+
+  test("are left out for an engine two of them name, and kept for the others", () => {
+    const [first, second, other] = [
+      storing("acme-first", "acmetwice"),
+      storing("acme-second", "acmetwice"),
+      storing("acme-other", "acmeonce"),
+    ];
+    const catalog = composeServerCatalog([], [], STUDIO_GRANT_REGISTER, [first, second, other]);
+
+    expect([...catalog.unloadedFieldClasses.keys()]).toEqual(["acmeonce"]);
   });
 });

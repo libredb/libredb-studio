@@ -4,6 +4,8 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { decryptConnections } from "@/lib/storage/connection-secrets";
 import {
@@ -20,6 +22,7 @@ import { MemoryStorageProvider } from "../../../helpers/memory-storage-provider"
 import { sealVersionOne } from "../../../helpers/storage-envelope-v1";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { servingCommittedPackages, withCatalogInPlaceOf } from "../../../helpers/committed-package-catalog";
+import { admittedFor, admittedManifest, packageRow, withDeclaredFields } from "../../../helpers/package-catalog";
 import { servingSingleEnginePackages } from "../../../helpers/single-engine-fields";
 
 // PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
@@ -633,5 +636,51 @@ describe("control 3.1: resealStore while an engine a stored connection names is 
 
     expect(await resealStore(store, NOW)).toMatchObject({ kind: "rewritten", resealed: 2, refused: [] });
     expect(store.marker).toBe("v2");
+  });
+});
+
+describe("control 3.1: resealStore over a connection whose package is on the server and was not loaded", () => {
+  test("re-seals its version 1 and unsealed values under the classes its manifest and grants give, and they open once it is served", async () => {
+    const pkg = admittedFor(
+      "acme-away",
+      admittedManifest(
+        "acmeaway",
+        withDeclaredFields([
+          { name: "plannedRoute", class: "identity", cacheKey: false },
+          { name: "tenantToken", class: "secret", cacheKey: true },
+        ]),
+      ),
+    );
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, "acmeaway", { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] }),
+    ]);
+    const refused = [{ name: pkg.name, version: pkg.version, engines: ["acmeaway"], code: "PROVIDER_LOAD_FAILED" }];
+    const fileCatalog = () => servingCommittedPackages("provider-postgres");
+    const [password, tenantToken] = [randomUUID(), randomUUID()];
+    const store = new MemoryStorageProvider();
+    store.putRow(
+      "alice",
+      "connections",
+      JSON.stringify([
+        connection("a1", {
+          type: "acmeaway",
+          plannedRoute: "route-a",
+          password: sealVersionOne(password),
+          tenantToken,
+        }),
+      ]),
+    );
+
+    await withCatalogInPlaceOf(fileCatalog, composeServerCatalog([], refused, register, [pkg]), async () => {
+      expect(await resealStore(store, NOW)).toMatchObject({ kind: "rewritten", resealed: 2, refused: [], unread: [] });
+    });
+
+    expect(store.marker).toBe("v2");
+    expect(rowOf(store, "alice")[0]).toMatchObject({ plannedRoute: "route-a" });
+    await withCatalogInPlaceOf(fileCatalog, composeServerCatalog([pkg], [], register), () => {
+      const read = decryptConnections("alice", rowOf(store, "alice"), "v1-retired", storedFieldClasses);
+      expect(read.omitted).toEqual([]);
+      expect(read.connections[0] as unknown).toMatchObject({ plannedRoute: "route-a", password, tenantToken });
+    });
   });
 });

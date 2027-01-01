@@ -47,7 +47,7 @@
  * fails MCP's composition by name (`declaredMcpFacets` in src/lib/agent/languages/declared-mcp.ts), the host defect it
  * always was.
  *
- * `composeServerCatalog(admitted, refused, register)` composes one record per admitted engine
+ * `composeServerCatalog(admitted, refused, register, unloaded)` composes one record per admitted engine
  * (`EngineRecord` in ./server-catalog): it projects the admitted declarations with the same projections Studio's
  * generator projects its own declarations with (./engine-catalog/projection), composes each engine's field rules
  * (`packageFieldRules` in ./connection-form), grants each engine's claims through Studio's grant reader
@@ -91,7 +91,9 @@
  * (`READ_QUERY_FORMS_NOT_SERVED`). The
  * boot hands it the register its admission answers, Studio's register `STUDIO_GRANT_REGISTER` with each operator
  * package's lock grants and each bundled package's manifest grants as its package rows; a test may hand it a register of its own. It maps each engine a
- * refused package's lock entry names to the codes it was refused with. Every table keyed by engine
+ * refused package's lock entry names to the codes it was refused with. Of a package handed as `unloaded`, one on the
+ * server whose code was not loaded, it keeps how the connection fields of its engines are stored and nothing else
+ * (`fieldClassesOfUnloaded`). Every table keyed by engine
  * id is transposed into each engine's own frozen record and the engines are kept in Maps, so no engine-keyed plain
  * object is read by a client's value.
  */
@@ -492,9 +494,11 @@ function declaredRelatives(manifest: ProviderManifest, engine: EngineDeclaration
   );
 }
 
-/** Each engine declaration of `admitted`, with its package. */
-function claimsOf(admitted: readonly AdmittedForCatalog[]): Claim[] {
-  return admitted.flatMap((pkg) => pkg.manifest.engines.map((engine) => ({ pkg, engine })));
+/** Each engine declaration of `packages`, with its package. */
+function claimsOf<P extends GrantedPackage>(
+  packages: readonly P[],
+): { readonly pkg: P; readonly engine: EngineDeclaration }[] {
+  return packages.flatMap((pkg) => pkg.manifest.engines.map((engine) => ({ pkg, engine })));
 }
 
 /** Code-unit order. */
@@ -609,10 +613,11 @@ function editorFactClaimants(
 /**
  * The grants of admitted engine `engine` of package `pkg`: its row of `register`, keyed by its package's name, version
  * and digest, read by Studio's grant reader. The one reading of an admitted engine's grants, at the set rules and at
- * composition. Each projection reads the engine's own declaration alone, so a set still holding a repeated engine id is
- * read (the projections refuse a repeated id), so it grants exactly what a projection over the whole set grants.
+ * composition, and of an engine's field classes whose package was not loaded. Each projection reads the engine's own
+ * declaration alone, so a set still holding a repeated engine id is read (the projections refuse a repeated id), so it
+ * grants exactly what a projection over the whole set grants.
  */
-function packageEngineGrants(claim: Claim, register: GrantRegister): EngineGrants {
+function packageEngineGrants(claim: GrantClaim, register: GrantRegister): EngineGrants {
   return grantsUnderRow(claim, claimRow(claim, register), declaredSqlTextRequest(claim.engine));
 }
 
@@ -912,6 +917,25 @@ function declaredConnectionFieldRequest(engine: EngineDeclaration): ConnectionFi
   return { declaredFields: composeConnection(engine.connection).declaredFields };
 }
 
+/**
+ * The classes of the connection fields of each engine of `unloaded`, packages on the server that were not loaded, as
+ * the record of the engine would grant them under its row of `register` (`packageEngineGrants`). An engine of `served` is
+ * left out, since its own record answers, and so is one that two of the packages name, since neither can be told to be
+ * the one that stores it.
+ */
+function fieldClassesOfUnloaded(
+  unloaded: readonly GrantedPackage[],
+  served: ReadonlyMap<string, EngineRecord>,
+  register: GrantRegister,
+): ServerCatalog["unloadedFieldClasses"] {
+  const claims = claimsOf(unloaded);
+  return new Map(
+    claims
+      .filter(({ engine: { id } }) => !served.has(id) && claims.filter(({ engine }) => engine.id === id).length === 1)
+      .map((claim) => [claim.engine.id, packageEngineGrants(claim, register).connectionFieldClasses]),
+  );
+}
+
 /** The route the composition's log lines name. */
 const COMPOSE_ROUTE = "server-catalog";
 
@@ -960,6 +984,8 @@ export function composeServerCatalog(
   admitted: readonly AdmittedForCatalog[],
   refused: readonly RefusedForCatalog[],
   register: GrantRegister,
+  /** Packages their lock vouches for whose code was not loaded: read for their connection fields' classes only. */
+  unloaded: readonly GrantedPackage[] = [],
 ): ServerCatalog {
   const conflicts = catalogConflicts(admitted, register);
   if (conflicts.length > 0) {
@@ -1203,5 +1229,6 @@ export function composeServerCatalog(
   return Object.freeze({
     engines,
     unavailable: new Map([...unavailable].map(([id, codes]) => [id, Object.freeze([...codes].sort(byText))])),
+    unloadedFieldClasses: fieldClassesOfUnloaded(unloaded, engines, register),
   });
 }

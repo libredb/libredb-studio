@@ -1474,6 +1474,105 @@ describe("control 3.1: declared connection fields", () => {
   });
 });
 
+describe("a connection whose engine is served, was not loaded, or is not known", () => {
+  const ENGINE = "acmestore";
+  const pkg = admittedFor(
+    "acme-store",
+    admittedManifest(
+      ENGINE,
+      withDeclaredFields([
+        { name: "plannedRoute", class: "identity", cacheKey: false },
+        { name: "ungrantedRoute", class: "identity", cacheKey: false },
+        { name: "tenantToken", class: "secret", cacheKey: true },
+      ]),
+    ),
+  );
+  const register = STUDIO_GRANT_REGISTER.withPackageRows([
+    packageRow(pkg, ENGINE, { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] }),
+  ]);
+  const refused = [{ name: pkg.name, version: pkg.version, engines: [ENGINE], code: "PROVIDER_LOAD_FAILED" }];
+  const CATALOGS = {
+    served: () => composeServerCatalog([pkg], [], register),
+    "not loaded": () => composeServerCatalog([], refused, register, [pkg]),
+    unknown: () => composeServerCatalog([], refused, register),
+  };
+  type Known = keyof typeof CATALOGS;
+  type Stored = DatabaseConnection & Record<string, unknown>;
+
+  const under = <T>(known: Known, run: () => T): T => {
+    installServerCatalog(CATALOGS[known]());
+    try {
+      return run();
+    } finally {
+      forgetServerCatalog();
+    }
+  };
+  const typed = (overrides: Record<string, unknown> = {}): Stored =>
+    ({
+      id: "s1",
+      name: "Store",
+      type: ENGINE,
+      host: "store.internal",
+      plannedRoute: "route-a",
+      ungrantedRoute: randomUUID(),
+      tenantToken: randomUUID(),
+      password: randomUUID(),
+      ...overrides,
+    }) as unknown as Stored;
+  const SECRETS = ["ungrantedRoute", "tenantToken", "password"];
+  const save = (known: Known, connection: Stored, stored: unknown) =>
+    under(known, () => encryptConnections(OWNER, [connection], "v1-retired", storedFieldClasses, stored));
+  const open = (known: Known, connections: DatabaseConnection[]) =>
+    under(known, () => decryptConnections(OWNER, connections, "v1-retired", storedFieldClasses));
+
+  for (const known of ["served", "not loaded"] as const) {
+    test(`${known}: a new secret is sealed, a sealed one is kept and a changed one is sealed again`, () => {
+      const connection = typed();
+      const added = save(known, connection, null);
+      const [stored] = added.connections as [Stored];
+
+      expect(added.refused).toEqual([]);
+      expect(stored.plannedRoute).toBe("route-a");
+      for (const field of SECRETS) expect(isVersionTwoEnvelope(String(stored[field]))).toBe(true);
+      expect(open(known, [stored])).toEqual({ connections: [connection], omitted: [] });
+
+      expect(save(known, stored, [stored])).toEqual({ connections: [stored], refused: [], detail: "" });
+
+      const edited = typed({ tenantToken: randomUUID() });
+      const changed = save(known, edited, [stored]);
+      expect(changed.refused).toEqual([]);
+      for (const field of SECRETS) {
+        expect(isVersionTwoEnvelope(String((changed.connections[0] as Stored)[field]))).toBe(true);
+      }
+      expect(open(known, changed.connections).connections).toEqual([edited]);
+    });
+  }
+
+  test("unknown: a new secret is refused, a sealed one is kept and a changed one leaves the stored version", () => {
+    expect(save("unknown", typed(), null)).toMatchObject({
+      connections: [],
+      refused: [{ id: "s1", reason: "engine-unserved", stored: false }],
+    });
+
+    const [stored] = save("served", typed(), null).connections as [Stored];
+    expect(save("unknown", stored, [stored])).toEqual({ connections: [stored], refused: [], detail: "" });
+    expect(save("unknown", { ...stored, tenantToken: randomUUID() }, [stored])).toMatchObject({
+      connections: [stored],
+      refused: [{ id: "s1", reason: "engine-unserved", stored: true }],
+    });
+  });
+
+  test("a connection sealed while its package was not loaded opens once the engine is served, and the other way round", () => {
+    for (const [from, to] of [
+      ["not loaded", "served"],
+      ["served", "not loaded"],
+    ] as const) {
+      const connection = typed();
+      expect(open(to, save(from, connection, null).connections)).toEqual({ connections: [connection], omitted: [] });
+    }
+  });
+});
+
 describe("encryptConnections refuses one connection and seals the others", () => {
   type Stored = DatabaseConnection & Record<string, unknown>;
   const seal = (connections: unknown[], stored: unknown = null) =>
