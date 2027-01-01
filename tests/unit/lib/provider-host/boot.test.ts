@@ -75,7 +75,7 @@ import {
   withSqlWritingFacts,
 } from "../../../helpers/package-catalog";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
-import reservedFile from "../../../../distribution/reserved-engines.json";
+import { RESERVED_PACKAGES } from "../../../helpers/reserved-packages";
 
 // Every boot compiles the manifest schema, a tenth of a second here, and one test makes up to four of them.
 // At the speed of a slow CI runner two of these tests take more than five seconds.
@@ -240,10 +240,7 @@ const RESERVED =
   "A package of the operator's providers directory serves an engine id reserved for another package, and its lock does not hand the id to it. It is served; the next providers lock refuses it until the row is in the file named with --reserved-engines";
 
 /** Each LibreDB package with an engine id reserved for it, from the generated file. */
-const RESERVED_IDS = Object.entries(reservedFile.packages as Record<string, string[]>).map(([name, engines]) => ({
-  name,
-  id: engines[0] as string,
-}));
+const RESERVED_IDS = RESERVED_PACKAGES.map(({ name, engines }) => ({ name, id: engines[0] as string }));
 
 /** A LibreDB package and its engine id no case used before, since the loader's registry keeps what a case admitted. */
 function unusedReserved(): { readonly name: string; readonly id: string } {

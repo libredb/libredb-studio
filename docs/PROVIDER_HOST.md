@@ -36,7 +36,7 @@ Nothing in this step imports or runs a package's code.
 ## Reserved engine ids
 
 A saved connection names its engine by id alone, so the package that serves `postgres` receives the saved PostgreSQL connections and their passwords.
-The engine ids of LibreDB's own packages are therefore reserved: each id [`distribution/reserved-engines.json`](../distribution/reserved-engines.json) lists is free for the packages it is listed under, by their whole npm name, and for no other.
+The engine ids of LibreDB's own packages are therefore reserved: each id [`distribution/reserved-engines.json`](../distribution/reserved-engines.json) lists is free for the packages it is listed under, by their whole npm name, the file's `prefix` and the listed name, and for no other.
 The list comes from the published provider catalog and is fixed at each release, so a package published later is not reserved on an older server.
 
 `providers lock` refuses a package under another name that serves such an id, writes nothing, leaves the earlier lock as it is, and prints the row that hands the id over.

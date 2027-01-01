@@ -32,9 +32,9 @@ import {
 } from "../../helpers/provider-artifacts";
 import { packageRow } from "../../helpers/package-catalog";
 import { describeIf } from "../../helpers/posix-tools";
+import { RESERVED_PACKAGES } from "../../helpers/reserved-packages";
 import { main, moduleImports, parsedModule, writeLockWithSources } from "../../../scripts/providers-lock";
 import { assertOwnExit } from "../../helpers/spawn-outcome";
-import reservedFile from "../../../distribution/reserved-engines.json";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const USAGE = [
@@ -1172,10 +1172,7 @@ describe("the lock command", () => {
 
   describe("an engine id reserved for a LibreDB package", () => {
     // Two packages of ours and an engine of each, from the generated file.
-    const [ours, other] = Object.entries(reservedFile.packages as Record<string, string[]>).map(([name, engines]) => ({
-      name,
-      engine: engines[0] as string,
-    }));
+    const [ours, other] = RESERVED_PACKAGES.map(({ name, engines }) => ({ name, engine: engines[0] as string }));
     if (ours === undefined || other === undefined) throw new Error("the file lists fewer than two packages");
     const DB: FixturePackage = { name: "@acme/provider-db", version: "1.0.0", engines: [ours.engine, "acmedb"] };
     const rowOf = (engine: string, name = DB.name) => ({ package: name, engine });

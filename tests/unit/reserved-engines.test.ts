@@ -12,6 +12,7 @@ import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import type { CatalogRow, ProviderCatalog } from "@/lib/provider-install/catalog";
 import { bundledPackages } from "../../scripts/bundled-set.mjs";
 import { installedCatalog, main, RESERVED_ENGINES, reservedEnginesText } from "../../scripts/reserved-engines";
+import { RESERVED_PACKAGES } from "../helpers/reserved-packages";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const USAGE = "Usage: bun run engines:reserved, which runs bun scripts/reserved-engines.ts --write";
@@ -52,17 +53,18 @@ describe("the committed reserved engine ids", () => {
     expect(catalog).toBe(devDependencies["@libredb/provider-catalog"]);
   });
 
+  test("hold no package's whole name: the server imports them, and the build output check takes a whole name in the build for a package that passed through it", () => {
+    const text = readFileSync(path.join(ROOT, RESERVED_ENGINES), "utf8");
+    expect(bundledPackages(ROOT).filter(({ name }) => text.includes(name))).toEqual([]);
+  });
+
   test("list each engine of each bundled package under that package: for a new one, first raise @libredb/provider-catalog in the root package.json to the version that lists it, then run bun run engines:reserved", () => {
-    const { packages } = JSON.parse(readFileSync(path.join(ROOT, RESERVED_ENGINES), "utf8")) as {
-      packages: Record<string, string[]>;
-    };
+    const listed = new Set(RESERVED_PACKAGES.flatMap(({ name, engines }) => engines.map((id) => `${name} ${id}`)));
     const bundled = bundledPackages(ROOT).flatMap(({ name, manifestFile }) =>
       (JSON.parse(readFileSync(manifestFile, "utf8")) as ProviderManifest).engines.map(({ id }) => `${name} ${id}`),
     );
     expect(bundled.length).toBeGreaterThan(0);
-    expect(bundled.filter((pair) => !packages[pair.split(" ")[0] ?? ""]?.includes(pair.split(" ")[1] ?? ""))).toEqual(
-      [],
-    );
+    expect(bundled.filter((pair) => !listed.has(pair))).toEqual([]);
   });
 });
 
@@ -83,13 +85,14 @@ describe("the generator", () => {
       [
         "{",
         '  "catalog": "9.9.9",',
+        '  "prefix": "@libredb/provider-",',
         '  "packages": {',
-        '    "@libredb/provider-acme": [',
+        '    "acme": [',
         '      "acme",',
         '      "acmeb",',
         '      "acmez"',
         "    ],",
-        '    "@libredb/provider-acmetwo": [',
+        '    "acmetwo": [',
         '      "acmetwo"',
         "    ]",
         "  }",

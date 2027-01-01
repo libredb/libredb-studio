@@ -9,9 +9,12 @@
  * the package's integrity. Its `catalog.json` goes through the installer's own reader (`readProviderCatalog`,
  * src/lib/provider-install/catalog.ts), and a catalog that reader refuses is an error naming the first refusal.
  *
- * What it holds (`reservedEnginesText`): `catalog`, the version it was written from, and `packages`, for each package by
- * npm name the engine ids of all its versions together, a withdrawn version's too, since a connection saved with it
- * names its engine still. Names and ids are in code unit order, so the same catalog always gives the same bytes.
+ * What it holds (`reservedEnginesText`): `catalog`, the version it was written from, `prefix`, what every package's npm
+ * name begins with, and `packages`, for each package by the rest of its name the engine ids of all its versions
+ * together, a withdrawn version's too, since a connection saved with it names its engine still. Names and ids are in
+ * code unit order, so the same catalog always gives the same bytes. No package's whole name stands in it: the server
+ * imports the file, and the build output check (scripts/check-build-output.ts) takes a whole name in the Next.js build
+ * for a package that passed through it.
  *
  * The command line is `--write` alone (`bun run engines:reserved`), which writes the file where its text differs; any
  * other command line prints the usage and answers 2. tests/unit/reserved-engines.test.ts holds the committed file to the
@@ -25,6 +28,9 @@ import { CATALOG_PACKAGE } from "../src/lib/provider-install/package-rules";
 
 /** The file, relative to the repository's root. */
 export const RESERVED_ENGINES = "distribution/reserved-engines.json";
+
+/** What every provider package's npm name begins with: the catalog's reader takes no other name. */
+const PACKAGE_PREFIX = "@libredb/provider-";
 
 const USAGE = "Usage: bun run engines:reserved, which runs bun scripts/reserved-engines.ts --write";
 
@@ -60,9 +66,10 @@ export function reservedEnginesText({ version, catalog }: VersionedCatalog): str
     .sort()
     .map((name) => {
       const versions = Object.values(catalog.packages[name] ?? {});
-      return [name, [...new Set(versions.flatMap(({ engines }) => engines))].sort()];
+      return [name.slice(PACKAGE_PREFIX.length), [...new Set(versions.flatMap(({ engines }) => engines))].sort()];
     });
-  return `${JSON.stringify({ catalog: version, packages: Object.fromEntries(packages) }, null, 2)}\n`;
+  const file = { catalog: version, prefix: PACKAGE_PREFIX, packages: Object.fromEntries(packages) };
+  return `${JSON.stringify(file, null, 2)}\n`;
 }
 
 /** Where the command line's lines go. */

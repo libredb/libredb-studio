@@ -6,15 +6,13 @@
 import { describe, expect, test } from "bun:test";
 import { ENGINE_ID_FORM, PACKAGE_NAME_FORM } from "@/lib/provider-host/providers-lock-format";
 import { reservedFor, reservedWithoutLine } from "@/lib/provider-host/reserved-engines";
-import reservedFile from "../../../../distribution/reserved-engines.json";
-
-const PACKAGES = Object.entries(reservedFile.packages as Record<string, string[]>);
+import { RESERVED_PACKAGES } from "../../../helpers/reserved-packages";
 
 describe("the packages an engine id is reserved for", () => {
   test("are each package the file lists it under, and no other", () => {
-    expect(PACKAGES.length).toBeGreaterThan(0);
-    for (const engine of new Set(PACKAGES.flatMap(([, engines]) => engines))) {
-      const owners = PACKAGES.filter(([, engines]) => engines.includes(engine)).map(([name]) => name);
+    expect(RESERVED_PACKAGES.length).toBeGreaterThan(0);
+    for (const engine of new Set(RESERVED_PACKAGES.flatMap(({ engines }) => engines))) {
+      const owners = RESERVED_PACKAGES.filter(({ engines }) => engines.includes(engine)).map(({ name }) => name);
       expect([engine, reservedFor(engine)]).toEqual([engine, owners]);
     }
   });
@@ -26,7 +24,7 @@ describe("the packages an engine id is reserved for", () => {
   });
 
   test("have names and ids a lock can hold", () => {
-    for (const [name, engines] of PACKAGES) {
+    for (const { name, engines } of RESERVED_PACKAGES) {
       expect(name).toMatch(PACKAGE_NAME_FORM.pattern);
       for (const engine of engines) expect(engine).toMatch(ENGINE_ID_FORM.pattern);
     }
@@ -35,7 +33,7 @@ describe("the packages an engine id is reserved for", () => {
 
 describe("the reserved engine ids a lock entry serves without the operator's line", () => {
   // Two packages of ours with an engine each, and an engine no package of ours has.
-  const [first, second] = PACKAGES.map(([name, engines]) => ({ name, engine: engines[0] as string }));
+  const [first, second] = RESERVED_PACKAGES.map(({ name, engines }) => ({ name, engine: engines[0] as string }));
   if (first === undefined || second === undefined) throw new Error("the file lists fewer than two packages");
   const entry = { name: "@acme/provider-db", engines: ["acmedb"], source: "local" as const };
 

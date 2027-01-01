@@ -34,7 +34,7 @@ import {
 import { manifestGrants, packageRow, rawManifest } from "../../helpers/package-catalog";
 import { parseResponseJSON } from "../../helpers/mock-next";
 import { FakeProviderSetStore, integrity, screenDependencies, setVersion } from "../../helpers/provider-install-screen";
-import reservedFile from "../../../distribution/reserved-engines.json";
+import { RESERVED_PACKAGES } from "../../helpers/reserved-packages";
 import path from "node:path";
 import * as fs from "node:fs";
 
@@ -66,7 +66,8 @@ const MANIFEST_CANARY = "MANIFEST-CANARY-3537";
 const THROWN_CANARY = "THROWN-CANARY-3537";
 
 /** A LibreDB package and an engine id reserved for it, from the generated file. */
-const [RESERVED_FOR, [RESERVED_ID]] = Object.entries(reservedFile.packages)[0] as [string, [string]];
+const RESERVED_PACKAGE = RESERVED_PACKAGES[0] as (typeof RESERVED_PACKAGES)[number];
+const RESERVED_ID = RESERVED_PACKAGE.engines[0] as string;
 
 const scratch = scratchDirectory("libredb-admin-providers-");
 const originalDirectory = process.env.LIBREDB_PROVIDERS_DIR;
@@ -266,7 +267,7 @@ describe("GET /api/admin/providers", () => {
           source: "local",
           grantSource: "lock",
           loosenedClaims: [],
-          reservedWithoutLine: [{ engine: RESERVED_ID, reservedFor: [RESERVED_FOR] }],
+          reservedWithoutLine: [{ engine: RESERVED_ID, reservedFor: [RESERVED_PACKAGE.name] }],
           nativeAddon: false,
         },
       ],

@@ -1,275 +1,276 @@
 {
   "catalog": "1.68.0",
+  "prefix": "@libredb/provider-",
   "packages": {
-    "@libredb/provider-activemq": [
+    "activemq": [
       "activemq",
       "artemis"
     ],
-    "@libredb/provider-athena": [
+    "athena": [
       "athena"
     ],
-    "@libredb/provider-azurestorage": [
+    "azurestorage": [
       "azurestorage"
     ],
-    "@libredb/provider-bigquery": [
+    "bigquery": [
       "bigquery"
     ],
-    "@libredb/provider-cassandra": [
+    "cassandra": [
       "cassandra"
     ],
-    "@libredb/provider-chirpstack": [
+    "chirpstack": [
       "chirpstack"
     ],
-    "@libredb/provider-chromadb": [
+    "chromadb": [
       "chromadb"
     ],
-    "@libredb/provider-clickhouse": [
+    "clickhouse": [
       "clickhouse"
     ],
-    "@libredb/provider-consul": [
+    "consul": [
       "consul"
     ],
-    "@libredb/provider-couchbase": [
+    "couchbase": [
       "couchbase"
     ],
-    "@libredb/provider-couchdb": [
+    "couchdb": [
       "couchdb"
     ],
-    "@libredb/provider-cubrid": [
+    "cubrid": [
       "cubrid"
     ],
-    "@libredb/provider-d1": [
+    "d1": [
       "d1"
     ],
-    "@libredb/provider-databend": [
+    "databend": [
       "databend"
     ],
-    "@libredb/provider-databricks": [
+    "databricks": [
       "databricks"
     ],
-    "@libredb/provider-db2": [
+    "db2": [
       "db2"
     ],
-    "@libredb/provider-dremio": [
+    "dremio": [
       "dremio"
     ],
-    "@libredb/provider-druid": [
+    "druid": [
       "druid"
     ],
-    "@libredb/provider-duckdb": [
+    "duckdb": [
       "duckdb"
     ],
-    "@libredb/provider-dynamodb": [
+    "dynamodb": [
       "dynamodb"
     ],
-    "@libredb/provider-elasticsearch": [
+    "elasticsearch": [
       "elasticsearch",
       "opensearch"
     ],
-    "@libredb/provider-etcd": [
+    "etcd": [
       "etcd"
     ],
-    "@libredb/provider-exasol": [
+    "exasol": [
       "exasol"
     ],
-    "@libredb/provider-firebird": [
+    "firebird": [
       "firebird"
     ],
-    "@libredb/provider-firestore": [
+    "firestore": [
       "firestore"
     ],
-    "@libredb/provider-gnmi": [
+    "gnmi": [
       "gnmi"
     ],
-    "@libredb/provider-googlesheets": [
+    "googlesheets": [
       "googlesheets"
     ],
-    "@libredb/provider-graylog": [
+    "graylog": [
       "graylog"
     ],
-    "@libredb/provider-greptimedb": [
+    "greptimedb": [
       "greptimedb"
     ],
-    "@libredb/provider-harper": [
+    "harper": [
       "harper"
     ],
-    "@libredb/provider-hbase": [
+    "hbase": [
       "hbase"
     ],
-    "@libredb/provider-hive": [
+    "hive": [
       "hive",
       "impala"
     ],
-    "@libredb/provider-iceberg": [
+    "iceberg": [
       "iceberg"
     ],
-    "@libredb/provider-ignite": [
+    "ignite": [
       "ignite"
     ],
-    "@libredb/provider-influxdb": [
+    "influxdb": [
       "influxdb",
       "influxdb3"
     ],
-    "@libredb/provider-iotdb": [
+    "iotdb": [
       "iotdb",
       "iotdbtable"
     ],
-    "@libredb/provider-iris": [
+    "iris": [
       "iris"
     ],
-    "@libredb/provider-kafka": [
+    "kafka": [
       "kafka"
     ],
-    "@libredb/provider-kubernetes": [
+    "kubernetes": [
       "kubernetes"
     ],
-    "@libredb/provider-ldap": [
+    "ldap": [
       "ldap"
     ],
-    "@libredb/provider-libredb": [
+    "libredb": [
       "libredb"
     ],
-    "@libredb/provider-libsql": [
+    "libsql": [
       "libsql"
     ],
-    "@libredb/provider-loki": [
+    "loki": [
       "loki"
     ],
-    "@libredb/provider-manticore": [
+    "manticore": [
       "manticore"
     ],
-    "@libredb/provider-meilisearch": [
+    "meilisearch": [
       "meilisearch"
     ],
-    "@libredb/provider-milvus": [
+    "milvus": [
       "milvus"
     ],
-    "@libredb/provider-modbus": [
+    "modbus": [
       "modbus"
     ],
-    "@libredb/provider-mongodb": [
+    "mongodb": [
       "mongodb"
     ],
-    "@libredb/provider-mqtt": [
+    "mqtt": [
       "mqtt"
     ],
-    "@libredb/provider-msaccess": [
+    "msaccess": [
       "msaccess"
     ],
-    "@libredb/provider-mssql": [
+    "mssql": [
       "mssql"
     ],
-    "@libredb/provider-mtconnect": [
+    "mtconnect": [
       "mtconnect"
     ],
-    "@libredb/provider-mysql": [
+    "mysql": [
       "mysql"
     ],
-    "@libredb/provider-nats": [
+    "nats": [
       "nats"
     ],
-    "@libredb/provider-neo4j": [
+    "neo4j": [
       "neo4j"
     ],
-    "@libredb/provider-netconf": [
+    "netconf": [
       "netconf"
     ],
-    "@libredb/provider-opcua": [
+    "opcua": [
       "opcua"
     ],
-    "@libredb/provider-oracle": [
+    "oracle": [
       "oracle"
     ],
-    "@libredb/provider-oxia": [
+    "oxia": [
       "oxia"
     ],
-    "@libredb/provider-postgres": [
+    "postgres": [
       "postgres"
     ],
-    "@libredb/provider-prometheus": [
+    "prometheus": [
       "prometheus"
     ],
-    "@libredb/provider-pulsar": [
+    "pulsar": [
       "pulsar"
     ],
-    "@libredb/provider-qdrant": [
+    "qdrant": [
       "qdrant"
     ],
-    "@libredb/provider-questdb": [
+    "questdb": [
       "questdb"
     ],
-    "@libredb/provider-rabbitmq": [
+    "rabbitmq": [
       "rabbitmq"
     ],
-    "@libredb/provider-redis": [
+    "redis": [
       "redis"
     ],
-    "@libredb/provider-redshift": [
+    "redshift": [
       "redshift"
     ],
-    "@libredb/provider-rqlite": [
+    "rqlite": [
       "rqlite"
     ],
-    "@libredb/provider-s3": [
+    "s3": [
       "s3"
     ],
-    "@libredb/provider-salesforce": [
+    "salesforce": [
       "salesforce"
     ],
-    "@libredb/provider-saphana": [
+    "saphana": [
       "saphana"
     ],
-    "@libredb/provider-snmp": [
+    "snmp": [
       "snmp"
     ],
-    "@libredb/provider-snowflake": [
+    "snowflake": [
       "snowflake"
     ],
-    "@libredb/provider-solr": [
+    "solr": [
       "solr"
     ],
-    "@libredb/provider-spanner": [
+    "spanner": [
       "spanner",
       "spannerpg"
     ],
-    "@libredb/provider-spark": [
+    "spark": [
       "spark"
     ],
-    "@libredb/provider-sparkplug": [
+    "sparkplug": [
       "sparkplug"
     ],
-    "@libredb/provider-sparql": [
+    "sparql": [
       "sparql"
     ],
-    "@libredb/provider-sqlite": [
+    "sqlite": [
       "sqlite"
     ],
-    "@libredb/provider-surrealdb": [
+    "surrealdb": [
       "surrealdb"
     ],
-    "@libredb/provider-tdengine": [
+    "tdengine": [
       "tdengine"
     ],
-    "@libredb/provider-thethingsstack": [
+    "thethingsstack": [
       "thethingsstack"
     ],
-    "@libredb/provider-timeplus": [
+    "timeplus": [
       "timeplus"
     ],
-    "@libredb/provider-trino": [
+    "trino": [
       "presto",
       "trino"
     ],
-    "@libredb/provider-typesense": [
+    "typesense": [
       "typesense"
     ],
-    "@libredb/provider-victorialogs": [
+    "victorialogs": [
       "victorialogs"
     ],
-    "@libredb/provider-weaviate": [
+    "weaviate": [
       "weaviate"
     ],
-    "@libredb/provider-zookeeper": [
+    "zookeeper": [
       "zookeeper"
     ]
   }
