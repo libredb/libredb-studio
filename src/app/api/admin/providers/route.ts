@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createErrorResponse } from "@/lib/api/errors";
 import { auditRoleDenial, guardRoute, adminRequiredResponse } from "@/lib/api/require-session";
+import { type EngineChoice, engineChoice } from "@/lib/provider-host/engine-choice";
 import { type ProviderPackageState, providerPackageStates } from "@/lib/provider-host/package-states";
 import { type InstallStatus, installStatus } from "@/lib/provider-install/screen";
 import { SCREEN_DEPENDENCIES } from "@/lib/provider-install/screen-dependencies";
@@ -8,14 +9,20 @@ import { SCREEN_DEPENDENCIES } from "@/lib/provider-install/screen-dependencies"
 const GET_ROUTE = "GET /api/admin/providers";
 
 /** The body of a 200 answer, which the admin tab "Provider packages" (ProviderPackagesTab) imports. */
-export type ProviderPackagesResponse = { packages: readonly ProviderPackageState[]; install: InstallStatus };
+export type ProviderPackagesResponse = {
+  packages: readonly ProviderPackageState[];
+  choice: EngineChoice | null;
+  install: InstallStatus;
+};
 
 /**
  * The provider packages the server's boot admitted or refused, each with its directory, its lock entry's name, version
  * and engine ids, its digest, its state, the code and rule of its refusal, its grant source, the grant members its
  * grants loosen, the reserved engine ids it serves without its lock handing them over and whether it holds a native
  * addon (src/lib/provider-host/package-states.ts). It reads what boot recorded: it runs no package code and changes
- * nothing, and answers no value read from a package's files beyond its lock entry. `install` is the provider install screen's state (src/lib/provider-install/screen.ts): off mode with the
+ * nothing, and answers no value read from a package's files beyond its lock entry. `choice` is what decides the engines
+ * in use (src/lib/provider-host/engine-choice.ts), with the entries of the list no package names.
+ * `install` is the provider install screen's state (src/lib/provider-install/screen.ts): off mode with the
  * reason the screen is read-only, or store mode with the desired set version, whether it names no package, the set this
  * replica serves, its boot install's failure and each package of the desired set that Studio ships.
  */
@@ -29,6 +36,7 @@ export async function GET(request: Request) {
   try {
     const body: ProviderPackagesResponse = {
       packages: providerPackageStates(),
+      choice: engineChoice(),
       install: await installStatus(SCREEN_DEPENDENCIES),
     };
     return NextResponse.json(body);
