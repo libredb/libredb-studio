@@ -1,151 +1,74 @@
 /**
  * Every link to a file or directory of the plugins repository (https://github.com/libredb/libredb-studio-plugins) in a
- * tracked file names the release tag of the version Studio pins of that package, so a reader sees the code Studio
- * runs, and a pin bump fails here until the links move with it.
+ * tracked file names its `main` branch and no version, so a pin bump rewrites no link. The links named the release tag
+ * of Studio's pin before, and each bump then changed comments and pages that went on saying the same.
  *
- * The plugins repository tags each release `<package name>@<version>`. A `blob` or `tree` URL's ref must be such a
- * tag, its package one Studio pins (the SDK in the root package.json, a provider in the bundled list
- * `distribution/bundled/package.json`, read through `bundledPackages`), and its version that pin. A branch, a commit or
- * any other ref is refused, naming the file and the line. Where the cited path sits at that tag is not read here: the
- * lane that moves a pin checks each cited path at the new tag.
- *
- * One closed list holds the files that plant refused links as the inputs of what they test, each with its reason, and
- * a test fails on an entry that no longer holds a finding, so the list only shrinks.
+ * A tag a script computes from the pin passes, since nobody has to move it: `SDK_EVIDENCE` of
+ * scripts/security-check.mjs names the SDK's tests at the version Studio runs. A written release tag, a commit and
+ * every other branch are refused, naming the file and the line. Whether the cited path is still on `main` is not read
+ * here.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { bundledPackages } from "../../scripts/bundled-set.mjs";
 import { trackedFiles } from "../helpers/repo-text-scope";
 
 const ROOT = resolve(import.meta.dir, "../..");
 
-/** The SDK's npm name, pinned in the root package.json. */
-const SDK_NAME = "@libredb/provider-sdk";
+/**
+ * A URL of a file or directory of the plugins repository, with or without its scheme; the first group is the ref and
+ * everything after it. A release page is not read: it tells what one version brought, which no bump changes.
+ */
+const PLUGINS_URL =
+  /(?:https?:\/\/)?(?:github\.com\/libredb\/libredb-studio-plugins\/(?:blob|tree|raw|blame)|raw\.githubusercontent\.com\/libredb\/libredb-studio-plugins)\/([^\s)`"'<>\]]+)/gi;
 
-/** A `blob` or `tree` URL of the plugins repository; the first group is everything after `blob/` or `tree/`. */
-const PLUGINS_URL = /https:\/\/github\.com\/libredb\/libredb-studio-plugins\/(?:blob|tree)\/([^\s)`"'<>\]]+)/g;
+/** A ref no bump has to rewrite: `main`, or a release tag a template computes, the whole of it or its version. */
+const LASTING_REF = /^(?:main(?:[/?#]|[.,;:]?$)|(?:@libredb\/provider-[a-z0-9-]+@)?\$\{)/;
 
-/** A release tag at the start of a ref and path: the package name, then its version up to the next `/` or the end. */
-const RELEASE_TAG = /^(@libredb\/provider-[a-z0-9][a-z0-9-]*)@([^/]+)(?:\/|$)/;
-
-/** Files that plant refused links as the inputs of what they test. */
-const PLANTED: Readonly<Record<string, string>> = {
-  "tests/unit/security-check.test.ts":
-    "plants a branch name and a commit as the SDK links the posture check must refuse",
-};
-
-/** One refused link. */
-interface Finding {
-  readonly path: string;
-  readonly line: number;
-  readonly reason: string;
+/** The refused links of `text`, read from `path`, each as `<path>:<line> <link>`. */
+function refusedLinks(path: string, text: string): string[] {
+  return text
+    .split("\n")
+    .flatMap((content, index) =>
+      [...content.matchAll(PLUGINS_URL)]
+        .filter(([, rest]) => !LASTING_REF.test(rest))
+        .map(([link]) => `${path}:${index + 1} ${link}`),
+    );
 }
 
-/** The refused plugins repository links of `text`, read from `path`, against Studio's pins by package name. */
-function pluginsLinkFindings(path: string, text: string, pins: ReadonlyMap<string, string>): Finding[] {
-  const findings: Finding[] = [];
-  text.split("\n").forEach((content, index) => {
-    for (const match of content.matchAll(PLUGINS_URL)) {
-      const rest = match[1];
-      const tag = RELEASE_TAG.exec(rest);
-      const line = index + 1;
-      if (tag === null) {
-        findings.push({ path, line, reason: `${match[0]} names the ref ${rest.split("/")[0]}, not a release tag` });
-        continue;
-      }
-      const [, name, version] = tag;
-      const pin = pins.get(name);
-      if (pin === undefined)
-        findings.push({ path, line, reason: `${match[0]} names ${name}, which Studio pins nowhere` });
-      else if (pin !== version)
-        findings.push({ path, line, reason: `${match[0]} names ${name}@${version}, and Studio pins ${name}@${pin}` });
-    }
-  });
-  return findings;
-}
-
-/** Studio's pins: the SDK from the root package.json, each provider from the bundled list. */
-function studioPins(): Map<string, string> {
-  const manifest: { dependencies: Record<string, string> } = JSON.parse(
-    readFileSync(resolve(ROOT, "package.json"), "utf8"),
-  );
-  const sdk = manifest.dependencies[SDK_NAME];
-  if (sdk === undefined) throw new Error(`package.json pins no ${SDK_NAME}`);
-  return new Map([
-    [SDK_NAME, sdk],
-    ...bundledPackages(ROOT).map(({ name, version }): [string, string] => [name, version]),
-  ]);
-}
-
-let cached: Finding[] | undefined;
-function allFindings(): Finding[] {
-  if (cached === undefined) {
-    const pins = studioPins();
-    cached = trackedFiles(ROOT)
-      .filter((path) => !path.startsWith("distribution/bundled/node_modules/"))
-      .flatMap((path) => {
-        const text = readFileSync(resolve(ROOT, path), "utf8");
-        return text.includes("libredb-studio-plugins/") ? pluginsLinkFindings(path, text, pins) : [];
-      });
-  }
-  return cached;
-}
-
-describe("plugins repository links follow Studio's pins", () => {
-  const PINS = new Map([
-    [SDK_NAME, "9.8.7"],
-    ["@libredb/provider-quokka", "1.2.3"],
-  ]);
+describe("plugins repository links name no version", () => {
   const BASE = "https://github.com/libredb/libredb-studio-plugins";
 
-  test("a link at the release tag of the pinned version passes, blob or tree", () => {
+  test("a link at main passes, blob or tree, and so does a tag computed from the pin", () => {
     const text = [
-      `See [the contract](${BASE}/blob/@libredb/provider-sdk@9.8.7/sdk/CONTRACT.md#9-errors).`,
-      `The SDK's source (${BASE}/tree/@libredb/provider-sdk@9.8.7/sdk) and the bare tag ${BASE}/tree/@libredb/provider-quokka@1.2.3`,
-      `\`${BASE}/blob/@libredb/provider-quokka@1.2.3/providers/quokka/docs/quokka.md\``,
+      `See [the contract](${BASE}/blob/main/sdk/CONTRACT.md#9-errors).`,
+      `The SDK's source (${BASE}/tree/main/sdk) and the branch itself ${BASE}/tree/main`,
+      `The branch at the end of a sentence, ${BASE}/tree/main, and its readme: ${BASE}/tree/main#readme.`,
+      `\`${BASE}/blob/@libredb/provider-sdk@\${SDK_PIN}/sdk/tests\``,
+      `\`${BASE}/blob/\${TAG}/sdk/tests/net/tls.test.ts\``,
     ].join("\n");
-    expect(pluginsLinkFindings("planted.md", text, PINS)).toEqual([]);
+    expect(refusedLinks("planted.md", text)).toEqual([]);
   });
 
-  test("a branch, a commit, another version and an unpinned package are each refused by file and line", () => {
-    const text = [
-      `${BASE}/blob/main/sdk/README.md`,
-      "nothing here",
+  test("a release tag, a commit and another branch are each refused by file and line", () => {
+    const refused = [
+      `${BASE}/blob/@libredb/provider-quokka@1.2.3/providers/quokka/README.md`,
+      `${BASE}/tree/@libredb/provider-sdk@9.8.7/sdk`,
       `${BASE}/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/sdk/CONTRACT.md`,
-      `${BASE}/blob/@libredb/provider-quokka@1.2.2/providers/quokka/README.md`,
-      `${BASE}/tree/@libredb/provider-dingo@1.0.0/providers/dingo`,
-    ].join("\n");
-    expect(pluginsLinkFindings("planted.md", text, PINS)).toEqual([
-      { path: "planted.md", line: 1, reason: `${BASE}/blob/main/sdk/README.md names the ref main, not a release tag` },
-      {
-        path: "planted.md",
-        line: 3,
-        reason: `${BASE}/blob/3b19c8c1d3eddca958fbb396153101f1a6a1d76c/sdk/CONTRACT.md names the ref 3b19c8c1d3eddca958fbb396153101f1a6a1d76c, not a release tag`,
-      },
-      {
-        path: "planted.md",
-        line: 4,
-        reason: `${BASE}/blob/@libredb/provider-quokka@1.2.2/providers/quokka/README.md names @libredb/provider-quokka@1.2.2, and Studio pins @libredb/provider-quokka@1.2.3`,
-      },
-      {
-        path: "planted.md",
-        line: 5,
-        reason: `${BASE}/tree/@libredb/provider-dingo@1.0.0/providers/dingo names @libredb/provider-dingo, which Studio pins nowhere`,
-      },
-    ]);
+      `${BASE}/blob/maintenance/sdk/README.md`,
+      `${BASE}/raw/@libredb/provider-quokka@1.2.3/providers/quokka/README.md`,
+      `${BASE.replace("github.com", "raw.githubusercontent.com")}/@libredb/provider-quokka@1.2.3/README.md`,
+      `${BASE.replace("https://", "")}/blob/@libredb/provider-quokka@1.2.3/providers/quokka/README.md`,
+    ];
+    expect(refusedLinks("planted.md", ["nothing here", ...refused].join("\n"))).toEqual(
+      refused.map((link, index) => `planted.md:${index + 2} ${link}`),
+    );
   });
 
-  test("no tracked file links the plugins repository at a ref other than the release tag Studio pins", () => {
-    const refused = allFindings()
-      .filter((finding) => !Object.hasOwn(PLANTED, finding.path))
-      .map((finding) => `${finding.path}:${finding.line} ${finding.reason}`);
-    expect(refused, "cite the release tag `<package>@<pin>` and check the path exists at that tag").toEqual([]);
-  }, 120_000);
-
-  test("every entry of PLANTED still holds a finding", () => {
-    const all = allFindings();
-    const stale = Object.keys(PLANTED).filter((path) => !all.some((finding) => finding.path === path));
-    expect(stale, "remove each entry that no longer holds a finding").toEqual([]);
+  test("no tracked file links the plugins repository at a ref a bump would have to rewrite", () => {
+    const refused = trackedFiles(ROOT)
+      .filter((path) => !path.startsWith("distribution/bundled/node_modules/"))
+      .flatMap((path) => refusedLinks(path, readFileSync(resolve(ROOT, path), "utf8")));
+    expect(refused, "link the file on `main`, or compute the tag from the pin").toEqual([]);
   }, 120_000);
 });

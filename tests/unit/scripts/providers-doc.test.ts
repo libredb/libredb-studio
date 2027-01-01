@@ -57,7 +57,7 @@ function plantPackage(directory: string, engines: readonly PlantedEngine[]): Fil
   const key = path.basename(directory).replace(/^provider-/, "");
   const packageJson = {
     name: `@planted/${path.basename(directory)}`,
-    version: PLANTED_VERSION,
+    version: "1.2.3",
     repository: { type: "git", url: PLUGINS_REPOSITORY_URL, directory: `providers/${key}` },
   };
   return {
@@ -66,9 +66,6 @@ function plantPackage(directory: string, engines: readonly PlantedEngine[]): Fil
     ...Object.fromEntries(engines.map(({ id }) => [`${directory}/docs/${id}.md`, `# ${id}\n`])),
   };
 }
-
-/** The version every planted package is bundled at. */
-const PLANTED_VERSION = "1.2.3";
 
 /** A README with an empty marked block between two paragraphs. */
 function readme(name: string): string {
@@ -90,12 +87,11 @@ const LISTED = ["planted/provider-quokka", "planted/provider-echidna"];
 
 /**
  * The bundled package at `directory` as the bundled set answers it, its paths repository-relative: its name, by default
- * the one its planted package.json states, its version, its package.json and its manifest file.
+ * the one its planted package.json states, its package.json and its manifest file.
  */
 function bundledAt(directory: string, name = `@planted/${path.basename(directory)}`) {
   return {
     name,
-    version: PLANTED_VERSION,
     packageFile: `${directory}/package.json`,
     manifestFile: `${directory}/libredb-provider.json`,
   };
@@ -176,18 +172,15 @@ describe("the generated provider list", () => {
     expect(run.written[PROVIDERS_DOC]).not.toContain("](../");
   });
 
-  test("each engine links its own document in the plugins repository at the bundled release's tag", () => {
+  test("each engine links its own document on the main branch of the plugins repository", () => {
     const list = generated({ ...QUOKKA, ...ECHIDNA, ...readmes() })[PROVIDERS_DOC];
-    const tag = `@planted/provider-quokka@${PLANTED_VERSION}`;
     expect(section(list, "Quokka Store")).toContain(
-      `| Document | [\`providers/quokka/docs/quokka.md\`](${PLUGINS_REPOSITORY}/blob/${tag}/providers/quokka/docs/quokka.md) |`,
+      `| Document | [\`providers/quokka/docs/quokka.md\`](${PLUGINS_REPOSITORY}/blob/main/providers/quokka/docs/quokka.md) |`,
     );
     expect(section(list, "Numbat")).toContain(
-      `| Document | [\`providers/quokka/docs/numbat.md\`](${PLUGINS_REPOSITORY}/blob/${tag}/providers/quokka/docs/numbat.md) |`,
+      `| Document | [\`providers/quokka/docs/numbat.md\`](${PLUGINS_REPOSITORY}/blob/main/providers/quokka/docs/numbat.md) |`,
     );
-    expect(section(list, "Echidna")).toContain(
-      `(${PLUGINS_REPOSITORY}/blob/@planted/provider-echidna@${PLANTED_VERSION}/providers/echidna/docs/echidna.md)`,
-    );
+    expect(section(list, "Echidna")).toContain(`(${PLUGINS_REPOSITORY}/blob/main/providers/echidna/docs/echidna.md)`);
   });
 
   test("an engine whose package holds no document of its own is refused by package and engine, and nothing is written", () => {
