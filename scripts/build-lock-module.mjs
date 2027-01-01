@@ -9,8 +9,9 @@
  * stage runs it after `next build`. It makes one esbuild call: the entry is esbuild's `stdin` entry
  * `export { main, USAGE } from "./scripts/providers-lock.ts";`, so the script's `#!/usr/bin/env bun` line, which
  * esbuild keeps at the top of an entry file, stays out of the module, and the module exports only `main` and
- * `USAGE`. It bundles every module the command reaches, `@/` imports through tsconfig.json's `paths`, acorn and the
- * grant register's reader and schema (`@/lib/grant-register/parse`) included, for `platform: "node"`,
+ * `USAGE`. It bundles every module the command reaches, `@/` imports through tsconfig.json's `paths`, acorn, the
+ * grant register's reader and schema (`@/lib/grant-register/parse`) and the reserved engine ids
+ * (`distribution/reserved-engines.json`) included, for `platform: "node"`,
  * `format: "esm"` and `target: "node24"`, the package's `engines.node` floor, with no minification and no source map,
  * so the shipped text is the text read.
  *
@@ -68,7 +69,9 @@ export function acornNotice(root) {
 /**
  * Builds the module from `entry` into `outfile` and checks what it bundles and imports; throws, naming each, on an
  * input from a package other than acorn or an import that is not a `node:` built-in.
- * @param {{ root?: string, outfile?: string, entry?: string }} [options]
+ * `plugins` are esbuild's: the build names none, and its test builds once without the reserved engine ids, so it can
+ * read what the code itself names.
+ * @param {{ root?: string, outfile?: string, entry?: string, plugins?: import("esbuild").Plugin[] }} [options]
  * @returns {Promise<{ outfile: string, inputs: string[], imports: string[] }>} the metafile's inputs and the module's
  *   imports
  */
@@ -76,6 +79,7 @@ export async function buildLockModule({
   root = REPOSITORY_ROOT,
   outfile = path.join(root, "dist", "providers-lock.mjs"),
   entry = LOCK_MODULE_ENTRY,
+  plugins = [],
 } = {}) {
   const notice = acornNotice(root);
   const result = await build({
@@ -88,6 +92,7 @@ export async function buildLockModule({
     outfile,
     banner: { js: notice },
     metafile: true,
+    plugins,
     logLevel: "warning",
   });
   const inputs = Object.keys(result.metafile.inputs).sort();

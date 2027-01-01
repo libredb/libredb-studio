@@ -1,7 +1,8 @@
 /**
  * The lock command's module (scripts/build-lock-module.mjs): `build:lib` and each image's builder stage build the lock
  * command into one Node.js ES module that imports only `node:` built-ins, bundles acorn alone, carries acorn's license
- * text as its leading comment, names no engine id and runs nothing when it is imported.
+ * text as its leading comment, names no engine id but those of the generated reserved engines file and runs nothing when
+ * it is imported.
  *
  * Each case builds into its own temporary directory with the function the build runs, never into the repository's
  * dist/. The Node.js cases spawn the node on PATH synchronously, with a bounded heap and a timeout, and split its output
@@ -18,6 +19,7 @@ import { moduleSpecifiers } from "../../../scripts/check-lib-load.mjs";
 import { namingPattern } from "../../../scripts/isolation-ratchet";
 import { buildLockModule } from "../../../scripts/build-lock-module.mjs";
 import { USAGE } from "../../../scripts/providers-lock";
+import { RESERVED_ENGINES } from "../../../scripts/reserved-engines";
 
 import { shippedEngineIds } from "../../helpers/shipped-engines";
 import { assertOwnExit } from "../../helpers/spawn-outcome";
@@ -57,7 +59,7 @@ function runNode(source: string): { status: number | null; out: string[]; err: s
 }
 
 describe("the lock command's module", () => {
-  test("the built lock module imports only node: built-ins, bundles acorn alone and names no engine id, and a planted module naming one is named", async () => {
+  test("the built lock module imports only node: built-ins, bundles acorn alone and names no engine id outside the reserved engines file, and a planted module naming one is named", async () => {
     const text = fs.readFileSync(built.outfile, "utf8");
     const { specifiers, computed } = await moduleSpecifiers(text, "providers-lock.mjs");
     expect(computed).toEqual([]);
@@ -69,7 +71,27 @@ describe("the lock command's module", () => {
     expect(built.inputs).toContain("scripts/providers-lock.ts");
     expect(text.startsWith("#!")).toBe(false);
     expect(ENGINE_IDS.length).toBeGreaterThan(0);
-    expect(namedEngineIds(text)).toEqual([]);
+
+    // The module carries the reserved engine ids as data, so what its code names is read from the same build with that
+    // one file answered without a package.
+    expect(built.inputs).toContain(RESERVED_ENGINES);
+    expect(namedEngineIds(text).length).toBeGreaterThan(0);
+    const code = await buildLockModule({
+      root: REPOSITORY_ROOT,
+      outfile: path.join(scratch, "code", "providers-lock.mjs"),
+      plugins: [
+        {
+          name: "no-reserved-engines",
+          setup: (build) =>
+            build.onLoad({ filter: /[\\/]distribution[\\/]reserved-engines\.json$/ }, () => ({
+              contents: '{ "packages": {} }',
+              loader: "json",
+            })),
+        },
+      ],
+    });
+    expect(code.inputs).toEqual(built.inputs);
+    expect(namedEngineIds(fs.readFileSync(code.outfile, "utf8"))).toEqual([]);
 
     // Control: the same build of a planted module that names a shipped engine's id names it. The type-id module, which
     // imports the engine catalog, was the control until LibreDB, the last bundled engine, moved into its provider package

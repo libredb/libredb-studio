@@ -9,7 +9,7 @@
  * provider package; the catalog package, which is not published yet, is signed by a key the helper generates and its
  * provenance check answers for it alone. The child admission is the real one (scripts/providers-admit.ts, run under
  * this process's runtime) wherever a set reaches it, and a planted program where a case needs its refusal or its
- * failure. The bundled providers directory is a fixture one, locked by the lock command, so redis is not in it.
+ * failure. The bundled providers directory is a fixture one, locked by Studio's own serializer, so redis is not in it.
  */
 import { afterAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -33,7 +33,6 @@ import {
 import { stagingDirectory } from "@/lib/provider-install/staging";
 import { readProviderTarball } from "@/lib/provider-install/tarball";
 import { PINNED_NPM_KEYS, verifyProvenance } from "@/lib/provider-install/verify";
-import { main as lockMain } from "../../../scripts/providers-lock";
 import {
   ADMISSION_TIMEOUT_MS,
   catalog,
@@ -48,7 +47,7 @@ import {
 import { packageRow } from "../../helpers/package-catalog";
 import { type SessionPackage, sessionPackageFiles } from "../../helpers/package-session-fixture";
 import { platformTimeoutMs } from "../../helpers/platform-timeout";
-import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { lockEntryOf, removeScratch, scratchDirectory, writeLock } from "../../helpers/provider-artifacts";
 import {
   type CatalogVersion,
   catalogVersion,
@@ -80,7 +79,10 @@ function fresh(label: string): string {
   return path.join(scratch, `${label}-${counter}`);
 }
 
-/** A providers directory holding `packages` at 1.0.0, locked by the lock command. */
+/**
+ * A providers directory holding `packages` at 1.0.0, locked by Studio's own serializer, since a case here gives a made
+ * package an engine id the lock command keeps for the package that has it.
+ */
 function lockedDirectory(packages: readonly SessionPackage[]): string {
   const providers = fresh("bundled");
   fs.mkdirSync(providers);
@@ -95,12 +97,10 @@ function lockedDirectory(packages: readonly SessionPackage[]): string {
       fs.writeFileSync(into, text);
     }
   }
-  const log = spyOn(console, "log").mockImplementation(() => {});
-  try {
-    expect(lockMain(["--dir", providers])).toBe(0);
-  } finally {
-    log.mockRestore();
-  }
+  writeLock(
+    providers,
+    packages.map(({ name, engine }) => lockEntryOf(providers, { name, version: "1.0.0", engines: [engine] })),
+  );
   return providers;
 }
 
@@ -1272,6 +1272,36 @@ describe("a trial, --trial", () => {
     const installed = fresh("out");
     expect((await run(["--set", set, "--out", installed])).code).toBe(0);
     expect(read.packages[0]?.unpackedSize).toBe(fileBytes(path.join(installed, ...REDIS.split("/"), "0.1.4")));
+  });
+
+  test("a set whose package states a name of a bundled one is refused for that package alone, the bundled one not named", async () => {
+    // The recorded redis package states the fence alias of this bundled package, which keeps it.
+    const [alias] = JSON.parse(Buffer.from(recordedManifest("redis", "0.1.4"), "base64").toString("utf8")).engines[0]
+      .editor.fenceAliases as string[];
+    const holder: SessionPackage = {
+      name: "@libredb/provider-holder",
+      engine: "acmeholder",
+      edit: (engine) => {
+        engine.editor.fenceAliases = [alias as string];
+      },
+    };
+    const parent = fresh("trial");
+    fs.mkdirSync(parent);
+    const report = path.join(parent, "report.json");
+    const set = writeSet([{ name: REDIS, version: "0.1.4" }]);
+    const result = await run(
+      ["--set", set, "--out", path.join(parent, "set-a"), "--trial", "--report", report],
+      channel({ bundled: lockedDirectory([holder]) }),
+    );
+    const refusal = `install-admission: ${REDIS}@0.1.4: the child admission refused it as PROVIDER_CATALOG_CONFLICT (fence-alias)`;
+    expect([result.code, result.err]).toEqual([1, [refusal, "providers:install wrote nothing"]]);
+    const read = installReportAt(report);
+    expect([read.outcome, lines(read.refusals), read.packages.map((pkg) => [pkg.name, pkg.outcome])]).toEqual([
+      "refused",
+      [refusal],
+      [[REDIS, "refused"]],
+    ]);
+    expect(fs.readdirSync(parent)).toEqual(["report.json"]);
   });
 
   test("--out is checked as for an install: one that exists is refused, and --owned-out removes it as before", async () => {

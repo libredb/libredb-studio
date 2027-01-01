@@ -5,7 +5,8 @@
  *
  * Each case spawns the command from the repository root, as an operator runs it, under a timeout, with `--silent` so
  * that `bun run` adds no line of its own to what the command prints, except the cases that plant a file system failure
- * by a spy on node:fs, which run `main` in this process (see the describe "an unwritable providers directory").
+ * by a spy on node:fs, which run `main` in this process (see the describe "an unwritable providers directory"), and the
+ * many refusals of a reserved engines file, which do too.
  */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
@@ -33,10 +34,11 @@ import { packageRow } from "../../helpers/package-catalog";
 import { describeIf } from "../../helpers/posix-tools";
 import { main, moduleImports, parsedModule, writeLockWithSources } from "../../../scripts/providers-lock";
 import { assertOwnExit } from "../../helpers/spawn-outcome";
+import reservedFile from "../../../distribution/reserved-engines.json";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const USAGE = [
-  "Usage: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>]",
+  "Usage: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>] [--reserved-engines <absolute file>]",
   "       libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out] [--trial] [--report <absolute file>]",
   "       libredb-studio providers catalog --report <absolute file> [--sigstore-trusted-root <absolute file>]",
   "       (in a checkout of Studio: bun run providers:lock -- with the lock's arguments, bun run providers:install -- with the install's, or bun run providers:catalog -- with the catalog's)",
@@ -151,6 +153,20 @@ function grantsText(text: string | Uint8Array): string {
 /** Writes `rows` as a new grants file, the register's format; answers its path. */
 function grantsFile(rows: readonly unknown[]): string {
   return grantsText(`${JSON.stringify(rows, null, 2)}\n`);
+}
+
+/** Runs `command` in this process, with the lines it printed. */
+function captured(command: () => number): { code: number; out: string[]; err: string[] } {
+  const out: string[] = [];
+  const err: string[] = [];
+  const log = spyOn(console, "log").mockImplementation((line: string) => void out.push(line));
+  const error = spyOn(console, "error").mockImplementation((line: string) => void err.push(line));
+  try {
+    return { code: command(), out, err };
+  } finally {
+    log.mockRestore();
+    error.mockRestore();
+  }
 }
 
 const FOO: FixturePackage = { name: "acme-foo", version: "1.0.0", engines: ["acmefoob", "acmefooa"] };
@@ -339,6 +355,9 @@ describe("the lock command", () => {
       ["--dir", providers, "--grants"],
       ["--dir", providers, "--grants", grants, "--grants", grants],
       ["--grants", grants],
+      ["--dir", providers, "--reserved-engines", "relative/reserved.json"],
+      ["--dir", providers, "--reserved-engines"],
+      ["--dir", providers, "--reserved-engines", grants, `--reserved-engines=${grants}`],
       ["--dir", providers, "--dir", providers],
       [],
       ["--dir"],
@@ -352,7 +371,7 @@ describe("the lock command", () => {
       expect([args, run.exitCode, run.stdout, run.stderr]).toEqual([args, 2, "", `${USAGE}\n`]);
     }
     expect(fs.existsSync(path.join(providers, LOCK_FILE_NAME))).toBe(false);
-    // Thirteen spawns: 2.3 s alone; 7.7 s with four copies on one core (taskset -c 0) in a built checkout, where the
+    // Sixteen spawns; thirteen took 2.3 s alone; 7.7 s with four copies on one core (taskset -c 0) in a built checkout, where the
     // default 5 s timed out the full gate (measured 2026-12-14).
   }, 60_000);
 
@@ -1148,6 +1167,160 @@ describe("the lock command", () => {
       ]);
       expect(fs.readdirSync(providers)).toEqual(["acme-foo"]);
     }
+  });
+
+  describe("an engine id reserved for a LibreDB package", () => {
+    // Two packages of ours and an engine of each, from the generated file.
+    const [ours, other] = Object.entries(reservedFile.packages as Record<string, string[]>).map(([name, engines]) => ({
+      name,
+      engine: engines[0] as string,
+    }));
+    if (ours === undefined || other === undefined) throw new Error("the file lists fewer than two packages");
+    const DB: FixturePackage = { name: "@acme/provider-db", version: "1.0.0", engines: [ours.engine, "acmedb"] };
+    const rowOf = (engine: string, name = DB.name) => ({ package: name, engine });
+    const reserved = (pkg: FixturePackage, engine: string, owner: string) =>
+      `providers:lock: ${pkg.name} ${pkg.version}: the engine id ${engine} is reserved for ${owner}. Where Studio ships that package, this one is refused at the start, with a row too: take it out of the directory. Where it does not, hand the id over: add the row {"package":"${pkg.name}","engine":"${engine}"} to the JSON list of a file and name that file with --reserved-engines <absolute file>`;
+
+    test("is refused for a package of another name, naming the row, and the earlier lock stays", () => {
+      const providers = freshProviders();
+      writeArtifact(providers, DB);
+      const lock = path.join(providers, LOCK_FILE_NAME);
+      fs.writeFileSync(lock, "an earlier lock\n");
+      const refused = runCommand("--dir", providers);
+      expect([refused.exitCode, refused.stdout, refused.stderr]).toEqual([
+        1,
+        "",
+        `${reserved(DB, ours.engine, ours.name)}\nproviders:lock wrote nothing\n`,
+      ]);
+      expect(fs.readFileSync(lock, "utf8")).toBe("an earlier lock\n");
+      expect(fs.readdirSync(providers).sort()).toEqual(["@acme", LOCK_FILE_NAME]);
+    });
+
+    test("is named for each package and id in order, and only when nothing else is refused", () => {
+      const providers = freshProviders();
+      const both: FixturePackage = { ...DB, engines: [other.engine, ours.engine] };
+      const second: FixturePackage = { name: other.name, version: "9.9.9", engines: [ours.engine, other.engine] };
+      writeArtifact(providers, both);
+      writeArtifact(providers, second);
+      const ids = [ours, other].sort((a, b) => (a.engine < b.engine ? -1 : 1));
+      expect(captured(() => main(["--dir", providers]))).toEqual({
+        code: 1,
+        out: [],
+        err: [
+          ...ids.map(({ engine, name }) => reserved(both, engine, name)),
+          // A package of ours has its own ids alone.
+          reserved(second, ours.engine, ours.name),
+          "providers:lock wrote nothing",
+        ],
+      });
+
+      fs.writeFileSync(path.join(providers, "stray.txt"), "");
+      expect(captured(() => main(["--dir", providers])).err).toEqual([
+        "providers:lock: stray.txt: neither a package nor the lock",
+        "providers:lock wrote nothing",
+      ]);
+    });
+
+    test("is written with the operator's row, beside grants and in any order of the flags, and without one the lock is as before", () => {
+      const providers = freshProviders();
+      writeArtifact(providers, DB);
+      writeArtifact(providers, FOO);
+      const db = lockEntryOf(providers, DB);
+      const foo = lockEntryOf(providers, FOO);
+      const lock = path.join(providers, LOCK_FILE_NAME);
+      // An id nobody reserved is accepted too, so a file written before a later release reserves it goes on working.
+      const file = grantsFile([rowOf("acmedb"), rowOf(ours.engine)]);
+      const grants = grantsFile([packageRow(db, "acmedb", { exposable: true })]);
+
+      const run = runCommand("--reserved-engines", file, "--dir", providers, `--grants=${grants}`);
+      expect([run.exitCode, run.stderr]).toEqual([0, ""]);
+      const read = readProvidersLock(providers, []);
+      if (!read.read) throw new Error(read.refusal.sentence);
+      expect(
+        read.packages.map((pkg) => [pkg.name, pkg.verified && pkg.reservedEngines, pkg.verified && pkg.grants.length]),
+      ).toEqual([
+        [DB.name, ["acmedb", ours.engine].sort(), 1],
+        [FOO.name, [], 0],
+      ]);
+      const bytes = fs.readFileSync(lock, "utf8");
+      const again = captured(() => main([`--grants=${grants}`, `--reserved-engines=${file}`, `--dir=${providers}`]));
+      expect(again.code).toBe(0);
+      expect(fs.readFileSync(lock, "utf8")).toBe(bytes);
+
+      // The command never reads the lock it replaces, so a run without the file is refused and that lock stays.
+      expect(captured(() => main(["--dir", providers])).code).toBe(1);
+      expect(fs.readFileSync(lock, "utf8")).toBe(bytes);
+
+      // Without a reserved id nothing changes: no file, and a file of no row, write the lock of the entries alone.
+      fs.rmSync(path.join(providers, "@acme"), { recursive: true });
+      for (const args of [[], ["--reserved-engines", grantsText("[]")]]) {
+        expect(captured(() => main(["--dir", providers, ...args])).code).toBe(0);
+        expect(fs.readFileSync(lock, "utf8")).toBe(lockFormat.serializeProvidersLock([foo]));
+      }
+    });
+
+    test("is free for our own package at any version, and for a package the installer fetched", () => {
+      const providers = freshProviders();
+      writeArtifact(providers, { name: ours.name, version: "99.0.0", engines: [ours.engine] });
+      expect(captured(() => main(["--dir", providers])).code).toBe(0);
+
+      const fetched = freshProviders();
+      writeArtifact(fetched, DB);
+      const integrity = `sha512-${Buffer.alloc(64, 0x5a).toString("base64")}`;
+      const source = { name: DB.name, version: DB.version, integrity };
+      expect(captured(() => writeLockWithSources(fetched, null, [source])).code).toBe(0);
+    });
+
+    test("is handed over by a file of rows alone, and any other file writes nothing", () => {
+      const providers = freshProviders();
+      writeArtifact(providers, DB);
+      const shape = (index: number) =>
+        `row ${index} is not an object of exactly package, an npm package name, and engine, an engine id`;
+      const row = rowOf(ours.engine);
+      const cases: readonly [string, readonly string[]][] = [
+        [path.join(scratch, "absent-reserved.json"), ["the reserved engines file does not exist"]],
+        [
+          grantsText(" ".repeat(LOCK_BYTE_CAP + 1)),
+          ["the reserved engines file is over its byte limit of 1048576 bytes"],
+        ],
+        [grantsText(Buffer.from([0x5b, 0xff, 0x5d])), ["the reserved engines file is not UTF-8"]],
+        [grantsText("{ not json"), ["the reserved engines file is not JSON"]],
+        [grantsText(""), ["the reserved engines file is not JSON"]],
+        [grantsText(" \n"), ["the reserved engines file is not JSON"]],
+        [grantsText(JSON.stringify(row)), ["the reserved engines file is not a list"]],
+        [
+          grantsFile([
+            null,
+            [DB.name, ours.engine],
+            { package: DB.name },
+            { engine: ours.engine },
+            { ...row, reason: "a planted member" },
+            { ...row, package: "" },
+            { ...row, package: "Not A Name" },
+            { ...row, engine: " " },
+            { ...row, engine: 7 },
+            row,
+          ]),
+          [0, 1, 2, 3, 4, 5, 6, 7, 8].map(shape),
+        ],
+        [grantsFile([row, rowOf("acmedb"), row]), ["row 2 repeats row 0"]],
+        [
+          grantsFile([rowOf(ours.engine, "@acme/absent"), rowOf(other.engine)]),
+          [
+            `row 0 hands ${ours.engine} to @acme/absent, a package the directory does not hold`,
+            `row 1 hands ${other.engine} to ${DB.name}, an engine the package does not serve`,
+          ],
+        ],
+      ];
+      for (const [file, sentences] of cases) {
+        expect(captured(() => main(["--dir", providers, "--reserved-engines", file]))).toEqual({
+          code: 1,
+          out: [],
+          err: [...sentences.map((sentence) => `providers:lock: ${file}: ${sentence}`), "providers:lock wrote nothing"],
+        });
+        expect(fs.readdirSync(providers)).toEqual(["@acme"]);
+      }
+    });
   });
 
   test("package.json runs the command as providers:lock", () => {
