@@ -1643,7 +1643,7 @@ describe("useStorageSync", () => {
     let pullReleased: Promise<void>;
     let ownerAnswer: MockFetchResponse;
     /** Answers a save in place of the server, when set. */
-    let saveAnswer: (() => MockFetchResponse) | null;
+    let saveAnswer: (() => MockFetchResponse | Promise<MockFetchResponse>) | null;
     /** The answer to a save of any other collection. */
     let otherAnswer: MockFetchResponse;
     const originalSetItem = localStorage.setItem;
@@ -1694,7 +1694,12 @@ describe("useStorageSync", () => {
       const { data } = (await req.json()) as { data: Connection[] };
       sent.push(data);
       if (saveAnswer !== null) return saveAnswer();
-      const refused = save(data);
+      return saved(data);
+    }
+
+    /** Saves `list` on the server and answers as it does. */
+    function saved(list: readonly Connection[]): MockFetchResponse {
+      const refused = save(list);
       if (refused.length === 0) return { json: { ok: true } };
       const json = { error: refused[0]?.message, code: "CONNECTIONS_PARTLY_STORED", statusCode: 422, refused };
       return { ok: false, status: 422, json };
@@ -2169,6 +2174,42 @@ describe("useStorageSync", () => {
       expect(signedOut).toBe(false);
       expect(record()).toEqual(["connections", "connections:s31"]);
       expect(result.current.syncError).toBeNull();
+    });
+
+    /** Two changes of the list, whose first answer arrives after the second one. */
+    async function answeredInReverse(first: readonly Connection[], second: readonly Connection[]) {
+      let answerFirst = () => {};
+      const released = new Promise<void>((resolve) => (answerFirst = resolve));
+      saveAnswer = () => {
+        saveAnswer = null;
+        const answered = saved(first);
+        return released.then(() => answered);
+      };
+      await change(first);
+      await change(second);
+      await act(async () => answerFirst());
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+    }
+
+    test("stays named when an older list without it is answered after the one that held it", async () => {
+      heldCopy();
+      const result = await load();
+
+      await answeredInReverse([PG], [PG, S3]);
+
+      expect(result.current.refusedConnections.map(({ id }) => id)).toEqual(["s31"]);
+      expect(await result.current.flush("s31")).toEqual({ ok: false, error: UNSERVED });
+      expect(record()).toEqual(["connections", "connections:s31"]);
+    });
+
+    test("and deleted meanwhile is not named again by the answer to the older list that held it", async () => {
+      heldCopy();
+      const result = await load();
+
+      await answeredInReverse([PG, S3], [PG]);
+
+      expect(result.current.refusedConnections).toEqual([]);
+      expect(record()).toBeNull();
     });
 
     test("leaves the record of a list that changed while its push was out to the push of that change", async () => {

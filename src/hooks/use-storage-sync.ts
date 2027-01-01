@@ -170,6 +170,9 @@ export function useStorageSync(): StorageSyncState {
   const blockedCollectionsRef = useRef<Map<string, string>>(new Map());
   /** The connections of `refusedConnections`, for a flush and a load that ask about one of them. */
   const refusedConnectionsRef = useRef<readonly RefusedConnection[]>([]);
+  /** How many pushes carried the connections list, and which of them the newest answer taken was to. */
+  const listsSentRef = useRef(0);
+  const listAnsweredRef = useRef(0);
   /** `NOT_RECORDED_MESSAGE` while the browser could not write what the last push left to send, or null. */
   const notRecordedRef = useRef<string | null>(null);
   /**
@@ -350,6 +353,7 @@ export function useStorageSync(): StorageSyncState {
       setIsSyncing(true);
       pushesOutRef.current.add(collections);
       const whenSent = copyValues(collections);
+      const listSent = collections.includes("connections") ? ++listsSentRef.current : 0;
       try {
         const pushes = Promise.all(
           collections.map(async (col) => [col, await pushToServer(col, getCollectionData(col))] as const),
@@ -367,7 +371,9 @@ export function useStorageSync(): StorageSyncState {
           landed.push(col);
         }
         const list = outcomes.find(([col, outcome]) => col === "connections" && outcome.ok)?.[1];
-        if (list !== undefined) {
+        // Two pushes can be out at once: what a newer list was answered says more than this answer to an older one.
+        if (list !== undefined && listSent > listAnsweredRef.current) {
+          listAnsweredRef.current = listSent;
           refusedConnectionsRef.current = list.refused ?? [];
           setRefusedConnections(refusedConnectionsRef.current);
           // Of the others the server keeps the version it has, and the next load takes that one.
