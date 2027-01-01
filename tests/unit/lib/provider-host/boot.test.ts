@@ -505,17 +505,22 @@ describe("boot admission of the bundled and the operator's providers directories
       engine.editor.fenceAliases = [alias];
     };
     const [shipped] = writePackages(bundled, [{ engine: withAlias }]) as [Written];
-    const [claimant, quiet] = writePackages(operator, [{ engine: withAlias }, {}]) as [Written, Written];
+    // Its engine id is reserved for another package: refused for another name, it serves nothing the warning could name.
+    const [claimant, quiet] = writePackages(operator, [{ id: unusedReserved().id, engine: withAlias }, {}]) as [
+      Written,
+      Written,
+    ];
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
     process.env.LIBREDB_PROVIDERS_DIR = operator;
     const logs = spyLogs();
     try {
       expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
-      const lines = logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("CATALOG"));
+      const lines = logs.warn.mock.calls.map(([message]) => message);
       expect(lines).toEqual([`${named("PROVIDER_CATALOG_CONFLICT", claimant)}${FENCE_ALIAS}: ${shipped.name} 1.0.0`]);
     } finally {
       logs.restore();
     }
+    expect(providerPackageStates().flatMap((pkg) => pkg.reservedWithoutLine)).toEqual([]);
     expect<unknown>(serverEngine(claimant.id)).toEqual({
       kind: "unavailable",
       id: claimant.id,

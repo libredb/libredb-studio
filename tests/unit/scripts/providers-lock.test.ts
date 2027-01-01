@@ -1222,6 +1222,18 @@ describe("the lock command", () => {
       ]);
     });
 
+    test("is matched with the file's rows only in a directory read whole", () => {
+      const providers = freshProviders();
+      writeArtifact(providers, CREATE);
+      // The row names a package the directory holds, which is refused for a runtime load: that alone is printed.
+      const file = grantsFile([rowOf("acmecreate", CREATE.name)]);
+      expect(captured(() => main(["--dir", providers, "--reserved-engines", file]))).toEqual({
+        code: 1,
+        out: [],
+        err: [...CREATE_REFUSALS, "providers:lock wrote nothing"],
+      });
+    });
+
     test("is refused beside our own package in one directory too, by the sentence that says to take the other one out", () => {
       const providers = freshProviders();
       writeArtifact(providers, DB);
