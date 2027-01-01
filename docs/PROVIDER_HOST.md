@@ -40,6 +40,7 @@ The engine ids of LibreDB's own packages are therefore reserved: each id [`distr
 The list comes from the published provider catalog and is fixed at each release, so a package published later is not reserved on an older server.
 
 `providers lock` refuses a package under another name that serves such an id, writes nothing, leaves the earlier lock as it is, and prints the row that hands the id over.
+So a build that runs the command over such a package stops with exit 1 until the row is there.
 Where Studio ships the package the id is reserved for, take the other package out of the directory: it is refused at the start with a row too.
 The row is for a Studio without that package.
 Put it in a JSON list and name the file with `--reserved-engines <absolute file>`:
@@ -83,7 +84,7 @@ The first refusal ends a package's admission, and a refused package is logged on
 | `PROVIDER_CATALOG_CONFLICT` | it states a name another admitted package or Studio itself already holds (below) |
 
 Each code has a closed list of rules, `PROVIDER_REFUSAL_RULES` in [`provider-refusals.ts`](../src/lib/provider-host/provider-refusals.ts), and the log line names the rule.
-For a `PROVIDER_CATALOG_CONFLICT` it also names the package that holds the name, where a package does.
+For a `PROVIDER_CATALOG_CONFLICT` it also names each package that holds the name, where the refused one would be served without it.
 The import is the loader's `loadPackage`, under a 10-second deadline; the deadline cannot stop synchronous code, so a package that hangs at import holds the boot.
 A native addon (a `.node` file) is admitted only in a package of the bundled directory whose manifest declares it as a target's file; in the operator's directory every native addon, and every manifest declaring one, is refused.
 
