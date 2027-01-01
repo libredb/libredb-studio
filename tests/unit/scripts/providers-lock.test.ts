@@ -1177,7 +1177,7 @@ describe("the lock command", () => {
     const DB: FixturePackage = { name: "@acme/provider-db", version: "1.0.0", engines: [ours.engine, "acmedb"] };
     const rowOf = (engine: string, name = DB.name) => ({ package: name, engine });
     const reserved = (pkg: FixturePackage, engine: string, owner: string) =>
-      `providers:lock: ${pkg.name} ${pkg.version}: the engine id ${engine} is reserved for ${owner}. Where that package is there, shipped with Studio or in this directory, a row does not make this one serve: take it out of the directory. Where it is not, hand the id over: add the row {"package":"${pkg.name}","engine":"${engine}"} to the JSON list of a file and name that file with --reserved-engines <absolute file>`;
+      `providers:lock: ${pkg.name} ${pkg.version}: the engine id ${engine} is reserved for ${owner}. Where that package is there, shipped with Studio or in this directory, a row does not make this one serve: take it out of the directory. Where it is not, hand the id to one package of the directory only: add the row {"package":"${pkg.name}","engine":"${engine}"} to the JSON list of a file and name that file with --reserved-engines <absolute file>`;
 
     test("is refused for a package of another name, naming the row, and the earlier lock stays", () => {
       const providers = freshProviders();

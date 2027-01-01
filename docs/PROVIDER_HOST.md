@@ -51,7 +51,7 @@ Put it in a JSON list and name the file with `--reserved-engines <absolute file>
 
 The command writes each row into its package's entry as `reservedEngines`, and refuses a row that matches no package of the directory or no engine of it.
 Hand an id to one package only: two packages of the directory that serve one id are both refused at the start.
-It never reads the lock it replaces, so name the file at every run.
+The command never reads the lock it replaces, so name the file at every run.
 A row for an id that is not reserved is accepted, so one file serves before and after a release that reserves it.
 
 The server refuses no package for a reservation.
@@ -85,7 +85,7 @@ The first refusal ends a package's admission, and a refused package is logged on
 | `PROVIDER_CATALOG_CONFLICT` | it states a name another admitted package or Studio itself already holds (below) |
 
 Each code has a closed list of rules, `PROVIDER_REFUSAL_RULES` in [`provider-refusals.ts`](../src/lib/provider-host/provider-refusals.ts), and the log line names the rule.
-For a `PROVIDER_CATALOG_CONFLICT` it also names each package that holds the name, where the refused one would be served without it.
+For a `PROVIDER_CATALOG_CONFLICT` it also names each package that holds the name, unless the package is refused for that name with no other beside it.
 The import is the loader's `loadPackage`, under a 10-second deadline; the deadline cannot stop synchronous code, so a package that hangs at import holds the boot.
 A native addon (a `.node` file) is admitted only in a package of the bundled directory whose manifest declares it as a target's file; in the operator's directory every native addon, and every manifest declaring one, is refused.
 
