@@ -1,8 +1,8 @@
 /**
  * The storage class reader of a connection's engine (src/lib/db/stored-field-classes.ts): the classes the server
  * catalog's record of the engine grants its declared fields, those of a package that is on the server and was not loaded
- * where no record is served, or null where the catalog knows neither, which the store reads as "the record's fields cannot be classified". The engine here is planted, its id generated
- * for no shipped engine.
+ * where no record is served, or null where the catalog knows neither, which the store reads as "the record's fields
+ * cannot be classified". The engine here is planted, its id generated for no shipped engine.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";

@@ -1903,6 +1903,85 @@ describe("a stored connection of an engine that is not served keeps what the sto
     });
   });
 
+  test("a list whose connections share one id is gone through once, by a read, a save, a move and a re-seal", () => {
+    const [sealed] = save(V1.served, [vault()], null).connections as Stored[];
+    const { token } = sealed as Stored;
+    /** How often `run` reads the sealed field of a stored list of `length` connections with one id. */
+    const looks = (length: number, token: unknown, run: (stored: Stored[]) => unknown): number => {
+      let count = 0;
+      const look = () => {
+        count += 1;
+        return token;
+      };
+      run(
+        Array.from(
+          { length },
+          () => Object.defineProperty({ ...sealed }, "token", { enumerable: true, get: look }) as Stored,
+        ),
+      );
+      return count;
+    };
+    const handedBack = (length: number, value: unknown) =>
+      Array.from({ length }, () => ({ ...sealed, host: "replica.internal", token: value }));
+    // A well-formed value that opens for none of them.
+    const foreign = (save(V1.served, [vault({ id: "v2" })], null).connections[0] as Stored).token;
+    const runs: [string, unknown, (stored: Stored[]) => unknown][] = [
+      ["read", token, (stored) => open(V1.away, stored)],
+      [
+        "save of opened values",
+        token,
+        (stored) =>
+          save(
+            V1.away,
+            stored.map(() => vault()),
+            stored,
+          ),
+      ],
+      ["save of sealed values", token, (stored) => save(V1.away, handedBack(stored.length, token), stored)],
+      ["save, engine served", foreign, (stored) => save(V1.served, handedBack(stored.length, foreign), stored)],
+      ["move", token, (stored) => move(V1.away, stored, false)],
+      ["re-seal", token, (stored) => under(V1.away, () => resealConnections(OWNER, stored, storedFieldClasses))],
+    ];
+    for (const [what, value, run] of runs) {
+      const [some, twice] = [looks(20, value, run), looks(40, value, run)];
+      expect([what, some > 0, twice <= 2 * some]).toEqual([what, true, true]);
+    }
+  });
+
+  test("what the store holds for one connection settles nothing for another with its id or its value", () => {
+    const answers = (type: unknown) =>
+      type === "acmeone" || type === "acmetwo"
+        ? { classes: [{ field: "token", class: "secret" as const }], served: false }
+        : { classes: [], served: true };
+    const seal = (list: unknown[], stored: unknown) =>
+      encryptConnections(OWNER, list as DatabaseConnection[], "v1-accepted", answers, stored).connections as Stored[];
+    const read = (list: unknown[]) =>
+      decryptConnections(OWNER, list as DatabaseConnection[], "v1-accepted", answers).connections as Stored[];
+
+    // One id under two engines that are not loaded, and only one of them as its package stores it.
+    const typed = { id: "x", name: "One", type: "acmeone", host: "one.internal", token: randomUUID() };
+    const [explained] = seal([typed], null);
+    const older = { ...typed, name: "Two", type: "acmetwo", token: sealVersionOne(typed.token) };
+    expect(read([explained, older])).toEqual([typed, older] as unknown as Stored[]);
+    expect(read([older, explained])).toEqual([older, typed] as unknown as Stored[]);
+
+    // One sealed value copied to another connection, and to another field of its own, where it opens for neither.
+    const [own] = seal([orders()], null);
+    const copied = { ...own, id: "p2", connectionString: undefined };
+    const both = { ...own, connectionString: own?.password };
+    const moved = (record: object) => ({ ...record, host: "replica.internal" });
+    for (const stored of [
+      [both, copied],
+      [copied, both],
+    ]) {
+      const written = seal(stored.map(moved), stored);
+      const byId = new Map(written.map((record) => [record.id, record]));
+      expect(byId.get("p2")?.password).toBe(own?.password as string);
+      expect(byId.get("p1")?.connectionString).toBe(own?.password as string);
+      expect(read(written).find(({ id }) => id === "p1")?.password).toBe(read([own])[0]?.password as string);
+    }
+  });
+
   test("a connection whose id is not text is read as stored, kept by a save and a re-seal, and takes no typed value", () => {
     const typedVault = vault({ id: 7, region: undefined, route: undefined });
     const stored = JSON.parse(bytes(save(V1.served, [typedVault], null).connections)) as Stored[];
@@ -1913,6 +1992,8 @@ describe("a stored connection of an engine that is not served keeps what the sto
     expect(save(V1.away, read.connections, stored)).toMatchObject({ connections: stored, refused: [] });
     // No stored record can be told to be this one, so the whole write is refused and the store keeps what it has.
     expect(() => save(V1.away, [typedVault], stored)).toThrow(ConnectionWriteRefused);
+    const readable = JSON.parse(bytes(save(V1.served, [vault({ id: 7 })], null).connections)) as Stored[];
+    expect(() => save(V1.away, readable, readable)).toThrow(ConnectionWriteRefused);
 
     const resealed = under(V1.away, () => resealConnections(OWNER, stored, storedFieldClasses));
     expect(resealed as unknown).toMatchObject({ kept: 0, resealed: 0, refused: [{ id: 7, path: "token" }] });

@@ -36,7 +36,8 @@
  * `STUDIO_GRANT_REGISTER` (src/lib/db/claim-grants.ts), and reads the catalog's set rules, which read each admitted
  * engine's grant of its statement language, against that register with each verified operator package's lock grants
  * and the manifest grants of each bundled package, admitted or not loaded, added as its package rows
- * (`withPackageRows`), and answers that register, which step 4 composes with. Both are keyed by the package's name, version and the digest its lock entry
+ * (`withPackageRows`), and answers that register, which step 4 composes with. Both are keyed by the package's name,
+ * version and the digest its lock entry
  * pins, which the lock's read verified, and the composer looks each admitted package engine's row up by that key, so a
  * grant serves only the artifact its lock entry pins; an engine no grant names reads every claim at its restrictive
  * value.
@@ -58,7 +59,8 @@
  * thrown as `duplicate-key`, an error of the register handed, not of the lock; only an operator's lock holds one. Each
  * bundled package admitted, or handed to the composer as `unloaded`, adds its manifest's grants the same way, once its
  * manifest is validated; a row the register's code rules refuse is thrown, a refused package's too, naming the package
- * and its version and listing the register's refusal lines, so the boot ends unfinished, since the bundled directory is LibreDB's own build. An operator package's manifest
+ * and its version and listing the register's refusal lines, so the boot ends unfinished, since the bundled directory is
+ * LibreDB's own build. An operator package's manifest
  * grants are never handed to the register. The catalog's set rules
  * (`catalogConflicts`, and `moduleMcpToolConflicts` over `moduleMcpTools`) then run once over every admitted package of
  * both directories and its rows of that register. A bundled package keeps a name an operator's package claims too, and
