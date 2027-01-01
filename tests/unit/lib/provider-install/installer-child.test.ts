@@ -31,11 +31,24 @@ afterAll(() => {
   removeScratch(scratch);
 });
 
-/** Whether the process `pid` still runs. */
+/** The state `ps` gives the process `pid`, such as `S`, or `T` for a stopped one; empty when there is no such process. */
+function processState(pid: number): string {
+  const ps = Bun.spawnSync(["ps", "-o", "stat=", "-p", String(pid)]);
+  assertOwnExit(ps, "ps");
+  // No such process is exit 1 with nothing said; words on stderr mean ps did not answer the question.
+  if (ps.stderr.length > 0) throw new Error(`ps did not answer for ${pid}: ${ps.stderr.toString().trim()}`);
+  return ps.stdout.toString().trim();
+}
+
+/**
+ * Whether the process `pid` still runs. One that has ended keeps its pid, and answers a signal 0, until its parent
+ * reads its exit. After a run's own kill the grandchild's parent is the system's process manager, which may take
+ * seconds (#4102), so the state decides: `Z` and `X` have ended. Windows has no such state.
+ */
 function running(pid: number): boolean {
   try {
     process.kill(pid, 0);
-    return true;
+    return process.platform === "win32" || /^[^ZX]/.test(processState(pid));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ESRCH") return false;
     throw error;
@@ -70,6 +83,37 @@ async function endHang(pidFile: string): Promise<void> {
   while (running(grandchild) && Date.now() < deadline) await Bun.sleep(20);
   expect(running(grandchild)).toBe(false);
 }
+
+describe("whether a process still runs", () => {
+  test.skipIf(process.platform === "win32")(
+    "one that has ended does not, though its parent has not read its exit",
+    async () => {
+      const pidFile = path.join(scratch, "unread-grandchild.pid");
+      const pending = runInstallerChild(
+        { installer: STUB, command: "install", args: ["hang", pidFile], env: {} },
+        { deadlineMs: 30_000 },
+      );
+      try {
+        const until = Date.now() + 5000;
+        while (!fs.existsSync(pidFile) && Date.now() < until) await Bun.sleep(20);
+        const grandchild = Number(fs.readFileSync(pidFile, "utf8"));
+        const installer = Number(fs.readFileSync(`${pidFile}.installer`, "utf8"));
+        // A stopped parent reads no exit, so the killed grandchild keeps its pid for as long as the test looks.
+        process.kill(installer, "SIGSTOP");
+        while (!processState(installer).startsWith("T") && Date.now() < until) await Bun.sleep(20);
+        expect(running(grandchild)).toBe(true);
+        process.kill(grandchild, "SIGKILL");
+        const deadline = Date.now() + 2000;
+        while (running(grandchild) && Date.now() < deadline) await Bun.sleep(20);
+        expect(running(grandchild)).toBe(false);
+        expect(processState(grandchild)).toStartWith("Z");
+      } finally {
+        await endHang(pidFile);
+        await pending;
+      }
+    },
+  );
+});
 
 describe("the limits", () => {
   test("are the measured ones: a 256 MiB heap, a 120 s deadline and 256 KiB of each stream kept", () => {
