@@ -10,17 +10,19 @@ import { sessionStorageOwner } from "@/lib/storage/session-owner";
 import { STORAGE_COLLECTIONS, type StorageCollection, type StorageData } from "@/lib/storage/types";
 import { readBoundedJson } from "@/lib/api/bounded-json";
 import { createErrorResponse } from "@/lib/api/errors";
+import { isJsonObject } from "@/lib/api/json-object-body";
 import { guardRoute } from "@/lib/api/require-session";
 
-// Matches the 10 MB proxy ceiling noted in bounded-json.ts so oversized writes fail fast with 413.
-const STORAGE_BODY_MAX_BYTES = 10 * 1024 * 1024;
+// Stay below the 10 MB proxy ceiling noted in bounded-json.ts so a proxy-truncated payload
+// (with rewritten Content-Length just under 10 MB) still returns 413 instead of 400 Invalid JSON.
+const STORAGE_BODY_MAX_BYTES = 9 * 1024 * 1024;
 
 function isValidCollectionData(collection: StorageCollection, data: unknown): boolean {
   switch (collection) {
     case "active_connection_id":
       return typeof data === "string";
     case "masking_config":
-      return typeof data === "object" && data !== null && !Array.isArray(data);
+      return isJsonObject(data);
     default:
       return Array.isArray(data);
   }
@@ -51,11 +53,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "Invalid JSON in request body" }, { status: 400 });
     }
 
-    if (typeof read.body !== "object" || read.body === null || Array.isArray(read.body)) {
+    if (!isJsonObject(read.body)) {
       return NextResponse.json({ error: "Request body must be a JSON object" }, { status: 400 });
     }
 
-    const body = read.body as Record<string, unknown>;
+    const body = read.body;
     if (body.data === undefined || body.data === null) {
       return NextResponse.json({ error: "Missing required field: data" }, { status: 400 });
     }

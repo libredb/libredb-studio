@@ -316,9 +316,28 @@ describe("API routes: provider error propagation", () => {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
-          "Content-Length": String(10 * 1024 * 1024 + 1),
+          "Content-Length": String(9 * 1024 * 1024 + 1),
         },
         body: JSON.stringify({ data: [] }),
+      }),
+      { params: Promise.resolve({ collection: "connections" }) },
+    );
+    expect(res.status).toBe(413);
+    expect(mockProvider.setCollection).not.toHaveBeenCalled();
+  });
+
+  test("PUT returns 413 for a proxy-truncated payload just under 10 MB", async () => {
+    mockProvider.setCollection.mockClear();
+    const fullBody = JSON.stringify({ data: [{ note: "x".repeat(12 * 1024 * 1024) }] });
+    const truncatedBody = fullBody.slice(0, 10 * 1024 * 1024 - 1);
+    const res = await PUT(
+      new NextRequest("http://localhost/api/storage/connections", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": String(Buffer.byteLength(truncatedBody)),
+        },
+        body: truncatedBody,
       }),
       { params: Promise.resolve({ collection: "connections" }) },
     );
