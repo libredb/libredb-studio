@@ -755,7 +755,8 @@ So the editor asks `GET /api/storage/owner` before it sends or reads anything, a
 
 The notice says that changes made meanwhile stay in this browser.
 **Check again** asks at once; when the answer is `ready`, the copy opens, after a reload unless the server had only not answered.
-A copy that has never held the account's server data, or has a [connection the server could not store](#when-the-server-cannot-be-reached), also needs the reload: the notice says that the saved work is ready.
+A copy that has never held the account's server data also needs the reload: the notice says that the saved work is ready.
+So does one with a [connection the server could not store](#when-the-server-cannot-be-reached), unless a connection was changed before the server answered.
 When the user's rows have moved, the next load replaces the copy with them.
 Otherwise a copy that has held the account's server data sends the changes made meanwhile as usual, and one that never held it only adds new entries.
 An entry or a setting the account already has then keeps the server's version, so edits and deletions of saved entries made meanwhile are not kept; for such a copy the notice of a failed read and the one that the saved work is ready say so.
@@ -769,7 +770,7 @@ A change the server did not take shows "Changes could not be saved." above the e
 After a 5xx, 401, 408 or 429 answer, or none, it is sent again after 1 second, doubling up to 30 seconds, while the page is open.
 A page closed or reloaded before that succeeds can lose the change, since the next load takes the server's rows.
 A second tab that loads or signs out before then can lose it too, and so can one that does so in the half second before a change is first sent.
-Any other refusal is not sent again until that collection changes, and the browser records the collection as unsent, as it does for the changes a sign-out keeps.
+Any other refusal is not sent again until that collection changes, and the browser records the collection as unsent, as it does for the changes made while the copy is held and those a sign-out keeps.
 The next load of that account there sends a recorded collection whole before it reads the server's rows, so it replaces what another computer saved to that collection meanwhile.
 A connection the server cannot store does not keep the others from being saved.
 A row above the editor names it and says why.
