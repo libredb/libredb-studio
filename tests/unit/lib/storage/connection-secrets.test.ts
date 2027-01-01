@@ -1628,6 +1628,38 @@ describe("encryptConnections refuses one connection and seals the others", () =>
     expect(seal([])).toEqual({ connections: [], refused: [], detail: "" });
   });
 
+  test("the log's sentences are the first twenty, and how many more there are; the answer names every connection", () => {
+    const list = (length: number) => seal(Array.from({ length }, (_, index) => away({ id: `a${index}` })));
+    const sentences = (detail: string) => detail.match(/connections\[\d+\]/g);
+
+    expect(sentences(list(20).detail)).toHaveLength(20);
+    expect(list(20).detail).toEndWith("holds there.");
+    const { refused, detail } = list(25);
+    expect(refused).toHaveLength(25);
+    expect(sentences(detail)?.at(-1)).toBe("connections[19]");
+    expect(sentences(detail)).toHaveLength(20);
+    expect(detail).toEndWith("holds there. and 5 more");
+  });
+
+  test("the id of a connection is read no more often in a longer list of refused ones", () => {
+    const readsPerConnection = (length: number) => {
+      let reads = 0;
+      const list = Array.from({ length }, (_, index) =>
+        Object.defineProperty(away(), "id", {
+          enumerable: true,
+          get: () => {
+            reads++;
+            return `a${index}`;
+          },
+        }),
+      );
+      expect(seal(list).refused).toHaveLength(length);
+      return reads / length;
+    };
+
+    expect(readsPerConnection(200)).toBe(readsPerConnection(2));
+  });
+
   test("no message and no detail holds a value of the connection but its name and type", () => {
     const older = sealVersionOne(randomUUID());
     const { refused, detail } = seal([

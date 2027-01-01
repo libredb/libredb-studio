@@ -276,11 +276,17 @@ function sealConnection(
   return { kind: "sealed", connection: written };
 }
 
+/** The most sentences one log line of a write holds, since a list may be as long as the client sends it. */
+const MAX_LOGGED_SENTENCES = 20;
+
 /** A written list as the store keeps it, and the connections of it the store does not take. */
 export interface SealedConnectionList {
   readonly connections: DatabaseConnection[];
   readonly refused: readonly RefusedConnection[];
-  /** The technical sentences of `refused`, for the log, joined by a space; empty when nothing was refused. */
+  /**
+   * The technical sentences of `refused`, for the log, joined by a space: the first `MAX_LOGGED_SENTENCES`, and how many
+   * more there are. Empty when nothing was refused.
+   */
   readonly detail: string;
 }
 
@@ -321,6 +327,12 @@ export function encryptConnections(
   const written: DatabaseConnection[] = [];
   const refused: RefusedConnection[] = [];
   const sentences: string[] = [];
+  const timesListed = new Map<unknown, number>();
+  for (const connection of connections) {
+    if (!isConnectionRecord(connection)) continue;
+    const id = idOf(connection);
+    timesListed.set(id, (timesListed.get(id) ?? 0) + 1);
+  }
   for (const [index, connection] of connections.entries()) {
     if (!isConnectionRecord(connection)) {
       written.push(connection);
@@ -334,15 +346,16 @@ export function encryptConnections(
     }
     const sentence = `connections[${index}] ${outcome.problem}`;
     const id = idOf(connection);
-    const sharesId = connections.some((other, at) => at !== index && isConnectionRecord(other) && idOf(other) === id);
-    if (typeof id !== "string" || id.trim() === "" || sharesId) throw new ConnectionWriteRefused(sentence);
+    if (typeof id !== "string" || id.trim() === "" || timesListed.get(id) !== 1) throw new ConnectionWriteRefused(sentence);
     const keeps = held.length > 0;
     const message = refusedConnectionSentence(connection, outcome.reason, outcome.paths, keeps);
     written.push(...held);
     refused.push({ id, reason: outcome.reason, stored: keeps, message });
     sentences.push(sentence);
   }
-  return { connections: written, refused, detail: sentences.join(" ") };
+  const more = sentences.length - MAX_LOGGED_SENTENCES;
+  const detail = sentences.slice(0, MAX_LOGGED_SENTENCES).join(" ") + (more > 0 ? ` and ${more} more` : "");
+  return { connections: written, refused, detail };
 }
 
 /**
