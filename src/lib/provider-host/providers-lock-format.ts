@@ -416,7 +416,7 @@ export function checkProvidersLock(value: unknown, lockFile: string): LockCheck 
 }
 
 /** Code-unit order: every value it sorts is ASCII by its form, so this is also the order of its bytes. */
-function byCodeUnits(a: string, b: string): number {
+export function byCodeUnits(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 

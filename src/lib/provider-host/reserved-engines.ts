@@ -9,7 +9,7 @@
  * generated and a test holds it byte for byte, so nothing here checks its form.
  */
 import reservedFile from "../../../distribution/reserved-engines.json";
-import { LOCAL_SOURCE, type LockEntry } from "./providers-lock-format";
+import { byCodeUnits, LOCAL_SOURCE, type LockEntry } from "./providers-lock-format";
 
 const PACKAGES: readonly (readonly [string, readonly string[]])[] = Object.entries(reservedFile.packages).map(
   ([name, engines]) => [`${reservedFile.prefix}${name}`, engines],
@@ -35,7 +35,7 @@ export function reservedWithoutLine(
   entry: Pick<LockEntry, "name" | "engines" | "source" | "reservedEngines">,
 ): readonly ReservedEngine[] {
   if (entry.source !== LOCAL_SOURCE) return [];
-  return [...entry.engines].sort().flatMap((engine) => {
+  return [...entry.engines].sort(byCodeUnits).flatMap((engine) => {
     const owners = reservedFor(engine);
     const free = owners.length === 0 || owners.includes(entry.name) || entry.reservedEngines?.includes(engine);
     return free ? [] : [{ engine, reservedFor: owners }];
