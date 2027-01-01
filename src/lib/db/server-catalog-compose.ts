@@ -10,7 +10,10 @@
  * reads as Studio's grant register with the admitted packages' grants (an operator package's lock grants, a bundled
  * package's manifest grants), at once, and answers, for each rule, the claimants that do not keep the name: a package
  * Studio's own distribution ships keeps it against one it does not, so only the other one is answered, while two shipped
- * packages, and two that are not, are both answered (`yieldsTo`). The answer is the same for every order of the packages:
+ * packages, and two that are not, are both answered (`yieldsTo`). The answer is the same for every order of the packages.
+ * Boot hands the rules, beside the packages it imported, each one it did not because none of its engines is in use, read
+ * by its manifest and its grants as the others are, so who keeps a name does not depend on which engines are in use; an
+ * admitted package is either of them here:
  * - `engine-id`: an engine id another admitted package serves;
  * - `fence-alias`: a fence alias that is another admitted package's alias, or another
  *   admitted package's engine id, the package serving that engine a claimant too;
@@ -91,10 +94,11 @@
  * (`READ_QUERY_FORMS_NOT_SERVED`). The
  * boot hands it the register its admission answers, Studio's register `STUDIO_GRANT_REGISTER` with each operator
  * package's lock grants and each bundled package's manifest grants as its package rows; a test may hand it a register of its own. It maps each engine a
- * refused package's lock entry names to the codes it was refused with. Of a package handed as `unloaded`, one on the
- * server whose code was not loaded, it keeps how the connection fields of its engines are stored and nothing else
- * (`fieldClassesWithoutRecord`). An engine of an admitted package for which `inUse` answers false gets no record: the
- * catalog keeps the same of it, and what its manifest states that a surface names it by (`unusedEngineOf`). Every table keyed by engine
+ * refused package's lock entry names to the codes it was refused with. An engine of an admitted package for which
+ * `inUse` answers false gets no record: the catalog keeps how its connection fields are stored
+ * (`fieldClassesWithoutRecord`) and what its manifest states that a surface names it by (`unusedEngineOf`), never the
+ * manifest. Of a package handed as `unloaded`, one on the server whose code was not loaded, it keeps the same where no
+ * refused package names the engine, and the connection fields alone where one does. Every table keyed by engine
  * id is transposed into each engine's own frozen record and the engines are kept in Maps, so no engine-keyed plain
  * object is read by a client's value.
  */
@@ -415,17 +419,11 @@ export interface RefusedForCatalog {
   readonly code: string;
 }
 
-/** An admitted package a set rule refuses. */
+/** A package a set rule refuses. */
 export interface CatalogConflict {
   readonly name: string;
   readonly version: string;
   readonly rule: CatalogConflictRule;
-}
-
-/** One engine declaration of an admitted package. */
-interface Claim {
-  readonly pkg: AdmittedForCatalog;
-  readonly engine: EngineDeclaration;
 }
 
 /**
@@ -435,8 +433,8 @@ interface Claim {
  */
 export type GrantedPackage = Pick<AdmittedForCatalog, "name" | "version" | "digest" | "bundled" | "manifest">;
 
-/** A claim and the package whose grants are read for it. */
-interface GrantClaim {
+/** One engine declaration of a package: an admitted one's, or one's that was not loaded. */
+interface Claim {
   readonly pkg: GrantedPackage;
   readonly engine: EngineDeclaration;
 }
@@ -511,7 +509,7 @@ function byText(a: string, b: string): number {
 
 /** The packages each engine id and each fence alias of `claims` is stated by. */
 function statedBy(claims: readonly Claim[], read: (engine: EngineDeclaration) => readonly string[]) {
-  const stated = new Map<string, Set<AdmittedForCatalog>>();
+  const stated = new Map<string, Set<GrantedPackage>>();
   for (const { pkg, engine } of claims) {
     for (const key of read(engine)) {
       const packages = stated.get(key) ?? new Set();
@@ -547,11 +545,11 @@ function claimedPrefixes(engine: EngineDeclaration): readonly string[] {
  * The packages of `claims` whose engine claims, where its paste is no catch-all (`claimedPrefixes`), a prefix that is a
  * prefix of, or starts with, a prefix an engine of another package it yields to claims (`yieldsTo`).
  */
-function overlappingClaimants(claims: readonly Claim[]): ReadonlySet<AdmittedForCatalog> {
+function overlappingClaimants(claims: readonly Claim[]): ReadonlySet<GrantedPackage> {
   const stated = claims.flatMap(({ pkg, engine }) =>
     claimedPrefixes(engine).map((prefix) => ({ pkg, engine, prefix })),
   );
-  const found = new Set<AdmittedForCatalog>();
+  const found = new Set<GrantedPackage>();
   for (const { pkg, prefix } of stated) {
     for (const other of stated) {
       const overlaps = other.prefix.startsWith(prefix) || prefix.startsWith(other.prefix);
@@ -572,12 +570,12 @@ const HELD_LANGUAGE_IDS: readonly string[] = Object.freeze(Object.keys(HELD_EDIT
  * Whether `pkg` is refused for a name `other` claims too: always, but where Studio's own distribution ships `pkg` and
  * not `other`, so a package an operator adds never stops an engine Studio ships.
  */
-function yieldsTo(pkg: AdmittedForCatalog, other: AdmittedForCatalog): boolean {
+function yieldsTo(pkg: GrantedPackage, other: GrantedPackage): boolean {
   return other.bundled || !pkg.bundled;
 }
 
 /** Whether `packages` holds a package other than `pkg` that `pkg` yields to. */
-function another(packages: ReadonlySet<AdmittedForCatalog> | undefined, pkg: AdmittedForCatalog): boolean {
+function another(packages: ReadonlySet<GrantedPackage> | undefined, pkg: GrantedPackage): boolean {
   return packages !== undefined && [...packages].some((other) => other !== pkg && yieldsTo(pkg, other));
 }
 
@@ -597,14 +595,14 @@ function editorFactClaimants(
   claims: readonly Claim[],
   read: (facts: ReturnType<typeof projectQueryEditorFacts>) => Readonly<Record<string, unknown>>,
   held: Readonly<Record<string, unknown>>,
-): AdmittedForCatalog[] {
-  const stated = new Map<string, { pkg: AdmittedForCatalog; text: string }[]>();
+): GrantedPackage[] {
+  const stated = new Map<string, { pkg: GrantedPackage; text: string }[]>();
   for (const { pkg, engine } of claims) {
     for (const [key, value] of Object.entries(read(projectQueryEditorFacts(engine, HELD_LANGUAGE_IDS)))) {
       stated.set(key, [...(stated.get(key) ?? []), { pkg, text: JSON.stringify(value) }]);
     }
   }
-  const refused: AdmittedForCatalog[] = [];
+  const refused: GrantedPackage[] = [];
   for (const [key, claimants] of stated) {
     const shipped = claimants.filter(({ pkg }) => pkg.bundled);
     const references = Object.hasOwn(held, key)
@@ -628,7 +626,7 @@ function packageEngineGrants(claim: Claim, register: GrantRegister): EngineGrant
 }
 
 /** The row of `register` for engine `engine` of admitted package `pkg`, keyed by its name, version and digest. */
-function claimRow({ pkg, engine }: GrantClaim, register: GrantRegister): RegisterRow | null {
+function claimRow({ pkg, engine }: Claim, register: GrantRegister): RegisterRow | null {
   return register.rowFor({ package: { name: pkg.name, version: pkg.version, digest: pkg.digest }, engine: engine.id });
 }
 
@@ -638,7 +636,7 @@ function claimRow({ pkg, engine }: GrantClaim, register: GrantRegister): Registe
  * directory claim: whether its manifest states one, and whether Studio's own distribution ships the package; and
  * whether its manifest states a metadata endpoint.
  */
-function grantsUnderRow({ pkg, engine }: GrantClaim, row: RegisterRow | null, sqlText: SqlTextRequest): EngineGrants {
+function grantsUnderRow({ pkg, engine }: Claim, row: RegisterRow | null, sqlText: SqlTextRequest): EngineGrants {
   return grantEngineClaims(
     engine.id,
     projectClaimRequests([engine])[engine.id],
@@ -756,7 +754,7 @@ export function sortedConflicts(conflicts: Iterable<CatalogConflict>): readonly 
  * Each admitted package of `admitted` whose manifest states a state directory name or variable that another admitted
  * package it yields to states (`yieldsTo`), in `admitted`'s order.
  */
-function stateDirectoryClaimants(admitted: readonly AdmittedForCatalog[]): AdmittedForCatalog[] {
+function stateDirectoryClaimants(admitted: readonly GrantedPackage[]): GrantedPackage[] {
   const stating = admitted.flatMap((pkg) => {
     const declared = pkg.manifest.runtime.stateDirectory;
     return declared === undefined ? [] : [{ pkg, declared }];
@@ -774,7 +772,7 @@ function stateDirectoryClaimants(admitted: readonly AdmittedForCatalog[]): Admit
 }
 
 /** A refusal of `pkg` by `rule` into `found`, keyed so each package and rule is held once. */
-function refuseInto(found: Map<string, CatalogConflict>, pkg: AdmittedForCatalog, rule: CatalogConflictRule): void {
+function refuseInto(found: Map<string, CatalogConflict>, pkg: GrantedPackage, rule: CatalogConflictRule): void {
   found.set(`${pkg.name}\u0000${rule}`, Object.freeze({ name: pkg.name, version: pkg.version, rule }));
 }
 
@@ -784,7 +782,7 @@ function refuseInto(found: Map<string, CatalogConflict>, pkg: AdmittedForCatalog
  * Studio's held editor tables only.
  */
 export function catalogConflicts(
-  admitted: readonly AdmittedForCatalog[],
+  admitted: readonly GrantedPackage[],
   register: GrantRegister,
 ): readonly CatalogConflict[] {
   const claims = claimsOf(admitted);
@@ -792,7 +790,7 @@ export function catalogConflicts(
   const aliases = statedBy(claims, (engine) => composeEditorFacts(engine.editor).fenceAliases);
   const pasteSchemes = statedBy(claims, urlFormSchemes);
   const found = new Map<string, CatalogConflict>();
-  const refuse = (pkg: AdmittedForCatalog, rule: CatalogConflictRule) => refuseInto(found, pkg, rule);
+  const refuse = (pkg: GrantedPackage, rule: CatalogConflictRule) => refuseInto(found, pkg, rule);
   for (const { pkg, engine } of claims) {
     if (another(ids.get(engine.id), pkg)) refuse(pkg, "engine-id");
     for (const alias of composeEditorFacts(engine.editor).fenceAliases) {
@@ -843,10 +841,10 @@ export function catalogConflicts(
  */
 export function conflictHolders(
   conflict: CatalogConflict,
-  admitted: readonly AdmittedForCatalog[],
-  conflictsOf: (admitted: readonly AdmittedForCatalog[]) => readonly CatalogConflict[],
-): readonly AdmittedForCatalog[] {
-  const refusedAmong = (packages: readonly AdmittedForCatalog[]) =>
+  admitted: readonly GrantedPackage[],
+  conflictsOf: (packages: readonly GrantedPackage[]) => readonly CatalogConflict[],
+): readonly GrantedPackage[] {
+  const refusedAmong = (packages: readonly GrantedPackage[]) =>
     conflictsOf(packages).some(({ name, rule }) => name === conflict.name && rule === conflict.rule);
   const own = admitted.filter(({ name }) => name === conflict.name);
   if (refusedAmong(own)) return [];
@@ -859,7 +857,7 @@ export function conflictHolders(
  * each once. Pure: it reads `admitted`, `register` and `moduleMcpTools` only; see the module's docblock.
  */
 export function moduleMcpToolConflicts(
-  admitted: readonly AdmittedForCatalog[],
+  admitted: readonly GrantedPackage[],
   register: GrantRegister,
   moduleMcpTools: readonly string[],
 ): readonly CatalogConflict[] {
@@ -938,25 +936,29 @@ export function enginesWithLoosenedFieldClasses(pkg: GrantedPackage, register: G
 }
 
 /**
- * The classes of the connection fields of each engine the catalog holds no record of and whose manifest was read: each
- * engine of `unused`, of an admitted package and not in use, and each engine of `unloaded`, packages on the server that
- * were not loaded, as the record of the engine would grant them under its row of `register`
- * (`grantConnectionFieldClasses`). An engine of `unloaded` that an admitted package has too is left out, since that
- * package answers, and so is one that two of the packages name, since neither can be told to be the one that stores it.
+ * The engines of `unloaded`, packages on the server that were not loaded, which those packages alone answer for: one
+ * that a package of `admitted` has too is left out, since that package answers, and so is one that two of `unloaded`
+ * name, since neither can be told to be the one that stores it.
+ */
+function claimsOfUnloaded(unloaded: readonly GrantedPackage[], admitted: readonly Claim[]): readonly Claim[] {
+  const claims = claimsOf(unloaded);
+  const answered = new Set(admitted.map(({ engine }) => engine.id));
+  return claims.filter(
+    ({ engine: { id } }) => !answered.has(id) && claims.filter(({ engine }) => engine.id === id).length === 1,
+  );
+}
+
+/**
+ * The classes of the connection fields of each engine of `claims`, those the catalog holds no record of and whose
+ * manifest was read, as the record of the engine would grant them under its row of `register`
+ * (`grantConnectionFieldClasses`).
  */
 function fieldClassesWithoutRecord(
-  unused: readonly Claim[],
-  unloaded: readonly GrantedPackage[],
-  served: ReadonlyMap<string, EngineRecord>,
+  claims: readonly Claim[],
   register: GrantRegister,
 ): ServerCatalog["unloadedFieldClasses"] {
-  const claims = claimsOf(unloaded);
-  const admitted = new Set([...served.keys(), ...unused.map(({ engine }) => engine.id)]);
-  const away = claims.filter(
-    ({ engine: { id } }) => !admitted.has(id) && claims.filter(({ engine }) => engine.id === id).length === 1,
-  );
   return new Map(
-    [...unused, ...away].map((claim) => [
+    claims.map((claim) => [
       claim.engine.id,
       grantConnectionFieldClasses(
         claim.engine.id,
@@ -977,7 +979,7 @@ function shippedStateDirectory(pkg: GrantedPackage): EngineRecord["stateDirector
 const TRANSPORT_PREFIXES: readonly string[] = Object.freeze(["http://", "https://"]);
 
 /** What the catalog holds of an engine that is not in use (`UnusedEngine`), frozen. */
-function unusedEngineOf({ pkg, engine }: GrantClaim): UnusedEngine {
+function unusedEngineOf({ pkg, engine }: Claim): UnusedEngine {
   const { paste } = composeStringEntry(engine.connection.connectionString);
   return Object.freeze({
     id: engine.id,
@@ -1039,7 +1041,11 @@ export function composeServerCatalog(
   admitted: readonly AdmittedForCatalog[],
   refused: readonly RefusedForCatalog[],
   register: GrantRegister,
-  /** Packages their lock vouches for whose code was not loaded: read for their connection fields' classes only. */
+  /**
+   * Packages their lock vouches for whose code was not loaded, by their manifests: one none of whose engines is in use,
+   * kept as `inUse` keeps an admitted package's, and one named in `refused` too, kept for its connection fields' classes
+   * only.
+   */
   unloaded: readonly GrantedPackage[] = [],
   /** Whether an engine of an admitted package is in use; one that is not gets no record (`ServerCatalog.notInUse`). */
   inUse: (engine: string) => boolean = () => true,
@@ -1054,7 +1060,14 @@ export function composeServerCatalog(
   const admittedClaims = claimsOf(admitted);
   const claims = admittedClaims.filter(({ engine }) => inUse(engine.id));
   const unused = admittedClaims.filter(({ engine }) => !inUse(engine.id));
-  const notInUse = new Map(unused.map((claim) => [claim.engine.id, unusedEngineOf(claim)]));
+  const away = claimsOfUnloaded(unloaded, admittedClaims);
+  const refusedEngines = new Set(refused.flatMap(({ engines: ids }) => ids));
+  const notInUse = new Map(
+    [...unused, ...away.filter(({ engine }) => !refusedEngines.has(engine.id))].map((claim) => [
+      claim.engine.id,
+      unusedEngineOf(claim),
+    ]),
+  );
   const declarations = claims.map(({ engine }) => engine);
   const catalog = projectCatalog(declarations);
   const tables = projectConnectionTables(declarations);
@@ -1287,6 +1300,6 @@ export function composeServerCatalog(
     engines,
     unavailable: new Map([...unavailable].map(([id, codes]) => [id, Object.freeze([...codes].sort(byText))])),
     notInUse,
-    unloadedFieldClasses: fieldClassesWithoutRecord(unused, unloaded, engines, register),
+    unloadedFieldClasses: fieldClassesWithoutRecord([...unused, ...away], register),
   });
 }

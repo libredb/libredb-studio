@@ -361,7 +361,7 @@ export async function bootAdmission(
       record: answer.record,
     });
   const claimants = admittedPackages.map(({ directory, pkg, answer }) => forCatalog(directory, pkg, answer));
-  const conflictsOf = (packages: readonly AdmittedForCatalog[]) => setRuleConflicts(packages, granted, moduleMcpTools);
+  const conflictsOf = (packages: readonly GrantedPackage[]) => setRuleConflicts(packages, granted, moduleMcpTools);
   const conflicts = conflictsOf(claimants);
   const kept: AdmittedForCatalog[] = [];
   for (const { directory, pkg, answer } of admittedPackages) {
@@ -461,18 +461,18 @@ function packageState(
 }
 
 /**
- * The conflicts of the catalog's set rules over `admitted`: `catalogConflicts` and `moduleMcpToolConflicts` merged, each
+ * The conflicts of the catalog's set rules over `packages`: `catalogConflicts` and `moduleMcpToolConflicts` merged, each
  * package and rule once, in `sortedConflicts`' order, the one each answers its own in.
  */
 function setRuleConflicts(
-  admitted: readonly AdmittedForCatalog[],
+  packages: readonly GrantedPackage[],
   register: GrantRegister,
   moduleMcpTools: readonly string[],
 ): readonly CatalogConflict[] {
   const merged = new Map<string, CatalogConflict>();
   for (const conflict of [
-    ...catalogConflicts(admitted, register),
-    ...moduleMcpToolConflicts(admitted, register, moduleMcpTools),
+    ...catalogConflicts(packages, register),
+    ...moduleMcpToolConflicts(packages, register, moduleMcpTools),
   ]) {
     merged.set(`${conflict.name}\u0000${conflict.rule}`, conflict);
   }

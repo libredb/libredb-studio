@@ -42,6 +42,7 @@ import {
   type AdmittedForCatalog,
   catalogConflicts,
   conflictHolders,
+  type GrantedPackage,
   type RefusedForCatalog,
   sortedConflicts,
 } from "@/lib/db/server-catalog-compose";
@@ -243,7 +244,7 @@ export async function composedAdmission(
     });
   }
   const claimants = admitted.map(({ serving }) => serving);
-  const conflictsOf = (packages: readonly AdmittedForCatalog[]) => catalogConflicts(packages, register);
+  const conflictsOf = (packages: readonly GrantedPackage[]) => catalogConflicts(packages, register);
   const conflicts = sortedConflicts(conflictsOf(claimants));
   const kept: AdmittedForCatalog[] = [];
   for (const { pkg, serving } of admitted) {
