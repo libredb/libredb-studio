@@ -110,19 +110,9 @@ export function MaskingSettings() {
     }
   }, [config, writable, saving]);
 
-  const handleReset = useCallback(async () => {
+  const handleReset = useCallback(() => {
     if (!writable || saving) return;
-    setSaving(true);
-    try {
-      const response = await updateMaskingPolicy(DEFAULT_MASKING_CONFIG);
-      setConfig(response.policy);
-      setSavedConfig(response.policy);
-      toast.success("Masking configuration reset to defaults");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to reset masking configuration");
-    } finally {
-      setSaving(false);
-    }
+    setConfig(DEFAULT_MASKING_CONFIG);
   }, [writable, saving]);
 
   const handleDiscard = useCallback(() => {

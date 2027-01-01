@@ -177,24 +177,27 @@ describe("MaskingSettings", () => {
     expect(view.queryByText(/Unsaved changes/)).not.toBeNull();
   });
 
-  test("Reset Defaults persists DEFAULT_MASKING_CONFIG via API and handles failures", async () => {
+  test("Reset Defaults stages DEFAULT_MASKING_CONFIG in the draft and waits for Save Config", async () => {
     const { container } = await renderLoaded();
     const view = within(container);
 
     fireEvent.click(view.getByRole("button", { name: "Reset Defaults" }));
+    expect(mockUpdateMaskingPolicy).not.toHaveBeenCalled();
+    expect(view.queryByText(/Unsaved changes/)).not.toBeNull();
+
+    // Discard restores the previously saved configuration without calling the API
+    fireEvent.click(view.getByRole("button", { name: "Discard" }));
+    expect(view.queryByText(/Unsaved changes/)).toBeNull();
+    expect(mockUpdateMaskingPolicy).not.toHaveBeenCalled();
+
+    // Reset again and explicitly Save Config to persist defaults
+    fireEvent.click(view.getByRole("button", { name: "Reset Defaults" }));
+    fireEvent.click(view.getByRole("button", { name: "Save Config" }));
     await waitFor(() => {
       expect(mockUpdateMaskingPolicy).toHaveBeenCalledTimes(1);
     });
     expect(mockUpdateMaskingPolicy.mock.calls[0][0]).toEqual(DEFAULT_MASKING_CONFIG);
-    expect(mockToastSuccess).toHaveBeenCalledWith("Masking configuration reset to defaults");
-
-    mockUpdateMaskingPolicy.mockImplementationOnce(async () => {
-      throw new Error("Reset failed");
-    });
-    fireEvent.click(view.getByRole("button", { name: "Reset Defaults" }));
-    await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith("Reset failed");
-    });
+    expect(mockToastSuccess).toHaveBeenCalledWith("Masking configuration saved");
   });
 
   test("shows load error with Retry button and recovers when retry succeeds", async () => {

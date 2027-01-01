@@ -4,13 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
 import {
+  getBootMaskingPolicyFile,
   legacyRowIsAdmin,
   loadMaskingPolicyFile,
   MASKING_POLICY_MAX_BYTES,
   normalizeMaskingConfig,
   parseMaskingPolicyJson,
+  parseStoredMaskingPolicyJson,
+  resetBootMaskingPolicyFile,
+  StoredMaskingPolicyError,
   validateMaskingConfig,
 } from "@/lib/masking-policy-config";
+import { applyServerMaskingToColumnValues } from "@/lib/agent/column-values-body";
+import { COLUMN_VALUES_EXCEPT_MAX } from "@/lib/agent/column-values-request";
 import { verifyMaskingPolicyAtBoot } from "@/lib/config/masking-policy-preflight";
 
 describe("validateMaskingConfig and normalizeMaskingConfig", () => {
@@ -283,6 +289,131 @@ describe("loadMaskingPolicyFile and verifyMaskingPolicyAtBoot", () => {
       path: badSchema,
       reason: "enabled must be a boolean",
     });
+
+    const badAlias = join(dir, "bad-alias.yaml");
+    writeFileSync(badAlias, "enabled: *foo\n", "utf8");
+    expect(loadMaskingPolicyFile({ MASKING_POLICY_PATH: badAlias })).toMatchObject({
+      kind: "invalid",
+      path: badAlias,
+      reason: expect.stringContaining("invalid YAML/JSON"),
+    });
+
+    const unknownKey = join(dir, "unknown-key.yaml");
+    writeFileSync(unknownKey, "enabled: true\npattern: []\n", "utf8");
+    expect(loadMaskingPolicyFile({ MASKING_POLICY_PATH: unknownKey })).toEqual({
+      kind: "invalid",
+      path: unknownKey,
+      reason: 'Unknown key "pattern" in masking policy',
+    });
+  });
+
+  test("rejects unknown keys at every nesting level", () => {
+    expect(validateMaskingConfig({ enabled: true, pattern: [] })).toEqual({
+      ok: false,
+      error: 'Unknown key "pattern" in masking policy',
+    });
+    expect(validateMaskingConfig({ enabled: true, roleSettings: { superadmin: {} } })).toEqual({
+      ok: false,
+      error: 'Unknown key "superadmin" in roleSettings',
+    });
+    expect(
+      validateMaskingConfig({
+        enabled: true,
+        roleSettings: { admin: { canToggle: true, canReveal: true, extra: 1 } },
+      }),
+    ).toEqual({
+      ok: false,
+      error: 'Unknown key "extra" in roleSettings.admin',
+    });
+    expect(
+      validateMaskingConfig({
+        enabled: true,
+        patterns: [
+          {
+            id: "c1",
+            name: "Custom",
+            columnPatterns: ["secret"],
+            maskType: "full",
+            enabled: true,
+            typo: true,
+          },
+        ],
+      }),
+    ).toEqual({
+      ok: false,
+      error: 'Unknown key "typo" in patterns[0]',
+    });
+  });
+
+  test("parseStoredMaskingPolicyJson parses valid rows and throws StoredMaskingPolicyError on corrupt rows", () => {
+    expect(parseStoredMaskingPolicyJson(JSON.stringify({ enabled: false })).enabled).toBe(false);
+    expect(() => parseStoredMaskingPolicyJson("{not-json")).toThrow(StoredMaskingPolicyError);
+    expect(() => parseStoredMaskingPolicyJson(JSON.stringify({ enabled: "nope" }))).toThrow(StoredMaskingPolicyError);
+  });
+
+  test("verifyMaskingPolicyAtBoot caches the file so runtime corruption does not fall back to defaults", () => {
+    const saved = process.env.MASKING_POLICY_PATH;
+    const file = join(dir, "boot-cached.yaml");
+    writeFileSync(file, "enabled: false\n", "utf8");
+    process.env.MASKING_POLICY_PATH = file;
+    resetBootMaskingPolicyFile();
+    try {
+      expect(verifyMaskingPolicyAtBoot()).toBe(true);
+      // Break the file after boot: requests must keep serving the boot-loaded policy.
+      writeFileSync(file, "enabled: *broken\n", "utf8");
+      const cached = getBootMaskingPolicyFile();
+      expect(cached.kind).toBe("loaded");
+      if (cached.kind === "loaded") {
+        expect(cached.config.enabled).toBe(false);
+      }
+      // Custom env argument bypasses process.env cache.
+      expect(getBootMaskingPolicyFile({ MASKING_POLICY_PATH: file }).kind).toBe("invalid");
+    } finally {
+      resetBootMaskingPolicyFile();
+      if (saved === undefined) delete process.env.MASKING_POLICY_PATH;
+      else process.env.MASKING_POLICY_PATH = saved;
+    }
+  });
+
+  test("applyServerMaskingToColumnValues merges server rules and fails closed on regex or overflow", () => {
+    expect(applyServerMaskingToColumnValues(undefined, DEFAULT_MASKING_CONFIG)).toBeUndefined();
+
+    const withPlainRule = {
+      ...DEFAULT_MASKING_CONFIG,
+      patterns: [
+        ...DEFAULT_MASKING_CONFIG.patterns,
+        {
+          id: "custom-tax",
+          name: "Tax ID",
+          columnPatterns: ["tax_id"],
+          maskType: "full" as const,
+          enabled: true,
+          isBuiltin: false,
+        },
+      ],
+    };
+    expect(applyServerMaskingToColumnValues({ except: ["city"] }, withPlainRule)).toEqual({
+      except: ["city", "tax_id"],
+    });
+
+    const withRegexRule = {
+      ...DEFAULT_MASKING_CONFIG,
+      patterns: [
+        ...DEFAULT_MASKING_CONFIG.patterns,
+        {
+          id: "custom-regex",
+          name: "Secrets",
+          columnPatterns: ["secret_.*"],
+          maskType: "full" as const,
+          enabled: true,
+          isBuiltin: false,
+        },
+      ],
+    };
+    expect(applyServerMaskingToColumnValues({ except: [] }, withRegexRule)).toBeUndefined();
+
+    const maxClient = Array.from({ length: COLUMN_VALUES_EXCEPT_MAX }, (_, i) => `col_${i}`);
+    expect(applyServerMaskingToColumnValues({ except: maxClient }, withPlainRule)).toBeUndefined();
   });
 
   test("verifyMaskingPolicyAtBoot prints file path and problem and exits with 1 on invalid file", () => {

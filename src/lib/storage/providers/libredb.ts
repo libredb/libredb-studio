@@ -111,7 +111,7 @@ import {
 } from "../types";
 import { storageLocation } from "@/lib/data-dir";
 import type { MaskingConfig } from "@/lib/data-masking";
-import { legacyRowIsAdmin, parseMaskingPolicyJson } from "@/lib/masking-policy-config";
+import { legacyRowIsAdmin, parseStoredMaskingPolicyJson } from "@/lib/masking-policy-config";
 import { logger } from "@/lib/logger";
 import type { DatabaseConnection } from "@/lib/types";
 
@@ -710,7 +710,7 @@ export class LibreDBStorageProvider implements SealableStorageProvider {
   async getMaskingPolicy(): Promise<MaskingConfig | null> {
     const row = this.transact((tx) => STORAGE_META.get(tx, MASKING_POLICY_META_KEY));
     if (row === undefined) return null;
-    return parseMaskingPolicyJson(row.value);
+    return parseStoredMaskingPolicyJson(row.value);
   }
 
   async setMaskingPolicy(policy: MaskingConfig): Promise<void> {
@@ -729,8 +729,7 @@ export class LibreDBStorageProvider implements SealableStorageProvider {
     return this.transact((tx) => {
       const existing = STORAGE_META.get(tx, MASKING_POLICY_META_KEY);
       if (existing !== undefined) {
-        const parsed = parseMaskingPolicyJson(existing.value);
-        if (parsed) return { outcome: "existing", policy: parsed };
+        return { outcome: "existing", policy: parseStoredMaskingPolicyJson(existing.value) };
       }
 
       const rawRows = [...USER_STORAGE.keys(tx)]

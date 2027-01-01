@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { DEFAULT_MASKING_CONFIG, type MaskingConfig } from "@/lib/data-masking";
+import { StoredMaskingPolicyError } from "@/lib/masking-policy-config";
 import { decideInitialMaskingPolicy, ensureServerMaskingPolicy } from "@/lib/masking-policy-service";
 import { ACCOUNTS, STORAGE_META, USER_STORAGE } from "@/lib/storage/document-tables";
 import { withCredentialEncryption } from "@/lib/storage/encrypting-provider";
@@ -122,7 +123,7 @@ describe("SQLiteStorageProvider masking policy & migration", () => {
     raw.close();
 
     const policy = await ensureServerMaskingPolicy(provider);
-    expect(policy.enabled).toBe(false);
+    expect(policy.enabled).toBe(true);
     expect(policy.roleSettings.user.canToggle).toBe(true);
 
     // Calling initializeMaskingPolicy again returns existing without invoking decide
@@ -157,6 +158,28 @@ describe("SQLiteStorageProvider masking policy & migration", () => {
       expect(init.decision.unmergedAdminCount).toBe(2);
       expect(init.decision.policy.enabled).toBe(true);
     }
+  });
+
+  test("keeps an unreadable storage_meta masking_policy row intact and throws an error", async () => {
+    const raw = new Database(dbPath);
+    raw
+      .prepare("INSERT INTO storage_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))")
+      .run(MASKING_POLICY_META_KEY, "{corrupt-json");
+    raw.close();
+
+    await expect(provider.getMaskingPolicy()).rejects.toThrow(StoredMaskingPolicyError);
+    await expect(
+      provider.initializeMaskingPolicy(() => {
+        throw new Error("should not run");
+      }),
+    ).rejects.toThrow(StoredMaskingPolicyError);
+
+    const check = new Database(dbPath, { readonly: true });
+    const row = check.prepare("SELECT value FROM storage_meta WHERE key = ?").get(MASKING_POLICY_META_KEY) as {
+      value: string;
+    };
+    check.close();
+    expect(row.value).toBe("{corrupt-json");
   });
 });
 
@@ -213,7 +236,8 @@ describe("PostgresStorageProvider masking policy & migration", () => {
     expect(first.outcome).toBe("initialized");
     if (first.outcome === "initialized") {
       expect(first.decision.adoptedFrom).toBe("admin1@example.com");
-      expect(first.decision.policy.enabled).toBe(false);
+      expect(first.decision.policy.enabled).toBe(true);
+      expect(first.decision.policy.roleSettings.user.canToggle).toBe(true);
     }
 
     // Second call sees existing
@@ -236,6 +260,16 @@ describe("PostgresStorageProvider masking policy & migration", () => {
       expect(conflict.decision.unmergedAdminCount).toBe(2);
       expect(conflict.decision.policy.enabled).toBe(true);
     }
+
+    // Corrupt storage_meta row throws instead of being overwritten
+    pgState.storageMeta.set(MASKING_POLICY_META_KEY, "{corrupt-pg");
+    await expect(provider.getMaskingPolicy()).rejects.toThrow(StoredMaskingPolicyError);
+    await expect(
+      provider.initializeMaskingPolicy(() => {
+        throw new Error("should not run");
+      }),
+    ).rejects.toThrow(StoredMaskingPolicyError);
+    expect(pgState.storageMeta.get(MASKING_POLICY_META_KEY)).toBe("{corrupt-pg");
   });
 });
 
@@ -280,9 +314,10 @@ describe("LibreDBStorageProvider masking policy & migration", () => {
     expect(init.outcome).toBe("initialized");
     if (init.outcome === "initialized") {
       expect(init.decision.adoptedFrom).toBe("admin@example.com");
-      expect(init.decision.policy.enabled).toBe(false);
+      expect(init.decision.policy.enabled).toBe(true);
+      expect(init.decision.policy.roleSettings.user.canToggle).toBe(true);
     }
-    expect(await provider.getMaskingPolicy()).toEqual(DISABLED_POLICY);
+    expect(await provider.getMaskingPolicy()).toEqual({ ...DISABLED_POLICY, enabled: true });
 
     const existing = await provider.initializeMaskingPolicy(() => {
       throw new Error("should not run");

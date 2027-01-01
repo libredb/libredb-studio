@@ -19,8 +19,29 @@ import {
 
 const VALID_MASK_TYPES = new Set<string>(ALL_MASK_TYPES);
 
+const ALLOWED_TOP_KEYS = new Set(["enabled", "patterns", "roleSettings"]);
+const ALLOWED_PATTERN_KEYS = new Set([
+  "id",
+  "name",
+  "columnPatterns",
+  "maskType",
+  "enabled",
+  "isBuiltin",
+  "customMask",
+]);
+const ALLOWED_ROLE_SETTINGS_KEYS = new Set(["admin", "user"]);
+const ALLOWED_ROLE_ENTRY_KEYS = new Set(["canToggle", "canReveal"]);
+
 /** Maximum byte size accepted for a masking policy file or PUT payload (256 KiB). */
 export const MASKING_POLICY_MAX_BYTES = 256 * 1024;
+
+/** Thrown when an existing `storage_meta` masking policy row cannot be parsed or validated. */
+export class StoredMaskingPolicyError extends Error {
+  constructor(reason: string) {
+    super(`Stored masking policy is unreadable: ${reason}`);
+    this.name = "StoredMaskingPolicyError";
+  }
+}
 
 export type MaskingPolicyValidation =
   { readonly ok: true; readonly config: MaskingConfig } | { readonly ok: false; readonly error: string };
@@ -34,12 +55,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function findUnknownKey(record: Record<string, unknown>, allowed: ReadonlySet<string>): string | null {
+  for (const key of Object.keys(record)) {
+    if (!allowed.has(key)) return key;
+  }
+  return null;
+}
+
 function validateRoleEntry(
   raw: unknown,
   roleName: "admin" | "user",
 ): { ok: true; value: { canToggle: boolean; canReveal: boolean } } | { ok: false; error: string } {
   if (!isRecord(raw)) {
     return { ok: false, error: `roleSettings.${roleName} must be an object` };
+  }
+  const unknownKey = findUnknownKey(raw, ALLOWED_ROLE_ENTRY_KEYS);
+  if (unknownKey !== null) {
+    return { ok: false, error: `Unknown key "${unknownKey}" in roleSettings.${roleName}` };
   }
   if (typeof raw.canToggle !== "boolean") {
     return { ok: false, error: `roleSettings.${roleName}.canToggle must be a boolean` };
@@ -58,6 +90,10 @@ function validatePattern(
   const prefix = `patterns[${index}]`;
   if (!isRecord(raw)) {
     return { ok: false, error: `${prefix} must be an object` };
+  }
+  const unknownKey = findUnknownKey(raw, ALLOWED_PATTERN_KEYS);
+  if (unknownKey !== null) {
+    return { ok: false, error: `Unknown key "${unknownKey}" in ${prefix}` };
   }
   if (typeof raw.id !== "string" || raw.id.trim() === "") {
     return { ok: false, error: `${prefix}.id must be a non-empty string` };
@@ -152,6 +188,10 @@ export function validateMaskingConfig(raw: unknown): MaskingPolicyValidation {
   if (!isRecord(raw)) {
     return { ok: false, error: "Masking policy must be an object" };
   }
+  const unknownTopKey = findUnknownKey(raw, ALLOWED_TOP_KEYS);
+  if (unknownTopKey !== null) {
+    return { ok: false, error: `Unknown key "${unknownTopKey}" in masking policy` };
+  }
   if (typeof raw.enabled !== "boolean") {
     return { ok: false, error: "enabled must be a boolean" };
   }
@@ -179,6 +219,10 @@ export function validateMaskingConfig(raw: unknown): MaskingPolicyValidation {
   if (raw.roleSettings !== undefined) {
     if (!isRecord(raw.roleSettings)) {
       return { ok: false, error: "roleSettings must be an object" };
+    }
+    const unknownRoleKey = findUnknownKey(raw.roleSettings, ALLOWED_ROLE_SETTINGS_KEYS);
+    if (unknownRoleKey !== null) {
+      return { ok: false, error: `Unknown key "${unknownRoleKey}" in roleSettings` };
     }
     const admin =
       raw.roleSettings.admin === undefined
@@ -221,11 +265,69 @@ export function parseMaskingPolicyJson(raw: string): MaskingConfig | null {
 }
 
 /**
+ * Parse and validate a persisted `storage_meta` masking policy row, throwing
+ * `StoredMaskingPolicyError` instead of returning null when the stored row is corrupt.
+ */
+export function parseStoredMaskingPolicyJson(raw: string): MaskingConfig {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new StoredMaskingPolicyError(`invalid JSON (${detail})`);
+  }
+  const result = validateMaskingConfig(parsed);
+  if (!result.ok) {
+    throw new StoredMaskingPolicyError(result.error);
+  }
+  return result.config;
+}
+
+/**
  * Map a `LEFT JOIN accounts` role value to `LegacyMaskingConfigRow.isAdmin`.
  */
 export function legacyRowIsAdmin(role: string | null | undefined): boolean | null {
   if (role === null || role === undefined) return null;
   return role === "admin";
+}
+
+interface BootPolicyCache {
+  readonly configuredPath: string;
+  readonly result: MaskingPolicyFileResult;
+}
+
+const BOOT_POLICY_CACHE_KEY = Symbol.for("libredb.maskingPolicyBootFile");
+
+type BootPolicyGlobal = { [BOOT_POLICY_CACHE_KEY]?: BootPolicyCache };
+
+/** Store the boot-time `MASKING_POLICY_PATH` load result so requests do not re-read the file. */
+export function recordBootMaskingPolicyFile(configuredPath: string, result: MaskingPolicyFileResult): void {
+  (globalThis as BootPolicyGlobal)[BOOT_POLICY_CACHE_KEY] = { configuredPath, result };
+}
+
+/** Reset the cached boot-time masking policy file (for tests). */
+export function resetBootMaskingPolicyFile(): void {
+  delete (globalThis as BootPolicyGlobal)[BOOT_POLICY_CACHE_KEY];
+}
+
+/**
+ * Return the masking policy file loaded once at boot when reading from `process.env`.
+ * When `env` is a custom object (tests), loads directly from `env`.
+ */
+export function getBootMaskingPolicyFile(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): MaskingPolicyFileResult {
+  if (env !== process.env) {
+    return loadMaskingPolicyFile(env);
+  }
+  const configuredPath = env.MASKING_POLICY_PATH?.trim() ?? "";
+  const cached = (globalThis as BootPolicyGlobal)[BOOT_POLICY_CACHE_KEY];
+  if (cached !== undefined && cached.configuredPath === configuredPath) {
+    return cached.result;
+  }
+  const result = loadMaskingPolicyFile(env);
+  recordBootMaskingPolicyFile(configuredPath, result);
+  return result;
 }
 
 /**
@@ -266,7 +368,14 @@ export function loadMaskingPolicyFile(
   if (yamlProblem !== undefined) {
     return { kind: "invalid", path: configured, reason: `invalid YAML/JSON (${yamlProblem.message})` };
   }
-  const parsed: unknown = doc.toJS();
+
+  let parsed: unknown;
+  try {
+    parsed = doc.toJS();
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return { kind: "invalid", path: configured, reason: `invalid YAML/JSON (${detail})` };
+  }
 
   const validated = validateMaskingConfig(parsed);
   if (!validated.ok) {

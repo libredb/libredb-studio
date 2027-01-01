@@ -99,7 +99,7 @@ import {
 } from "../types";
 import type { DatabaseConnection } from "@/lib/types";
 import type { MaskingConfig } from "@/lib/data-masking";
-import { legacyRowIsAdmin, parseMaskingPolicyJson } from "@/lib/masking-policy-config";
+import { legacyRowIsAdmin, parseStoredMaskingPolicyJson } from "@/lib/masking-policy-config";
 import type BetterSqlite3 from "better-sqlite3";
 import { logger } from "@/lib/logger";
 import { getStorageSqlitePath } from "@/lib/data-dir";
@@ -1040,7 +1040,7 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
     const row = this.db!.prepare("SELECT value FROM storage_meta WHERE key = ?").get(MASKING_POLICY_META_KEY) as
       { value: string } | undefined;
     if (!row) return null;
-    return parseMaskingPolicyJson(row.value);
+    return parseStoredMaskingPolicyJson(row.value);
   }
 
   async setMaskingPolicy(policy: MaskingConfig): Promise<void> {
@@ -1059,8 +1059,7 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
       const existing = this.db!.prepare("SELECT value FROM storage_meta WHERE key = ?").get(MASKING_POLICY_META_KEY) as
         { value: string } | undefined;
       if (existing) {
-        const parsed = parseMaskingPolicyJson(existing.value);
-        if (parsed) return { outcome: "existing", policy: parsed };
+        return { outcome: "existing", policy: parseStoredMaskingPolicyJson(existing.value) };
       }
 
       const rows = this.db!.prepare(

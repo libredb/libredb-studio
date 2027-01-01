@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { NextRequest } from "next/server";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { DEFAULT_MASKING_CONFIG, type MaskingConfig } from "@/lib/data-masking";
-import { MASKING_POLICY_MAX_BYTES } from "@/lib/masking-policy-config";
+import { resetBootMaskingPolicyFile, MASKING_POLICY_MAX_BYTES } from "@/lib/masking-policy-config";
 import type { LegacyMaskingConfigRow, MaskingPolicyInitDecision, MaskingPolicyStore } from "@/lib/storage/types";
 
 let mockSession: { username: string; role: "admin" | "user" } | null = {
@@ -73,10 +73,12 @@ describe("/api/masking-policy", () => {
     serverMode = true;
     throwOnStore = false;
     delete process.env.MASKING_POLICY_PATH;
+    resetBootMaskingPolicyFile();
     tmpDir = mkdtempSync(join(tmpdir(), "libredb-api-masking-"));
   });
 
   afterEach(() => {
+    resetBootMaskingPolicyFile();
     if (savedPolicyPath === undefined) delete process.env.MASKING_POLICY_PATH;
     else process.env.MASKING_POLICY_PATH = savedPolicyPath;
     rmSync(tmpDir, { recursive: true, force: true });
@@ -216,13 +218,24 @@ describe("/api/masking-policy", () => {
 
   test("first-boot migration adopts single admin row, falls back on multiple admin rows, and seeds file once", async () => {
     const currentPolicy = () => storedPolicy;
-    // 1 admin row + 1 non-admin row -> adopts admin row
+    // 1 admin row + 1 non-admin row -> adopts admin patterns/roleSettings, keeping enabled: true
     legacyRows = [
-      { userId: "admin@test.com", data: JSON.stringify({ enabled: false }), isAdmin: true },
+      {
+        userId: "admin@test.com",
+        data: JSON.stringify({
+          enabled: false,
+          roleSettings: {
+            admin: { canToggle: true, canReveal: true },
+            user: { canToggle: true, canReveal: false },
+          },
+        }),
+        isAdmin: true,
+      },
       { userId: "user@test.com", data: JSON.stringify({ enabled: true }), isAdmin: false },
     ];
     await startMaskingPolicyInit();
-    expect(currentPolicy()?.enabled).toBe(false);
+    expect(currentPolicy()?.enabled).toBe(true);
+    expect(currentPolicy()?.roleSettings.user.canToggle).toBe(true);
 
     // Multiple admin rows -> starts from defaults without merging
     storedPolicy = null;
@@ -264,12 +277,23 @@ describe("/api/masking-policy", () => {
     await expect(startMaskingPolicyInit()).resolves.toBeUndefined();
   });
 
-  test("decideInitialMaskingPolicy handles OIDC rows, corrupted rows, and file seed", () => {
+  test("decideInitialMaskingPolicy handles OIDC rows, corrupted rows, and keeps enabled: true on adoption", () => {
     const decision = decideInitialMaskingPolicy([
-      { userId: "sub:oidc-admin", data: JSON.stringify({ enabled: false }), isAdmin: null },
+      {
+        userId: "sub:oidc-admin",
+        data: JSON.stringify({
+          enabled: false,
+          roleSettings: {
+            admin: { canToggle: true, canReveal: true },
+            user: { canToggle: true, canReveal: true },
+          },
+        }),
+        isAdmin: null,
+      },
       { userId: "broken", data: "{bad", isAdmin: true },
     ]);
     expect(decision.adoptedFrom).toBe("sub:oidc-admin");
-    expect(decision.policy.enabled).toBe(false);
+    expect(decision.policy.enabled).toBe(true);
+    expect(decision.policy.roleSettings.user.canReveal).toBe(true);
   });
 });

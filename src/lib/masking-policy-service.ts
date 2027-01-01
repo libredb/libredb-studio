@@ -13,7 +13,7 @@
 import { DEFAULT_MASKING_CONFIG, type MaskingConfig, type MaskingPolicyResponse } from "@/lib/data-masking";
 import { logger } from "@/lib/logger";
 import {
-  loadMaskingPolicyFile,
+  getBootMaskingPolicyFile,
   normalizeMaskingConfig,
   parseMaskingPolicyJson,
   validateMaskingConfig,
@@ -47,8 +47,11 @@ export function decideInitialMaskingPolicy(
   }
 
   if (candidates.length === 1) {
+    // The old toolbar toggle saved into the same `masking_config` row, so an admin who toggled
+    // masking off for their own view would otherwise disable it for everyone on upgrade.
+    // Adopt their patterns and roleSettings, but keep masking enabled deployment-wide.
     return {
-      policy: candidates[0].config,
+      policy: { ...candidates[0].config, enabled: true },
       adoptedFrom: candidates[0].userId,
     };
   }
@@ -83,7 +86,7 @@ export async function ensureServerMaskingPolicy(
   const existing = await store.getMaskingPolicy();
   if (existing !== null) return existing;
 
-  const fileResult = loadMaskingPolicyFile(env);
+  const fileResult = getBootMaskingPolicyFile(env);
   if (fileResult.kind === "invalid") {
     throw new Error(`Invalid MASKING_POLICY_PATH (${fileResult.path}): ${fileResult.reason}`);
   }
@@ -125,7 +128,7 @@ export async function readMaskingPolicy(
     return { policy, writable: true, source: "server" };
   }
 
-  const fileResult = loadMaskingPolicyFile(env);
+  const fileResult = getBootMaskingPolicyFile(env);
   if (fileResult.kind === "invalid") {
     throw new Error(`Invalid MASKING_POLICY_PATH (${fileResult.path}): ${fileResult.reason}`);
   }

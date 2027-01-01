@@ -97,7 +97,7 @@ import {
 } from "../types";
 import type { DatabaseConnection } from "@/lib/types";
 import type { MaskingConfig } from "@/lib/data-masking";
-import { legacyRowIsAdmin, parseMaskingPolicyJson } from "@/lib/masking-policy-config";
+import { legacyRowIsAdmin, parseStoredMaskingPolicyJson } from "@/lib/masking-policy-config";
 import { readSchemaName } from "../schema-name";
 import { logger } from "@/lib/logger";
 import { storagePoolConfig } from "../pool-config";
@@ -1292,7 +1292,7 @@ export class PostgresStorageProvider implements SealableStorageProvider {
     ]);
     const row = rows[0] as { value: string } | undefined;
     if (!row) return null;
-    return parseMaskingPolicyJson(row.value);
+    return parseStoredMaskingPolicyJson(row.value);
   }
 
   async setMaskingPolicy(policy: MaskingConfig): Promise<void> {
@@ -1316,8 +1316,7 @@ export class PostgresStorageProvider implements SealableStorageProvider {
       ]);
       const existingRow = existing.rows[0] as { value: string } | undefined;
       if (existingRow) {
-        const parsed = parseMaskingPolicyJson(existingRow.value);
-        if (parsed) return { outcome: "existing", policy: parsed };
+        return { outcome: "existing", policy: parseStoredMaskingPolicyJson(existingRow.value) };
       }
 
       const legacy = await client.query(
