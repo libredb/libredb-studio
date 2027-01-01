@@ -240,7 +240,8 @@ export function loadMaskingPolicyFile(
   let rawText: string;
   let fd: number | null = null;
   try {
-    fd = openSync(configured, "r");
+    // turbopackIgnore: an operator's path, not a project file; storageLocation (src/lib/data-dir.ts) says why.
+    fd = openSync(/* turbopackIgnore: true */ configured, "r");
     const stats = fstatSync(fd);
     if (!stats.isFile()) {
       return { kind: "invalid", path: configured, reason: "path is not a regular file" };
@@ -252,7 +253,7 @@ export function loadMaskingPolicyFile(
         reason: `file exceeds maximum size of ${MASKING_POLICY_MAX_BYTES} bytes`,
       };
     }
-    rawText = readFileSync(fd, "utf8");
+    rawText = readFileSync(/* turbopackIgnore: true */ fd, "utf8");
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     return { kind: "invalid", path: configured, reason: `cannot read file (${detail})` };
