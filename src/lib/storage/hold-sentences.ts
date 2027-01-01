@@ -42,7 +42,11 @@ export function holdText(hold: HeldCopy): { title: string; text: string } {
     case "ready":
       return {
         title: "Your saved work is ready.",
-        text: `The server answers again. Reload the page to use it. New entries you added in this browser are added to it. ${SERVER_VERSION_STAYS}`,
+        text: `The server answers again. Reload the page to use it. ${
+          hold.addsOnly
+            ? `New entries you added in this browser are added to it. ${SERVER_VERSION_STAYS}`
+            : "Changes you made in this browser are saved to the server then."
+        }`,
       };
     case "moved":
       return {

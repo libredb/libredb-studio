@@ -751,14 +751,14 @@ So the editor asks `GET /api/storage/owner` before it sends or reads anything, a
 |---|---|
 | `pending` | A notice naming the earlier key and that an administrator has to confirm it |
 | `issuer` | A notice that the account comes from another issuer than `OIDC_ISSUER` |
-| An error or no answer, here or from the first read of the saved work | A notice that the saved work could not be read yet; the editor asks again by itself, after 1 second and then up to every 30 seconds |
+| An error or no answer, here, from the first read of the saved work, or from the read before a connection the server could not store is sent again | A notice that the saved work could not be read yet; the editor asks again by itself, after 1 second and then up to every 30 seconds |
 
 The notice says that changes made meanwhile stay in this browser.
 **Check again** asks at once; when the answer is `ready`, the copy opens, after a reload unless the server had only not answered.
-A copy that has never held the account's server data also needs the reload: the notice says that the saved work is ready.
+A copy that has never held the account's server data, or has a [connection the server could not store](#when-the-server-cannot-be-reached), also needs the reload: the notice says that the saved work is ready.
 When the user's rows have moved, the next load replaces the copy with them.
 Otherwise a copy that has held the account's server data sends the changes made meanwhile as usual, and one that never held it only adds new entries.
-An entry or a setting the account already has then keeps the server's version, so edits and deletions of saved entries made meanwhile are not kept; the notice of a failed read and the one that the saved work is ready say so.
+An entry or a setting the account already has then keeps the server's version, so edits and deletions of saved entries made meanwhile are not kept; for such a copy the notice of a failed read and the one that the saved work is ready say so.
 Signing out while an administrator's decision or the issuer is awaited clears the copy, with the changes made meanwhile.
 While the server has only not answered, they are kept for the account, and the sign-out says they were not saved.
 
@@ -774,6 +774,7 @@ The next load of that account there sends a recorded collection whole before it 
 A connection the server cannot store does not keep the others from being saved.
 A row above the editor names it and says why.
 When the server holds no version of it, it stays in that browser, and each load there reads the server's connections first, adds it and sends the list again.
+A load that cannot read them sends no connection, and a reload does it once the server answers.
 When the server holds an earlier version, it keeps that one, and the next load takes it.
 A connections list that Studio 2.9.0 or earlier recorded as unsent is joined with the server's in the same way, once, so a connection deleted there while the list could not be sent comes back once.
 The server log names a connection that was not stored as `Connection write refused`, with the list index and the field.

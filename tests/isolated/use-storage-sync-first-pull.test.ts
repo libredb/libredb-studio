@@ -223,14 +223,14 @@ describe("a first pull that fails", () => {
     save("added");
     server.pullAnswer = null;
 
-    await untilRetried(() => expect(result.current.hold).toEqual({ reason: "ready", legacyKeys: [] }));
+    await untilRetried(() => expect(result.current.hold).toEqual({ reason: "ready", legacyKeys: [], addsOnly: true }));
     save("more");
     await pastDebounce();
     expect(puts()).toEqual([]);
     expect(savedIds()).toEqual(["added", "more"]);
     expect(await result.current.flush()).toEqual({
       ok: false,
-      error: storageHoldSentence({ reason: "ready", legacyKeys: [] }),
+      error: storageHoldSentence({ reason: "ready", legacyKeys: [], addsOnly: true }),
     });
     const asked = server.requests.length;
     await act(() => result.current.checkHold());
@@ -285,7 +285,7 @@ describe("a first pull that fails", () => {
 
     await act(() => result.current.checkHold());
 
-    expect(result.current.hold?.reason).toBe("ready");
+    expect(result.current.hold).toEqual({ reason: "ready", legacyKeys: [] });
     expect(puts()).toEqual([]);
   });
 });

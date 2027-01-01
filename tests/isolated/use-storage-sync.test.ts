@@ -48,7 +48,7 @@ mock.module("@/lib/storage", () => ({
   STORAGE_COLLECTIONS: ALL_COLLECTIONS,
 }));
 
-import { type StorageFlushResult, type StorageSyncState, useStorageSync } from "@/hooks/use-storage-sync";
+import { type StorageFlushResult, type StorageHold, type StorageSyncState, useStorageSync } from "@/hooks/use-storage-sync";
 import { storageHoldSentence } from "@/lib/storage/hold-sentences";
 import { releaseAccountWorkspace } from "@/lib/storage/sign-out";
 import { workspaceTabsKey } from "@/lib/storage/local-storage";
@@ -1639,6 +1639,8 @@ describe("useStorageSync", () => {
     let sent: Connection[][];
     /** 200, a status the read fails with, or 0 for no answer. */
     let pullStatus: number;
+    /** Settles when the read may be answered. */
+    let pullReleased: Promise<void>;
     let ownerAnswer: MockFetchResponse;
     /** Answers a save in place of the server, when set. */
     let saveAnswer: (() => MockFetchResponse) | null;
@@ -1682,6 +1684,7 @@ describe("useStorageSync", () => {
       if (pathname === "/api/storage/owner") return ownerAnswer;
       if (pathname === "/api/storage") {
         order.push("pull");
+        await pullReleased;
         if (pullStatus === 0) throw new Error("no answer");
         if (pullStatus !== 200) return { ok: false, status: pullStatus, json: {} };
         return { json: row === null ? {} : { connections: opened() } };
@@ -1747,6 +1750,7 @@ describe("useStorageSync", () => {
       pullStatus = 200;
       ownerAnswer = SIGNED_IN["/api/storage/owner"];
       saveAnswer = null;
+      pullReleased = Promise.resolve();
       otherAnswer = { json: { ok: true } };
       mockStorage.getConnections.mockImplementation(() => browser() as { id: string }[]);
       mockGlobalFetch({ "/api/": answer });
@@ -1832,16 +1836,93 @@ describe("useStorageSync", () => {
       expect(record()).toBeNull();
     });
 
-    test("is not sent when the server's list could not be read, and stays recorded", async () => {
+    /** How the page is held once the server answers again: a load sends what is recorded, and nothing else does. */
+    const READY: StorageHold = { reason: "ready", legacyKeys: [] };
+    const DOWN = { ok: false, status: 503, json: {} };
+
+    test.each(["the read of the server's list", "the read of the storage owner"])(
+      "is not sent by a page whose load got no answer to %s, which waits for the next load",
+      async (what) => {
+        heldCopy();
+        await load();
+        await change([PG, S3]);
+        if (what === "the read of the server's list") pullStatus = 500;
+        else ownerAnswer = DOWN;
+
+        const result = await load();
+        expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [] });
+        expect(await result.current.flush("s31")).toEqual({
+          ok: false,
+          error: storageHoldSentence({ reason: "unread", legacyKeys: [] }),
+        });
+        await act(() => result.current.checkHold());
+        expect(result.current.hold?.reason).toBe("unread");
+
+        pullStatus = 200;
+        ownerAnswer = SIGNED_IN["/api/storage/owner"];
+        await waitFor(() => expect(result.current.hold).toEqual(READY), { timeout: 4000 });
+        expect(await result.current.flush("s31")).toEqual({ ok: false, error: storageHoldSentence(READY) });
+        expect(order).not.toContain("push");
+        expect(browser()).toEqual([PG, S3]);
+        expect(record()).toEqual(["connections", "connections:s31"]);
+
+        const next = await load();
+        expect(order).toEqual(["pull", "push"]);
+        expect(next.current.hold).toBeNull();
+        expect(next.current.refusedConnections.map(({ id }) => id)).toEqual(["s31"]);
+      },
+    );
+
+    test("in a list an earlier version recorded, is held by a page the server did not answer, so what another computer saved stays", async () => {
+      heldCopy();
+      save([PG, PG2]);
+      keepInBrowser([PG, S3]);
+      localStorage.setItem(RECORD, '["connections"]');
+      ownerAnswer = DOWN;
+      const result = await load();
+      ownerAnswer = SIGNED_IN["/api/storage/owner"];
+
+      await act(() => result.current.checkHold());
+      expect(result.current.hold).toEqual(READY);
+      expect(order).toEqual(["pull"]);
+
+      await load();
+      expect(names(browser())).toEqual(["Orders", "From another computer", "Archive"]);
+      await change(browser().map((connection) => (connection.id === "pg1" ? { ...PG, name: "Renamed" } : connection)));
+      expect(names(opened())).toEqual(["Renamed", "From another computer"]);
+    });
+
+    test("is not sent by a load once a sign-out began, and waits for the next load when that one does not happen", async () => {
       heldCopy();
       await load();
       await change([PG, S3]);
-      pullStatus = 500;
+      cleanup();
+      holdWorkspaceOwner(null);
+      order = [];
+      let answerPull = () => {};
+      pullReleased = new Promise<void>((resolve) => (answerPull = resolve));
+      const { result } = renderSync();
+      await waitFor(() => expect(order).toEqual(["pull"]));
 
-      await load();
-
+      let endSession = () => {};
+      const ended = new Promise<Response>((resolve) => {
+        endSession = () => resolve(new Response("{}", { status: 500 }));
+      });
+      let sessionAsked = false;
+      const signingOut = releaseAccountWorkspace(() => {
+        sessionAsked = true;
+        return ended;
+      });
+      await waitFor(() => expect(sessionAsked).toBe(true));
+      await act(async () => answerPull());
+      await waitFor(() => expect(result.current.isReady).toBe(true));
+      expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [] });
       expect(order).toEqual(["pull"]);
-      expect(browser()).toEqual([PG, S3]);
+      endSession();
+      await act(async () => expect((await signingOut).signedOut).toBe(false));
+
+      await waitFor(() => expect(result.current.hold).toEqual(READY), { timeout: 4000 });
+      expect(order).toEqual(["pull", "pull"]);
       expect(record()).toEqual(["connections", "connections:s31"]);
     });
 

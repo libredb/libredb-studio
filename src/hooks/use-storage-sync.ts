@@ -64,14 +64,15 @@ interface OwnerHold {
   reason: OwnerRefusalReason | "unread" | "ready";
   /** The earlier keys the user waits for; empty when the server has not named them. */
   legacyKeys: string[];
-  /** Set on `unread` for a copy that never held the server's rows: of its changes, only new entries will be kept. */
+  /** Set on `unread` and `ready` for a copy that never held the server's rows: of its changes, only new entries will be kept. */
   addsOnly?: true;
 }
 
 /**
  * Why the browser copy is held: nothing is pushed or pulled. `unread` is the one that ends by itself: the server did not
- * say whose the user's earlier rows are, or did not hand over the rows a copy that never held them needs first, and is
- * asked again. `ready` follows it for such a copy once the server answers: the next load adds the copy to the rows.
+ * say whose the user's earlier rows are, or did not hand over the rows that a copy that never held them, or one with
+ * connections recorded by themselves, needs first, and is asked again. `ready` follows it for such a copy once the
+ * server answers: the next load adds the copy, or those connections, to the rows.
  * `failed` is a step of opening the copy that threw, with the browser's message: only a reload ends it, and on a full
  * browser storage only once room was made.
  */
@@ -84,8 +85,10 @@ export type StorageFlushResult = { readonly ok: true } | { readonly ok: false; r
 const UNREAD_HOLD: OwnerHold = { reason: "unread", legacyKeys: [] };
 /** The same for a copy that never held them: the next load joins it with the rows. */
 const UNREAD_ADDS_HOLD: OwnerHold = { reason: "unread", legacyKeys: [], addsOnly: true };
-/** How a copy that never held the server's rows is held once they can be read: the next load joins them. */
+/** How a copy that has held the server's rows is held once they can be read: the next load sends its changes. */
 const READY_HOLD: OwnerHold = { reason: "ready", legacyKeys: [] };
+/** The same for a copy that never held them: the next load joins it with the rows. */
+const READY_ADDS_HOLD: OwnerHold = { reason: "ready", legacyKeys: [], addsOnly: true };
 
 export interface StorageSyncState {
   isServerMode: boolean;
@@ -127,7 +130,7 @@ export interface StorageSyncState {
  *   holds that the server never took is added to the rows (`joinServerRows`), and a first pull that fails holds it
  * - Takes a connections list the server stored in part (422 `CONNECTIONS_PARTLY_STORED`) as saved, names the connections
  *   it did not store (`refusedConnections`), and records each of them the server holds no version of: the next load
- *   reads the server's list, puts them in and sends it again
+ *   reads the server's list, puts them in and sends it again, and one that cannot read it holds the copy
  * - Records every change as unsaved while the copy is held, from the first render, and holds the copy with the
  *   browser's message when a step of opening it throws
  *
@@ -627,7 +630,12 @@ export function useStorageSync(): StorageSyncState {
           await openCopy();
           if (cancelled) return;
           const read = await pullFromServer(owner);
-          if (cancelled || !read || recorded === null || signingOutRef.current) return;
+          if (cancelled || recorded === null) return;
+          if (!read || signingOutRef.current) {
+            // They go only in a list that was just read, which this page cannot write under what it shows: a load does.
+            holdCopy(unreadHold());
+            return;
+          }
           await sendRecordedConnections(owner, recorded);
         } else {
           const taken = await takeServerRows(owner, move);
@@ -654,8 +662,9 @@ export function useStorageSync(): StorageSyncState {
   }, [claim, failStart, holdCopy, openCopy, pullFromServer, sendRecordedConnections, takeServerRows]);
 
   // ── Ask again ──
-  // A hold ends in place only from `unread`, on a page that shows a copy with the server's rows: nothing is written under
-  // the open page then. Every other way out is a reload, so each component reads the copy as that load left it.
+  // A hold ends in place only from `unread`, on a page that shows a copy with the server's rows and has no connection
+  // recorded by itself: nothing is written under the open page then. Every other way out is a reload, so each component
+  // reads the copy as that load left it, and a recorded connection is sent in a list that load read.
   const askAgain = useCallback(async () => {
     try {
       const { hold: next, claims } = await readHold();
@@ -668,14 +677,14 @@ export function useStorageSync(): StorageSyncState {
       } else if (moveToPull(claims) !== null) {
         holdCopy({ reason: "moved", legacyKeys: [] });
       } else {
-        if (shownRowsRef.current) {
+        if (shownRowsRef.current && recordedConnections() === null) {
           setRefusedKeys(newlyRefusedKeys(claims));
           await openCopy();
           return;
         }
         const rows = await readServerRows();
         if (!mountedRef.current || signingOutRef.current || holdRef.current !== "unread") return;
-        holdCopy(rows === null ? unreadHold() : READY_HOLD);
+        holdCopy(rows === null ? unreadHold() : holdsServerRows() ? READY_HOLD : READY_ADDS_HOLD);
       }
     } catch (err) {
       failStart(err);
