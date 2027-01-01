@@ -242,30 +242,88 @@ describe("API routes: provider error propagation", () => {
   });
 
   test("PUT validates all 9 valid collection names", async () => {
-    const validCollections = [
-      "connections",
-      "history",
-      "saved_queries",
-      "schema_snapshots",
-      "saved_charts",
-      "active_connection_id",
-      "audit_log",
-      "masking_config",
-      "threshold_config",
-    ];
+    const validPayloads: Record<string, unknown> = {
+      connections: [],
+      history: [],
+      saved_queries: [],
+      schema_snapshots: [],
+      saved_charts: [],
+      active_connection_id: "c1",
+      audit_log: [],
+      masking_config: {},
+      threshold_config: [],
+    };
 
-    for (const collection of validCollections) {
+    for (const [collection, data] of Object.entries(validPayloads)) {
       mockProvider.setCollection.mockClear();
       const res = await PUT(
         new NextRequest(`http://localhost/api/storage/${collection}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ data: [] }),
+          body: JSON.stringify({ data }),
         }),
         { params: Promise.resolve({ collection }) },
       );
       expect(res.status).toBe(200);
     }
+  });
+
+  test("PUT returns 400 for null or non-object JSON bodies", async () => {
+    for (const raw of ["null", '"text"', "[]", "42"]) {
+      mockProvider.setCollection.mockClear();
+      const res = await PUT(
+        new NextRequest("http://localhost/api/storage/connections", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: raw,
+        }),
+        { params: Promise.resolve({ collection: "connections" }) },
+      );
+      expect(res.status).toBe(400);
+      expect(mockProvider.setCollection).not.toHaveBeenCalled();
+    }
+  });
+
+  test("PUT returns 400 when data shape does not match the collection", async () => {
+    const invalidCases: Array<[string, unknown]> = [
+      ["connections", "not-an-array"],
+      ["connections", {}],
+      ["masking_config", []],
+      ["masking_config", "not-an-object"],
+      ["active_connection_id", []],
+      ["active_connection_id", 123],
+    ];
+
+    for (const [collection, data] of invalidCases) {
+      mockProvider.setCollection.mockClear();
+      const res = await PUT(
+        new NextRequest(`http://localhost/api/storage/${collection}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data }),
+        }),
+        { params: Promise.resolve({ collection }) },
+      );
+      expect(res.status).toBe(400);
+      expect(mockProvider.setCollection).not.toHaveBeenCalled();
+    }
+  });
+
+  test("PUT returns 413 for oversized request bodies", async () => {
+    mockProvider.setCollection.mockClear();
+    const res = await PUT(
+      new NextRequest("http://localhost/api/storage/connections", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": String(10 * 1024 * 1024 + 1),
+        },
+        body: JSON.stringify({ data: [] }),
+      }),
+      { params: Promise.resolve({ collection: "connections" }) },
+    );
+    expect(res.status).toBe(413);
+    expect(mockProvider.setCollection).not.toHaveBeenCalled();
   });
 
   test("PUT rejects collection names not in whitelist", async () => {
