@@ -48,7 +48,12 @@ mock.module("@/lib/storage", () => ({
   STORAGE_COLLECTIONS: ALL_COLLECTIONS,
 }));
 
-import { type StorageFlushResult, type StorageHold, type StorageSyncState, useStorageSync } from "@/hooks/use-storage-sync";
+import {
+  type StorageFlushResult,
+  type StorageHold,
+  type StorageSyncState,
+  useStorageSync,
+} from "@/hooks/use-storage-sync";
 import { storageHoldSentence } from "@/lib/storage/hold-sentences";
 import { releaseAccountWorkspace } from "@/lib/storage/sign-out";
 import { workspaceTabsKey } from "@/lib/storage/local-storage";

@@ -346,7 +346,8 @@ export function encryptConnections(
     }
     const sentence = `connections[${index}] ${outcome.problem}`;
     const id = idOf(connection);
-    if (typeof id !== "string" || id.trim() === "" || timesListed.get(id) !== 1) throw new ConnectionWriteRefused(sentence);
+    if (typeof id !== "string" || id.trim() === "" || timesListed.get(id) !== 1)
+      throw new ConnectionWriteRefused(sentence);
     const keeps = held.length > 0;
     const message = refusedConnectionSentence(connection, outcome.reason, outcome.paths, keeps);
     written.push(...held);
