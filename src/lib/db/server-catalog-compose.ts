@@ -117,6 +117,7 @@ import { readPackageConfirmation } from "@/lib/provider-host/package-functions";
 import {
   type ConnectionFieldRequest,
   type EngineGrants,
+  grantConnectionFieldClasses,
   grantEngineClaims,
   hostFilesGranted,
   type LanguageDataRequest,
@@ -613,11 +614,10 @@ function editorFactClaimants(
 /**
  * The grants of admitted engine `engine` of package `pkg`: its row of `register`, keyed by its package's name, version
  * and digest, read by Studio's grant reader. The one reading of an admitted engine's grants, at the set rules and at
- * composition, and of an engine's field classes whose package was not loaded. Each projection reads the engine's own
- * declaration alone, so a set still holding a repeated engine id is read (the projections refuse a repeated id), so it
- * grants exactly what a projection over the whole set grants.
+ * composition. Each projection reads the engine's own declaration alone, so a set still holding a repeated engine id is
+ * read (the projections refuse a repeated id), so it grants exactly what a projection over the whole set grants.
  */
-function packageEngineGrants(claim: GrantClaim, register: GrantRegister): EngineGrants {
+function packageEngineGrants(claim: Claim, register: GrantRegister): EngineGrants {
   return grantsUnderRow(claim, claimRow(claim, register), declaredSqlTextRequest(claim.engine));
 }
 
@@ -919,9 +919,9 @@ function declaredConnectionFieldRequest(engine: EngineDeclaration): ConnectionFi
 
 /**
  * The classes of the connection fields of each engine of `unloaded`, packages on the server that were not loaded, as
- * the record of the engine would grant them under its row of `register` (`packageEngineGrants`). An engine of `served` is
- * left out, since its own record answers, and so is one that two of the packages name, since neither can be told to be
- * the one that stores it.
+ * the record of the engine would grant them under its row of `register` (`grantConnectionFieldClasses`). An engine of
+ * `served` is left out, since its own record answers, and so is one that two of the packages name, since neither can be
+ * told to be the one that stores it.
  */
 function fieldClassesOfUnloaded(
   unloaded: readonly GrantedPackage[],
@@ -932,7 +932,14 @@ function fieldClassesOfUnloaded(
   return new Map(
     claims
       .filter(({ engine: { id } }) => !served.has(id) && claims.filter(({ engine }) => engine.id === id).length === 1)
-      .map((claim) => [claim.engine.id, packageEngineGrants(claim, register).connectionFieldClasses]),
+      .map((claim) => [
+        claim.engine.id,
+        grantConnectionFieldClasses(
+          claim.engine.id,
+          declaredConnectionFieldRequest(claim.engine),
+          claimRow(claim, register),
+        ),
+      ]),
   );
 }
 

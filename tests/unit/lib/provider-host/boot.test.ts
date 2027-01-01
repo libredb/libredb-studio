@@ -2039,6 +2039,21 @@ describe("how the connection fields of a package boot verified and did not load 
     expect(storedFieldClasses(ungranted.id)).toEqual(classes("secret") as never);
   });
 
+  test("is read where another grant of the package could not be, which stops no start: its engine is not served", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    writePackages(bundled, [{}]);
+    const agentCredential = { form: "secret", supersededBy: ["misspelt"] } as const;
+    const [away] = writePackages(operator, [
+      { engine: fields, source: THROWS, grants: { ...ROUTE_GRANTED, agentCredential } },
+    ]) as [Written];
+
+    await boot(bundled, operator);
+
+    expect(servedBy(away.id)).toBe("unavailable");
+    expect(storedFieldClasses(away.id)).toEqual(classes("identity") as never);
+  });
+
   test("is read of a package a set rule refuses, bundled or the operator's", async () => {
     const bundled = freshProviders();
     const operator = freshProviders();
