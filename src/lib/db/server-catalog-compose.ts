@@ -8,15 +8,17 @@
  * `catalogConflicts(admitted, register)` reads the rules across the whole set that admitting each package on its own
  * cannot see, over Studio's held editor languages, every admitted declaration and each one's row of `register`, which boot
  * reads as Studio's grant register with the admitted packages' grants (an operator package's lock grants, a bundled
- * package's manifest grants), at once, and answers every admitted
- * claimant of each rule, so the answer is the same for every order of the packages:
+ * package's manifest grants), at once, and answers, for each rule, the claimants that do not keep the name: a package
+ * Studio's own distribution ships keeps it against one it does not, so only the other one is answered, while two shipped
+ * packages, and two that are not, are both answered (`yieldsTo`). The answer is the same for every order of the packages:
  * - `engine-id`: an engine id another admitted package serves;
  * - `fence-alias`: a fence alias that is another admitted package's alias, or another
  *   admitted package's engine id, the package serving that engine a claimant too;
  * - `query-dialect`, `tab-type` and `editor-language`: a query dialect row, a tab type's editor language or an editor
  *   language's accent, console, console data, tokenizer data or completion data stated otherwise than Studio holds it
  *   (`HELD_DIALECT_EDITORS` and `HELD_EDITOR_LANGUAGES`; Studio holds no query dialect row); a key Studio does not
- *   hold refuses every admitted claimant of it unless they all state it alike. A tokenizer
+ *   hold is read against the shipped claimants of it where they all state it alike, and refuses every admitted claimant
+ *   where they do not, or where none is shipped and the claimants differ. A tokenizer
  *   and completion table an engine states together beside a held editor language are its own, read for its editors'
  *   completion alone, so the projection leaves them out of that language's facts (`HELD_LANGUAGE_IDS`);
  * - `statement-language`: a statement language an admitted engine is granted as its own data's name (its register row
@@ -531,7 +533,7 @@ function claimedPrefixes(engine: EngineDeclaration): readonly string[] {
 
 /**
  * The packages of `claims` whose engine claims, where its paste is no catch-all (`claimedPrefixes`), a prefix that is a
- * prefix of, or starts with, a prefix an engine of another package claims: both packages of such a pair.
+ * prefix of, or starts with, a prefix an engine of another package it yields to claims (`yieldsTo`).
  */
 function overlappingClaimants(claims: readonly Claim[]): ReadonlySet<AdmittedForCatalog> {
   const stated = claims.flatMap(({ pkg, engine }) =>
@@ -540,10 +542,8 @@ function overlappingClaimants(claims: readonly Claim[]): ReadonlySet<AdmittedFor
   const found = new Set<AdmittedForCatalog>();
   for (const { pkg, prefix } of stated) {
     for (const other of stated) {
-      if (other.pkg !== pkg && (other.prefix.startsWith(prefix) || prefix.startsWith(other.prefix))) {
-        found.add(pkg);
-        found.add(other.pkg);
-      }
+      const overlaps = other.prefix.startsWith(prefix) || prefix.startsWith(other.prefix);
+      if (overlaps && other.pkg !== pkg && yieldsTo(pkg, other.pkg)) found.add(pkg);
     }
   }
   return found;
@@ -556,9 +556,17 @@ function overlappingClaimants(claims: readonly Claim[]): ReadonlySet<AdmittedFor
  */
 const HELD_LANGUAGE_IDS: readonly string[] = Object.freeze(Object.keys(HELD_EDITOR_LANGUAGES));
 
-/** Whether `packages` holds a package other than `pkg`. */
+/**
+ * Whether `pkg` is refused for a name `other` claims too: always, but where Studio's own distribution ships `pkg` and
+ * not `other`, so a package an operator adds never stops an engine Studio ships.
+ */
+function yieldsTo(pkg: AdmittedForCatalog, other: AdmittedForCatalog): boolean {
+  return other.bundled || !pkg.bundled;
+}
+
+/** Whether `packages` holds a package other than `pkg` that `pkg` yields to. */
 function another(packages: ReadonlySet<AdmittedForCatalog> | undefined, pkg: AdmittedForCatalog): boolean {
-  return packages !== undefined && [...packages].some((other) => other !== pkg);
+  return packages !== undefined && [...packages].some((other) => other !== pkg && yieldsTo(pkg, other));
 }
 
 /**
@@ -569,8 +577,9 @@ const NO_HELD_QUERY_DIALECTS: Readonly<Record<string, unknown>> = Object.freeze(
 
 /**
  * The editor facts `claims` state under each key, read by `read` from each engine's own projection, with Studio's held
- * record `held` as the reference: each claimant whose fact differs from the reference, or, for a key the reference
- * does not state, each claimant of a key not every claimant states alike.
+ * record `held` as the reference: each claimant whose fact differs from the reference. For a key Studio does not hold
+ * the reference is what the claimants its distribution ships state, or every claimant where it ships none; where those
+ * differ among themselves there is no reference, and each claimant of the key is answered.
  */
 function editorFactClaimants(
   claims: readonly Claim[],
@@ -585,10 +594,12 @@ function editorFactClaimants(
   }
   const refused: AdmittedForCatalog[] = [];
   for (const [key, claimants] of stated) {
-    const reference = Object.hasOwn(held, key) ? JSON.stringify(held[key]) : undefined;
-    const texts = new Set(claimants.map(({ text }) => text));
+    const shipped = claimants.filter(({ pkg }) => pkg.bundled);
+    const references = Object.hasOwn(held, key)
+      ? new Set([JSON.stringify(held[key])])
+      : new Set((shipped.length > 0 ? shipped : claimants).map(({ text }) => text));
     for (const { pkg, text } of claimants) {
-      if (reference === undefined ? texts.size > 1 : text !== reference) refused.push(pkg);
+      if (references.size > 1 || !references.has(text)) refused.push(pkg);
     }
   }
   return refused;
@@ -731,7 +742,7 @@ export function sortedConflicts(conflicts: Iterable<CatalogConflict>): readonly 
 
 /**
  * Each admitted package of `admitted` whose manifest states a state directory name or variable that another admitted
- * package states, in `admitted`'s order.
+ * package it yields to states (`yieldsTo`), in `admitted`'s order.
  */
 function stateDirectoryClaimants(admitted: readonly AdmittedForCatalog[]): AdmittedForCatalog[] {
   const stating = admitted.flatMap((pkg) => {
@@ -740,8 +751,11 @@ function stateDirectoryClaimants(admitted: readonly AdmittedForCatalog[]): Admit
   });
   return stating
     .filter(({ pkg, declared }) =>
-      [...stating.filter((other) => other.pkg !== pkg).map((other) => other.declared)].some(
-        (other) => other.name === declared.name || other.environment === declared.environment,
+      stating.some(
+        (other) =>
+          other.pkg !== pkg &&
+          yieldsTo(pkg, other.pkg) &&
+          (other.declared.name === declared.name || other.declared.environment === declared.environment),
       ),
     )
     .map(({ pkg }) => pkg);
@@ -772,7 +786,9 @@ export function catalogConflicts(
     for (const alias of composeEditorFacts(engine.editor).fenceAliases) {
       const servedElsewhere = ids.get(alias);
       if (another(aliases.get(alias), pkg) || another(servedElsewhere, pkg)) refuse(pkg, "fence-alias");
-      for (const other of servedElsewhere ?? []) if (other !== pkg) refuse(other, "fence-alias");
+      for (const other of servedElsewhere ?? []) {
+        if (other !== pkg && yieldsTo(other, pkg)) refuse(other, "fence-alias");
+      }
     }
     for (const scheme of urlFormSchemes(engine)) {
       if (another(pasteSchemes.get(scheme), pkg)) refuse(pkg, "paste-scheme");
@@ -793,10 +809,12 @@ export function catalogConflicts(
   }
   const granted = grantedLanguages(claims, register);
   for (const { claim, name, tool } of granted) {
-    const grantedElsewhere = granted.some((other) => other.claim !== claim && other.name === name);
+    // Two engines of one package are two claims, and a package yields to itself, so such a package is refused.
+    const others = granted.filter((other) => other.claim !== claim && yieldsTo(claim.pkg, other.claim.pkg));
+    const grantedElsewhere = others.some((other) => other.name === name);
     if (grantedElsewhere) refuse(claim.pkg, "statement-language");
     if (tool === null) continue;
-    const statedElsewhere = granted.some((other) => other.claim !== claim && other.tool === tool);
+    const statedElsewhere = others.some((other) => other.tool === tool);
     if (statedElsewhere) refuse(claim.pkg, "mcp-tool");
   }
   for (const pkg of stateDirectoryClaimants(admitted)) refuse(pkg, "state-directory");
@@ -913,7 +931,7 @@ const DATABASE_NOT_OFFERED =
  * engine granted its row of `register`.
  *
  * @throws {Error} A host defect: when `admitted` still holds a conflict `catalogConflicts` answers, since boot refuses
- * every claimant before it composes, or when an engine an admitted package serves is also named by a refused
+ * each of them before it composes, or when an engine an admitted package serves is also named by a refused
  * package's lock entry, which the lock's own collision rules refuse. Naming the engine and the field, for a row of
  * `register` whose superseding field is not a text field a connection form draws, a defect of Studio's register.
  */
@@ -926,7 +944,7 @@ export function composeServerCatalog(
   if (conflicts.length > 0) {
     const named = conflicts.map(({ name, version, rule }) => `${name} ${version} ${rule}`).join(", ");
     throw new Error(
-      `composeServerCatalog: the admitted packages still conflict (${named}): boot refuses every claimant before it composes`,
+      `composeServerCatalog: the admitted packages still conflict (${named}): boot refuses each of them before it composes`,
     );
   }
   const claims = claimsOf(admitted);

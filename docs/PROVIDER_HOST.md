@@ -60,7 +60,8 @@ A native addon (a `.node` file) is admitted only in a package of the bundled dir
 ## The engine catalog
 
 Once every package is admitted or refused, boot ([`boot.ts`](../src/lib/provider-host/boot.ts)) runs the catalog's set rules over all admitted packages together.
-A package that states an engine id, a fence alias, a query dialect, a tab type, an editor language, a statement language, an MCP tool, a paste scheme or a state directory that another package or Studio's own tables already hold is refused as `PROVIDER_CATALOG_CONFLICT`, every claimant alike.
+A package that states an engine id, a fence alias, a query dialect, a tab type, an editor language, a statement language, an MCP tool, a paste scheme or a state directory that another package or Studio's own tables already hold is refused as `PROVIDER_CATALOG_CONFLICT`.
+A bundled package keeps its name, and only the other one is refused; two bundled packages, and two that are not bundled, are both refused.
 The packages the rules keep are registered, and the server's engine catalog is composed from them and installed before any request is served.
 A connection's `type` then names an engine that is served, one that is unavailable because only refused packages name it (its connections fail naming the refusal codes), or one Studio does not know.
 `LIBREDB_ENABLED_PROVIDERS` narrows which served engines this server may open ([`.env.example`](../.env.example)).

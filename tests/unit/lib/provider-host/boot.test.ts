@@ -470,7 +470,7 @@ describe("boot admission of the bundled and the operator's providers directories
     }
   });
 
-  test("a set rule refuses every claimant across both directories, a bundled package included", async () => {
+  test("a set rule refuses the operator's claimant alone, and the bundled package is served", async () => {
     const bundled = freshProviders();
     const operator = freshProviders();
     const alias = `acmealias${randomUUID().replaceAll("-", "").slice(0, 8)}`;
@@ -486,19 +486,17 @@ describe("boot admission of the bundled and the operator's providers directories
       expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
       const lines = logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("CATALOG"));
       expect(lines).toEqual([
-        `${named("PROVIDER_CATALOG_CONFLICT", shipped)}it states a fence alias Studio's catalog or another package states, or one that names another engine`,
         `${named("PROVIDER_CATALOG_CONFLICT", claimant)}it states a fence alias Studio's catalog or another package states, or one that names another engine`,
       ]);
     } finally {
       logs.restore();
     }
-    for (const pkg of [shipped, claimant]) {
-      expect<unknown>(serverEngine(pkg.id)).toEqual({
-        kind: "unavailable",
-        id: pkg.id,
-        codes: ["PROVIDER_CATALOG_CONFLICT"],
-      });
-    }
+    expect<unknown>(serverEngine(claimant.id)).toEqual({
+      kind: "unavailable",
+      id: claimant.id,
+      codes: ["PROVIDER_CATALOG_CONFLICT"],
+    });
+    expect(servedBy(shipped.id)).toBe(shipped.name);
     expect(servedBy(quiet.id)).toBe(quiet.name);
   });
 
