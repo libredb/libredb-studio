@@ -3,10 +3,11 @@
 A Tauri v2 window around the standalone LibreDB Studio server. The shell adds no
 features: it starts the same `node server.js` payload every other channel ships,
 waits for it to become healthy, logs the local user in and shows the app.
-Installing it is [docs/DISTRIBUTION.md, "Desktop app (AppImage, Debian package, FlatPark, macOS .dmg)"](../docs/DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark-macos-dmg).
+Installing it is [docs/DISTRIBUTION.md, "Desktop app"](../docs/DISTRIBUTION.md#desktop-app).
 
-It ships for Linux only.
-A macOS `.dmg` with a brew cask, Windows code signing, a Microsoft Store MSIX and the Tauri updater all need paid signing identities and are not built.
+It ships for Linux, macOS and Windows.
+The macOS `.dmg` is signed and notarized; the Windows installer is **not signed**, because Windows code signing needs a certificate this project does not have, and SmartScreen warns on first run until it does.
+A brew cask, a Microsoft Store MSIX and the Tauri updater are not built.
 
 ## Layout
 
@@ -96,6 +97,10 @@ scripts/build-desktop-appimage.sh dist --smoke --keep-stage
 # command line tools
 scripts/build-desktop-dmg.sh dist --smoke --keep-stage
 
+# The same on Windows, in Git Bash, which needs no system dependencies
+# beyond the MSVC build tools
+scripts/build-desktop-windows.sh dist --smoke --keep-stage
+
 # Iterate on the shell itself against the staged payload
 cd desktop/src-tauri && bunx @tauri-apps/cli@2.11.4 dev
 
@@ -130,6 +135,31 @@ cd desktop/src-tauri && cargo test
   entitlements the Node sidecar needs, each with its reason; the minimum system
   version is 13.5, which is what the pinned Node binaries themselves record
   (`otool -l` reports `minos 13.5` for both architectures).
+- **Windows installer:** `scripts/build-desktop-windows.sh` produces
+  `libredb-studio-desktop-<version>-windows-x64-setup.exe` with a `.sha256`
+  sidecar, built on Windows in Git Bash. The installer is NSIS and installs for
+  the current user, so it needs no administrator rights. The window uses
+  WebView2, which Windows 10 and 11 already carry; the bootstrapper in the
+  installer only runs where it is missing. `--smoke` installs the shipped
+  installer silently into a temporary directory and boots the bundled server
+  from the installed tree, so the test reads the artifact rather than the tree
+  it was built from. The installer is unsigned today; `--require-signed` refuses
+  to finish unless Authenticode reports a valid signature, and release CI should
+  pass it in the same commit that brings a certificate.
+  Two Windows-only behaviours are handled in the shell rather than the bundle:
+  the sidecar is started with `CREATE_NO_WINDOW`, or Windows would open an empty
+  console beside the app whose close button kills the server, and shutdown skips
+  the grace period, since Windows has no SIGTERM to grant it and every close
+  would otherwise hang for 30 seconds. A server that outlives a crashed shell -
+  Windows has no parent-death signal, which is what the Linux build uses - is
+  closed by `desktop/src-tauri/installer-hooks.nsh` before an install or an
+  uninstall, so an orphan cannot lock the files either one has to replace - the
+  window first and the server after it, because the template runs that hook
+  before its own running-app check and closing the server first would only make
+  the supervisor start another one.
+  `--smoke` installs and uninstalls for real, so it refuses to run when Studio
+  is already installed for the current user, passes `/NS` to create no
+  shortcuts, and removes the saved install location afterwards.
 - **The Linux bundler leaves one file unusable to anyone but its builder, and
   the build repacks the image to fix it.** linuxdeploy writes `AppRun.wrapped` into
   the AppDir as `0770 root:root`. The AppImage runtime hides that from the only

@@ -360,6 +360,38 @@ channels:
         unsigned, so a fork''s pull request is not a failure - and an unsigned bundle is a build check
         only, since Gatekeeper refuses it on any other Mac.'
 
+  - id: windows-desktop-installer
+    name: "Desktop app (release asset: Windows x64 installer)"
+    short_name: Desktop app (Windows)
+    status: pending
+    category: os-desktop
+    platforms: [windows]
+    # The installer carries the pinned Node runtime as the shell's sidecar, as
+    # the AppImage, the GUI .deb and the .dmg do, so the user supplies nothing.
+    # The window itself uses WebView2, which Windows 10 and 11 already carry.
+    runtime: channel_supplied
+    tier: 1
+    kind: release-assets
+    update:
+      # The desktop-windows job of release-artifacts.yml on every tag - the
+      # same trigger as the other desktop artifacts.
+      method: ci_publish
+      sla: every_release
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/issues/1008
+      get: https://github.com/libredb/libredb-studio/releases/latest
+      docs: desktop/README.md
+    pin:
+      strategy: none
+      # Quoted: an unquoted scalar containing ": " is a YAML mapping, not a string.
+      note: 'Pending until the first release carries it. The artifact comes out of the same tag as its
+        payload, so it cannot drift - hence no pin. Like the macOS job and unlike the Linux one this is
+        NOT a hard release gate and carries continue-on-error, because nothing resolves the installer by
+        name yet; flip the gate in the commit that points winget or Chocolatey at it. The installer is
+        UNSIGNED: Windows code signing needs a certificate this project does not have, so SmartScreen
+        warns on first run. scripts/build-desktop-windows.sh takes --require-signed for the day one
+        arrives, and release CI should pass it in the same commit.'
+
   - id: vscode-marketplace
     name: VS Code extension (Visual Studio Marketplace)
     short_name: VS Code extension

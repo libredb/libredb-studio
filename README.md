@@ -80,7 +80,7 @@ To try it without installing anything, open [app.libredb.org](https://app.libred
 | Snap | `sudo snap install libredb-studio` |
 | winget | `winget install LibreDB.Studio` |
 | Debian, Ubuntu (server) | `sudo dpkg -i libredb-studio_<version>_amd64.deb` from a [release](https://github.com/libredb/libredb-studio/releases); RPM and arm64 in [the package guide](docs/DISTRIBUTION.md#linux-packages-deb--rpm) |
-| Desktop app | AppImage, Debian package, Flatpak from FlatPark or a macOS .dmg, in [the desktop guide](docs/DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark-macos-dmg) |
+| Desktop app | AppImage, Debian package, Flatpak from FlatPark, a macOS .dmg or a Windows installer, in [the desktop guide](docs/DISTRIBUTION.md#desktop-app) |
 | VS Code extension | `code --install-extension libredb.libredb-studio` |
 
 Every channel, with its configuration, image variants and upgrades, is in [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md).

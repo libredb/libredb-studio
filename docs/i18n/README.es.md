@@ -81,7 +81,7 @@ Para probarlo sin instalar nada, abre [app.libredb.org](https://app.libredb.org)
 | Snap | `sudo snap install libredb-studio` |
 | winget | `winget install LibreDB.Studio` |
 | Debian, Ubuntu (servidor) | `sudo dpkg -i libredb-studio_<version>_amd64.deb` desde una [versión publicada](https://github.com/libredb/libredb-studio/releases); RPM y arm64 en [la guía de paquetes](../DISTRIBUTION.md#linux-packages-deb--rpm) |
-| Aplicación de escritorio | AppImage, paquete Debian, Flatpak desde FlatPark o un .dmg de macOS, en [la guía de la aplicación de escritorio](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark-macos-dmg) |
+| Aplicación de escritorio | AppImage, paquete Debian, Flatpak desde FlatPark, un .dmg de macOS o un instalador de Windows, en [la guía de la aplicación de escritorio](../DISTRIBUTION.md#desktop-app) |
 | Extensión de VS Code | `code --install-extension libredb.libredb-studio` |
 
 Todos los canales, con su configuración, sus variantes de imagen y sus actualizaciones, están en [docs/DISTRIBUTION.md](../DISTRIBUTION.md).
