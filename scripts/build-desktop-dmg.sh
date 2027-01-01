@@ -375,15 +375,25 @@ if [ "$RUN_SMOKE" = "true" ]; then
   PORT=$(((RANDOM % 20000) + 20001))
   echo "==> Smoke: booting the bundled server on port $PORT"
   # The smoke server is the payload's own code - hundreds of npm packages - and
-  # it runs in this job, where the Apple secrets are in the environment. Nothing
-  # in a server boot needs them, so they are removed from the child rather than
-  # trusted not to be read. `env -u` keeps PATH and the rest, which the server
-  # does need.
+  # it runs in this job, where the Apple secrets and the job's GITHUB_TOKEN are
+  # in the environment. Nothing in a server boot needs any of them.
+  #
+  # `env -i` and an ALLOW list, not a deny list: naming the secrets to remove
+  # only works until someone adds the next one, and the job also carries ACTIONS_*
+  # and whatever a future step exports. Starting from nothing means a variable
+  # reaches the server only because this line says so.
+  #
+  # HOME points into the work directory rather than the real one: a boot that
+  # writes into a dotfile should touch something this run deletes, not the
+  # builder's home.
+  SMOKE_HOME="$WORK_DIR/home"
+  mkdir -p "$SMOKE_HOME"
   (
-    cd "$APP_PAYLOAD" && exec env \
-      -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD -u APPLE_SIGNING_IDENTITY \
-      -u APPLE_ID -u APPLE_PASSWORD -u APPLE_TEAM_ID -u APPLE_API_KEY \
-      -u APPLE_API_ISSUER -u APPLE_API_KEY_PATH -u GITHUB_TOKEN \
+    cd "$APP_PAYLOAD" && exec env -i \
+      PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
+      HOME="$SMOKE_HOME" \
+      TMPDIR="$WORK_DIR" \
+      LANG="${LANG:-en_US.UTF-8}" \
       NODE_ENV=production \
       NEXT_TELEMETRY_DISABLED=1 \
       HOSTNAME=127.0.0.1 \
