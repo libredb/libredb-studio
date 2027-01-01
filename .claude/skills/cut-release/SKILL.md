@@ -51,6 +51,11 @@ bun run chart:bump            # Chart.yaml version+appVersion, image tag, chart 
 make -C operator bundle       # CSV version + controller image tag (reads package.json)
 ```
 
+**Before the version bump, bring the reserved engine ids up to date.** They are fixed at each release, so a
+provider package published since the last one is reserved only when this step runs: set
+`@libredb/provider-catalog` in the root `package.json` to its newest version on npm, run `bun install` and
+`bun run engines:reserved`, and commit `package.json`, `bun.lock` and `distribution/reserved-engines.json`.
+
 **Check `Chart.yaml`'s `description` against the engines that ship.** It is the string Rancher renders
 on its Apps catalog card and ArtifactHub shows beside the chart, `chart:bump` never touches it, and it
 has been left behind before: it still named seven engines after Couchbase, ClickHouse and Druid had
