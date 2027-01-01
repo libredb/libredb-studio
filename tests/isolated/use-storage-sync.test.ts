@@ -1659,7 +1659,7 @@ describe("useStorageSync", () => {
       '"Archive" was not stored on the server: this server does not serve its engine acmeaway. It stays in this browser and is sent again each time Studio opens, so it is stored once the server serves that engine.';
 
     const classesOf: StoredFieldClassesOf = (type) =>
-      type === ENGINE && served ? [{ field: "region", class: "identity" }] : null;
+      type === ENGINE && served ? { classes: [{ field: "region", class: "identity" }], served } : null;
     const plain = <T>(value: T) => JSON.parse(JSON.stringify(value)) as T;
     /** Saves `list` on the server, as a request of any computer does, and answers what it refused. */
     function save(list: readonly Connection[]): readonly RefusedConnection[] {

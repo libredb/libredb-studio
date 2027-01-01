@@ -2034,9 +2034,9 @@ describe("how the connection fields of a package boot verified and did not load 
         `${named("PROVIDER_LOAD_FAILED", pkg)}its entry threw while it was imported`,
       ]);
     }
-    expect(storedFieldClasses(shipped.id)).toEqual(classes("identity") as never);
-    expect(storedFieldClasses(granted.id)).toEqual(classes("identity") as never);
-    expect(storedFieldClasses(ungranted.id)).toEqual(classes("secret") as never);
+    expect(storedFieldClasses(shipped.id)?.classes).toEqual(classes("identity") as never);
+    expect(storedFieldClasses(granted.id)?.classes).toEqual(classes("identity") as never);
+    expect(storedFieldClasses(ungranted.id)?.classes).toEqual(classes("secret") as never);
   });
 
   test("is read where another grant of the package could not be, which stops no start: its engine is not served", async () => {
@@ -2051,7 +2051,7 @@ describe("how the connection fields of a package boot verified and did not load 
     await boot(bundled, operator);
 
     expect(servedBy(away.id)).toBe("unavailable");
-    expect(storedFieldClasses(away.id)).toEqual(classes("identity") as never);
+    expect(storedFieldClasses(away.id)?.classes).toEqual(classes("identity") as never);
   });
 
   test("is read of a package a set rule refuses, bundled or the operator's", async () => {
@@ -2078,7 +2078,7 @@ describe("how the connection fields of a package boot verified and did not load 
 
     for (const { id } of [...shipped, ...operators]) {
       expect(servedBy(id)).toBe("unavailable");
-      expect(storedFieldClasses(id)).toEqual(classes("identity") as never);
+      expect(storedFieldClasses(id)?.classes).toEqual(classes("identity") as never);
     }
   });
 
@@ -2131,8 +2131,8 @@ describe("how the connection fields of a package boot verified and did not load 
     await boot(bundled, operator);
 
     expect(servedBy(served.id)).toBe(served.name);
-    expect(storedFieldClasses(served.id)).toEqual(classes("secret") as never);
+    expect(storedFieldClasses(served.id)?.classes).toEqual(classes("secret") as never);
     expect(servedBy(away.id)).toBe("unavailable");
-    expect(storedFieldClasses(away.id)).toEqual(classes("identity") as never);
+    expect(storedFieldClasses(away.id)?.classes).toEqual(classes("identity") as never);
   });
 });

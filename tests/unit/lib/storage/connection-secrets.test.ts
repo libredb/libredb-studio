@@ -4,6 +4,7 @@ import {
   decryptConnections,
   encryptConnections,
   type FieldClass,
+  rebindConnections,
   resealConnections,
   type UnservedValueShape,
 } from "@/lib/storage/connection-secrets";
@@ -1049,7 +1050,7 @@ describe("control 3.1: declared connection fields", () => {
     serve(GRANTED);
     const record = plantedRecord();
     // The store reads the record under its engine's classes, with its other text key as a secret.
-    const classes = storedRecordClasses(record, storedFieldClasses(ENGINE));
+    const classes = storedRecordClasses(record, storedFieldClasses(ENGINE)?.classes ?? null);
     const [sealed] = encryptConnections(OWNER, [record], "v1-accepted", storedFieldClasses, null)
       .connections as (DatabaseConnection & Record<string, unknown>)[];
 
@@ -1081,9 +1082,9 @@ describe("control 3.1: declared connection fields", () => {
     // A record of a shipped engine, which declares no field, binds exactly as with no classes: the digest of every
     // record that holds only core fields is the base's.
     const shipped = fullConnection();
-    expect(bindingAad(connectionBinding(OWNER, shipped, storedFieldClasses("postgres")).field("password"))).toEqual(
-      bindingAad(connectionBinding(OWNER, shipped, null).field("password")),
-    );
+    expect(
+      bindingAad(connectionBinding(OWNER, shipped, storedFieldClasses("postgres")?.classes ?? null).field("password")),
+    ).toEqual(bindingAad(connectionBinding(OWNER, shipped, null).field("password")));
     // An unsealed stray text value beside a value sealed as v2 was put there outside Studio: omitted as mixed.
     const strayBeside = { ...asStored(sealed as DatabaseConnection), strayText: randomUUID() };
     expect(decryptConnections(OWNER, [strayBeside], STATE, storedFieldClasses).omitted).toEqual([
@@ -1097,7 +1098,7 @@ describe("control 3.1: declared connection fields", () => {
     const [sealed] = encryptConnections(OWNER, [record], "v1-accepted", storedFieldClasses, null)
       .connections as (DatabaseConnection & Record<string, unknown>)[];
 
-    expect(storedFieldClasses(ENGINE)?.map((granted) => granted.class)).toEqual([
+    expect(storedFieldClasses(ENGINE)?.classes.map((granted) => granted.class)).toEqual([
       "secret",
       "secret",
       "secret",
@@ -1106,7 +1107,7 @@ describe("control 3.1: declared connection fields", () => {
     for (const key of ["plannedRoute", "shownNote", "ungrantedRoute", "tenantToken"]) {
       expect({ key, sealed: String(sealed?.[key]).startsWith(`${ENVELOPE_VERSION}:`) }).toEqual({ key, sealed: true });
     }
-    expect(identityFields(record, storedFieldClasses(ENGINE))).toEqual({
+    expect(identityFields(record, storedFieldClasses(ENGINE)?.classes ?? null)).toEqual({
       type: ENGINE,
       host: "store.internal",
       port: 7000,
@@ -1133,7 +1134,7 @@ describe("control 3.1: declared connection fields", () => {
     );
     forgetServerCatalog();
 
-    expect(storedFieldClasses(ENGINE)).toBeNull();
+    expect(storedFieldClasses(ENGINE)?.classes ?? null).toBeNull();
     const read = decryptConnections(OWNER, [stored], STATE, storedFieldClasses);
     expect(read.connections[0]).toEqual(stored);
     expect(read.omitted).toEqual(
@@ -1335,7 +1336,7 @@ describe("control 3.1: declared connection fields", () => {
 
   /** The secret paths of a stored record of the planted engine whose value is not a well-formed v2 envelope. */
   const notVersionTwo = (record: DatabaseConnection) =>
-    Object.entries(secretFieldValues(record, storedRecordClasses(record, storedFieldClasses(ENGINE))))
+    Object.entries(secretFieldValues(record, storedRecordClasses(record, storedFieldClasses(ENGINE)?.classes ?? null)))
       .filter(([, value]) => !isVersionTwoEnvelope(value))
       .map(([path]) => path);
 
@@ -1356,7 +1357,7 @@ describe("control 3.1: declared connection fields", () => {
     const read = decryptConnections(OWNER, [written as DatabaseConnection], STATE, storedFieldClasses);
 
     expect(read.omitted).toEqual([]);
-    const classes = storedRecordClasses(stored, storedFieldClasses(ENGINE));
+    const classes = storedRecordClasses(stored, storedFieldClasses(ENGINE)?.classes ?? null);
     expect(secretFieldValues(read.connections[0] as DatabaseConnection, classes)).toEqual({
       ...secrets,
       strayNote: clearNote,
@@ -1429,7 +1430,9 @@ describe("control 3.1: declared connection fields", () => {
     const read = decryptConnections(OWNER, written, STATE, storedFieldClasses);
 
     expect(read.omitted).toEqual([]);
-    expect(secretFieldValues(read.connections[0] as DatabaseConnection, storedFieldClasses(ENGINE))).toEqual({
+    expect(
+      secretFieldValues(read.connections[0] as DatabaseConnection, storedFieldClasses(ENGINE)?.classes ?? null),
+    ).toEqual({
       ...secrets,
       tenantToken: typed,
     });
@@ -1573,6 +1576,350 @@ describe("a connection whose engine is served, was not loaded, or is not known",
   });
 });
 
+describe("a stored connection of an engine that is not served keeps what the store has", () => {
+  const ENGINE = "acmevault";
+  type Stored = DatabaseConnection & Record<string, unknown>;
+  type Catalog = ReturnType<typeof composeServerCatalog>;
+  /** How one version of the package stores a field; `ungranted` is declared readable and granted nothing, so sealed. */
+  type Kept = "secret" | "public" | "identity" | "ungranted";
+
+  /** The catalogs of one version of the package: served, and on the server but not loaded. */
+  const version = (fields: Record<string, Kept>): { served: Catalog; away: Catalog } => {
+    const declared = Object.entries(fields);
+    const pkg = admittedFor(
+      "acme-vault",
+      admittedManifest(
+        ENGINE,
+        withDeclaredFields(
+          declared.map(([name, kept]) => ({
+            name,
+            class: kept === "ungranted" ? "public" : kept,
+            cacheKey: kept === "secret",
+          })),
+        ),
+      ),
+    );
+    const granted = declared.flatMap(([field, kept]) =>
+      kept === "public" || kept === "identity" ? [{ field, class: kept }] : [],
+    );
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, ENGINE, { connectionFieldClasses: granted }),
+    ]);
+    const refused = [{ name: pkg.name, version: pkg.version, engines: [ENGINE], code: "PROVIDER_LOAD_FAILED" }];
+    return {
+      served: composeServerCatalog([pkg], [], register),
+      away: composeServerCatalog([], refused, register, [pkg]),
+    };
+  };
+  const under = <T>(catalog: Catalog, run: () => T): T => {
+    installServerCatalog(catalog);
+    try {
+      return run();
+    } finally {
+      forgetServerCatalog();
+    }
+  };
+  type State = Parameters<typeof decryptConnections>[2];
+  const save = (catalog: Catalog, list: unknown[], stored: unknown, state: State = "v1-retired") =>
+    under(catalog, () => encryptConnections(OWNER, list as DatabaseConnection[], state, storedFieldClasses, stored));
+  const open = (catalog: Catalog, list: unknown[], state: State = "v1-retired") =>
+    under(catalog, () => decryptConnections(OWNER, list as DatabaseConnection[], state, storedFieldClasses));
+  const move = (catalog: Catalog, list: unknown[], omitUnreadable: boolean) =>
+    under(catalog, () =>
+      rebindConnections(OWNER, "bob", list as DatabaseConnection[], "v1-retired", storedFieldClasses, omitUnreadable),
+    );
+
+  const V1 = version({ region: "public", route: "identity", token: "secret" });
+  /** Versions that store the same record otherwise, each by what it says of one field. */
+  const OTHERS = {
+    "a field that was readable is secret": version({ region: "secret", route: "identity", token: "secret" }),
+    "a field that was readable is not granted": version({ region: "ungranted", route: "identity", token: "secret" }),
+    "a field that was readable is not declared": version({ route: "identity", token: "secret" }),
+    "a field is bound into the sealed values": version({ region: "identity", route: "identity", token: "secret" }),
+    "a field is no longer bound into the sealed values": version({
+      region: "public",
+      route: "public",
+      token: "secret",
+    }),
+    "a field that was sealed is readable": version({ region: "public", route: "identity", token: "public" }),
+  };
+
+  const vault = (overrides: Record<string, unknown> = {}): Stored =>
+    ({
+      id: "v1",
+      name: "Vault",
+      type: ENGINE,
+      host: "vault.internal",
+      region: "eu-1",
+      route: "route-a",
+      token: randomUUID(),
+      password: randomUUID(),
+      ...overrides,
+    }) as unknown as Stored;
+  const orders = (overrides: Record<string, unknown> = {}): Stored =>
+    ({
+      id: "p1",
+      name: "Orders",
+      type: "postgres",
+      host: "db.internal",
+      password: randomUUID(),
+      ...overrides,
+    }) as unknown as Stored;
+  const bytes = (value: unknown) => JSON.stringify(value);
+  const away = (...fields: string[]) => fields.map((path) => ({ id: "v1", path, reason: "engine-unserved" }));
+  const OPAQUE = away("region", "route", "token") as never;
+
+  for (const [what, other] of Object.entries(OTHERS)) {
+    test(`${what} in the version not loaded: it is read as stored, the save of another connection leaves it, and it opens when its version is served`, () => {
+      const [typedVault, typedOrders] = [vault(), orders()];
+      const stored = save(V1.served, [typedVault, typedOrders], null).connections;
+
+      const read = open(other.away, stored);
+      expect(read.omitted).toEqual(OPAQUE);
+      expect(bytes(read.connections[0])).toBe(bytes(stored[0]));
+
+      const renamed = { ...(read.connections[1] as Stored), name: "Orders 2" };
+      const written = save(other.away, [read.connections[0], renamed], stored);
+      expect(written.refused).toEqual([]);
+      expect(bytes(written.connections[0])).toBe(bytes(stored[0]));
+      expect(open(V1.served, written.connections)).toEqual({
+        connections: [typedVault, { ...typedOrders, name: "Orders 2" }],
+        omitted: [],
+      });
+    });
+
+    test(`${what} in the version not loaded: a page open since its version was served is refused this connection alone`, () => {
+      const [typedVault, typedOrders] = [vault(), orders()];
+      const stored = save(V1.served, [typedVault, typedOrders], null).connections;
+
+      const written = save(other.away, [typedVault, { ...typedOrders, name: "Orders 2" }], stored);
+
+      expect(written.refused).toMatchObject([{ id: "v1", reason: "engine-unserved", stored: true }]);
+      expect(bytes(written.connections[0])).toBe(bytes(stored[0]));
+      expect(open(V1.served, written.connections)).toEqual({
+        connections: [typedVault, { ...typedOrders, name: "Orders 2" }],
+        omitted: [],
+      });
+    });
+  }
+
+  test("a served engine reads and saves each of these records under its own classes, whatever stored it", () => {
+    const reasons = Object.entries(OTHERS).map(([what, other]) => {
+      const typedVault = vault();
+      const stored = save(V1.served, [typedVault], null).connections;
+      const read = open(other.served, stored);
+      const written = save(other.served, [typedVault], stored);
+      expect(written.refused).toEqual([]);
+      expect(open(other.served, written.connections)).toEqual({ connections: [typedVault], omitted: [] });
+      return [what, read.omitted.map(({ path, reason }) => `${path} ${reason}`)];
+    });
+    expect(Object.fromEntries(reasons)).toEqual({
+      "a field that was readable is secret": ["region mixed"],
+      "a field that was readable is not granted": ["region mixed"],
+      "a field that was readable is not declared": ["region mixed"],
+      "a field is bound into the sealed values": ["password unopenable", "token unopenable"],
+      "a field is no longer bound into the sealed values": ["password unopenable", "token unopenable"],
+      "a field that was sealed is readable": [],
+    });
+  });
+
+  test("a page open since the engine was served saves its connection when the same version is no longer loaded", () => {
+    const typedVault = vault();
+    const stored = save(V1.served, [typedVault], null).connections;
+    const edited = { ...typedVault, token: randomUUID() };
+
+    const written = save(V1.away, [edited], stored);
+
+    expect(written.refused).toEqual([]);
+    for (const field of ["token", "password"]) {
+      expect(isVersionTwoEnvelope(String((written.connections[0] as Stored)[field]))).toBe(true);
+    }
+    expect(open(V1.served, written.connections)).toEqual({ connections: [edited], omitted: [] });
+  });
+
+  test("a version 1 or unsealed value is kept as stored, and none typed over it is stored, until the engine is served", () => {
+    for (const keep of [sealVersionOne, (value: string) => value]) {
+      const typedVault = vault({ password: undefined });
+      const stored = [{ ...typedVault, token: keep(typedVault.token as string) }];
+
+      const read = open(V1.away, stored, "v1-accepted");
+      expect(read.omitted).toEqual(OPAQUE);
+      expect(bytes(read.connections)).toBe(bytes(stored));
+      expect(save(V1.away, read.connections, stored, "v1-accepted")).toMatchObject({
+        connections: stored,
+        refused: [],
+      });
+      expect(save(V1.away, [{ ...typedVault, token: randomUUID() }], stored, "v1-accepted")).toMatchObject({
+        connections: stored,
+        refused: [{ id: "v1", reason: "engine-unserved", stored: true }],
+      });
+      expect(open(V1.served, stored, "v1-accepted").connections).toEqual([typedVault]);
+    }
+  });
+
+  test("a readable field holding a sealed value of either version is kept as stored, and its opened value is not stored readable", () => {
+    const other = OTHERS["a field that was sealed is readable"];
+    const typedVault = vault({ password: undefined });
+    const sealed = save(V1.served, [typedVault], null).connections as Stored[];
+    for (const stored of [sealed, [{ ...typedVault, token: sealVersionOne(typedVault.token as string) }]]) {
+      const read = open(other.away, stored, "v1-accepted");
+      expect(read.omitted).toEqual(OPAQUE);
+      const written = save(other.away, [typedVault], stored, "v1-accepted");
+      expect(written.refused).toMatchObject([{ id: "v1", reason: "engine-unserved", stored: true }]);
+      expect(bytes(written.connections)).toBe(bytes(stored));
+    }
+  });
+
+  test("a value that is not text where the version not loaded keeps a secret is kept as stored", () => {
+    const typedVault = vault({ region: 5671 });
+    const stored = save(V1.served, [typedVault], null).connections;
+    const other = OTHERS["a field that was readable is secret"];
+
+    const read = open(other.away, stored);
+    expect(read.omitted).toEqual(OPAQUE);
+    expect(save(other.away, read.connections, stored)).toMatchObject({ connections: stored, refused: [] });
+    expect(open(V1.served, stored).connections).toEqual([typedVault]);
+  });
+
+  test("a field nested deeper than a sealed value can be bound to is kept as stored", () => {
+    let route: unknown = "route-a";
+    for (let level = 0; level < 40; level++) route = { inner: route };
+    const stored = [vault({ route, token: sealVersionOne(randomUUID()), password: undefined })];
+
+    const read = open(V1.away, stored, "v1-accepted");
+
+    expect(read.omitted).toEqual(OPAQUE);
+    expect(bytes(read.connections)).toBe(bytes(stored));
+    expect(save(V1.away, read.connections, stored, "v1-accepted")).toMatchObject({ connections: stored, refused: [] });
+  });
+
+  test("after the key was changed it is handed back as stored, kept by a save, and opens under its own key", () => {
+    const typedVault = vault();
+    const stored = save(V1.served, [typedVault], null).connections;
+    const own = process.env.JWT_SECRET;
+    process.env.JWT_SECRET = `${randomUUID()}${randomUUID()}`;
+    resetStorageEncryptionKey();
+
+    const read = open(V1.away, stored);
+    expect(read.omitted).toEqual(OPAQUE);
+    const written = save(V1.away, read.connections, stored);
+    expect(written.refused).toEqual([]);
+    expect(bytes(written.connections)).toBe(bytes(stored));
+
+    process.env.JWT_SECRET = own;
+    resetStorageEncryptionKey();
+    expect(open(V1.served, written.connections)).toEqual({ connections: [typedVault], omitted: [] });
+  });
+
+  test("a connection whose type an edit changes to an engine not loaded, and back, is sealed each time and opens", () => {
+    const before = orders({ id: "v1" });
+    // What another engine's record holds says nothing of how this one stores its fields.
+    const stored = [{ ...before, password: sealVersionOne(before.password as string) }];
+    const retyped = vault();
+
+    const to = save(V1.away, [retyped], stored, "v1-accepted");
+    expect(to.refused).toEqual([]);
+    expect(open(V1.served, to.connections)).toEqual({ connections: [retyped], omitted: [] });
+
+    const back = save(V1.away, [before], to.connections);
+    expect(back.refused).toEqual([]);
+    expect(open(V1.away, back.connections)).toEqual({ connections: [before], omitted: [] });
+  });
+
+  test("a sealed value handed back while the package was away is sealed for the record as edited once the classes explain it", () => {
+    const typedVault = vault();
+    const stored = save(V1.served, [typedVault], null).connections as Stored[];
+
+    const written = save(V1.away, [{ ...(stored[0] as Stored), host: "replica.internal" }], stored);
+
+    expect(written.refused).toEqual([]);
+    expect(open(V1.served, written.connections)).toEqual({
+      connections: [{ ...typedVault, host: "replica.internal" }],
+      omitted: [],
+    });
+    // Another version's classes do not open it for an edit either, here to a type whose fields core classifies.
+    const other = OTHERS["a field that was sealed is readable"];
+    const retyped = orders({ id: "v1", password: (stored[0] as Stored).password });
+    expect(save(other.away, [retyped], stored).connections).toEqual([retyped]);
+  });
+
+  test("a connection with core's fields alone is read and saved as one whose package is missing", () => {
+    const missing = composeServerCatalog(
+      [],
+      [{ name: "acme-vault", version: "1.0.0", engines: [ENGINE], code: "PROVIDER_LOAD_FAILED" }],
+      STUDIO_GRANT_REGISTER,
+    );
+    const typedVault = vault({ region: undefined, route: undefined, token: undefined });
+    const plain = JSON.parse(bytes(typedVault)) as Stored;
+    const sealed = save(V1.served, [plain], null).connections;
+    const foreign = sealVersionOne(randomUUID()).replace(/.$/, (last) => (last === "A" ? "B" : "A"));
+    for (const catalog of [V1.away, ...Object.values(OTHERS).map((other) => other.away)]) {
+      for (const stored of [
+        sealed,
+        [{ ...plain, password: sealVersionOne(plain.password as string) }],
+        [plain],
+        [{ ...plain, password: 7 }],
+        [{ ...plain, password: foreign }],
+      ]) {
+        for (const state of ["v1-accepted", "v1-retired"] as const) {
+          expect(open(catalog, stored, state)).toEqual(open(missing, stored, state));
+          const written = save(catalog, [plain], stored, state);
+          expect(written.refused).toEqual([]);
+          expect(open(missing, written.connections, state)).toEqual({ connections: [plain], omitted: [] });
+        }
+      }
+    }
+  });
+
+  test("a list moves to another owner when the classes explain it, and is refused by name when they do not", () => {
+    const [typedVault, typedOrders] = [vault(), orders()];
+    const stored = save(V1.served, [typedVault, typedOrders], null).connections;
+
+    for (const omitUnreadable of [false, true]) {
+      const moved = move(V1.away, stored, omitUnreadable);
+      if (moved.kind !== "rebound") throw new Error("the list did not move");
+      expect(moved.omitted).toEqual([]);
+      const read = under(V1.served, () =>
+        decryptConnections("bob", moved.connections, "v1-retired", storedFieldClasses),
+      );
+      expect(read).toEqual({ connections: [typedVault, typedOrders], omitted: [] });
+
+      for (const other of Object.values(OTHERS)) {
+        expect(move(other.away, stored, omitUnreadable)).toEqual({ kind: "refused", unbindable: [], omitted: OPAQUE });
+      }
+    }
+  });
+
+  test("two stored connections with one id, one of them stored otherwise, are both kept", () => {
+    const stored = save(V1.served, [vault()], null).connections as Stored[];
+    const twice = [stored[0] as Stored, { ...(stored[0] as Stored), token: sealVersionOne(randomUUID()) }];
+
+    const read = open(V1.away, twice, "v1-accepted");
+    expect(bytes(read.connections)).toBe(bytes(twice));
+    expect(save(V1.away, read.connections, twice, "v1-accepted")).toMatchObject({ connections: twice, refused: [] });
+    expect(save(V1.away, [vault()], twice, "v1-accepted")).toMatchObject({
+      connections: twice,
+      refused: [{ id: "v1", reason: "engine-unserved", stored: true }],
+    });
+  });
+
+  test("a connection whose id is not text is read as stored, kept by a save and a re-seal, and takes no typed value", () => {
+    const typedVault = vault({ id: 7, region: undefined, route: undefined });
+    const stored = JSON.parse(bytes(save(V1.served, [typedVault], null).connections)) as Stored[];
+
+    const read = open(V1.away, stored);
+    expect(read.omitted as unknown).toEqual([{ id: 7, path: "token", reason: "engine-unserved" }]);
+    expect(bytes(read.connections)).toBe(bytes(stored));
+    expect(save(V1.away, read.connections, stored)).toMatchObject({ connections: stored, refused: [] });
+    // No stored record can be told to be this one, so the whole write is refused and the store keeps what it has.
+    expect(() => save(V1.away, [typedVault], stored)).toThrow(ConnectionWriteRefused);
+
+    const resealed = under(V1.away, () => resealConnections(OWNER, stored, storedFieldClasses));
+    expect(resealed as unknown).toMatchObject({ kept: 0, resealed: 0, refused: [{ id: 7, path: "token" }] });
+    expect(bytes(resealed.connections)).toBe(bytes(stored));
+  });
+});
+
 describe("encryptConnections refuses one connection and seals the others", () => {
   type Stored = DatabaseConnection & Record<string, unknown>;
   const seal = (connections: unknown[], stored: unknown = null) =>
@@ -1692,7 +2039,7 @@ describe("encryptConnections refuses one connection and seals the others", () =>
   test("names a field on one line, in reading order and cut to 60 characters", () => {
     const sealed = () => sealVersionOne(randomUUID());
     const record = { ...fullConnection(), password: sealed(), [`x\n\u202e${"k".repeat(3000)}`]: sealed() };
-    const served = () => [];
+    const served = () => ({ classes: [], served: true });
 
     const { refused, detail } = encryptConnections(OWNER, [record], "v1-accepted", served, null);
 

@@ -203,7 +203,7 @@ describe("the seed layer keeps a declared field", () => {
 
 describe("class and frames of a declared field", () => {
   test("its granted class decides whether it is bound into the sealed credentials", () => {
-    const classes = storedFieldClasses(ENGINE);
+    const classes = storedFieldClasses(ENGINE)?.classes ?? null;
     const record = { ...withFields({ brokerPort: "5672", routeNote: "a", planNote: "b" }), createdAt: undefined };
     const bound = identityFields(record as never, classes);
     expect(bound.brokerPort).toBe("5672");

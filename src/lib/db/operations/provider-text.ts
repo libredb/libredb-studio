@@ -133,7 +133,9 @@ export function connectionTextScrub(
   reach: ScrubbedProviders,
 ): ProviderTextScrub {
   const values: string[] = [];
-  for (const [path, value] of Object.entries(secretFieldValues(connection, storedFieldClasses(connection.type)))) {
+  for (const [path, value] of Object.entries(
+    secretFieldValues(connection, storedFieldClasses(connection.type)?.classes ?? null),
+  )) {
     if (!providerReceives(connection, path, reach)) continue;
     values.push(value);
   }

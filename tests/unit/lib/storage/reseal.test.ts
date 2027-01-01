@@ -7,7 +7,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
-import { decryptConnections } from "@/lib/storage/connection-secrets";
+import { decryptConnections, encryptConnections } from "@/lib/storage/connection-secrets";
 import {
   openSecret,
   resetStorageEncryptionKey,
@@ -640,47 +640,94 @@ describe("control 3.1: resealStore while an engine a stored connection names is 
 });
 
 describe("control 3.1: resealStore over a connection whose package is on the server and was not loaded", () => {
-  test("re-seals its version 1 and unsealed values under the classes its manifest and grants give, and they open once it is served", async () => {
-    const pkg = admittedFor(
-      "acme-away",
-      admittedManifest(
-        "acmeaway",
-        withDeclaredFields([
-          { name: "plannedRoute", class: "identity", cacheKey: false },
-          { name: "tenantToken", class: "secret", cacheKey: true },
-        ]),
-      ),
-    );
-    const register = STUDIO_GRANT_REGISTER.withPackageRows([
-      packageRow(pkg, "acmeaway", { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] }),
-    ]);
-    const refused = [{ name: pkg.name, version: pkg.version, engines: ["acmeaway"], code: "PROVIDER_LOAD_FAILED" }];
-    const fileCatalog = () => servingCommittedPackages("provider-postgres");
-    const [password, tenantToken] = [randomUUID(), randomUUID()];
-    const store = new MemoryStorageProvider();
-    store.putRow(
-      "alice",
-      "connections",
-      JSON.stringify([
-        connection("a1", {
-          type: "acmeaway",
-          plannedRoute: "route-a",
-          password: sealVersionOne(password),
-          tenantToken,
-        }),
+  const ENGINE = "acmeaway";
+  const pkg = admittedFor(
+    "acme-away",
+    admittedManifest(
+      ENGINE,
+      withDeclaredFields([
+        { name: "plannedRoute", class: "identity", cacheKey: false },
+        { name: "tenantToken", class: "secret", cacheKey: true },
       ]),
-    );
+    ),
+  );
+  const register = STUDIO_GRANT_REGISTER.withPackageRows([
+    packageRow(pkg, ENGINE, { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] }),
+  ]);
+  const refused = [{ name: pkg.name, version: pkg.version, engines: [ENGINE], code: "PROVIDER_LOAD_FAILED" }];
+  const fileCatalog = () => servingCommittedPackages("provider-postgres");
+  const notLoaded = <T>(run: () => T | Promise<T>): Promise<T> =>
+    withCatalogInPlaceOf(fileCatalog, composeServerCatalog([], refused, register, [pkg]), run);
+  const served = <T>(run: () => T | Promise<T>): Promise<T> =>
+    withCatalogInPlaceOf(fileCatalog, composeServerCatalog([pkg], [], register), run);
+  const storeOf = (...list: unknown[]) => {
+    const store = new MemoryStorageProvider();
+    store.putRow("alice", "connections", JSON.stringify(list));
+    return store;
+  };
 
-    await withCatalogInPlaceOf(fileCatalog, composeServerCatalog([], refused, register, [pkg]), async () => {
-      expect(await resealStore(store, NOW)).toMatchObject({ kind: "rewritten", resealed: 2, refused: [], unread: [] });
+  test("a version 1 value of it stops the re-seal, which names it, retires nothing and changes nothing", async () => {
+    const [password, tenantToken] = [randomUUID(), randomUUID()];
+    const typed = { type: ENGINE, plannedRoute: "route-a", password, tenantToken };
+    for (const leaveUnopened of [false, true]) {
+      const store = storeOf(
+        connection("a1", { ...typed, password: sealVersionOne(password) }),
+        connection("p1", { password: sealVersionOne(randomUUID()) }),
+      );
+      const before = store.row("alice", "connections");
+
+      await notLoaded(async () => {
+        const refusal = await resealStore(store, NOW, { leaveUnopened }).then(
+          () => null,
+          (error: unknown) => error,
+        );
+        expect(refusal).toBeInstanceOf(ResealRefused);
+        expect(refusal).toMatchObject({
+          unopened: [],
+          unserved: [
+            "alice a1 (acmeaway): password (version 1), plannedRoute (text only its engine classifies), tenantToken (text only its engine classifies)",
+          ],
+        });
+      });
+
+      expect(store.row("alice", "connections")).toBe(before);
+      expect(store.marker).toBeUndefined();
+      await served(() => {
+        const read = decryptConnections("alice", rowOf(store, "alice"), "v1-accepted", storedFieldClasses);
+        expect(read.omitted).toEqual([]);
+        expect(read.connections[0] as unknown).toMatchObject(typed);
+      });
+    }
+  });
+
+  test("a version 1 value of it beside a field nested too deep to bind stops the re-seal too", async () => {
+    let plannedRoute: unknown = "route-a";
+    for (let level = 0; level < 40; level++) plannedRoute = { inner: plannedRoute };
+    const store = storeOf(connection("a1", { type: ENGINE, plannedRoute, password: sealVersionOne(randomUUID()) }));
+
+    await notLoaded(async () => {
+      await expect(resealStore(store, NOW)).rejects.toThrow("alice a1 (acmeaway): password (version 1)");
+    });
+    expect(store.marker).toBeUndefined();
+  });
+
+  test("one whose every sealed value is version 2 and opens does not stop it, and is left as it is", async () => {
+    const secrets = { password: randomUUID(), tenantToken: randomUUID() };
+    const typed = connection("a1", { type: ENGINE, plannedRoute: "route-a", ...secrets });
+    const sealed = await served(() => encryptConnections("alice", [typed], "v1-retired", storedFieldClasses, null));
+    const store = storeOf(...sealed.connections, connection("p1", { password: sealVersionOne(randomUUID()) }));
+
+    await notLoaded(async () => {
+      expect(await resealStore(store, NOW)).toMatchObject({
+        kind: "rewritten",
+        resealed: 1,
+        kept: 2,
+        refused: [],
+        unread: [],
+      });
     });
 
     expect(store.marker).toBe("v2");
-    expect(rowOf(store, "alice")[0]).toMatchObject({ plannedRoute: "route-a" });
-    await withCatalogInPlaceOf(fileCatalog, composeServerCatalog([pkg], [], register), () => {
-      const read = decryptConnections("alice", rowOf(store, "alice"), "v1-retired", storedFieldClasses);
-      expect(read.omitted).toEqual([]);
-      expect(read.connections[0] as unknown).toMatchObject({ plannedRoute: "route-a", password, tenantToken });
-    });
+    expect(rowOf(store, "alice")[0]).toEqual(JSON.parse(JSON.stringify(sealed.connections[0])));
   });
 });
