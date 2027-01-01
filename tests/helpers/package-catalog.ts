@@ -1002,6 +1002,7 @@ export function withEngineRecord(
     engines,
     unavailable: catalog.unavailable,
     unloadedFieldClasses: catalog.unloadedFieldClasses,
+    notInUse: catalog.notInUse,
   });
 }
 

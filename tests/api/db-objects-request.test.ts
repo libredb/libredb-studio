@@ -668,6 +668,7 @@ describe("the object request route reads the read-only mode from the connection 
     ),
     unavailable: catalog.unavailable,
     unloadedFieldClasses: catalog.unloadedFieldClasses,
+    notInUse: catalog.notInUse,
   });
 
   beforeAll(() => {

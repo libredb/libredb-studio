@@ -47,7 +47,7 @@
  * fails MCP's composition by name (`declaredMcpFacets` in src/lib/agent/languages/declared-mcp.ts), the host defect it
  * always was.
  *
- * `composeServerCatalog(admitted, refused, register, unloaded)` composes one record per admitted engine
+ * `composeServerCatalog(admitted, refused, register, unloaded, inUse)` composes one record per admitted engine in use
  * (`EngineRecord` in ./server-catalog): it projects the admitted declarations with the same projections Studio's
  * generator projects its own declarations with (./engine-catalog/projection), composes each engine's field rules
  * (`packageFieldRules` in ./connection-form), grants each engine's claims through Studio's grant reader
@@ -93,7 +93,8 @@
  * package's lock grants and each bundled package's manifest grants as its package rows; a test may hand it a register of its own. It maps each engine a
  * refused package's lock entry names to the codes it was refused with. Of a package handed as `unloaded`, one on the
  * server whose code was not loaded, it keeps how the connection fields of its engines are stored and nothing else
- * (`fieldClassesOfUnloaded`). Every table keyed by engine
+ * (`fieldClassesWithoutRecord`). An engine of an admitted package for which `inUse` answers false gets no record: the
+ * catalog keeps the same of it, and what its manifest states that a surface names it by (`unusedEngineOf`). Every table keyed by engine
  * id is transposed into each engine's own frozen record and the engines are kept in Maps, so no engine-keyed plain
  * object is read by a client's value.
  */
@@ -123,7 +124,7 @@ import {
   type LanguageDataRequest,
   type SqlTextRequest,
 } from "./claim-grants";
-import { composeConnection, composeFormEntry, composeStringEntry } from "./connection-compose";
+import { type ComposedPaste, composeConnection, composeFormEntry, composeStringEntry } from "./connection-compose";
 import { composeSqlSegments } from "./sql-segments-compose";
 import { packageFieldRules } from "./connection-form";
 import { grammarSha256 } from "./grammar-digest";
@@ -160,6 +161,7 @@ import type {
   ServerCatalog,
   ServerPlanOffer,
   ServingPackage,
+  UnusedEngine,
 } from "./server-catalog";
 
 /**
@@ -527,14 +529,18 @@ function urlFormSchemes(engine: EngineDeclaration): readonly string[] {
 }
 
 /**
- * The prefixes `engine`'s paste claims where it is no catch-all (`composeStringEntry`): its named reader's declared
- * claims, or its URL form's schemes, each written `<scheme>://`; none for a catch-all and for an engine that reads no
- * paste.
+ * The prefixes `paste` states (`composeStringEntry`): its named reader's declared claims, or its URL form's schemes, each
+ * written `<scheme>://`; none for an engine that reads no paste.
  */
+function statedPrefixes(paste: ComposedPaste | null): readonly string[] {
+  if (paste === null) return [];
+  return "urlForm" in paste ? paste.urlForm.schemes.map(({ scheme }) => `${scheme}://`) : paste.claims;
+}
+
+/** The prefixes `engine`'s paste claims where it is no catch-all (`statedPrefixes`), and none for a catch-all. */
 function claimedPrefixes(engine: EngineDeclaration): readonly string[] {
   const { paste } = composeStringEntry(engine.connection.connectionString);
-  if (paste === null || paste.catchAll) return [];
-  return "urlForm" in paste ? paste.urlForm.schemes.map(({ scheme }) => `${scheme}://`) : paste.claims;
+  return paste?.catchAll === true ? [] : statedPrefixes(paste);
 }
 
 /**
@@ -932,29 +938,57 @@ export function enginesWithLoosenedFieldClasses(pkg: GrantedPackage, register: G
 }
 
 /**
- * The classes of the connection fields of each engine of `unloaded`, packages on the server that were not loaded, as
- * the record of the engine would grant them under its row of `register` (`grantConnectionFieldClasses`). An engine of
- * `served` is left out, since its own record answers, and so is one that two of the packages name, since neither can be
- * told to be the one that stores it.
+ * The classes of the connection fields of each engine the catalog holds no record of and whose manifest was read: each
+ * engine of `unused`, of an admitted package and not in use, and each engine of `unloaded`, packages on the server that
+ * were not loaded, as the record of the engine would grant them under its row of `register`
+ * (`grantConnectionFieldClasses`). An engine of `unloaded` that an admitted package has too is left out, since that
+ * package answers, and so is one that two of the packages name, since neither can be told to be the one that stores it.
  */
-function fieldClassesOfUnloaded(
+function fieldClassesWithoutRecord(
+  unused: readonly Claim[],
   unloaded: readonly GrantedPackage[],
   served: ReadonlyMap<string, EngineRecord>,
   register: GrantRegister,
 ): ServerCatalog["unloadedFieldClasses"] {
   const claims = claimsOf(unloaded);
-  return new Map(
-    claims
-      .filter(({ engine: { id } }) => !served.has(id) && claims.filter(({ engine }) => engine.id === id).length === 1)
-      .map((claim) => [
-        claim.engine.id,
-        grantConnectionFieldClasses(
-          claim.engine.id,
-          declaredConnectionFieldRequest(claim.engine),
-          claimRow(claim, register),
-        ),
-      ]),
+  const admitted = new Set([...served.keys(), ...unused.map(({ engine }) => engine.id)]);
+  const away = claims.filter(
+    ({ engine: { id } }) => !admitted.has(id) && claims.filter(({ engine }) => engine.id === id).length === 1,
   );
+  return new Map(
+    [...unused, ...away].map((claim) => [
+      claim.engine.id,
+      grantConnectionFieldClasses(
+        claim.engine.id,
+        declaredConnectionFieldRequest(claim.engine),
+        claimRow(claim, register),
+      ),
+    ]),
+  );
+}
+
+/** The state directory `pkg` states, only where Studio's own distribution ships the package, frozen; null otherwise. */
+function shippedStateDirectory(pkg: GrantedPackage): EngineRecord["stateDirectory"] {
+  const stated = pkg.manifest.runtime.stateDirectory;
+  return pkg.bundled && stated !== undefined ? Object.freeze({ ...stated }) : null;
+}
+
+/** The starts of an address that name no engine: any service may be reached by them. */
+const TRANSPORT_PREFIXES: readonly string[] = Object.freeze(["http://", "https://"]);
+
+/** What the catalog holds of an engine that is not in use (`UnusedEngine`), frozen. */
+function unusedEngineOf({ pkg, engine }: GrantClaim): UnusedEngine {
+  const { paste } = composeStringEntry(engine.connection.connectionString);
+  return Object.freeze({
+    id: engine.id,
+    name: engine.displayName,
+    location: engine.location,
+    products: Object.freeze(declaredRelatives(pkg.manifest, engine).map(({ product }) => product)),
+    pastePrefixes: Object.freeze(statedPrefixes(paste).filter((prefix) => !TRANSPORT_PREFIXES.includes(prefix))),
+    stateDirectory: shippedStateDirectory(pkg),
+    discovery: engine.discovery ?? null,
+    resourceDiscovery: (pkg.bundled ? engine.resourceDiscovery : undefined) ?? null,
+  });
 }
 
 /** The route the composition's log lines name. */
@@ -994,7 +1028,7 @@ const DATABASE_NOT_OFFERED =
 
 /**
  * The server's engine catalog of the admitted packages `admitted` and the refused packages `refused`, each admitted
- * engine granted its row of `register`.
+ * engine in use granted its row of `register`, and each other one kept by what its manifest states (`UnusedEngine`).
  *
  * @throws {Error} A host defect: when `admitted` still holds a conflict `catalogConflicts` answers, since boot refuses
  * each of them before it composes, or when an engine an admitted package serves is also named by a refused
@@ -1007,6 +1041,8 @@ export function composeServerCatalog(
   register: GrantRegister,
   /** Packages their lock vouches for whose code was not loaded: read for their connection fields' classes only. */
   unloaded: readonly GrantedPackage[] = [],
+  /** Whether an engine of an admitted package is in use; one that is not gets no record (`ServerCatalog.notInUse`). */
+  inUse: (engine: string) => boolean = () => true,
 ): ServerCatalog {
   const conflicts = catalogConflicts(admitted, register);
   if (conflicts.length > 0) {
@@ -1015,7 +1051,10 @@ export function composeServerCatalog(
       `composeServerCatalog: the admitted packages still conflict (${named}): boot refuses each of them before it composes`,
     );
   }
-  const claims = claimsOf(admitted);
+  const admittedClaims = claimsOf(admitted);
+  const claims = admittedClaims.filter(({ engine }) => inUse(engine.id));
+  const unused = admittedClaims.filter(({ engine }) => !inUse(engine.id));
+  const notInUse = new Map(unused.map((claim) => [claim.engine.id, unusedEngineOf(claim)]));
   const declarations = claims.map(({ engine }) => engine);
   const catalog = projectCatalog(declarations);
   const tables = projectConnectionTables(declarations);
@@ -1206,10 +1245,7 @@ export function composeServerCatalog(
         maintenance: maintenance.maintenance,
         // The state directory its manifest states, only where Studio's own distribution ships the package; any other
         // package that states one is refused at every open by the grants above.
-        stateDirectory:
-          pkg.bundled && pkg.manifest.runtime.stateDirectory !== undefined
-            ? Object.freeze({ ...pkg.manifest.runtime.stateDirectory })
-            : null,
+        stateDirectory: shippedStateDirectory(pkg),
         client: clientFacts[id],
         relatives: declaredRelatives(pkg.manifest, engine),
         // The declaration's presentation by reference, frozen with the admitted manifest.
@@ -1237,7 +1273,7 @@ export function composeServerCatalog(
   const unavailable = new Map<string, Set<string>>();
   for (const pkg of refused) {
     for (const id of pkg.engines) {
-      if (engines.has(id)) {
+      if (engines.has(id) || notInUse.has(id)) {
         throw new Error(
           "composeServerCatalog: an engine of an admitted package is also named by a refused package's lock entry, which the lock refuses as a shared engine",
         );
@@ -1250,6 +1286,7 @@ export function composeServerCatalog(
   return Object.freeze({
     engines,
     unavailable: new Map([...unavailable].map(([id, codes]) => [id, Object.freeze([...codes].sort(byText))])),
-    unloadedFieldClasses: fieldClassesOfUnloaded(unloaded, engines, register),
+    notInUse,
+    unloadedFieldClasses: fieldClassesWithoutRecord(unused, unloaded, engines, register),
   });
 }

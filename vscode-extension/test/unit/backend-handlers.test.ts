@@ -1358,7 +1358,12 @@ describe("a provider package's engine", () => {
   function catalogWithCopy(engineId: string, edit: (record: EngineRecord) => EngineRecord): ServerCatalog {
     const engines = new Map(servedEngines());
     engines.set(engineId, Object.freeze(edit(servedEngineRecord(engineId))));
-    return Object.freeze({ engines, unavailable: unavailableEngines(), unloadedFieldClasses: new Map() });
+    return Object.freeze({
+      engines,
+      unavailable: unavailableEngines(),
+      unloadedFieldClasses: new Map(),
+      notInUse: new Map(),
+    });
   }
 
   /**
@@ -1375,6 +1380,7 @@ describe("a provider package's engine", () => {
       engines: servedEngines(),
       unavailable: unavailableEngines(),
       unloadedFieldClasses: new Map(),
+      notInUse: new Map(),
     });
     const copied = catalogWithCopy(engineId, edit);
     forgetServerCatalog();
@@ -1395,6 +1401,7 @@ describe("a provider package's engine", () => {
         engines: servedEngines(),
         unavailable: unavailableEngines(),
         unloadedFieldClasses: new Map(),
+        notInUse: new Map(),
       });
       const copied = catalogWithCopy(engineId, edit);
       forgetServerCatalog();
@@ -1794,6 +1801,7 @@ describe("a provider package's engine", () => {
       engines: servedEngines(),
       unavailable: unavailableEngines(),
       unloadedFieldClasses: new Map(),
+      notInUse: new Map(),
     });
     const engines = new Map(admitted.engines);
     const record = servedEngineRecord(scoping.engine);
@@ -1803,7 +1811,12 @@ describe("a provider package's engine", () => {
     );
     forgetServerCatalog();
     installServerCatalog(
-      Object.freeze({ engines, unavailable: admitted.unavailable, unloadedFieldClasses: new Map() }),
+      Object.freeze({
+        engines,
+        unavailable: admitted.unavailable,
+        unloadedFieldClasses: new Map(),
+        notInUse: new Map(),
+      }),
     );
     try {
       const handlers = realHandlers();

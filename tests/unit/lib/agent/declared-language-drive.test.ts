@@ -313,6 +313,7 @@ async function withPackageCatalog<T>(body: () => Promise<T>): Promise<T> {
         engines: servedEngines(),
         unavailable: new Map(),
         unloadedFieldClasses: new Map(),
+        notInUse: new Map(),
       });
     } else {
       installServerCatalog(packageCatalog);

@@ -10,6 +10,7 @@
  *   offers (`offers`), and who serves it is its `source`;
  * - `unavailable`, for an engine only refused packages name in the providers lock, with the codes they were refused
  *   with, sorted, each once;
+ * - `not-in-use`, for an engine of an admitted package that is not in use on this server, with its display name;
  * - `refused`, for anything else, with `typeIdRefusal`'s own answer, so an absent, malformed or unknown type gets
  *   exactly the refusal it got before any package existed.
  * The admitted packages' ids are disjoint, since the composer's `engine-id` rule refuses a package serving another
@@ -154,7 +155,9 @@
  * src/lib/mcp/tools/statement-arms.ts, and the client catalog `GET /api/engines` serves with the login page's engine
  * facts, `servedClientCatalog` and `loginCatalogFacts` in src/lib/catalog/served-client-catalog.ts).
  * `servedEngines` answers the Map of every served record, in catalog order, for such a composition, and
- * `unavailableEngines` the Map of the ids only refused packages name, with their codes.
+ * `unavailableEngines` the Map of the ids only refused packages name, with their codes. `notInUseEngines` answers the
+ * Map of the engines that are on the server and not in use: no reader of served engines sees one, and a surface that
+ * names it, or keeps what it holds from another engine, reads it there.
  */
 import type {
   BilledComputeAlways,
@@ -163,6 +166,7 @@ import type {
   ComposedStatementLanguageData,
   CredentialWarning,
   EngineDeclaration,
+  EngineLocation,
   ImplicitCommit,
   KeyScanShape,
   Presentation,
@@ -193,7 +197,14 @@ import type {
 import type { MaintenanceOperation, StateDirectoryDeclaration } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { admitted } from "./admitted";
-import { ProviderUnavailableError, type TypeIdRefusal, UnknownProviderError } from "./errors";
+import { readEnabledProviders } from "./enabled-providers";
+import {
+  type DatabaseConfigError,
+  EngineNotInUseError,
+  ProviderUnavailableError,
+  type TypeIdRefusal,
+  UnknownProviderError,
+} from "./errors";
 import {
   installedServerCatalog,
   serverCatalogBoot,
@@ -594,13 +605,40 @@ export interface DeclaredRelative {
   readonly notes: readonly string[];
 }
 
+/**
+ * An engine on this server that is not in use: what its manifest states and a surface reads to name it, or to keep what
+ * it holds. Parts of its declaration by reference, never the declaration.
+ */
+export interface UnusedEngine {
+  readonly id: string;
+  /** Its declared display name. */
+  readonly name: string;
+  readonly location: EngineLocation;
+  /** The compatible products its package declares, in manifest order (`EngineRecord.relatives`). */
+  readonly products: readonly string[];
+  /**
+   * The starts of an address that are its own, never `http://` nor `https://`, which say nothing of an engine. In lower
+   * case, the only form the manifest's schema takes.
+   */
+  readonly pastePrefixes: readonly string[];
+  /** As a served engine's record holds it (`EngineRecord.stateDirectory`). */
+  readonly stateDirectory: StateDirectoryDeclaration | null;
+  /** The container discovery it declares, or null. */
+  readonly discovery: NonNullable<EngineDeclaration["discovery"]> | null;
+  /** The resource discovery it declares; null too for a package Studio does not ship, whose kinds are never served. */
+  readonly resourceDiscovery: NonNullable<EngineDeclaration["resourceDiscovery"]> | null;
+}
+
 /** The composed catalog: every engine's record, and what the server knows of the engines it does not serve. */
 export interface ServerCatalog {
   readonly engines: ReadonlyMap<string, EngineRecord>;
   /** The codes of the refused packages naming each engine no admitted package serves. */
   readonly unavailable: ReadonlyMap<string, readonly string[]>;
+  /** The engines of admitted packages that are not in use, by id, in catalog order. */
+  readonly notInUse: ReadonlyMap<string, UnusedEngine>;
   /**
-   * How the connection fields of an engine are stored whose package is on the server and was not loaded, as the engine's
+   * How the connection fields of an engine are stored whose package is on the server and was not loaded, or that is not
+   * in use, as the engine's
    * record would grant them (`EngineGrants.connectionFieldClasses`), so its connections are saved and read back.
    */
   readonly unloadedFieldClasses: ReadonlyMap<string, readonly GrantedFieldClass[]>;
@@ -610,6 +648,7 @@ export interface ServerCatalog {
 export type ServerEngine =
   | { readonly kind: "served"; readonly engine: EngineRecord }
   | { readonly kind: "unavailable"; readonly id: string; readonly codes: readonly string[] }
+  | { readonly kind: "not-in-use"; readonly id: string; readonly name: string }
   | { readonly kind: "refused"; readonly refusal: TypeIdRefusal };
 
 /** The installed catalog, or undefined: the process's slot (./server-catalog-slot). */
@@ -643,8 +682,20 @@ export function unavailableEngines(): ReadonlyMap<string, readonly string[]> {
   return installed()?.unavailable ?? NO_UNAVAILABLE_ENGINES;
 }
 
+/** No engine is known and not in use while nothing is installed. */
+const NO_UNUSED_ENGINES: ReadonlyMap<string, UnusedEngine> = Object.freeze(new Map<string, UnusedEngine>());
+
 /**
- * The classes of the connection fields of engine `id`, whose package is on the server and was not loaded, or undefined
+ * The engines on this server that are not in use, by id, in catalog order: the installed catalog's Map, or an empty Map
+ * with nothing installed.
+ */
+export function notInUseEngines(): ReadonlyMap<string, UnusedEngine> {
+  return installed()?.notInUse ?? NO_UNUSED_ENGINES;
+}
+
+/**
+ * The classes of the connection fields of engine `id`, whose package is on the server and was not loaded or which is not
+ * in use, or undefined
  * for any other engine, a served one among them, and with nothing installed.
  */
 export function unloadedFieldClasses(id: string): readonly GrantedFieldClass[] | undefined {
@@ -659,6 +710,8 @@ export function serverEngine(value: unknown): ServerEngine {
     if (engine !== undefined) return { kind: "served", engine };
     const codes = catalog?.unavailable.get(value);
     if (codes !== undefined) return { kind: "unavailable", id: value, codes };
+    const unused = catalog?.notInUse.get(value);
+    if (unused !== undefined) return { kind: "not-in-use", id: value, name: unused.name };
   }
   // The value names no engine the catalog serves, so the type id check refuses it.
   return { kind: "refused", refusal: typeIdRefusal(value) };
@@ -666,15 +719,21 @@ export function serverEngine(value: unknown): ServerEngine {
 
 /**
  * The refusal of a type the catalog serves no record of: a refused package's engine as `ProviderUnavailableError`
- * naming its codes, every other value as `UnknownProviderError` with `typeIdRefusal`'s answer.
+ * naming its codes, an engine not in use as `EngineNotInUseError`, or, where the enabled list names no engine this
+ * server knows, as that list's own refusal (`readEnabledProviders`), and every other value as `UnknownProviderError`
+ * with `typeIdRefusal`'s answer. A kind without an answer here does not compile.
  */
-function notServedRefusal(
-  engine: Exclude<ServerEngine, { readonly kind: "served" }>,
-): ProviderUnavailableError | UnknownProviderError {
-  if (engine.kind === "unavailable") {
-    return new ProviderUnavailableError(unavailableTypeSentence(engine.id, engine.codes), engine.id, engine.codes);
+function notServedRefusal(engine: Exclude<ServerEngine, { readonly kind: "served" }>): DatabaseConfigError {
+  switch (engine.kind) {
+    case "unavailable":
+      return new ProviderUnavailableError(unavailableTypeSentence(engine.id, engine.codes), engine.id, engine.codes);
+    case "not-in-use": {
+      const enabled = readEnabledProviders();
+      return enabled.kind === "refused" ? enabled.error : new EngineNotInUseError(engine.name, engine.id);
+    }
+    case "refused":
+      return new UnknownProviderError(engine.refusal);
   }
-  return new UnknownProviderError(engine.refusal);
 }
 
 /**
@@ -683,6 +742,8 @@ function notServedRefusal(
  * src/lib/mcp/context.ts). Every other value is refused with `servedEngineRefusal`'s answer.
  *
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
+ * @throws {EngineNotInUseError} When the engine is on this server and not in use.
+ * @throws {DatabaseConfigError} When the engine is not in use and the enabled list names no engine this server knows.
  * @throws {UnknownProviderError} When the type is absent, not text, or names no engine the server knows.
  */
 export function servedEngineRecord(value: unknown): EngineRecord {
@@ -693,11 +754,10 @@ export function servedEngineRecord(value: unknown): EngineRecord {
 
 /**
  * The refusal `servedEngineRecord` throws for `value`, answered rather than thrown, or null for a type the catalog serves a
- * record of: a refused package's engine as `ProviderUnavailableError` naming its codes, and every other value as
- * `UnknownProviderError` with `typeIdRefusal`'s answer. A surface that answers a refusal as text reads its
+ * record of (`notServedRefusal`). A surface that answers a refusal as text reads its
  * message: MCP's availability (src/lib/mcp/availability.ts) and `list_connections`.
  */
-export function servedEngineRefusal(value: unknown): ProviderUnavailableError | UnknownProviderError | null {
+export function servedEngineRefusal(value: unknown): DatabaseConfigError | null {
   const engine = serverEngine(value);
   return engine.kind === "served" ? null : notServedRefusal(engine);
 }

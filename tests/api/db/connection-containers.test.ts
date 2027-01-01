@@ -201,6 +201,7 @@ beforeAll(() => {
     engines: new Map([...composed.engines, brief(LISTED_BRIEF), brief(TUNNELLED_BRIEF)]),
     unavailable: composed.unavailable,
     unloadedFieldClasses: composed.unloadedFieldClasses,
+    notInUse: composed.notInUse,
   });
 });
 afterAll(() => {

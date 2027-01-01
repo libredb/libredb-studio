@@ -54,6 +54,7 @@ function withOperatorPackages(extra: readonly (readonly [string, string])[]): Se
     engines: new Map([...published.engines, ...[...composed.engines].filter(([id]) => !published.engines.has(id))]),
     unavailable: published.unavailable,
     unloadedFieldClasses: published.unloadedFieldClasses,
+    notInUse: published.notInUse,
   });
 }
 

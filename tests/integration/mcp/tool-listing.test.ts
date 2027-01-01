@@ -112,6 +112,7 @@ beforeAll(async () => {
     engines: servedEngines(),
     unavailable: unavailableEngines(),
     unloadedFieldClasses: new Map(),
+    notInUse: new Map(),
   });
   forgetServerCatalog();
 });
@@ -450,6 +451,7 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
       engines: new Map([...plantedCatalog.engines, ...language.engines]),
       unavailable: plantedCatalog.unavailable,
       unloadedFieldClasses: plantedCatalog.unloadedFieldClasses,
+      notInUse: plantedCatalog.notInUse,
     });
     const arm = servingStatementArms().find((serving) => !serving.types.some((id) => id === planted.sql.id));
     if (arm === undefined) throw new Error("no serving statement tool leaves the planted engine out");
