@@ -152,7 +152,7 @@ export function ProviderPackagesTab() {
                       <p
                         key={engine}
                         data-testid="provider-package-reserved"
-                        className="mt-1 min-w-56 text-xs whitespace-normal text-warning"
+                        className="mt-1 w-56 text-xs whitespace-normal text-warning"
                       >
                         {`Serves ${engine}, reserved for ${reservedFor.join(" and ")}. The next providers lock needs --reserved-engines.`}
                       </p>
