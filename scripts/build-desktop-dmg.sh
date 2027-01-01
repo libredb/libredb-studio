@@ -31,6 +31,13 @@
 #                        Display-free, so it runs on any macOS runner.
 #   --keep-stage         do not delete payload/ and bin/ afterwards (local dev:
 #                        makes `bunx tauri dev` runnable straight after).
+#   --require-signed     refuse to finish unless the bundle is signed, notarized
+#                        and stapled, and its team identifier is the one
+#                        APPLE_TEAM_ID names. Release CI passes this: without it
+#                        a run whose secrets went missing would build an unsigned
+#                        .dmg, attest it and upload it to the release, and the
+#                        user who downloaded it would be told the app is damaged.
+#                        A missing certificate must fail loudly, not ship.
 #
 # Requirements: bun, node, cargo (Rust >= 1.88) and Xcode command line tools.
 # ==============================================================================
@@ -49,7 +56,7 @@ TAURI_CLI_VERSION="2.11.4"
 NODE_BIN="libredb-studio-node"
 
 if [ $# -lt 1 ]; then
-  echo "Usage: $0 <output-dir> [--payload <tarball>] [--smoke] [--keep-stage]" >&2
+  echo "Usage: $0 <output-dir> [--payload <tarball>] [--smoke] [--keep-stage] [--require-signed]" >&2
   exit 1
 fi
 
@@ -58,8 +65,13 @@ shift
 PAYLOAD_TARBALL=""
 RUN_SMOKE=false
 KEEP_STAGE=false
+REQUIRE_SIGNED=false
 while [ $# -gt 0 ]; do
   case "$1" in
+    --require-signed)
+      REQUIRE_SIGNED=true
+      shift
+      ;;
     --payload)
       PAYLOAD_TARBALL="${2:-}"
       if [ -z "$PAYLOAD_TARBALL" ]; then
@@ -244,6 +256,50 @@ if [ -z "$BUILT" ]; then
   exit 1
 fi
 
+# ------------------------------------------------------------------------------
+# 3a. Signing gate. The build above produces a bundle whether or not a
+#     certificate was available, which is what lets a fork's pull request build
+#     at all. A RELEASE must not inherit that leniency: an unsigned .dmg is not a
+#     lesser artifact, it is one macOS refuses to open, and attaching it to a
+#     release would hand the user a download that says the app is damaged. So
+#     release CI passes --require-signed and this refuses to go on.
+#
+#     Signed is not enough on its own: an app signed but never notarized still
+#     trips Gatekeeper on a downloaded file, and a notarized one whose ticket was
+#     not stapled needs the user to be online. Each of the three is checked, and
+#     so is the team - a bundle signed by some other certificate on the machine
+#     would otherwise pass.
+# ------------------------------------------------------------------------------
+APP_BUILT="$TAURI_DIR/target/release/bundle/macos/libredb-studio-desktop.app"
+if [ "$REQUIRE_SIGNED" = "true" ]; then
+  echo "==> Signing gate: --require-signed was passed, verifying the bundle"
+  if [ ! -d "$APP_BUILT" ]; then
+    echo "Signing gate FAILED: no .app at $APP_BUILT to verify" >&2
+    exit 1
+  fi
+  if ! codesign --verify --deep --strict --verbose=2 "$APP_BUILT" 2>&1; then
+    echo "Signing gate FAILED: the bundle is not validly signed." >&2
+    echo "Set APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD and APPLE_SIGNING_IDENTITY." >&2
+    exit 1
+  fi
+  SIGNED_TEAM=$(codesign -dvv "$APP_BUILT" 2>&1 | sed -n 's/^TeamIdentifier=//p' | head -1)
+  if [ -n "${APPLE_TEAM_ID:-}" ] && [ "$SIGNED_TEAM" != "$APPLE_TEAM_ID" ]; then
+    echo "Signing gate FAILED: signed by team '$SIGNED_TEAM', expected '$APPLE_TEAM_ID'." >&2
+    exit 1
+  fi
+  # Gatekeeper's own verdict, which is what the user's machine will reach.
+  if ! spctl --assess --type execute --verbose=2 "$APP_BUILT" 2>&1; then
+    echo "Signing gate FAILED: Gatekeeper rejects the bundle (not notarized, or rejected)." >&2
+    exit 1
+  fi
+  if ! xcrun stapler validate "$BUILT" 2>&1; then
+    echo "Signing gate FAILED: the .dmg carries no stapled notarization ticket." >&2
+    echo "Without it the first launch needs the user to be online and Apple to answer." >&2
+    exit 1
+  fi
+  echo "==> Signing gate: signed by team $SIGNED_TEAM, notarized, stapled"
+fi
+
 install -m 0644 "$BUILT" "$OUT_DIR/$ASSET"
 (cd "$OUT_DIR" && shasum -a 256 "$ASSET" > "${ASSET}.sha256")
 echo "==> Wrote $OUT_DIR/$ASSET ($(du -h "$OUT_DIR/$ASSET" | cut -f1))"
@@ -318,8 +374,16 @@ if [ "$RUN_SMOKE" = "true" ]; then
   mkdir -p "$STORAGE_DIR"
   PORT=$(((RANDOM % 20000) + 20001))
   echo "==> Smoke: booting the bundled server on port $PORT"
+  # The smoke server is the payload's own code - hundreds of npm packages - and
+  # it runs in this job, where the Apple secrets are in the environment. Nothing
+  # in a server boot needs them, so they are removed from the child rather than
+  # trusted not to be read. `env -u` keeps PATH and the rest, which the server
+  # does need.
   (
     cd "$APP_PAYLOAD" && exec env \
+      -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD -u APPLE_SIGNING_IDENTITY \
+      -u APPLE_ID -u APPLE_PASSWORD -u APPLE_TEAM_ID -u APPLE_API_KEY \
+      -u APPLE_API_ISSUER -u APPLE_API_KEY_PATH -u GITHUB_TOKEN \
       NODE_ENV=production \
       NEXT_TELEMETRY_DISABLED=1 \
       HOSTNAME=127.0.0.1 \

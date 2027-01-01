@@ -1109,10 +1109,16 @@ jobs:
         # dist-desktop, never desktop: the latter is the checked-out Tauri source
         # tree, and the upload glob below would then hand gh the repo's own
         # README.md and src/ directories.
+        # --require-signed: a release must never attach an unsigned .dmg. Without
+        # it a run whose secrets went missing would build one, attest it and
+        # upload it, and the user who downloaded it would be told the app is
+        # damaged. With it the job fails instead - and since the job carries
+        # continue-on-error, that failure is visible without holding the release.
         run: |
           bash scripts/build-desktop-dmg.sh dist-desktop \
             --payload "dist/libredb-studio-standalone-${VERSION}-darwin-${ARCH}.tar.gz" \
-            --smoke
+            --smoke \
+            --require-signed
 
       - name: Attest the .dmg
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
