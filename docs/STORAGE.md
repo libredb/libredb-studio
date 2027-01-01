@@ -730,7 +730,7 @@ In server mode the copy is recorded as the signed-in account's, and every page t
 - A different account clears the copy first, open editor tabs and drafts included, and starts from its own server data.
 - Signing out sends the pending changes while the session is still valid, ends the session, and then clears the copy.
   When the server store cannot be reached, or the session had already ended, the copy stays for that account with the unsent changes, and the sign-out says so.
-  The same holds while the copy has a connection the server could not store.
+  The same holds while the copy has a connection the server could not store and holds no version of.
   Local-mode data the server has not received yet stays too.
 - A session that ends by itself, by expiry or because the server ended it ([Accounts](#accounts)), clears nothing: the copy stays in that browser until the next sign-in there.
   The same holds for **Sign in again** on Admin, Settings while something typed there is not saved, because that page stays open.
@@ -774,7 +774,7 @@ The next load of that account there sends a recorded collection whole before it 
 A connection the server cannot store does not keep the others from being saved.
 A row above the editor names it and says why.
 When the server holds no version of it, it stays in that browser, and each load there reads the server's connections first, adds it and sends the list again.
-A load that cannot read them sends no connection, and a reload does it once the server answers.
+A load that cannot read them does not send it, and a notice asks for a reload once the server answers.
 When the server holds an earlier version, it keeps that one, and the next load takes it.
 A connections list that Studio 2.9.0 or earlier recorded as unsent is joined with the server's in the same way, once, so a connection deleted there while the list could not be sent comes back once.
 The server log names a connection that was not stored as `Connection write refused`, with the list index and the field.
@@ -789,7 +789,7 @@ When the browser's storage for the site is full, the notice says so, and room ha
 
 A stored connection can name a `type` this Studio has no provider for: a newer Studio sharing the store saved an engine this one does not ship, or a tool wrote the record.
 Studio keeps such a record in the browser and the server store as it was saved, and never rewrites its `type`.
-A new one that has a field only its provider knows stays in that browser alone until the server serves its type ([When the server cannot be reached](#when-the-server-cannot-be-reached)).
+A new one that has a field only its provider knows, and a credential or text in such a field, stays in that browser alone until the server serves its type ([When the server cannot be reached](#when-the-server-cannot-be-reached)).
 
 Every list of connections shows it with an **Unavailable** marker whose tooltip gives the reason, such as `No provider for the connection type "acmefoo" is installed in this LibreDB Studio.`
 It cannot be opened, edited or duplicated; a pick of it, a `?connection=` link to it, or a last-open connection naming it is refused with a **Connection unavailable** notice, and Studio never opens it by itself.

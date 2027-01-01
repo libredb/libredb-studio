@@ -517,9 +517,9 @@ export function useStorageSync(): StorageSyncState {
    * write: a sign-out, or another tab claiming the copy for a different account, while the pull was out or between two of
    * its writes, keeps the copy as that left it. A collection whose copy may be newer than the answer keeps its local
    * value: one this tab had waiting or out when the pull was sent, and one changed since, in any tab. A change another
-   * tab had not sent yet at that moment is not known here, and is replaced. So does a connections list that is recorded
-   * unsent, which a push the browser could not record leaves so, and of one that is not, each connection recorded by
-   * itself. Answers whether the server's rows were read and the copy is still the account's.
+   * tab had not sent yet at that moment is not known here, and is replaced. A connections list that is recorded
+   * unsent is kept too, as a push the browser could not record leaves it, and of one that is not, each connection
+   * recorded by itself. Answers whether the server's rows were read and the copy is still the account's.
    */
   const pullFromServer = useCallback(async (owner: string): Promise<boolean> => {
     setIsSyncing(true);
