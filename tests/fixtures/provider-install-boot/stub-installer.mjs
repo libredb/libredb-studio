@@ -5,12 +5,13 @@
 // - `flood <bytes>`: writes that many bytes of numbered lines on stdout, then exits 0.
 // - `hang <pid file>`: starts a grandchild that sleeps, writes the grandchild's pid into the file and its own into
 //   `<pid file>.installer`, and runs on until it is killed, or for a minute, far past every deadline a test sets, so
-//   a test that fails before it kills them leaves nothing running for long.
+//   a test that fails before it kills them leaves nothing running for long. Each file appears with its pid in it: a
+//   test reads it as soon as it exists, and an empty one would read as pid 0, the test's own process group to a kill.
 // - `wait <milliseconds>`: stays that long, then exits 0.
 // - `escape <seconds>`: starts a descendant in a process group of its own that holds this process's stdout open for that
 //   many seconds and then ends, and exits 0 at once, so the run's streams stay open after the installer itself ended.
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { renameSync, writeFileSync } from "node:fs";
 
 const [command, mode, argument] = process.argv.slice(2);
 if (command !== "install" && command !== "catalog") process.exit(64);
@@ -32,8 +33,12 @@ if (mode === "echo") {
   process.stdout.write(chunks.join(""), () => process.exit(0));
 } else if (mode === "hang") {
   const grandchild = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });
-  writeFileSync(`${argument}.installer`, String(process.pid));
-  writeFileSync(argument, String(grandchild.pid));
+  const writePid = (file, pid) => {
+    writeFileSync(`${file}.part`, String(pid));
+    renameSync(`${file}.part`, file);
+  };
+  writePid(`${argument}.installer`, process.pid);
+  writePid(argument, grandchild.pid);
   setTimeout(() => process.exit(0), 60_000);
 } else if (mode === "wait") {
   setTimeout(() => process.exit(0), Number(argument));
