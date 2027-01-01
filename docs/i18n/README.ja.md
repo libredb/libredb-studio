@@ -81,7 +81,7 @@ Dockerがなくても、Node.js 24以降があれば `npx @libredb/studio` で�
 | Snap | `sudo snap install libredb-studio` |
 | winget | `winget install LibreDB.Studio` |
 | Debian、Ubuntu（サーバ） | [リリース](https://github.com/libredb/libredb-studio/releases)から入手して `sudo dpkg -i libredb-studio_<version>_amd64.deb`。RPMとarm64は[パッケージガイド](../DISTRIBUTION.md#linux-packages-deb--rpm)を参照 |
-| デスクトップアプリ | AppImage、Debianパッケージ、またはFlatParkのFlatpak。[デスクトップガイド](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark)を参照 |
+| デスクトップアプリ | AppImage、Debianパッケージ、FlatParkのFlatpak、またはmacOSの.dmg。[デスクトップガイド](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark-macos-dmg)を参照 |
 | VS Code拡張機能 | `code --install-extension libredb.libredb-studio` |
 
 すべてのチャネルについて、設定、イメージのバリエーション、アップグレード方法を [docs/DISTRIBUTION.md](../DISTRIBUTION.md) にまとめています。

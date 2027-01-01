@@ -81,7 +81,7 @@ Node.js 24 या उससे नए version के साथ, Docker के �
 | Snap | `sudo snap install libredb-studio` |
 | winget | `winget install LibreDB.Studio` |
 | Debian, Ubuntu (सर्वर) | `sudo dpkg -i libredb-studio_<version>_amd64.deb`, package किसी [release](https://github.com/libredb/libredb-studio/releases) से लें; RPM और arm64 [package guide](../DISTRIBUTION.md#linux-packages-deb--rpm) में हैं |
-| डेस्कटॉप ऐप | AppImage, Debian package या FlatPark से Flatpak, [desktop guide](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark) में |
+| डेस्कटॉप ऐप | AppImage, Debian package, FlatPark से Flatpak या macOS .dmg, [desktop guide](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark-macos-dmg) में |
 | VS Code एक्सटेंशन | `code --install-extension libredb.libredb-studio` |
 
 हर channel, उसकी configuration, image variants और upgrades के साथ, [docs/DISTRIBUTION.md](../DISTRIBUTION.md) में है।

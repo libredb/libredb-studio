@@ -81,7 +81,7 @@ docker run -p 3000:3000 --memory 1g --restart unless-stopped -v libredb-data:/ap
 | Snap | `sudo snap install libredb-studio` |
 | winget | `winget install LibreDB.Studio` |
 | Debian, Ubuntu (сервер) | `sudo dpkg -i libredb-studio_<version>_amd64.deb` из [релиза](https://github.com/libredb/libredb-studio/releases); RPM и arm64 описаны в [руководстве по пакетам](../DISTRIBUTION.md#linux-packages-deb--rpm) |
-| Настольное приложение | AppImage, пакет Debian или Flatpak из FlatPark, см. [руководство по настольному приложению](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark) |
+| Настольное приложение | AppImage, пакет Debian, Flatpak из FlatPark или .dmg для macOS, см. [руководство по настольному приложению](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark-macos-dmg) |
 | Расширение VS Code | `code --install-extension libredb.libredb-studio` |
 
 Все каналы с их настройкой, вариантами образов и обновлением описаны в [docs/DISTRIBUTION.md](../DISTRIBUTION.md).

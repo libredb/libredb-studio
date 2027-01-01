@@ -1,9 +1,10 @@
 //! Where the shell finds the two things it ships: the pinned Node runtime and
 //! the standalone server payload.
 //!
-//! The same binary has to work in four layouts - `cargo tauri dev`, the
-//! AppImage AppDir, an installed .deb tree, and the Flatpak repack of the
-//! AppImage - and Tauri's own resource directory rules differ between them. So
+//! The same binary has to work in five layouts - `cargo tauri dev`, the
+//! AppImage AppDir, an installed .deb tree, the Flatpak repack of the AppImage,
+//! and the macOS `.app` bundle - and Tauri's own resource directory rules differ
+//! between them. So
 //! resolution is a candidate list probed in order rather than one hardcoded
 //! path, and a failure reports every path that was tried.
 
@@ -167,6 +168,48 @@ mod tests {
         .expect("layout");
         assert_eq!(layout.node, exe_dir.join("node-x86_64-unknown-linux-gnu"));
         assert_eq!(layout.payload_dir, exe_dir.join("..").join("..").join("payload"));
+    }
+
+    /// macOS `.app` bundle (issue #1008). Tauri puts `externalBin` next to the
+    /// binary in `Contents/MacOS` and `resources` in `Contents/Resources`, so
+    /// the existing candidates already cover it - this test is what holds that
+    /// true. The triple suffix is gone by then, as on every other bundle.
+    #[test]
+    fn resolves_the_macos_app_bundle_layout() {
+        let exe_dir = Path::new("/Applications/libredb-studio-desktop.app/Contents/MacOS");
+        let resource_dir = Path::new("/Applications/libredb-studio-desktop.app/Contents/Resources");
+        let layout = resolve_with(
+            exe_dir,
+            resource_dir,
+            "aarch64-apple-darwin",
+            &fake_exists(&[
+                "/Applications/libredb-studio-desktop.app/Contents/MacOS/libredb-studio-node",
+                "/Applications/libredb-studio-desktop.app/Contents/Resources/payload/server.js",
+            ]),
+        )
+        .expect("layout");
+        assert_eq!(layout.node, exe_dir.join(NODE_BIN));
+        assert_eq!(layout.payload_dir, resource_dir.join("payload"));
+        assert_eq!(layout.server_entry(), resource_dir.join("payload").join("server.js"));
+    }
+
+    /// A `.app` whose sidecar still carries the triple, which is what a
+    /// hand-assembled bundle or a future bundler change would leave behind.
+    #[test]
+    fn resolves_the_macos_bundle_with_the_triple_suffixed_sidecar() {
+        let exe_dir = Path::new("/Applications/libredb-studio-desktop.app/Contents/MacOS");
+        let resource_dir = Path::new("/Applications/libredb-studio-desktop.app/Contents/Resources");
+        let layout = resolve_with(
+            exe_dir,
+            resource_dir,
+            "x86_64-apple-darwin",
+            &fake_exists(&[
+                "/Applications/libredb-studio-desktop.app/Contents/MacOS/libredb-studio-node-x86_64-apple-darwin",
+                "/Applications/libredb-studio-desktop.app/Contents/Resources/payload/server.js",
+            ]),
+        )
+        .expect("layout");
+        assert_eq!(layout.node, exe_dir.join("libredb-studio-node-x86_64-apple-darwin"));
     }
 
     #[test]
