@@ -691,9 +691,11 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * file in: one that does not exist, is over the lock's byte cap, is not UTF-8 or is not JSON; a legacy row, each by its
  * index, before the register's reader runs, so the sentence is about the file rather than about Studio's legacy
  * adapter; then every refusal of the register's reader (`registerRefusals`, with no legacy engine served), by rule and
- * pointer. The file is read up to one byte past the cap, never whole.
+ * pointer. The file is read up to one byte past the cap, never whole. The provider installer reads the file with it too,
+ * before it fetches anything; the lock reads it again when it is written, where its rows are matched against the
+ * directory.
  */
-function readGrantsFile(
+export function readGrantsFile(
   file: string,
 ): { readonly rows: readonly RegisterPackageRow[] } | { readonly sentences: readonly string[] } {
   const refuse = (sentences: readonly string[]) => ({ sentences });
@@ -748,29 +750,21 @@ function readGrantsFile(
 }
 
 /**
- * The sentences of the refusal of the operator's grants file `file` on its own, none when it reads: the provider
- * installer checks the file before it fetches anything, naming the file itself, and the lock reads it again when it is
- * written, where its rows are matched against the directory.
- */
-export function grantsFileProblems(file: string): readonly string[] {
-  const read = readGrantsFile(file);
-  return "sentences" in read ? read.sentences : [];
-}
-
-/**
  * `entries` with the grants of `rows`, read from the grants file `file`, each in the entry of its package; or a sentence
  * for each row that names no package of the directory, another version or digest of one, or an engine its entry does
- * not serve, by its index, package, version and engine.
+ * not serve, by its index, package, version and engine. A row of a package `grantedElsewhere` names is left out.
  */
 function grantedEntries(
   file: string,
   entries: readonly LockEntry[],
   rows: readonly RegisterPackageRow[],
+  grantedElsewhere: ReadonlySet<string>,
 ): { readonly entries: LockEntry[] } | { readonly refusals: string[] } {
   const refusals: string[] = [];
   const grants = new Map<string, LockGrant[]>();
   rows.forEach((row, index) => {
     const { name, version, digest } = row.package;
+    if (grantedElsewhere.has(name)) return;
     const grant = `row ${index} grants ${row.engine} of ${name} ${version}`;
     const entry = entries.find((candidate) => candidate.name === name);
     const refusal =
@@ -857,13 +851,16 @@ function writeLock(directory: string, grantsFile: string | null): number {
  * exit code. The provider installer calls it over the directory it extracted; the command passes no source, so it
  * writes `local` entries alone. A source is matched only against a directory read whole, after the grants file, and
  * any source refused writes nothing. The lines of a refusal go to `refused`, which prints them by default; the
- * installer takes them into its own refusals instead.
+ * installer takes them into its own refusals instead. `grantedElsewhere` names the packages whose grants file rows are
+ * left out: for the installer the ones the bundled lock holds, which take their grants from their own manifests; the
+ * command names none, so it refuses a row of any package the directory does not hold.
  */
 export function writeLockWithSources(
   directory: string,
   grantsFile: string | null,
   sources: readonly RegistrySource[],
   refused: (lines: readonly string[]) => void = printRefusal,
+  grantedElsewhere: ReadonlySet<string> = new Set(),
 ): number {
   const refuse = (lines: readonly string[]) => {
     refused(lines);
@@ -897,7 +894,7 @@ export function writeLockWithSources(
     if ("sentences" in read)
       refusals.push(...read.sentences.map((sentence) => `${PREFIX}: ${grantsFile}: ${sentence}`));
     else if (refusals.length === 0) {
-      const granted = grantedEntries(grantsFile, entries, read.rows);
+      const granted = grantedEntries(grantsFile, entries, read.rows, grantedElsewhere);
       if ("refusals" in granted) refusals.push(...granted.refusals);
       else entries = granted.entries;
     }

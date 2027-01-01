@@ -10,12 +10,16 @@
  *   to its end, passed or refused, is stored as a plan expiring in 15 minutes, with `{ install, claims, removal }` as
  *   its report, and answered 201 with that report less each package's manifest bytes, each ungranted engine's stated
  *   claims and grant row (./grant-claims.ts), the restart cost (./restart-cost.ts) and, for a removal, the connections
- *   it leaves without an engine (./removal-warning.ts). A trial that did not run to its end is answered and not stored,
- *   one the client cancelled by no longer waiting (the request's signal) included.
+ *   it leaves without an engine (./removal-warning.ts), null for a package Studio ships, whose engines stay. A trial
+ *   that did not run to its end is answered and not stored, one the client cancelled by no longer waiting (the
+ *   request's signal) included.
  * - `applyAnswer`: a stored plan applied by the store's compare and set as the next set version. A removal is applied
  *   only through DELETE with its plan (`removal` names the package), any other plan only through the apply route.
  * - `installStatus`: the `install` member of GET /api/admin/providers: off mode with its reason, or store mode with the
- *   desired version, the set this replica serves and its boot install's failure.
+ *   desired version, the set this replica serves, its boot install's failure, whether the desired set names no package,
+ *   and each package of it that Studio ships, with the version the set pins, the one Studio ships and whether Studio's
+ *   is older. A stored set the strict reader refuses names none here: the boot's failure, the catalog and the rollout
+ *   answer its rule.
  * - `rolloutAnswer`: the desired version, every replica's report with whether it reported in the last ten minutes and
  *   its failed install read from its row (./replica-report.ts), whether a recent replica that has not stopped still
  *   runs another set, and the history for revert. A stopped row is listed and never requires a restart; the restart
@@ -42,6 +46,7 @@ import { reportClaims } from "./grant-claims";
 import type { InstallerChildRequest, InstallerChildRun } from "./installer-child";
 import { ADMISSION_MODULE, type InstallerProblem } from "./installer-files";
 import { type ProviderInstallFailure, providerInstallConfig, providerInstallOutcome } from "./install-outcome";
+import { compareVersions } from "./package-rules";
 import { candidateSet, type Candidate, type PlanRequest, readPlanRequest } from "./plan-set";
 import { removalWarning, type SeededConnection } from "./removal-warning";
 import { replicaFailure } from "./replica-report";
@@ -283,14 +288,25 @@ function packageEngines(
   return state === undefined ? null : state.engines;
 }
 
-/** The removal warning of `candidate`, null for any other action. */
+/** The version of each package this replica's bundled directory holds, by name, as boot recorded it. */
+function bundledVersions(deps: Pick<ScreenDependencies, "packageStates">): ReadonlyMap<string, string> {
+  return new Map(
+    deps
+      .packageStates()
+      .filter((state) => state.directory === "bundled")
+      .map((state) => [state.name, state.version]),
+  );
+}
+
+/** The removal warning of `candidate`, null for any other action and for a package of `bundledNames`. */
 async function removalOf(
   candidate: Candidate,
   catalog: CatalogRead & { ok: true },
   store: ProviderSetStore,
+  bundledNames: ReadonlySet<string>,
   deps: ScreenDependencies,
 ) {
-  if (candidate.removed === null) return null;
+  if (candidate.removed === null || bundledNames.has(candidate.removed.name)) return null;
   const engines = packageEngines(candidate.removed.name, candidate.removed.version, catalog, deps);
   if (engines === null) return { enginesKnown: false, engines: [], stored: [], unreadable: [], seeded: [] };
   const warning = removalWarning(engines, await store.listConnectionEngines(), await deps.seeded());
@@ -313,6 +329,7 @@ function answeredReport(report: InstallReport, config: ProviderInstallConfig) {
       version: pkg.version,
       integrity: pkg.integrity,
       outcome: pkg.outcome,
+      bundledVersion: pkg.bundledVersion,
       engines: pkg.engines,
       unpackedSize: pkg.unpackedSize,
       native: pkg.native,
@@ -366,12 +383,7 @@ export async function planAnswer(
   if (unrunnable !== null) return unrunnable;
   const catalog = await readCatalog(mode.config, deps);
   if (!catalog.ok) return catalogFailure(catalog, mode.config);
-  const bundledNames = new Set(
-    deps
-      .packageStates()
-      .filter((state) => state.directory === "bundled")
-      .map((state) => state.name),
-  );
+  const bundledNames = new Set(bundledVersions(deps).keys());
   const candidate = candidateSet({
     request,
     desired,
@@ -383,7 +395,7 @@ export async function planAnswer(
     const { status, reason, error, ...extra } = candidate;
     return refusal(status, reason, error, extra);
   }
-  const removal = await removalOf(candidate, catalog, store, deps);
+  const removal = await removalOf(candidate, catalog, store, bundledNames, deps);
   const trial = await runTrial(mode.config, candidate.document, deps, signal);
   if (trial.kind === "busy") {
     return refusal(409, "trial-running", "A trial is running on this replica; plan again once it has ended.");
@@ -601,6 +613,16 @@ export async function rolloutAnswer(deps: ScreenDependencies): Promise<ScreenAns
   };
 }
 
+/** A package of the desired set that Studio ships, so this replica serves Studio's own and installs none. */
+export interface BundledInSet {
+  readonly name: string;
+  /** The version the set pins. */
+  readonly setVersion: string;
+  /** The version Studio ships. */
+  readonly bundledVersion: string;
+  readonly bundledIsOlder: boolean;
+}
+
 /** The `install` member of GET /api/admin/providers. */
 export type InstallStatus =
   | { readonly mode: "off"; readonly unavailable: InstallUnavailableReason }
@@ -609,20 +631,33 @@ export type InstallStatus =
       readonly desired: ProviderSetVersionSummary | null;
       readonly served: { readonly version: number; readonly digest: string } | null;
       readonly failure: ProviderInstallFailure | null;
+      /** Whether the desired set names no package, so a boot installs nothing for it. */
+      readonly desiredIsEmpty: boolean;
+      readonly bundledInSet: readonly BundledInSet[];
     };
 
 /** The `install` member of GET /api/admin/providers; see the module's docblock. */
-export async function installStatus(deps: Pick<ScreenDependencies, "store">): Promise<InstallStatus> {
+export async function installStatus(deps: Pick<ScreenDependencies, "store" | "packageStates">): Promise<InstallStatus> {
   const unavailable = installUnavailable();
   if (unavailable !== null) return { mode: "off", unavailable };
   const outcome = providerInstallOutcome();
   if (outcome === null)
     throw new Error("The install status was asked for before the boot install recorded its outcome");
   const row = await (await deps.store()).readDesiredProviderSet();
+  const read = row === null ? null : readStoredSet(row);
+  const packages = read === null || Array.isArray(read) ? null : read.set.packages;
+  const shipped = bundledVersions(deps);
   return {
     mode: "store",
     desired: row === null ? null : summaryOf(row),
     served: outcome.served === null ? null : { version: outcome.served.version, digest: outcome.served.digest },
     failure: answeredFailure(outcome.failure, providerInstallConfig() as ProviderInstallConfig),
+    desiredIsEmpty: packages?.length === 0,
+    bundledInSet: (packages ?? []).flatMap(({ name, version }) => {
+      const bundledVersion = shipped.get(name);
+      if (bundledVersion === undefined) return [];
+      const bundledIsOlder = compareVersions(bundledVersion, version) < 0;
+      return [{ name, setVersion: version, bundledVersion, bundledIsOlder }];
+    }),
   };
 }

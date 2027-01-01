@@ -161,7 +161,14 @@ describe("ProviderPackagesTab", () => {
     try {
       const body: ProviderPackagesResponse = {
         packages: [ADMITTED],
-        install: { mode: "store", desired: version(2), served: { version: 2, digest: DIGEST_TWO }, failure: null },
+        install: {
+          mode: "store",
+          desired: version(2),
+          served: { version: 2, digest: DIGEST_TWO },
+          failure: null,
+          desiredIsEmpty: false,
+          bundledInSet: [],
+        },
       };
       stub.route("GET /api/admin/providers", () => jsonResponse(200, body));
       stub.route("POST /api/admin/providers/plans", () => jsonResponse(201, planAnswer()));
@@ -185,7 +192,14 @@ describe("ProviderPackagesTab", () => {
     try {
       const body: ProviderPackagesResponse = {
         packages: [ADMITTED, { ...REFUSED_AT_LOCK, name: "@libredb/provider-mqtt", version: "9.9.9" }],
-        install: { mode: "store", desired: version(2), served: { version: 2, digest: DIGEST_TWO }, failure: null },
+        install: {
+          mode: "store",
+          desired: version(2),
+          served: { version: 2, digest: DIGEST_TWO },
+          failure: null,
+          desiredIsEmpty: false,
+          bundledInSet: [],
+        },
       };
       const bundled = {
         rule: BUNDLED_NAME_RULE,

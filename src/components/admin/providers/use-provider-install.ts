@@ -147,7 +147,7 @@ export function useProviderInstall(enabled: boolean, onApplied: () => void) {
           )
         : await request<AppliedAnswer>(`/api/admin/providers/plans/${stored.id}/apply`, { method: "POST" });
     if (!read.ok) return read.failure;
-    toast.success(`Set version ${read.body.version} applied: restart the deployment to install it.`);
+    toast.success(`Set version ${read.body.version} applied: it takes effect when the deployment restarts.`);
     refreshRollout();
     refreshCatalog();
     onApplied();

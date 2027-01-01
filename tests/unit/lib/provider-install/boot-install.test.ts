@@ -108,14 +108,35 @@ function recordingRunner(answer: (request: InstallerChildRequest) => Partial<Ins
   return { requests, runInstaller };
 }
 
-/** A runner that installs: it creates `--out` with a lock and writes a written report for `--set`'s digest. */
-function installingRunner() {
+/** A report package Studio ships at 0.1.2, the set pinning `name` at 0.1.3. */
+function shipped(name: string) {
+  return {
+    name: `@libredb/provider-${name}`,
+    version: "0.1.3",
+    integrity: INTEGRITY,
+    outcome: "bundled",
+    bundledVersion: "0.1.2",
+    engines: null,
+    unpackedSize: null,
+    native: null,
+    stateDirectory: null,
+    ungrantedEngines: null,
+    lockDigest: null,
+    manifest: null,
+  };
+}
+
+/**
+ * A runner that installs: it creates `--out` with a lock and writes a written report for `--set`'s digest, stating
+ * `packages`.
+ */
+function installingRunner(packages: readonly unknown[] = []) {
   return recordingRunner((request) => {
     const out = flag(request, "--out") as string;
     fs.mkdirSync(out);
     fs.writeFileSync(path.join(out, "providers.lock.json"), '{"lockVersion":2,"entries":[]}\n');
     const digest = providerSetDigest(JSON.parse(fs.readFileSync(flag(request, "--set") as string, "utf8")));
-    fs.writeFileSync(flag(request, "--report") as string, JSON.stringify(report(digest)));
+    fs.writeFileSync(flag(request, "--report") as string, JSON.stringify({ ...report(digest), packages }));
     return { stdout: `${digest}\n` };
   });
 }
@@ -264,6 +285,50 @@ describe("the desired set", () => {
       "The provider installer installed the desired provider set",
       { route: "provider-install", version: 1, digest: desired.digest, output: `${desired.digest}\n` },
     ]);
+  });
+
+  test("a package of the set Studio ships is logged at warn with both versions, and the set is adopted at its version", async () => {
+    // A set with another package beside it, and one Studio ships whole: both are served, so no restart is asked for.
+    for (const names of [["acme", "redis"], ["acme"]]) {
+      logs.warn.mockClear();
+      forgetProvidersDirectory();
+      const desired = row(2, setDocument(names));
+      // oxlint-disable-next-line no-await-in-loop -- each boot records its outcome in this process.
+      await installStoredProviderSetAtBoot(config, deps([desired], installingRunner([shipped("acme")])));
+      expect(logs.warn.mock.calls).toEqual([
+        [
+          "Studio ships a package of the desired provider set, so Studio's own package is served and the set's is not installed",
+          {
+            route: "provider-install",
+            package: "@libredb/provider-acme",
+            setVersion: "0.1.3",
+            bundledVersion: "0.1.2",
+          },
+        ],
+      ]);
+      const directory = path.join(mine, `set-${desired.digest}`);
+      expect(providersDirectory()).toBe(directory);
+      expect(providerInstallOutcome()).toEqual({
+        bootedAt: NOW.toISOString(),
+        served: { version: 2, digest: desired.digest, directory },
+        failure: null,
+      });
+    }
+  });
+
+  test("a package of the set Studio ships is logged too when the run was refused for another reason", async () => {
+    const desired = row(1, setDocument(["acme", "redis"]));
+    const refusal = { rule: "install-integrity", subject: "@libredb/provider-redis@0.1.3", sentence: "it differs" };
+    const runner = recordingRunner((request) => {
+      const refused = { ...report(desired.digest, [refusal]), packages: [shipped("acme")] };
+      fs.writeFileSync(flag(request, "--report") as string, JSON.stringify(refused));
+      return { code: 1 };
+    });
+    await installStoredProviderSetAtBoot(config, deps([desired], runner));
+    expect(logs.warn.mock.calls.map(([, fields]: unknown[]) => (fields as { package: string }).package)).toEqual([
+      "@libredb/provider-acme",
+    ]);
+    expect(providerInstallOutcome()?.failure?.refusals.map(({ rule }) => rule)).toEqual(["install-integrity"]);
   });
 
   test("a set directory of the same digest an earlier boot left is removed and installed again, never adopted", async () => {
