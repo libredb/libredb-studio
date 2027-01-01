@@ -287,7 +287,7 @@ describe("control 3.1: encryptConnections", () => {
 
   test("does not mutate the caller's object", () => {
     const original = fullConnection();
-    encryptConnections(OWNER, [original], "v1-accepted", storedFieldClasses, null).connections;
+    encryptConnections(OWNER, [original], "v1-accepted", storedFieldClasses, null);
 
     expect(original.password).toBe("CANARY-DB-PASSWORD");
     expect(original.sshTunnel?.privateKey).toBe("CANARY-SSH-PRIVATE-KEY");
