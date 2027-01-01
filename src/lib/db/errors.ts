@@ -5,6 +5,7 @@
 
 import type { ExecuteOutcome } from "@libredb/provider-sdk/errors";
 import { ApiErrorCode } from "@/lib/api/error-codes";
+import { notInUseTypeSentence } from "./type-id-sentences";
 
 const QUERY_PREVIEW_MAX_LENGTH = 100;
 
@@ -143,6 +144,27 @@ export class ProviderUnavailableError extends DatabaseConfigError {
     super(message, undefined, ApiErrorCode.PROVIDER_UNAVAILABLE);
     this.name = "ProviderUnavailableError";
     Object.setPrototypeOf(this, ProviderUnavailableError.prototype);
+  }
+}
+
+/**
+ * A connection whose `type` is an engine a provider package on this server names and that is not in use
+ * (src/lib/provider-host/engine-choice.ts). Raised before any provider is built, any SSH tunnel opened or any
+ * per-engine table read, and answered 400 `ENGINE_NOT_IN_USE` with `notInUseTypeSentence`, which names the engine by
+ * its display name and who can add it: nothing is broken, and no retry helps. A `DatabaseConfigError`, so every
+ * classification of a configuration error still holds, its kind (`config`) among them; its `provider` is undefined
+ * because the value names no engine this Studio serves.
+ */
+export class EngineNotInUseError extends DatabaseConfigError {
+  constructor(
+    /** The engine's display name. */
+    name: string,
+    /** The connection's type, as given. */
+    readonly typeId: string,
+  ) {
+    super(notInUseTypeSentence(name), undefined, ApiErrorCode.ENGINE_NOT_IN_USE);
+    this.name = "EngineNotInUseError";
+    Object.setPrototypeOf(this, EngineNotInUseError.prototype);
   }
 }
 

@@ -23,6 +23,13 @@ export const ApiErrorCode = {
    */
   PROVIDER_UNAVAILABLE: "PROVIDER_UNAVAILABLE",
   /**
+   * The connection's type is an engine that is on the server and not in use (400, `EngineNotInUseError`), answered
+   * before any provider is built. The sentence names the engine by its display name; the remedy is an administrator's,
+   * who puts the engine in use, and no retry helps until then. Distinct from PROVIDER_UNKNOWN, an engine no provider
+   * package on the server names, and from PROVIDER_UNAVAILABLE, one whose package was refused.
+   */
+  ENGINE_NOT_IN_USE: "ENGINE_NOT_IN_USE",
+  /**
    * The connection's type is an engine an admitted provider package serves, and the caller asked a member of the
    * published library's session-backed provider the package's declaration does not back (501,
    * `PackageEngineUnsupportedError`).
