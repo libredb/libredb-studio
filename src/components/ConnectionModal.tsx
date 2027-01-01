@@ -238,7 +238,7 @@ export function ConnectionModal({
    * the shells' pickers use; null for every other target and in create mode.
    */
   const editNotice =
-    editRefusal === null ? null : unavailableConnectionNotice({ name: editConnection?.name }, editRefusal.sentence);
+    editRefusal === null ? null : unavailableConnectionNotice({ name: editConnection?.name }, editRefusal);
 
   /**
    * Whether the server's names can be listed for this connection: not where a host answers Test Connection itself and

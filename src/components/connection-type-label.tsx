@@ -1,30 +1,33 @@
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
-import { engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
+import { type EngineRefusal, engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
 import { enginePresentation } from "@/lib/engine-presentation";
 import { cn } from "@/lib/utils";
 
-/** "Unavailable", with the refusal's sentence as its title and as screen-reader text, as the sidebar row draws it. */
-function Marker({ sentence, className }: { sentence: string; className?: string }) {
+/** The refusal's word, with its sentence as its title and as screen-reader text, as the sidebar row draws it. */
+function Marker({ refusal, className }: { refusal: EngineRefusal; className?: string }) {
+  const { word, sentence } = refusal;
   return (
     <span className={cn("text-xs font-medium text-muted-foreground", className)} title={sentence}>
-      Unavailable<span className="sr-only">: {sentence}</span>
+      {word}
+      <span className="sr-only">: {sentence}</span>
     </span>
   );
 }
 
 /**
  * The marker a picker outside the editor draws beside a connection whose type no served engine has (FND-1, or an
- * engine only refused packages name, with the server's sentence), and nothing for a connection of a served engine.
+ * engine only refused packages name or one not in use, with the server's sentence), and nothing for a connection of a
+ * served engine.
  */
 export function UnavailableTypeMarker({ type, className }: { type: unknown; className?: string }) {
   const refusal = engineRefusal(useEngineCatalog(), type);
-  return refusal === null ? null : <Marker sentence={refusal.sentence} className={className} />;
+  return refusal === null ? null : <Marker refusal={refusal} className={className} />;
 }
 
 /**
- * A picker entry's type: the engine's icon and declared display name for a served engine, otherwise the Unavailable
- * marker. The raw value of a type no served engine has is never rendered, so one that is not text cannot throw in
- * render. `className` styles the icon and label only: the marker is drawn at every width, since it is the one sign
+ * A picker entry's type: the engine's icon and declared display name for a served engine, otherwise the
+ * refusal's marker. The raw value of a type no served engine has is never rendered, so one that is not text cannot
+ * throw in render. `className` styles the icon and label only: the marker is drawn at every width, since it is the one sign
  * that the entry cannot be opened.
  */
 export function ConnectionTypeLabel({ type, className }: { type: unknown; className?: string }) {

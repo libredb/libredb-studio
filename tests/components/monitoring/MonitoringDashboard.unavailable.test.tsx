@@ -84,6 +84,7 @@ for (const tab of [
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, within } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { IDLE, IDLE_SENTENCE, IDLE_TITLE, withNotInUse } from "../../helpers/engine-not-in-use";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import { mockToastError } from "../../helpers/mock-sonner";
 import { randomUUID } from "node:crypto";
@@ -295,4 +296,26 @@ describe("the monitoring dashboard and a connection whose type names no provider
     expect(connectionTrigger().textContent).toContain("Orders");
     expect(handed(metadataConnections)).not.toContain("g");
   });
+});
+
+test("a connection of an engine not in use is marked and refused by name, and one shown draws the sentence under its own title", () => {
+  const catalog = withNotInUse(publishedPlantedClientCatalog([]).client);
+  const idle = { ...P, id: "i", name: "Events", type: IDLE.id } as unknown as DatabaseConnection;
+  const { openConnections, getByRole, getByText, connectionTrigger, rerender } = renderDashboard(
+    [idle, P],
+    null,
+    catalog,
+  );
+
+  openConnections();
+  const option = getByRole("option", { name: /^Events/ });
+  expect(within(option).getByTitle(IDLE_SENTENCE).textContent).toBe(`Not in use: ${IDLE_SENTENCE}`);
+  fireEvent.keyDown(option, { key: "Enter" });
+  expect(mockToastError).toHaveBeenCalledWith(IDLE_TITLE, { description: `Events: ${IDLE_SENTENCE}` });
+  expect(connectionTrigger().textContent).toContain("Orders");
+
+  listedConnections = [{ ...P, type: IDLE.id } as unknown as DatabaseConnection];
+  rerender(<MonitoringDashboard />);
+  expect(getByText(IDLE_TITLE)).toBeTruthy();
+  expect(getByText(IDLE_SENTENCE)).toBeTruthy();
 });

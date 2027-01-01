@@ -7,6 +7,7 @@ import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { plantedClientCatalog, publishedPlantedClientCatalog, withGrants } from "../../helpers/planted-client-catalog";
 import { mockToastError } from "../../helpers/mock-sonner";
+import { IDLE, IDLE_SENTENCE, withNotInUse } from "../../helpers/engine-not-in-use";
 
 // The insecure-context harness, as in tests/components/copy-button.test.tsx: an absent
 // `navigator.clipboard` is what plain HTTP off loopback actually hands the page, and an
@@ -174,6 +175,14 @@ describe("StudioMobileHeader", () => {
     expect(getByTitle(unknownTypeSentence("acmefoo")).textContent).toBe("Unavailable");
     fireEvent.click(getByText("Acme Store"));
     expect(onSelectConnection).toHaveBeenCalledWith(unknown);
+  });
+
+  test("marks a connection of an engine not in use in the connection menu", () => {
+    const idle = { ...conn, id: "i-1", name: "Events", type: IDLE.id } as unknown as typeof conn;
+    const { getByTitle } = render(<StudioMobileHeader {...defaults} connections={[conn, idle]} />, {
+      catalog: withNotInUse(publishedPlantedClientCatalog([]).client),
+    });
+    expect(getByTitle(IDLE_SENTENCE).textContent).toBe("Not in use");
   });
 
   test("a planted package engine's active connection renders the mobile header and its menu lists it with no marker", () => {

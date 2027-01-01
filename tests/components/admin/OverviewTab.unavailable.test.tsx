@@ -46,6 +46,7 @@ mock.module("next/link", () => ({
 import { afterEach, describe, expect, test } from "bun:test";
 import { cleanup, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { IDLE, IDLE_SENTENCE, withNotInUse } from "../../helpers/engine-not-in-use";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { OverviewTab } from "@/components/admin/tabs/OverviewTab";
 import { unknownTypeSentence } from "@/lib/db/type-id";
@@ -170,5 +171,37 @@ describe("the admin overview fleet card", () => {
       expect(marker?.getAttribute("title")).toBe(sentence);
       for (const refused of planted.refused) expect(card?.innerHTML).not.toContain(refused.name);
     });
+  });
+});
+
+test("a fleet item of an engine not in use says so in place of its latency", async () => {
+  storedConnections = [{ ...unknown, id: "i-1", name: "Events", type: IDLE.id }];
+  mockGlobalFetch({
+    "/api/admin/audit": { json: { events: [] } },
+    "/api/admin/fleet-health": {
+      json: {
+        results: [
+          {
+            connectionId: "i-1",
+            connectionName: "Events",
+            type: IDLE.id,
+            status: "error",
+            latencyMs: 0,
+            error: IDLE_SENTENCE,
+          },
+        ],
+      },
+    },
+  });
+
+  const { container } = render(<OverviewTab user={{ username: "admin", role: "admin" }} />, {
+    catalog: withNotInUse(plantedClientCatalog([]).client),
+  });
+
+  await waitFor(() => {
+    const card = fleetCard(container, "Events");
+    const marker = Array.from(card?.querySelectorAll("span") ?? []).find((span) => span.textContent === "Not in use");
+    expect(marker?.getAttribute("title")).toBe(IDLE_SENTENCE);
+    expect(card?.textContent).not.toContain("Unavailable");
   });
 });

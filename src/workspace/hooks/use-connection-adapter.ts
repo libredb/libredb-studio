@@ -465,9 +465,7 @@ export function useConnectionAdapter({
       : undefined;
   const listRefusal = listSubject === undefined ? null : engineRefusal(engineCatalog, listSubject.type);
   const listNotice =
-    listSubject === undefined || listRefusal === null
-      ? null
-      : unavailableConnectionNotice(listSubject, listRefusal.sentence);
+    listSubject === undefined || listRefusal === null ? null : unavailableConnectionNotice(listSubject, listRefusal);
   // A dismissed line about the list stays dismissed while the host passes the same list again, even as a fresh array on
   // every render, and is forgotten as soon as the list says something else, so the next such change is drawn.
   if (dismissedListLine !== null && listNotice?.description !== dismissedListLine) setDismissedListLine(null);
@@ -481,7 +479,7 @@ export function useConnectionAdapter({
    */
   const connectionRefusal: UnavailableNotice | null =
     refusedPick !== undefined && pickRefusal !== null
-      ? unavailableConnectionNotice(refusedPick, pickRefusal.sentence)
+      ? unavailableConnectionNotice(refusedPick, pickRefusal)
       : listNotice !== null && listNotice.description !== dismissedListLine
         ? listNotice
         : null;

@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { storage } from "@/lib/storage";
 import { useAllConnections } from "@/hooks/use-all-connections";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
-import { engineOf } from "@/lib/catalog/client-catalog";
+import { engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
 import { enginePresentation, UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
 import { formatBytes } from "@libredb/provider-sdk/values";
 import { type DatabaseConnection, type QueryHistoryItem, ENVIRONMENT_COLORS, ENVIRONMENT_LABELS } from "@/lib/types";
@@ -765,11 +765,11 @@ function FleetHealthSection({
           {fleetHealth.map((item) => {
             const colors = getStatusColor(item.status);
             // An item whose type no served engine has (FND-1, or an engine only refused packages name) draws the
-            // unavailable icon and the Unavailable marker in the latency slot, since nothing was dialled; its `error` is
+            // unavailable icon and the refusal's word in the latency slot, since nothing was dialled; its `error` is
             // the server's refusal, which names the type and no package, and is the marker's tooltip. A served engine,
             // a provider package's included, draws its presentation's icon and colour.
             const engine = engineOf(engineCatalog, item.type);
-            const known = engine !== null;
+            const refusal = engineRefusal(engineCatalog, item.type);
             const look = engine === null ? null : enginePresentation(engine);
             const Icon = look === null ? UNAVAILABLE_CONNECTION_ICON : look.icon;
             const iconClass = look === null ? "w-3.5 h-3.5 text-fg-muted" : `w-3.5 h-3.5 ${look.color}`;
@@ -829,7 +829,7 @@ function FleetHealthSection({
                 </div>
 
                 <div className="flex items-center gap-3 text-xs text-fg-muted">
-                  {known ? (
+                  {refusal === null ? (
                     <span className="font-mono text-fg-tertiary">
                       {item.status === "error"
                         ? "timeout"
@@ -841,7 +841,7 @@ function FleetHealthSection({
                     </span>
                   ) : (
                     <span className="font-medium text-fg-muted" title={item.error}>
-                      Unavailable
+                      {refusal.word}
                     </span>
                   )}
                   {item.databaseSize && (

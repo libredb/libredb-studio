@@ -9,6 +9,7 @@ import type { SavedQuery } from "@/lib/types";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { IDLE, IDLE_SENTENCE, withNotInUse } from "../helpers/engine-not-in-use";
 import { mockToastDefault, mockToastError, mockToastSuccess } from "../helpers/mock-sonner";
 import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
 
@@ -328,6 +329,29 @@ describe("SavedQueries", () => {
       for (const refused of planted.refused) expect(view.container.innerHTML).not.toContain(refused.name);
       expect(mockToastError).not.toHaveBeenCalled();
     });
+  });
+
+  test("a saved query of an engine not in use is marked so, with no control that loads it, and an import leaves one out by name", async () => {
+    const idle = {
+      ...mockSavedQueries[0],
+      id: "idle",
+      name: "Topics",
+      connectionType: IDLE.id,
+    } as unknown as SavedQuery;
+    mockGetSavedQueries.mockReturnValue([idle]);
+    const view = render(<SavedQueries onSelectQuery={mock(() => {})} />, {
+      catalog: withNotInUse(plantedClientCatalog([]).client),
+    });
+
+    expect(view.getByTitle(IDLE_SENTENCE).textContent).toBe(`Not in use: ${IDLE_SENTENCE}`);
+    expect(view.queryByRole("button", { name: "Topics" })).toBeNull();
+    expect(view.queryByRole("button", { name: "Edit Topics" })).toBeNull();
+    expect(view.getByRole("button", { name: "Delete Topics" })).toBeTruthy();
+
+    importFile(view.getByLabelText("Import saved queries JSON"), JSON.stringify([idle]));
+    await waitFor(() =>
+      expect(view.getByRole("status").textContent).toContain(`Not imported: Topics: ${IDLE_SENTENCE}`),
+    );
   });
 
   test("opens the file picker, handles cancellation and disables export for an empty library", () => {

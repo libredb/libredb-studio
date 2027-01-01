@@ -212,8 +212,8 @@ export function CommandPalette({
           <CommandGroup heading="Connections">
             {connections.map((conn) => {
               // A connection whose type no served engine has (FND-1, or an engine only refused packages name) is
-              // listed with the unavailable icon and the refusal, and a pick of it reaches onSelectConnection, which
-              // refuses it by name.
+              // listed with the unavailable icon and the refusal's word, and a pick of it reaches onSelectConnection,
+              // which refuses it by name.
               const engine = engineOf(engineCatalog, conn.type);
               const refusal = engine === null ? engineRefusal(engineCatalog, conn.type) : null;
               const Icon = engine === null ? UNAVAILABLE_CONNECTION_ICON : enginePresentation(engine).icon;
@@ -223,7 +223,7 @@ export function CommandPalette({
                   <span>{conn.name}</span>
                   {refusal !== null && (
                     <span className="ml-auto text-xs text-fg-muted font-medium" title={refusal.sentence}>
-                      Unavailable
+                      {refusal.word}
                     </span>
                   )}
                   {activeConnection?.id === conn.id && (
@@ -265,7 +265,7 @@ export function CommandPalette({
                     runAction(() =>
                       refusal === null
                         ? onLoadSavedQuery(sq.query)
-                        : toast({ ...unavailableSavedQueryNotice(sq, refusal.sentence), variant: "destructive" }),
+                        : toast({ ...unavailableSavedQueryNotice(sq, refusal), variant: "destructive" }),
                     )
                   }
                 >
@@ -277,7 +277,7 @@ export function CommandPalette({
                     </span>
                   ) : (
                     <span className="ml-auto text-xs text-fg-muted font-medium" title={refusal.sentence}>
-                      Unavailable
+                      {refusal.word}
                     </span>
                   )}
                 </CommandItem>

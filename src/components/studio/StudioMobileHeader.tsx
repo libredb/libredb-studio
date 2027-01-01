@@ -193,7 +193,7 @@ export const StudioMobileHeader = React.memo(function StudioMobileHeader({
                         <span className="truncate">{c.name}</span>
                         {refusal !== null && (
                           <span className="ml-auto text-[0.625rem] text-fg-muted shrink-0" title={refusal.sentence}>
-                            Unavailable
+                            {refusal.word}
                           </span>
                         )}
                         {activeConnection?.id === c.id && (

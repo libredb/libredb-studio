@@ -14,6 +14,7 @@ import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import { PACKAGE_ENGINE_ICON, UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
 import type { DatabaseConnection } from "@/lib/types";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { IDLE, IDLE_SENTENCE, withNotInUse } from "../../helpers/engine-not-in-use";
 import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../../helpers/planted-client-catalog";
 
 /*
@@ -176,5 +177,22 @@ describe("a sidebar row for a connection of a served package engine, or of an en
     );
     expect(within(row).queryByRole("button", { name: "Edit connection" })).toBeNull();
     expect(within(row).queryByRole("button", { name: "Duplicate connection" })).toBeNull();
+  });
+});
+
+describe("a sidebar row for a connection of an engine that is on the server and not in use", () => {
+  const idle = { ...postgres, id: "i-1", name: "Events", type: IDLE.id } as unknown as DatabaseConnection;
+
+  test("is marked Not in use with the sentence, offers no Edit or Duplicate, and can be deleted", () => {
+    const { row, handlers } = renderItem(idle, withNotInUse(plantedClientCatalog([]).client));
+
+    expect(within(row).getByTitle(IDLE_SENTENCE).textContent).toBe(`Not in use: ${IDLE_SENTENCE}`);
+    expect(row.querySelector("svg")?.outerHTML).toBe(
+      renderToStaticMarkup(createElement(UNAVAILABLE_CONNECTION_ICON, { className: "w-3 h-3" })),
+    );
+    expect(within(row).queryByRole("button", { name: "Edit connection" })).toBeNull();
+    expect(within(row).queryByRole("button", { name: "Duplicate connection" })).toBeNull();
+    fireEvent.click(within(row).getByRole("button", { name: "Delete connection" }));
+    expect(handlers.onDelete).toHaveBeenCalledWith("i-1");
   });
 });

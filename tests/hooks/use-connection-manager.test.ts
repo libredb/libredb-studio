@@ -7,6 +7,7 @@ import { act, render, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { IDLE, IDLE_SENTENCE, IDLE_TITLE, withNotInUse } from "../helpers/engine-not-in-use";
 import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../helpers/package-engine-capabilities";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
@@ -2159,6 +2160,28 @@ describe("useConnectionManager", () => {
         expect(result.current.activeConnection?.id).toBe("served-1");
       });
       expect(mockToastError).not.toHaveBeenCalled();
+    });
+
+    test("a connection of an engine not in use is listed, never activated, and its pick says so under its own title", async () => {
+      const idle = {
+        ...makeConnection({ id: "idle-1", name: "Events" }),
+        type: IDLE.id,
+      } as unknown as DatabaseConnection;
+      storage.saveConnection(idle);
+      storage.setActiveConnectionId("idle-1");
+      mockGlobalFetch({ "/api/db/health": healthy });
+      const notice = [IDLE_TITLE, { description: `Events: ${IDLE_SENTENCE}` }] as const;
+
+      const { result } = renderHook(() => useConnectionManager(true), { catalog: withNotInUse(planted) });
+      await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(...notice));
+      expect(result.current.activeConnection).toBeNull();
+      let selected: boolean | undefined;
+      act(() => {
+        selected = result.current.setActiveConnection(result.current.connections[0]);
+      });
+      expect(selected).toBe(false);
+      expect(mockToastError).toHaveBeenLastCalledWith(...notice);
+      expect(result.current.connections.map((c) => c.id)).toEqual(["idle-1"]);
     });
 
     test("a connection of an engine only refused packages name is listed, never activated, and its pick names the refusal codes and no package", async () => {
