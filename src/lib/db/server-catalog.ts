@@ -702,12 +702,13 @@ export function unloadedFieldClasses(id: string): readonly GrantedFieldClass[] |
   return installed()?.unloadedFieldClasses.get(id);
 }
 
-/** What the server knows of `value`, a connection's type as a client or a store gave it. */
-export function serverEngine(value: unknown): ServerEngine {
+/** What the server knows of an engine its catalog serves no record of. */
+type UnservedEngine = Exclude<ServerEngine, { readonly kind: "served" }>;
+
+/** What the server knows of `value`, a connection's type the catalog serves no record of. */
+function unservedEngine(value: unknown): UnservedEngine {
   const catalog = installed();
   if (typeof value === "string") {
-    const engine = (catalog?.engines ?? NO_SERVED_ENGINES).get(value);
-    if (engine !== undefined) return { kind: "served", engine };
     const codes = catalog?.unavailable.get(value);
     if (codes !== undefined) return { kind: "unavailable", id: value, codes };
     const unused = catalog?.notInUse.get(value);
@@ -717,13 +718,19 @@ export function serverEngine(value: unknown): ServerEngine {
   return { kind: "refused", refusal: typeIdRefusal(value) };
 }
 
+/** What the server knows of `value`, a connection's type as a client or a store gave it. */
+export function serverEngine(value: unknown): ServerEngine {
+  const engine = typeof value === "string" ? servedEngines().get(value) : undefined;
+  return engine === undefined ? unservedEngine(value) : { kind: "served", engine };
+}
+
 /**
  * The refusal of a type the catalog serves no record of: a refused package's engine as `ProviderUnavailableError`
  * naming its codes, an engine not in use as `EngineNotInUseError`, or, where the enabled list names no engine this
  * server knows, as that list's own refusal (`readEnabledProviders`), and every other value as `UnknownProviderError`
  * with `typeIdRefusal`'s answer. A kind without an answer here does not compile.
  */
-function notServedRefusal(engine: Exclude<ServerEngine, { readonly kind: "served" }>): DatabaseConfigError {
+function notServedRefusal(engine: UnservedEngine): DatabaseConfigError {
   switch (engine.kind) {
     case "unavailable":
       return new ProviderUnavailableError(unavailableTypeSentence(engine.id, engine.codes), engine.id, engine.codes);
@@ -760,6 +767,14 @@ export function servedEngineRecord(value: unknown): EngineRecord {
 export function servedEngineRefusal(value: unknown): DatabaseConfigError | null {
   const engine = serverEngine(value);
   return engine.kind === "served" ? null : notServedRefusal(engine);
+}
+
+/**
+ * The refusal of `value` for a caller that already found the catalog serves no record of it, as the operator seed report
+ * did of each entry it lists as unavailable: `servedEngineRefusal`'s answer without the case it has answered.
+ */
+export function unservedEngineRefusal(value: unknown): DatabaseConfigError {
+  return notServedRefusal(unservedEngine(value));
 }
 
 /** The admitted package that serves `engine`. */

@@ -15,8 +15,8 @@
  * The failure is never cached and drops the previous load, so the next call reads again. A fill that resetCache()
  * or a fill for the other literal mode superseded while it ran stores neither its load nor its status.
  */
-import { servedEngineRecord } from "@/lib/db/server-catalog";
-import { quoteTypeId, unknownTypeSentence } from "@/lib/db/type-id";
+import { servedEngineRecord, unservedEngineRefusal } from "@/lib/db/server-catalog";
+import { quoteTypeId } from "@/lib/db/type-id";
 import { logger } from "@/lib/logger";
 import { resolveConnectionCredentials, seedValuesAreLiteral, UndefinedSeedVariableError } from "./credential-resolver";
 import { seedConfigPath } from "./sources/file";
@@ -33,7 +33,7 @@ import {
 const ROUTE = "seed/operator-loader";
 const DEFAULT_CACHE_TTL_MS = 60_000;
 const SKIPPED_MESSAGE = "Seed connection skipped due to credential resolution failure";
-const UNAVAILABLE_MESSAGE = "Seed connection listed as unavailable: no provider for its type";
+const UNAVAILABLE_MESSAGE = "Seed connection listed as unavailable";
 
 const duplicateIdMessage = (id: string, first: string, second: string): string =>
   `Seed connection id "${id}" is declared by both ${first} and ${second}`;
@@ -191,7 +191,7 @@ async function runFill(fill: Fill, now: number): Promise<OperatorLoad> {
         if (resolved !== null) kept.push(resolved);
       }
       // Declared like any operator entry, so a repeated id is refused and a discovered connection with its id is
-      // dropped; logged once per fill with names and the quoted type only, never another field of the entry.
+      // dropped; logged once per fill with names, the quoted type and the refusal's sentence only, never another field of the entry.
       for (const item of result.unavailable) {
         declare(item.entry.id, item.origin);
         logger.warn(UNAVAILABLE_MESSAGE, {
@@ -199,6 +199,7 @@ async function runFill(fill: Fill, now: number): Promise<OperatorLoad> {
           connectionId: item.entry.id,
           origin: item.origin,
           type: quoteTypeId(item.entry.type),
+          reason: unservedEngineRefusal(item.entry.type).message,
         });
       }
       const listed = kept.length > 0 || result.unavailable.length > 0;
@@ -223,7 +224,7 @@ async function runFill(fill: Fill, now: number): Promise<OperatorLoad> {
           name: entry.name,
           type: entry.type,
           origin,
-          reason: unknownTypeSentence(entry.type),
+          reason: unservedEngineRefusal(entry.type).message,
         })),
       });
       entries.push(...kept);

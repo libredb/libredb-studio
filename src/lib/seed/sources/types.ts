@@ -102,6 +102,6 @@ export interface OperatorUnavailable {
   name: string;
   type: string;
   origin: string;
-  /** `unknownTypeSentence(type)`: the sentence every surface refuses the entry with. */
+  /** The sentence every surface refuses the entry with (`unservedEngineRefusal`). */
   reason: string;
 }

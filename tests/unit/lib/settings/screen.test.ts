@@ -26,6 +26,7 @@ import { settingsAnswer } from "@/lib/settings/screen";
 import { createStoredSettings, installStoredSettings } from "@/lib/settings/stored";
 import { MCP_DEFAULT_URL_ENV } from "@/lib/settings/values";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
+import { leavingOut } from "../../../helpers/package-catalog";
 import { FakeSettingsStore } from "../../../helpers/fake-settings-store";
 
 /** The settings whose default the page shows. */
@@ -403,6 +404,18 @@ describe("the settings other sources declare", () => {
       source: "unset",
       default: null,
     });
+  });
+
+  test("a sample's settings name its engine, in use or not", async () => {
+    const [engine] = SAMPLE_ORDER;
+    const catalog = servingCommittedPackages(`provider-${engine}`);
+    const label = `Sample database (${catalog.engines.get(engine)?.displayName})`;
+    for (const installed of [catalog, leavingOut(catalog, engine)]) {
+      installServerCatalog(installed);
+      // oxlint-disable-next-line no-await-in-loop -- one catalog is installed at a time.
+      expect((await row(sampleSwitchVariable(engine))).label).toBe(label);
+      forgetServerCatalog();
+    }
   });
 
   test("the admitted packages' variables carry their purpose and never a value", async () => {

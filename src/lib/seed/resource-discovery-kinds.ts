@@ -28,7 +28,7 @@ import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { ResourceField, ResourceKind, ResourceRefusal } from "@libredb/provider-sdk/manifest";
 import { admitted } from "@/lib/db/admitted";
 import { composeFormEntry } from "@/lib/db/connection-compose";
-import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
+import { type EngineRecord, notInUseEngines, servedEngines, type UnusedEngine } from "@/lib/db/server-catalog";
 import { readPackageResourceConnection } from "@/lib/provider-host/package-functions";
 
 /** A field of a served kind, every member the manifest may leave out at its absent reading. */
@@ -94,13 +94,23 @@ export interface ServedResourceKind {
   readonly defaultPort: number;
 }
 
+/** A kind of an engine that is on this server and not in use: what a skipped row is told by, and nothing it is read by. */
+export interface UnusedResourceKind {
+  readonly kind: string;
+  readonly label: string;
+  /** The engine's display name. */
+  readonly engine: string;
+}
+
 /**
- * The kinds Studio serves, by slug in code-unit order, and each slug it serves none under because two engines declare
- * it, or declare its group and plural pair, with those engines' ids in catalog order.
+ * The kinds Studio serves, by slug in code-unit order; each slug it serves none under because two engines declare
+ * it, or declare its group and plural pair, with those engines' ids in catalog order; and the kinds of the engines not
+ * in use, by slug in catalog order, without a slug of either.
  */
 export interface ServedResourceKinds {
   readonly kinds: ReadonlyMap<string, ServedResourceKind>;
   readonly contested: ReadonlyMap<string, readonly string[]>;
+  readonly unused: ReadonlyMap<string, UnusedResourceKind>;
 }
 
 /** The label every Service's name carries after its namespace, `<service>.<namespace>.svc`. */
@@ -222,8 +232,11 @@ function composeKind(
 /** Each installed catalog's served kinds, composed on the first read of that catalog. */
 const COMPOSED = new WeakMap<ReadonlyMap<string, EngineRecord>, ServedResourceKinds>();
 
-/** The served kinds of the engines `engines`, in catalog order: see `servedResourceKinds`. */
-function composeServedKinds(engines: ReadonlyMap<string, EngineRecord>): ServedResourceKinds {
+/** The served kinds of `engines` and the kinds of `notInUse`, each in catalog order: see `servedResourceKinds`. */
+function composeServedKinds(
+  engines: ReadonlyMap<string, EngineRecord>,
+  notInUse: ReadonlyMap<string, UnusedEngine>,
+): ServedResourceKinds {
   const declared: ServedResourceKind[] = [];
   for (const record of engines.values()) {
     if (!record.source.package.bundled) continue;
@@ -252,7 +265,15 @@ function composeServedKinds(engines: ReadonlyMap<string, EngineRecord>): ServedR
   const kinds = declared
     .filter((kind) => !contested.has(kind.slug))
     .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
+  const unused = [...notInUse.values()]
+    .flatMap((engine) =>
+      (engine.resourceDiscovery?.kinds ?? []).map(
+        ({ slug, kind, label }) => [slug, Object.freeze({ kind, label, engine: engine.name })] as const,
+      ),
+    )
+    .filter(([slug]) => !contested.has(slug) && !kinds.some((kind) => kind.slug === slug));
   return Object.freeze({
+    unused: new Map(unused),
     kinds: new Map(kinds.map((kind) => [kind.slug, kind])),
     contested: new Map([...contested].map(([slug, named]) => [slug, Object.freeze(named)])),
   });
@@ -262,13 +283,14 @@ function composeServedKinds(engines: ReadonlyMap<string, EngineRecord>): ServedR
  * The resource kinds Studio serves: every kind a served engine declares whose package Studio's own distribution ships,
  * composed once per installed catalog. A kind of an operator's package is not served. A slug, or a group and plural
  * pair, declared by two engines is served by neither; `contested` names it with the engines that declare it, so a
- * database listed under it is refused naming them.
+ * database listed under it is refused naming them. `unused` names the kinds of the engines that are not in use, so a
+ * database listed under one is refused saying so and the rows beside it are read.
  */
 export function servedResourceKinds(): ServedResourceKinds {
   const engines = servedEngines();
   let served = COMPOSED.get(engines);
   if (served === undefined) {
-    served = composeServedKinds(engines);
+    served = composeServedKinds(engines, notInUseEngines());
     COMPOSED.set(engines, served);
   }
   return served;

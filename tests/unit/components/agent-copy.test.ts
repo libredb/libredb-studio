@@ -746,6 +746,7 @@ const NOTHING_HELD: AgentRunHeaderVocabulary = {
   isVerifier: () => false,
   namesDeclaredRule: () => false,
   isEngine: () => false,
+  isUnused: () => false,
 };
 
 describe("the words that leave the screen", () => {

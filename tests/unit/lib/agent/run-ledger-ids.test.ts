@@ -16,6 +16,7 @@ import { RETIRED_STATEMENT_LANGUAGES } from "@/lib/agent/languages/client";
 import {
   type AgentRunHeaderRefusal,
   type AgentRunHeaderVocabulary,
+  RUN_HEADER_REASON_VERB,
   RUN_HEADER_VOCABULARY,
   runHeaderRefusal,
 } from "@/lib/agent/run-ledger-ids";
@@ -650,6 +651,40 @@ describe("the engine a run header names, read against the installed catalog", ()
       });
     }
     expect(serverCatalogInstalled()).toBe(false);
+  });
+
+  test("a run of an engine that is not in use says so, also where its statement language left with the engine", async () => {
+    const data = acmereadData();
+    const manifest = admittedManifest("acmespoken", (declared) => {
+      declared.agent = { statementLanguage: data.name };
+      withStatementLanguageData(declared, data);
+    });
+    const spoken = admittedFor("acme-spoken", manifest);
+    const notInUse: AgentRunHeaderRefusal = {
+      field: "engine",
+      reason: "not-in-use",
+      id: "acmespoken",
+      named: 'the engine "acmespoken"',
+      sentence:
+        'This answer was read from the engine "acmespoken", which this LibreDB Studio does not have in use. It is kept as it was, and this LibreDB Studio does not open, continue or stop it.',
+    };
+    expect(RUN_HEADER_REASON_VERB["not-in-use"]).toBe("does not have in use");
+    await withCatalog(
+      composeServerCatalog([spoken], [], parseGrantRegister([], []), [], () => false),
+      () => {
+        expect(runHeaderRefusal({ mode: "planning", engine: "acmespoken" })).toEqual(notInUse);
+        for (const mode of ["planning", "agent"]) {
+          expect(
+            runHeaderRefusal({
+              mode,
+              engine: "acmespoken",
+              statementLanguage: data.name,
+              workflowType: "investigation",
+            }),
+          ).toEqual(notInUse);
+        }
+      },
+    );
   });
 
   test("a run header naming a package language the installed catalog composes is read; one it no longer composes is history, refused for a new step by name", async () => {

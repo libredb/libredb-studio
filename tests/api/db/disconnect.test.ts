@@ -1,6 +1,6 @@
 import { beforeAll, afterAll, describe, test, expect, mock, beforeEach, afterEach } from "bun:test";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
-import { craftedCatalog } from "../../helpers/package-catalog";
+import { craftedCatalog, leavingOut } from "../../helpers/package-catalog";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { providerCacheKey, providerOwner } from "@/lib/db/provider-cache-key";
 import type { EditorExecutionContext } from "@/lib/db/types";
@@ -119,6 +119,29 @@ describe("POST /api/db/disconnect", () => {
 
     const res = await POST(req as never);
     expect(res.status).toBe(400);
+  });
+
+  test("a connection of an engine that is not in use, or whose package was refused, keeps its own status and code", async () => {
+    const fileCatalog = () => servingCommittedPackages("provider-postgres");
+    const catalog = Object.freeze({
+      ...leavingOut(servingCommittedPackages("provider-postgres"), "postgres"),
+      unavailable: new Map([["acmegone", ["PROVIDER_LOAD_FAILED"]]]),
+    });
+    await withCatalogInPlaceOf(fileCatalog, catalog, async () => {
+      const answers: unknown[] = [];
+      for (const type of ["postgres", "acmegone"]) {
+        const body = { connection: { ...CUSTOM, type } };
+        // oxlint-disable-next-line no-await-in-loop -- one request after the other.
+        const res = await POST(createMockRequest("/api/db/disconnect", { method: "POST", body }) as never);
+        // oxlint-disable-next-line no-await-in-loop -- one request after the other.
+        answers.push([res.status, (await parseResponseJSON<{ code: string }>(res)).code]);
+      }
+      expect(answers).toEqual([
+        [400, "ENGINE_NOT_IN_USE"],
+        [503, "PROVIDER_UNAVAILABLE"],
+      ]);
+    });
+    expect(mockRemoveProvider).not.toHaveBeenCalled();
   });
 
   test("returns 500 when removeProvider throws", async () => {

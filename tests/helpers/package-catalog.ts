@@ -27,7 +27,11 @@ import type {
   SqlWritingFacts,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
-import { UNGRANTED_DENIED_FILE_ACCESS_SENTENCE, UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
+import {
+  STUDIO_GRANT_REGISTER,
+  UNGRANTED_DENIED_FILE_ACCESS_SENTENCE,
+  UNGRANTED_SSH_TUNNEL_SENTENCE,
+} from "@/lib/db/claim-grants";
 import { engineLanguageSha256 } from "@/lib/db/language-digest";
 import { hostManifestValidator } from "@/lib/provider-host/admission";
 import {
@@ -36,7 +40,7 @@ import {
   installServerCatalog,
   type ServerCatalog,
 } from "@/lib/db/server-catalog";
-import type { AdmittedForCatalog } from "@/lib/db/server-catalog-compose";
+import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { publishedServerCatalog } from "./planted-client-catalog";
 import type { GrantChange } from "./grant-change";
 import { bundledPackage } from "../../scripts/bundled-set.mjs";
@@ -1004,6 +1008,34 @@ export function withEngineRecord(
     unloadedFieldClasses: catalog.unloadedFieldClasses,
     notInUse: catalog.notInUse,
   });
+}
+
+/**
+ * `catalog` with its engines `ids` on the server and not in use, as the start composes one whose list leaves them out:
+ * each engine's `UnusedEngine` composed from the package that served it, and its connection fields' classes as its
+ * record held them.
+ *
+ * @throws {Error} Naming the engine, for an engine `catalog` holds no record of.
+ */
+export function leavingOut(catalog: ServerCatalog, ...ids: readonly string[]): ServerCatalog {
+  const engines = new Map(catalog.engines);
+  const notInUse = new Map(catalog.notInUse);
+  const unloadedFieldClasses = new Map(catalog.unloadedFieldClasses);
+  for (const id of ids) {
+    const engine = engines.get(id);
+    if (engine === undefined) throw new Error(`the catalog holds no record of ${id}`);
+    const composed = composeServerCatalog(
+      [engine.source.package],
+      [],
+      STUDIO_GRANT_REGISTER,
+      [],
+      (other) => other !== id,
+    );
+    for (const [unused, kept] of composed.notInUse) notInUse.set(unused, kept);
+    unloadedFieldClasses.set(id, engine.grants.connectionFieldClasses);
+    engines.delete(id);
+  }
+  return Object.freeze({ engines, unavailable: catalog.unavailable, unloadedFieldClasses, notInUse });
 }
 
 /**

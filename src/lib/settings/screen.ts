@@ -25,7 +25,7 @@ import type { UserPayload } from "@/lib/auth";
 import { authSecretOrigins } from "@/lib/auth-bootstrap";
 import { authProviderSetting, authProviderValue } from "@/lib/config/auth-provider";
 import { getBasePath } from "@/lib/config/base-path";
-import { servedEngines } from "@/lib/db/server-catalog";
+import { notInUseEngines, servedEngines } from "@/lib/db/server-catalog";
 import { DEFAULT_MODELS, DEFAULT_PROVIDER, ownAddress, PROVIDERS } from "@/lib/llm/model-defaults";
 import type { LLMConfig, LLMConfigError } from "@/lib/llm/types";
 import { providerInEffect, validateConfig, validContextWindow } from "@/lib/llm/utils/config";
@@ -317,10 +317,10 @@ function declaredRow(row: Pick<SettingRow, "name" | "group" | "label" | "help" |
   };
 }
 
-/** The two variables of each sample the distribution ships, named after its engine as the served catalog names it. */
+/** The two variables of each sample the distribution ships, named after its engine as the catalog names it, in use or not. */
 function sampleRows(): SettingRow[] {
   return SAMPLE_ORDER.flatMap((engine) => {
-    const name = servedEngines().get(engine)?.displayName ?? engine;
+    const name = servedEngines().get(engine)?.displayName ?? notInUseEngines().get(engine)?.name ?? engine;
     return [
       declaredRow({
         name: sampleSwitchVariable(engine),

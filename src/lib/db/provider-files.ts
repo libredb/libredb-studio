@@ -39,7 +39,13 @@ import { canonicalPath, directoryTreeCheck, reservedStorageCheck, storageLocatio
 import { providersDirectoryCheck } from "@/lib/provider-host/providers-dir";
 import { DatabaseConfigError } from "./errors";
 import type { StateDirectoryDeclaration } from "./types";
-import { type EngineConnection, type EngineRecord, servedEngineRecord, servedEngines } from "./server-catalog";
+import {
+  type EngineConnection,
+  type EngineRecord,
+  notInUseEngines,
+  servedEngineRecord,
+  servedEngines,
+} from "./server-catalog";
 
 /** The refusal of a connection that names one of Studio's own storage files. */
 export const RESERVED_STORAGE_PATH =
@@ -274,8 +280,9 @@ function declaredValue(declared: StateDirectoryDeclaration): string | undefined 
 }
 
 /**
- * The check of a connection's database file against the state directory of every served engine record that declares
- * one (`servedEngines` in ./server-catalog, `EngineRecord.stateDirectory`): with none, nothing is reserved. For each
+ * The check of a connection's database file against the state directory of every engine that declares one, in use or
+ * not (`servedEngines` and `notInUseEngines` in ./server-catalog): with none, nothing is reserved. The files of an
+ * engine that is not in use stay on the disk and hold what it read, so its directory stays closed to the others. For each
  * declaration two roots are reserved, each the directory and everything in it (`directoryTreeCheck` in
  * `@/lib/data-dir`, by folded key as configured and as real path, and by the identity of the candidate's existing
  * ancestors):
@@ -293,7 +300,7 @@ function declaredValue(declared: StateDirectoryDeclaration): string | undefined 
 function reservedStateDirectoryCheck(): (candidate: string) => boolean {
   const { dataDirectory } = storageLocation();
   const roots: string[] = [];
-  for (const engine of servedEngines().values()) {
+  for (const engine of [...servedEngines().values(), ...notInUseEngines().values()]) {
     const declared = engine.stateDirectory;
     if (declared === null) continue;
     roots.push(path.join(dataDirectory, declared.name));

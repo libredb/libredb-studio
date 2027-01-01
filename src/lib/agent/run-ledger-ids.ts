@@ -29,8 +29,9 @@
  * An engine is live while the installed server catalog serves its record, a provider package's
  * (`serverEngine`); with nothing installed no engine is live. One the catalog no longer serves, a
  * package removed since the run started or a package refused at boot, is refused by name as unknown: its run stays in
- * its ledger as it was, history, and this build opens no new step of it. No engine is retired, so an engine is only
- * ever live or unknown.
+ * its ledger as it was, history, and this build opens no new step of it. One that is on this server and not in use is
+ * refused saying so, before the header's other ids, because a language its package declares leaves with it and would
+ * name a cause the owner cannot act on. No engine is retired.
  *
  * A statement language is live while the installed server catalog composes it (`servedClientPacks` in
  * `languages/server.ts`): a module language always, a language declared as data while a served record's grant names
@@ -65,7 +66,7 @@ export interface AgentRunHeaderRefusal {
    * `field`, `reason` or `id`. A log line that gives only the field and the reason is
    * resolved by reading the ledger's header, which names both.
    */
-  readonly reason: "unknown" | "retired";
+  readonly reason: "unknown" | "retired" | "not-in-use";
   /** The id as the header holds it, unquoted. */
   readonly id: string;
   /**
@@ -107,6 +108,8 @@ export interface AgentRunHeaderVocabulary {
   readonly retiredVerifiers: ReadonlySet<string>;
   /** Whether the installed server catalog serves the engine's record, a provider package's. */
   readonly isEngine: (id: string) => boolean;
+  /** Whether the engine is on this server and not in use. */
+  readonly isUnused: (id: string) => boolean;
   /**
    * Whether the engine offers agent mode at least one curated reading; asked only of an id `isEngine` holds. Read from
    * the engine record's `grants.agentReadings`, which the lookup cannot refuse for an id `isEngine` holds.
@@ -134,6 +137,7 @@ export const RUN_HEADER_VOCABULARY: AgentRunHeaderVocabulary = Object.freeze({
   namesDeclaredRule: namesDeclaredGoalRule,
   retiredVerifiers: RETIRED_GOAL_VERIFIERS,
   isEngine: (id: string) => serverEngine(id).kind === "served",
+  isUnused: (id: string) => serverEngine(id).kind === "not-in-use",
   hasReading: (engine: string) => servedEngineRecord(engine).grants.agentReadings.length > 0,
 });
 
@@ -157,6 +161,7 @@ const SUBJECT: Readonly<Record<AgentRunHeaderField, string>> = Object.freeze({
 export const RUN_HEADER_REASON_VERB: Readonly<Record<AgentRunHeaderRefusal["reason"], string>> = Object.freeze({
   unknown: "does not have",
   retired: "has retired",
+  "not-in-use": "does not have in use",
 });
 
 const KEPT = "It is kept as it was, and this LibreDB Studio does not open, continue or stop it.";
@@ -263,7 +268,8 @@ function engineRefusal(header: AgentRunHeaderIds, vocabulary: AgentRunHeaderVoca
 }
 
 /**
- * Why `header` cannot be read by this build, or `null` when it can. The language is checked first, then the workflow,
+ * Why `header` cannot be read by this build, or `null` when it can. An engine that is not in use is asked about before
+ * everything else. Of the rest the language is checked first, then the workflow,
  * then the verifier, then the engine, so a header that names two refused ids is named by the first, the variant is
  * asked for only with a language this build holds, and the readings only of an engine this build holds. An id is looked up exactly: no trimming, no case folding.
  */
@@ -271,6 +277,8 @@ export function runHeaderRefusal(
   header: AgentRunHeaderIds,
   vocabulary: AgentRunHeaderVocabulary = RUN_HEADER_VOCABULARY,
 ): AgentRunHeaderRefusal | null {
+  const { engine } = header;
+  if (engine !== undefined && vocabulary.isUnused(engine)) return refusal("engine", "not-in-use", engine);
   return (
     refusalOf("statementLanguage", header.statementLanguage, vocabulary.isLanguage, vocabulary.retiredLanguages) ??
     workflowRefusal(header, vocabulary) ??

@@ -21,7 +21,13 @@ import {
   type ServedResourceKind,
   servedResourceKinds,
 } from "@/lib/seed/resource-discovery-kinds";
-import { admittedFor, admittedManifest, withCatalog, withResourceDiscovery } from "../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  leavingOut,
+  withCatalog,
+  withResourceDiscovery,
+} from "../../helpers/package-catalog";
 
 const ARTIFACTS = path.join(path.parse(process.cwd()).root, "never-read", "providers");
 const CONNECT = "acmeResourceConnection";
@@ -285,6 +291,51 @@ describe("the served resource kinds", () => {
     expect([...served.kinds.keys()]).toEqual(["widget"]);
     expect(served.kinds.get("widget")?.engine).toBe("acmereswidget");
     expect([...served.contested]).toEqual([]);
+  });
+});
+
+describe("the resource kinds of engines that are not in use", () => {
+  test("are known by their slug and never served, and a slug a served engine has is not among them", async () => {
+    const catalog = composeServerCatalog(
+      [
+        plantedPackage("acme-idle", "acmeresidle", [widgetKind(), gadgetKind()]),
+        plantedPackage("acme-used", "acmeresused", null),
+        plantedPackage("acme-gizmos", "acmeresgizmo", null),
+      ],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    const idle = catalog.engines.get("acmeresidle")?.displayName;
+    const served = await withCatalog(leavingOut(catalog, "acmeresidle"), () => servedResourceKinds());
+    expect([...served.kinds]).toEqual([]);
+    expect([...served.unused]).toEqual([
+      ["widget", { kind: "Widget", label: "Acme Widget Operator", engine: idle as string }],
+      ["gadget", { kind: "Gadget", label: "Acme Gadget Operator", engine: idle as string }],
+    ]);
+
+    const both = await withCatalog(
+      leavingOut(
+        composeServerCatalog(
+          [
+            plantedPackage("acme-idle", "acmeresidle", [widgetKind(), gadgetKind()]),
+            plantedPackage("acme-used", "acmeresused", [{ ...widgetKind(), group: "rivals.acme.example" }]),
+          ],
+          [],
+          STUDIO_GRANT_REGISTER,
+        ),
+        "acmeresidle",
+      ),
+      () => servedResourceKinds(),
+    );
+    expect([...both.kinds.keys()]).toEqual(["widget"]);
+    expect([...both.unused.keys()]).toEqual(["gadget"]);
+    expect([...both.contested]).toEqual([]);
+  });
+
+  test("are not known for an operator's package, whose kinds are never served", async () => {
+    const planted = plantedPackage("acme-operator", "acmeresoperator", [widgetKind()], { bundled: false });
+    const catalog = leavingOut(composeServerCatalog([planted], [], STUDIO_GRANT_REGISTER), "acmeresoperator");
+    expect([...(await withCatalog(catalog, () => servedResourceKinds())).unused]).toEqual([]);
   });
 });
 

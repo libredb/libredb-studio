@@ -3,7 +3,7 @@ import type { Role } from "@/lib/auth";
 import { readOnlyMetadataSession, readOnlyStatementSession } from "@/lib/api/editor-provider";
 import type { ReadOnlyStatementTarget, TreeTarget } from "@/lib/api/session-target";
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import { ProviderUnavailableError, StudioProfileRefusal, UnknownProviderError } from "@/lib/db/errors";
+import { DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
 import { type EngineConnection, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
@@ -52,15 +52,12 @@ export function mcpConnectionName(connection: McpListedConnection): string {
   return isOwnMcpConnection(connection) ? connection.id : connection.seedId;
 }
 
-/** Whether `error` is one of the refusals `checkOwnConnection` documents, which a listing keeps as its sentence. */
-function isOwnConnectionRefusal(
-  error: unknown,
-): error is SeedConnectionError | UnknownProviderError | ProviderUnavailableError {
-  return (
-    error instanceof SeedConnectionError ||
-    error instanceof UnknownProviderError ||
-    error instanceof ProviderUnavailableError
-  );
+/**
+ * Whether `error` is one of the refusals `checkOwnConnection` documents, which a listing keeps as its sentence: its own,
+ * or any refusal of the engine the record's type names (`servedEngineRecord`).
+ */
+function isOwnConnectionRefusal(error: unknown): error is SeedConnectionError | DatabaseConfigError {
+  return error instanceof SeedConnectionError || error instanceof DatabaseConfigError;
 }
 
 /** Whether a stored record's optional text member is left out or text, as list_connections lists it. */

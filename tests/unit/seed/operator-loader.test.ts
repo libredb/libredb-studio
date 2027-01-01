@@ -21,8 +21,10 @@ import {
 import { DEFAULT_SEED_CONFIG_PATH } from "@/lib/seed/sources/file";
 import { OperatorSourceError } from "@/lib/seed/sources/types";
 import { quoteTypeId, unknownTypeSentence } from "@/lib/db/type-id";
+import { notInUseTypeSentence, unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
+import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
+import { leavingOut } from "../../helpers/package-catalog";
 
 // PostgreSQL is served from its provider package (#3177), as boot admits it: each case reads its engine from the
 // package's committed manifest.
@@ -275,11 +277,17 @@ describe("operator-loader with the file source", () => {
         ],
       },
     ]);
-    const UNAVAILABLE = "Seed connection listed as unavailable: no provider for its type";
+    const UNAVAILABLE = "Seed connection listed as unavailable";
     expect(callsOf(warn, UNAVAILABLE)).toEqual([
       [
         UNAVAILABLE,
-        { route: "seed/operator-loader", connectionId: "acme", origin: file, type: quoteTypeId("acmefoo") },
+        {
+          route: "seed/operator-loader",
+          connectionId: "acme",
+          origin: file,
+          type: quoteTypeId("acmefoo"),
+          reason: unknownTypeSentence("acmefoo"),
+        },
       ],
     ]);
     expect(JSON.stringify([debug, info, warn, error].flatMap((logger) => logger.mock.calls))).not.toContain("CANARY");
@@ -290,6 +298,36 @@ describe("operator-loader with the file source", () => {
     process.env.SEED_CACHE_TTL_MS = "0";
     await loadOperatorSources();
     expect(callsOf(warn, UNAVAILABLE)).toHaveLength(2);
+  });
+
+  it("gives each entry the sentence an open of it is refused with: not in use, refused at start, or unknown", async () => {
+    const postgres = () => servingCommittedPackages("provider-postgres");
+    const catalog = Object.freeze({
+      ...leavingOut(servingCommittedPackages("provider-postgres", "provider-kafka"), "kafka"),
+      unavailable: new Map([["acmegone", ["PROVIDER_LOAD_FAILED"]]]),
+    });
+    const entry = (id: string, type: string) => ({ id, name: id, type, host: "h.internal", roles: ["*"] });
+    process.env.SEED_CONFIG_PATH = writeSeed([
+      entry("events", "kafka"),
+      entry("gone", "acmegone"),
+      entry("acme", "acmefoo"),
+      pg("pg", "pg-pass"),
+    ]);
+
+    await withCatalogInPlaceOf(postgres, catalog, async () => {
+      const load = await loadOperatorSources();
+      expect(load.entries.map(({ connection }) => connection.id)).toEqual(["pg"]);
+      const expected = [
+        ["events", notInUseTypeSentence("Apache Kafka")],
+        ["gone", unavailableTypeSentence("acmegone", ["PROVIDER_LOAD_FAILED"])],
+        ["acme", unknownTypeSentence("acmefoo")],
+      ];
+      expect(load.reports[0]?.unavailable.map(({ id, reason }) => [id, reason])).toEqual(expected);
+      const logged = callsOf(warn, "Seed connection listed as unavailable");
+      expect(logged.map(([, context]) => (context as { reason: string }).reason)).toEqual(
+        expected.map(([, reason]) => reason),
+      );
+    });
   });
 
   it("reports a file whose every entry names no provider as loaded", async () => {
