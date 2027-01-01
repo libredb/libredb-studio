@@ -18,13 +18,15 @@ import {
   connectionEngineRefusal,
   engineOf,
   engineRefusal,
+  engineRefusalError,
   readClientCatalog,
   servedEngine,
 } from "@/lib/catalog/client-catalog";
-import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
+import { EngineNotInUseError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { typeIdRefusal } from "@/lib/db/type-id";
 import {
+  notInUseTypeSentence,
   UNTYPED_CAPABILITIES_SENTENCE,
   unavailableTypeSentence,
   unknownTypeSentence,
@@ -43,6 +45,9 @@ import {
 afterEach(() => {
   forgetServerCatalog();
 });
+
+/** The FND-1 refusal of `value` as the browser's gate answers it: with the word a list shows for the connection. */
+const unavailableFor = (value: unknown) => ({ ...typeIdRefusal(value), word: "Unavailable" as const });
 
 /** Every value that names no served engine, of every refusal reason. */
 function refusedValues(): unknown[] {
@@ -77,11 +82,11 @@ describe("client catalog store", () => {
     const bundled = bundledClientCatalog();
     for (const value of refusedValues()) {
       expect(engineOf(catalog, value)).toBeNull();
-      expect(engineRefusal(catalog, value)).toStrictEqual(typeIdRefusal(value));
-      expect(engineRefusal(bundled, value)).toStrictEqual(typeIdRefusal(value));
+      expect(engineRefusal(catalog, value)).toStrictEqual(unavailableFor(value));
+      expect(engineRefusal(bundled, value)).toStrictEqual(unavailableFor(value));
     }
     // A planted id the bundled catalog does not serve is unknown there, with today's sentence.
-    expect(engineRefusal(bundled, "acmestoreone")).toStrictEqual(typeIdRefusal("acmestoreone"));
+    expect(engineRefusal(bundled, "acmestoreone")).toStrictEqual(unavailableFor("acmestoreone"));
 
     // The unavailable id: its codes and the server's own sentence, which names no package.
     installServerCatalog(planted.server);
@@ -98,6 +103,7 @@ describe("client catalog store", () => {
       typeId: "acmestoregone",
       codes: [PLANTED_REFUSAL_CODE],
       sentence: (served as ProviderUnavailableError).message,
+      word: "Unavailable",
     });
     expect(engineOf(catalog, "acmestoregone")).toBeNull();
     const [refused] = planted.refused;
@@ -146,6 +152,7 @@ describe("client catalog store", () => {
     expect(connectionEngineRefusal(catalog, undefined, capabilities)).toStrictEqual({
       reason: "absent",
       sentence: UNTYPED_CAPABILITIES_SENTENCE,
+      word: "Unavailable",
     });
     for (const engine of catalog.engines) {
       expect([engine.id, connectionEngineRefusal(catalog, engine.id, undefined)]).toEqual([engine.id, null]);
@@ -165,10 +172,10 @@ describe("client catalog store", () => {
       for (const handed of [undefined, capabilities]) {
         const closed =
           value !== undefined
-            ? typeIdRefusal(value)
+            ? unavailableFor(value)
             : handed === undefined
               ? null
-              : { reason: "absent" as const, sentence: UNTYPED_CAPABILITIES_SENTENCE };
+              : { reason: "absent" as const, sentence: UNTYPED_CAPABILITIES_SENTENCE, word: "Unavailable" as const };
         expect(connectionEngineRefusal(bundled, value, handed)).toStrictEqual(closed);
       }
     }
@@ -230,17 +237,45 @@ describe("client catalog store", () => {
           { id: "acmestoregone", codes: [PLANTED_REFUSAL_CODE] },
         ],
       },
+      { engines, unavailable: [], notInUse: [{ id: first, name: "Acme", products: [], pastePrefixes: [] }] },
     ];
     for (const catalog of defects) {
-      expect(() => engineRefusal(catalog, "anything")).toThrow("more than once, served or unavailable: a host defect");
+      expect(() => engineRefusal(catalog, "anything")).toThrow(
+        "more than once, served, unavailable or not in use: a host defect",
+      );
     }
     expect(() => engineOf(defects[0] as ClientCatalog, first)).toThrow(`names "${first}" more than once`);
+  });
+
+  test("an engine that is not in use is refused with its own reason, sentence and word, as the error the server raises", () => {
+    const name = "Acme Idle";
+    const catalog: ClientCatalog = {
+      ...plantedClientCatalog(["acmestoreone"], ["acmestoregone"]).client,
+      notInUse: [{ id: "acmeidle", name, products: [], pastePrefixes: [] }],
+    };
+    expect(engineOf(catalog, "acmeidle")).toBeNull();
+    const refusal = engineRefusal(catalog, "acmeidle");
+    if (refusal === null) throw new Error("an engine not in use was served");
+    expect(refusal).toStrictEqual({
+      reason: "not-in-use",
+      typeId: "acmeidle",
+      name,
+      sentence: notInUseTypeSentence(name),
+      word: "Not in use",
+    });
+    const error = engineRefusalError(refusal);
+    expect(error).toBeInstanceOf(EngineNotInUseError);
+    expect([error.message, error.typeId]).toEqual([notInUseTypeSentence(name), "acmeidle"]);
+    expect(() => servedEngine(catalog, "acmeidle")).toThrow(EngineNotInUseError);
   });
 
   test("readClientCatalog refuses each malformed body by name and reads a served body as it is", () => {
     const body = plantedClientCatalog(["acmestoreone"], ["acmestoregone"]).client;
     expect(readClientCatalog(body)).toBe(body);
     const engine = body.engines[0];
+    const idle = { id: "acmeidle", name: "Acme Idle", products: ["Acme Fork"], pastePrefixes: ["acme://"] };
+    const withIdle = { ...body, notInUse: [idle] };
+    expect(readClientCatalog(withIdle)).toBe(withIdle as ClientCatalog);
     const malformed: [unknown, string][] = [
       [null, "is not an object"],
       ["text", "is not an object"],
@@ -264,6 +299,21 @@ describe("client catalog store", () => {
         "unavailable engine 0 has no array of string codes",
       ],
       [{ engines: [engine], unavailable: [{ id: engine?.id, codes: [] }] }, `names "${engine?.id}" twice`],
+      [{ engines: [], unavailable: [], notInUse: {} }, "has a notInUse that is not an array"],
+      [{ engines: [], unavailable: [], notInUse: null }, "has a notInUse that is not an array"],
+      [{ engines: [], unavailable: [], notInUse: ["acmeone"] }, "engine 0 not in use is not an object"],
+      [{ engines: [], unavailable: [], notInUse: [{ ...idle, id: 1 }] }, "engine 0 not in use has no string id"],
+      [{ engines: [], unavailable: [], notInUse: [{ ...idle, name: null }] }, "engine 0 not in use has no string name"],
+      [
+        { engines: [], unavailable: [], notInUse: [{ ...idle, products: [1] }] },
+        "engine 0 not in use has no array of string products",
+      ],
+      [
+        { engines: [], unavailable: [], notInUse: [{ ...idle, pastePrefixes: "acme://" }] },
+        "engine 0 not in use has no array of string pastePrefixes",
+      ],
+      [{ engines: [engine], unavailable: [], notInUse: [{ ...idle, id: engine?.id }] }, `names "${engine?.id}" twice`],
+      [{ engines: [], unavailable: [{ id: idle.id, codes: [] }], notInUse: [idle] }, `names "${idle.id}" twice`],
     ];
     for (const [value, reason] of malformed) {
       let thrown: unknown;

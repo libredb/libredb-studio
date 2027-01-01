@@ -57,6 +57,7 @@ import {
   serverCatalogBooting,
   serverEngine,
   serverCatalogBootUnfinished,
+  notInUseEngines,
   servedEngines,
   unavailableEngines,
 } from "@/lib/db/server-catalog";
@@ -138,7 +139,12 @@ const LOGIN = new WeakMap<ReadonlyMap<string, EngineRecord>, LoginCatalogFacts>(
 export function servedClientCatalog(): ServedClientCatalog {
   return composedOnce(SERVED, "The client catalog was", (engines) => {
     const packs = clientPacksOf(composeDeclaredLanguages(servedLanguageData()));
-    const catalog = clientCatalogOf(engines, unavailableEngines(), (record) => agentRailOf(record, packs));
+    const catalog = clientCatalogOf(
+      engines,
+      unavailableEngines(),
+      (record) => agentRailOf(record, packs),
+      notInUseEngines().values(),
+    );
     const text = canonicalJsonText(catalog, "client catalog");
     const etag = `"${createHash("sha256").update(text).digest("hex")}"`;
     return Object.freeze({ catalog, text, etag });
