@@ -2,7 +2,7 @@
  * The server's engine catalog (src/lib/db/server-catalog.ts) and its composition (src/lib/db/server-catalog-compose.ts):
  * one engine record for every engine, the legacy adapter's records of Studio's bundled engines beside the records of
  * the admitted provider packages' engines, composed once at boot, read through one accessor keyed by one Map, with the
- * set rules over the whole set refusing every admitted claimant whatever the order.
+ * set rules over the whole set refusing each claimant that does not keep the name, whatever the order.
  *
  * Every package here is built in memory (tests/helpers/package-catalog.ts): no file is written and nothing is imported,
  * so each case installs a catalog of its own and forgets it after.
@@ -45,6 +45,7 @@ import {
 import {
   type AdmittedForCatalog,
   catalogConflicts,
+  conflictHolders,
   composeServerCatalog,
   declaredSqlTextRequest,
   loosenedClaims,
@@ -54,7 +55,11 @@ import {
 import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { logger } from "@/lib/logger";
 import { typeIdRefusal } from "@/lib/db/type-id";
-import { catalogConflictRefusal } from "@/lib/provider-host/provider-refusals";
+import {
+  CATALOG_CONFLICT_RULES,
+  catalogConflictRefusal,
+  type CatalogConflictRule,
+} from "@/lib/provider-host/provider-refusals";
 import type { DatabaseConnection } from "@/lib/types";
 import {
   composeCalls,
@@ -1390,7 +1395,7 @@ describe("what the catalog composes", () => {
     const one = admittedFor("acme-dup-a", admittedManifest("acmedup"));
     const two = admittedFor("acme-dup-b", admittedManifest("acmedup"));
     expect(() => composeServerCatalog([one, two], [], STUDIO_GRANT_REGISTER)).toThrow(
-      "composeServerCatalog: the admitted packages still conflict (acme-dup-a 1.0.0 engine-id, acme-dup-b 1.0.0 engine-id): boot refuses every claimant before it composes",
+      "composeServerCatalog: the admitted packages still conflict (acme-dup-a 1.0.0 engine-id, acme-dup-b 1.0.0 engine-id): boot refuses each of them before it composes",
     );
     expect(() =>
       composeServerCatalog(
@@ -1415,7 +1420,15 @@ describe("the set rules", () => {
   const named = (packages: readonly AdmittedForCatalog[], register: GrantRegister = STUDIO_GRANT_REGISTER) =>
     catalogConflicts(packages, register).map(({ name, version, rule }) => `${name} ${version} ${rule}`);
 
-  test("a fence alias or an engine id two claimants state refuses every admitted claimant, whatever their order", () => {
+  /** The refusal of the first conflict of `packages`, as boot words it, and that conflict. */
+  const firstRefusal = (packages: readonly AdmittedForCatalog[], register: GrantRegister) => {
+    const [conflict] = catalogConflicts(packages, register);
+    if (conflict === undefined) throw new Error("no package of the set conflicts");
+    const holders = conflictHolders(conflict, packages, register);
+    return [catalogConflictRefusal(conflict, conflict.rule, holders), conflict] as const;
+  };
+
+  test("a fence alias or an engine id two packages Studio does not ship claim refuses both, whatever their order", () => {
     // A second claimant of the engine id "acmealiasa": a claimant aliasing a bundled engine id stood here until LibreDB,
     // the last bundled engine, moved into its provider package (#3182), and no id is bundled since (backlog PP398).
     const sameIdB = admittedFor("acme-same-id-b", admittedManifest("acmealiasa"));
@@ -1481,6 +1494,11 @@ describe("the set rules", () => {
     );
     const same = admittedFor("acme-same", admittedManifest("acmesame", language("sql", "border-hue-blue/40")));
     expect(named([otherTab, otherAccent, same])).toEqual([
+      "acme-accent 1.0.0 editor-language",
+      "acme-tab 1.0.0 tab-type",
+    ]);
+    // A bundled package is held to Studio's own tables as every other package is.
+    expect(named([shipped(otherTab), shipped(otherAccent), same])).toEqual([
       "acme-accent 1.0.0 editor-language",
       "acme-tab 1.0.0 tab-type",
     ]);
@@ -1810,14 +1828,13 @@ describe("the set rules", () => {
     // the one module language, and every legacy engine speaks it.
 
     // The refusal names the package and the rule, and neither it nor its sentence holds the language's name.
-    const [conflict] = catalogConflicts([one.pkg, quiet.pkg, two.pkg], register);
-    const refusal = catalogConflictRefusal(conflict as NonNullable<typeof conflict>, "statement-language");
+    const [refusal, conflict] = firstRefusal([one.pkg, quiet.pkg, two.pkg], register);
     expect([refusal.code, refusal.rule, refusal.name, refusal.version, refusal.sentence]).toEqual([
       "PROVIDER_CATALOG_CONFLICT",
       "statement-language",
       "acme-language-one",
       "1.0.0",
-      "PROVIDER_CATALOG_CONFLICT: acme-language-one 1.0.0: it is granted a statement language Studio's catalog holds or another engine is granted",
+      "PROVIDER_CATALOG_CONFLICT: acme-language-one 1.0.0: it is granted a statement language Studio's catalog holds or another engine is granted: acme-language-two 1.0.0",
     ]);
     expect(`${JSON.stringify(conflict)} ${refusal.sentence}`).not.toContain(language);
   });
@@ -1890,6 +1907,10 @@ describe("the set rules", () => {
         "acme-module 1.0.0 mcp-tool",
       ]);
       expect(moduleNamed([claimant.pkg, quiet.pkg], heldRegister, []), held).toEqual([]);
+      // A bundled package is refused for it as every other package is.
+      expect(moduleNamed([shipped(claimant.pkg), quiet.pkg], heldRegister, MODULE_MCP_TOOLS), held).toEqual([
+        "acme-module 1.0.0 mcp-tool",
+      ]);
     }
     // The module rule answers in name order, whatever the packages' order.
     const moduleTool = MODULE_MCP_TOOLS[0] as string;
@@ -1940,14 +1961,13 @@ describe("the set rules", () => {
     ]);
 
     // The refusal names the package and the rule, and neither it nor its sentence holds the tool's name.
-    const [conflict] = catalogConflicts([one.pkg, quiet.pkg, two.pkg], register);
-    const refusal = catalogConflictRefusal(conflict as NonNullable<typeof conflict>, "mcp-tool");
+    const [refusal, conflict] = firstRefusal([one.pkg, quiet.pkg, two.pkg], register);
     expect([refusal.code, refusal.rule, refusal.name, refusal.version, refusal.sentence]).toEqual([
       "PROVIDER_CATALOG_CONFLICT",
       "mcp-tool",
       "acme-tool-one",
       "1.0.0",
-      "PROVIDER_CATALOG_CONFLICT: acme-tool-one 1.0.0: it is granted a statement language whose MCP statement tool Studio's catalog or another engine's granted language holds",
+      "PROVIDER_CATALOG_CONFLICT: acme-tool-one 1.0.0: it is granted a statement language whose MCP statement tool Studio's catalog or another engine's granted language holds: acme-tool-two 1.0.0",
     ]);
     expect(`${JSON.stringify(conflict)} ${refusal.sentence}`).not.toContain(tool);
   });
@@ -1991,20 +2011,19 @@ describe("the set rules", () => {
 
   test("a paste-scheme refusal names the package and the rule without the scheme", () => {
     // The refusal names the package and the rule, and neither it nor its sentence holds the scheme.
-    const [conflict] = catalogConflicts(
+    const [refusal, conflict] = firstRefusal(
       [
         formPackage("acme-url-own", "acmeurlown", ["acmeurlshared"]),
         formPackage("acme-url-twin", "acmeurltwin", ["acmeurlshared"]),
       ],
       STUDIO_GRANT_REGISTER,
     );
-    const refusal = catalogConflictRefusal(conflict as NonNullable<typeof conflict>, "paste-scheme");
     expect([refusal.code, refusal.rule, refusal.name, refusal.version, refusal.sentence]).toEqual([
       "PROVIDER_CATALOG_CONFLICT",
       "paste-scheme",
       "acme-url-own",
       "1.0.0",
-      "PROVIDER_CATALOG_CONFLICT: acme-url-own 1.0.0: it states a paste URL scheme a reader bundled with Studio claims or another package states",
+      "PROVIDER_CATALOG_CONFLICT: acme-url-own 1.0.0: it states a paste URL scheme a reader bundled with Studio claims or another package states: acme-url-twin 1.0.0",
     ]);
     expect(`${JSON.stringify(conflict)} ${refusal.sentence}`).not.toContain("acmeurlshared");
   });
@@ -2086,7 +2105,7 @@ describe("the set rules", () => {
     expect([...catalog.engines.keys()]).toContain("acmeurlkept");
   });
 
-  test("two claims of one state directory name or variable refuse every claimant as state-directory, whatever the order", () => {
+  test("two bundled claims of one state directory name or variable are both refused as state-directory, whatever the order", () => {
     /** Package `name` of engine `id` stating the state directory `directory` under variable `environment`. */
     const stating = (name: string, id: string, directory: string, environment: string, bundled = true) =>
       admittedFor(name, admittedManifest(id, undefined, [], withStateDirectory(directory, environment)), { bundled });
@@ -2103,23 +2122,283 @@ describe("the set rules", () => {
       expect(named(order)).toEqual(["acme-stated 1.0.0 state-directory", "acme-stated-variable 1.0.0 state-directory"]);
     }
     expect(named([first, own, quiet])).toEqual([]);
-    // An operator's package is a claimant too, though it is handed no directory.
+    // An operator's package is a claimant too, though it is handed no directory, and the bundled one keeps the name.
     const operator = stating("acme-stated-operator", "acmestatedop", "acme-state", "ACME_OPERATOR_ROOT", false);
-    expect(named([operator, first])).toEqual([
-      "acme-stated 1.0.0 state-directory",
-      "acme-stated-operator 1.0.0 state-directory",
-    ]);
+    expect(named([operator, first])).toEqual(["acme-stated-operator 1.0.0 state-directory"]);
     // A legacy record's declaration is a claimant too: tests/unit/lib/db/server-catalog-legacy-state-directory.test.ts.
     expect(() => composeServerCatalog([first, twin], [], STUDIO_GRANT_REGISTER)).toThrow(
       "the admitted packages still conflict",
     );
     // The refusal names the package and the rule, and neither it nor its sentence holds the variable.
-    const [conflict] = catalogConflicts([first, variable], STUDIO_GRANT_REGISTER);
-    const refusal = catalogConflictRefusal(conflict as NonNullable<typeof conflict>, "state-directory");
+    const [refusal, conflict] = firstRefusal([first, variable], STUDIO_GRANT_REGISTER);
     expect(refusal.sentence).toBe(
-      "PROVIDER_CATALOG_CONFLICT: acme-stated 1.0.0: it states a state directory name or variable that an engine bundled with Studio or another package states",
+      "PROVIDER_CATALOG_CONFLICT: acme-stated 1.0.0: it states a state directory name or variable that an engine bundled with Studio or another package states: acme-stated-variable 1.0.0",
     );
     expect(`${JSON.stringify(conflict)} ${refusal.sentence}`).not.toContain("ACME_STATE_ROOT");
+  });
+
+  /** `pkg` as Studio's own distribution ships it. */
+  const shipped = (pkg: AdmittedForCatalog): AdmittedForCatalog => Object.freeze({ ...pkg, bundled: true });
+
+  /** What the packages `packages` leave once those a set rule refuses are taken out, by name. */
+  const kept = (packages: readonly AdmittedForCatalog[], register: GrantRegister) => {
+    const refused = new Set(catalogConflicts(packages, register).map(({ name }) => name));
+    return packages.filter(({ name }) => !refused.has(name));
+  };
+
+  /** An edit stating the dialect `dialect` in the editor language `language`, and no SQL. */
+  const editing =
+    (dialect: Record<string, unknown>, language: Record<string, unknown>) =>
+    (engine: EditableEngine): void => {
+      (engine.editor as Record<string, unknown>).dialect = dialect;
+      (engine.editor as Record<string, unknown>).language = { queryLanguage: "json", ...language };
+      delete (engine as Record<string, unknown>).sqlText;
+      delete (engine as Record<string, unknown>).sqlWriting;
+      delete (engine as Record<string, unknown>).migrationDdl;
+    };
+
+  /**
+   * For each set rule, three operator packages of one claim of it and the register they are read against, each package
+   * with an engine of its own but under `engine-id`, and each of the three stating a shared editor fact in another value.
+   */
+  const claimantsOf: Readonly<
+    Record<CatalogConflictRule, () => { packages: readonly AdmittedForCatalog[]; register: GrantRegister }>
+  > = (() => {
+    const three = (claimant: (name: string, id: string, index: number) => AdmittedForCatalog) => ({
+      packages: ["a", "b", "c"].map((letter, index) => claimant(`acme-claim-${letter}`, `acmeclaim${letter}`, index)),
+      register: STUDIO_GRANT_REGISTER,
+    });
+    const granted = (data: () => NonNullable<StatementLanguageData>) => {
+      const planted = ["a", "b", "c"].map((letter) =>
+        languagePackage(`acme-claim-${letter}`, `acmeclaim${letter}`, data()),
+      );
+      return { packages: planted.map(({ pkg }) => pkg), register: registerOf(planted.map(({ row }) => row)) };
+    };
+    const ownLanguage = (monacoId: string, accent: string) => ({
+      monacoId,
+      accent,
+      tokenizerData: statementTokenizer(),
+    });
+    const { accent } = HELD_EDITOR_LANGUAGES.json;
+    return {
+      "engine-id": () => three((name) => admittedFor(name, admittedManifest("acmeclaimed"))),
+      "fence-alias": () =>
+        three((name, id) =>
+          admittedFor(
+            name,
+            admittedManifest(id, (engine) => {
+              (engine.editor as Record<string, unknown>).fenceAliases = ["acmeclaimed"];
+            }),
+          ),
+        ),
+      "query-dialect": () =>
+        three((name, id, index) => {
+          const row = [{}, { offersCountQuery: true }, { offersCodeGeneration: true }][index];
+          return admittedFor(
+            name,
+            admittedManifest(
+              id,
+              editing({ name: "acmeclaimed", withholdsSqlExport: true, ...row }, { monacoId: "json", accent }),
+            ),
+          );
+        }),
+      "tab-type": () =>
+        three((name, id, index) =>
+          admittedFor(
+            name,
+            admittedManifest(
+              id,
+              editing(
+                { name: "acmeclaimed", withholdsSqlExport: true },
+                index === 0 ? { monacoId: "json", accent } : ownLanguage(`acme-editor-${id}`, "border-hue-teal/40"),
+              ),
+            ),
+          ),
+        ),
+      "editor-language": () =>
+        three((name, id, index) =>
+          admittedFor(
+            name,
+            admittedManifest(
+              id,
+              editing(
+                { name: `${id}tab`, withholdsSqlExport: true },
+                ownLanguage(
+                  "acme-editor-claimed",
+                  ["border-hue-teal/40", "border-hue-red/40", "border-hue-cyan/40"][index] as string,
+                ),
+              ),
+            ),
+          ),
+        ),
+      "statement-language": () => {
+        const language = generatedLanguage();
+        return granted(() => acmereadData(language, generatedTool()));
+      },
+      "mcp-tool": () => {
+        const tool = generatedTool();
+        return granted(() => acmereadData(generatedLanguage(), tool));
+      },
+      "paste-scheme": () => three((name, id) => formPackage(name, id, ["acmeclaimed"])),
+      "state-directory": () =>
+        three((name, id) =>
+          admittedFor(
+            name,
+            admittedManifest(id, undefined, [], withStateDirectory("acme-claimed", `${id.toUpperCase()}_ROOT`)),
+          ),
+        ),
+    };
+  })();
+
+  test.each([...CATALOG_CONFLICT_RULES])(
+    "a bundled package keeps the name another package claims, and only the other is refused: %s",
+    (rule) => {
+      const { packages, register } = claimantsOf[rule]();
+      const [a, b, c] = packages as [AdmittedForCatalog, AdmittedForCatalog, AdmittedForCatalog];
+      const quiet = admittedFor("acme-quiet", admittedManifest("acmequiet"));
+      const refused = (...of: AdmittedForCatalog[]) => of.map(({ name }) => `${name} 1.0.0 ${rule}`);
+      const cases: [string, AdmittedForCatalog[], string[]][] = [
+        ["the first is bundled", [shipped(a), b, quiet], refused(b)],
+        ["the second is bundled", [a, shipped(b), quiet], refused(a)],
+        ["two others beside a bundled one", [a, shipped(b), c, quiet], refused(a, c)],
+        ["none is bundled", [a, b, quiet], refused(a, b)],
+        ["both are bundled", [shipped(a), shipped(b), quiet], refused(a, b)],
+        ["another beside two bundled ones", [shipped(a), shipped(b), c, quiet], refused(a, b, c)],
+      ];
+      for (const [name, set, expected] of cases) {
+        for (const order of permutations(set)) {
+          expect({ name, refused: named(order, register) }).toEqual({ name, refused: expected });
+          // The packages kept claim no name of each other, so the catalog composes.
+          const rest = kept(order, register);
+          expect({ name, refused: named(rest, register) }).toEqual({ name, refused: [] });
+          expect(composeServerCatalog(rest, [], register).engines.size).toBe(rest.length);
+        }
+      }
+    },
+  );
+
+  test("a bundled package keeps its engine id against another's fence alias, and its alias against another's engine id", () => {
+    const aliasing = (name: string, id: string, alias: string) =>
+      admittedFor(
+        name,
+        admittedManifest(id, (engine) => {
+          (engine.editor as Record<string, unknown>).fenceAliases = [alias];
+        }),
+      );
+    const names = aliasing("acme-alias-names", "acmealiasnames", "acmealiasserved");
+    const serves = admittedFor("acme-alias-serves", admittedManifest("acmealiasserved"));
+    for (const order of permutations([names, shipped(serves)])) {
+      expect(named(order)).toEqual(["acme-alias-names 1.0.0 fence-alias"]);
+    }
+    for (const order of permutations([shipped(names), serves])) {
+      expect(named(order)).toEqual(["acme-alias-serves 1.0.0 fence-alias"]);
+    }
+  });
+
+  test("a bundled package keeps its paste prefix against another's that overlaps it, whichever is the longer", () => {
+    const short = readerPackage("acme-claim-short", "acmeclaimshort", ["acmeshared"]);
+    const long = readerPackage("acme-claim-long", "acmeclaimlong", ["acmeshared+tls://"]);
+    for (const order of permutations([short, shipped(long)])) {
+      expect(named(order)).toEqual(["acme-claim-short 1.0.0 paste-scheme"]);
+    }
+    for (const order of permutations([shipped(short), long])) {
+      expect(named(order)).toEqual(["acme-claim-long 1.0.0 paste-scheme"]);
+    }
+  });
+
+  test("another package that states a shared editor fact as the bundled ones do is kept, and one that differs is refused", () => {
+    for (const rule of ["query-dialect", "editor-language"] as const) {
+      const { packages } = claimantsOf[rule]();
+      const [a, b] = packages as [AdmittedForCatalog, AdmittedForCatalog];
+      /** `pkg`'s declaration under another package and engine, so the two state the fact alike. */
+      const alike = (pkg: AdmittedForCatalog, suffix: string) => {
+        const engine = pkg.manifest.engines[0] as EngineDeclaration;
+        return admittedFor(
+          `${pkg.name}-${suffix}`,
+          admittedManifest(`${engine.id}${suffix}`, (declared) => {
+            const { dialect, language } = structuredClone(engine.editor) as unknown as Record<
+              string,
+              Record<string, unknown>
+            >;
+            const own = rule === "editor-language" ? { ...dialect, name: `${engine.id}${suffix}tab` } : dialect;
+            editing(own, language)(declared);
+          }),
+        );
+      };
+      for (const order of permutations([shipped(a), shipped(alike(a, "x")), alike(a, "y"), b])) {
+        expect(named(order)).toEqual([`acme-claim-b 1.0.0 ${rule}`]);
+      }
+    }
+  });
+
+  /** The names of the packages that hold each conflict of `packages`, by the package refused and its rule. */
+  const holdersOf = (packages: readonly AdmittedForCatalog[], register: GrantRegister = STUDIO_GRANT_REGISTER) =>
+    Object.fromEntries(
+      catalogConflicts(packages, register).map((conflict) => [
+        `${conflict.name} ${conflict.rule}`,
+        conflictHolders(conflict, packages, register).map(({ name }) => name),
+      ]),
+    );
+
+  test.each([...CATALOG_CONFLICT_RULES])(
+    "a refusal names each package that holds the name, in the packages' order, and no other package: %s",
+    (rule) => {
+      const { packages, register } = claimantsOf[rule]();
+      const [a, b, c] = packages as [AdmittedForCatalog, AdmittedForCatalog, AdmittedForCatalog];
+      const quiet = admittedFor("acme-quiet", admittedManifest("acmequiet"));
+      expect(holdersOf([quiet, a, shipped(b)], register)).toEqual({ [`${a.name} ${rule}`]: [b.name] });
+      const two = [shipped(c), quiet, a, shipped(b)];
+      expect(holdersOf(two, register)).toEqual({
+        [`${a.name} ${rule}`]: [c.name, b.name],
+        [`${b.name} ${rule}`]: [c.name],
+        [`${c.name} ${rule}`]: [b.name],
+      });
+      expect(firstRefusal(two, register)[0].sentence).toEndWith(`: ${c.name} 1.0.0, ${b.name} 1.0.0`);
+    },
+  );
+
+  test("a package refused for what Studio's own tables hold names no package, whatever stands beside it", () => {
+    const accented = (name: string, id: string, accent: string) =>
+      admittedFor(
+        name,
+        admittedManifest(id, (engine) => {
+          (engine.editor as Record<string, unknown>).language = { queryLanguage: "sql", monacoId: "sql", accent };
+        }),
+      );
+    const packages = [
+      accented("acme-same", "acmesame", "border-hue-blue/40"),
+      accented("acme-accent", "acmeaccent", "border-hue-red/40"),
+      accented("acme-accent-too", "acmeaccenttoo", "border-hue-cyan/40"),
+    ];
+    expect(holdersOf(packages)).toEqual({ "acme-accent editor-language": [], "acme-accent-too editor-language": [] });
+    expect(firstRefusal(packages, STUDIO_GRANT_REGISTER)[0].sentence).toBe(
+      "PROVIDER_CATALOG_CONFLICT: acme-accent 1.0.0: it states an editor language with another accent or console than Studio's catalog or another package",
+    );
+  });
+
+  test("a package refused for two engines of its own names no package beside it", () => {
+    const shared = acmereadData(generatedLanguage(), generatedTool());
+    const raw = rawManifest("acmeselfa");
+    const second = structuredClone(raw.engines[0]) as EditableEngine;
+    second.id = "acmeselfb";
+    raw.engines.push(second);
+    const compatibility = raw.compatibility as Record<string, unknown>[];
+    compatibility.push({ ...structuredClone(compatibility[0]), engine: "acmeselfb" });
+    for (const engine of raw.engines) {
+      engine.agent = { statementLanguage: shared.name };
+      withStatementLanguageData(engine, shared);
+    }
+    const verdict = VALIDATOR.validate(raw);
+    if (!verdict.admitted) throw new Error(`the two-engine manifest is refused: ${JSON.stringify(verdict.refusals)}`);
+    const self = admittedFor("acme-self", verdict.manifest);
+    const rows = verdict.manifest.engines.map((engine) =>
+      packageRow(self, engine.id, { statementLanguage: shared.name, languageSha256: languageDataSha256(shared) }),
+    );
+    const beside = languagePackage("acme-beside", "acmebeside", acmereadData(generatedLanguage(), generatedTool()));
+    expect(holdersOf([beside.pkg, self], registerOf([beside.row, ...rows]))).toEqual({
+      "acme-self statement-language": [],
+      "acme-self mcp-tool": [],
+    });
   });
 
   test("a set rule refusal carries the package's name, version and rule and no value of its declaration", () => {
@@ -2145,7 +2424,11 @@ describe("the set rules", () => {
     expect(conflicts.length).toBeGreaterThan(0);
     for (const conflict of conflicts) {
       expect(Object.keys(conflict).sort()).toEqual(["name", "rule", "version"]);
-      const refusal = catalogConflictRefusal(conflict, conflict.rule);
+      const refusal = catalogConflictRefusal(
+        conflict,
+        conflict.rule,
+        conflictHolders(conflict, [pkg, other], STUDIO_GRANT_REGISTER),
+      );
       expect([refusal.code, refusal.rule, refusal.name, refusal.version]).toEqual([
         "PROVIDER_CATALOG_CONFLICT",
         conflict.rule,

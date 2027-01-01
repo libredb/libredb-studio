@@ -12,6 +12,7 @@ import path from "node:path";
 import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
 import type { BootAdmission } from "@/lib/provider-host/boot";
 import * as providersLock from "@/lib/provider-host/providers-lock";
+import type { EditableEngine } from "../../helpers/package-catalog";
 import { type SessionPackage, sessionPackageFiles } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import {
@@ -142,6 +143,33 @@ describe("the child admission", () => {
           version: "1.0.0",
           code: "PROVIDER_MODULE_FORMAT",
           rule: "typescript-module",
+        },
+      ],
+    });
+  });
+
+  test("an operator package that claims a name of a bundled one is the one refused, exit 3, and the bundled one is not listed", async () => {
+    const aliased = (engine: EditableEngine) => {
+      engine.editor.fenceAliases = ["acmeclashalias"];
+    };
+    const bundled = directory("bundled", [{ name: "@libredb/provider-holds", engine: "acmeholds", edit: aliased }]);
+    const operator = directory("operator", [
+      { name: "@libredb/provider-claims", engine: "acmeclaims", edit: aliased },
+      { name: "@libredb/provider-beside", engine: "acmebeside" },
+    ]);
+    const result = resultPath();
+    expect((await run(["--bundled", bundled, "--operator", operator, "--result", result])).code).toBe(3);
+    expect(readResult(result)).toEqual({
+      schema: ADMISSION_RESULT_SCHEMA,
+      admitted: false,
+      lock: null,
+      refusals: [
+        {
+          directory: "operator",
+          name: "@libredb/provider-claims",
+          version: "1.0.0",
+          code: "PROVIDER_CATALOG_CONFLICT",
+          rule: "fence-alias",
         },
       ],
     });
