@@ -59,6 +59,7 @@ import { parseHostUri, tlsModeAfterScheme, withDeclaredTls, type HostUriResult }
 import { newLocalId } from "@/lib/ids";
 import { type ClientCatalog, engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
+import { unusedPasteSentence } from "@/lib/catalog/engines-not-in-use";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { enginePresentation } from "@/lib/engine-presentation";
 import type { WriteReach } from "@/lib/db/write-reach";
@@ -1584,6 +1585,12 @@ export function useConnectionForm({
   const applyPasted = useCallback(
     (parsed: ParsedConnection | null) => {
       if (!parsed) {
+        // An address of an engine that is on the server and not in use is named, and fills no other engine's form.
+        const named = unusedPasteSentence(engineCatalog.notInUse ?? [], pasteInput);
+        if (named !== null) {
+          setTestResult({ tone: "warning", message: named });
+          return;
+        }
         setTestResult({
           tone: "error",
           // The list the box's hint shows, from one module, so the two cannot drift (SF-024).
@@ -1666,7 +1673,19 @@ export function useConnectionForm({
           .join(" "),
       });
     },
-    [pasteFormats, name, type, host, setField, setDeclaredValue, chooseType, startNewTarget, formOf],
+    [
+      engineCatalog,
+      pasteInput,
+      pasteFormats,
+      name,
+      type,
+      host,
+      setField,
+      setDeclaredValue,
+      chooseType,
+      startNewTarget,
+      formOf,
+    ],
   );
 
   /**

@@ -363,6 +363,13 @@ export function ConnectionModal({
                 <p data-testid="paste-formats" className="text-xs text-fg-muted">
                   Supports: {pasteFormats}
                 </p>
+                {/*
+                  The result box below is no live region, so what a paste answers other than a filled form is heard
+                  here. Mounted with the paste box and empty until then, so a screen reader announces the sentence.
+                */}
+                <output data-testid="paste-answer" className="sr-only">
+                  {testResult !== null && testResult.tone !== "success" ? testResult.message : ""}
+                </output>
               </div>
             </motion.div>
           )}
@@ -412,6 +419,7 @@ export function ConnectionModal({
           <ConnectionEnginePicker
             ref={pickerRef}
             engines={dbTypes}
+            unused={engineCatalog.notInUse ?? []}
             type={type}
             locked={isEditMode}
             onChoose={chooseEngine}

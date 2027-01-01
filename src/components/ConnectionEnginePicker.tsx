@@ -5,7 +5,9 @@ import { flushSync } from "react-dom";
 import type { EngineLocation } from "@libredb/provider-sdk/manifest";
 import { Input } from "@/components/ui/input";
 import type { ConnectionForm } from "@/hooks/use-connection-form";
+import type { EngineNotInUse } from "@/lib/catalog/client-catalog";
 import { type EngineMatch, searchEngines } from "@/lib/catalog/engine-search";
+import { unusedSearchSentence } from "@/lib/catalog/engines-not-in-use";
 import { cn } from "@/lib/utils";
 
 type PickerEngine = ConnectionForm["dbTypes"][number];
@@ -30,12 +32,15 @@ export interface ConnectionEnginePickerHandle {
 export function ConnectionEnginePicker({
   ref,
   engines,
+  unused,
   type,
   locked,
   onChoose,
 }: {
   readonly ref?: Ref<ConnectionEnginePickerHandle>;
   readonly engines: ConnectionForm["dbTypes"];
+  /** The engines on the server that are not in use: a search that finds no other is answered with their names. */
+  readonly unused: readonly EngineNotInUse[];
   readonly type: string | null;
   /** An existing connection's engine cannot change: the row alone. */
   readonly locked: boolean;
@@ -160,7 +165,9 @@ export function ConnectionEnginePicker({
           />
           {/* Mounted while the list is, and empty until nothing matches, so a screen reader announces the sentence. */}
           <output className="text-xs text-fg-muted">
-            {query !== "" && matches.length === 0 ? `No engine or compatible product matches "${query}".` : ""}
+            {query !== "" && matches.length === 0
+              ? (unusedSearchSentence(unused, query) ?? `No engine or compatible product matches "${query}".`)
+              : ""}
           </output>
         </>
       )}
