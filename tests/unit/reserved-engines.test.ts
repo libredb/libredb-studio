@@ -58,7 +58,7 @@ describe("the committed reserved engine ids", () => {
     expect(bundledPackages(ROOT).filter(({ name }) => text.includes(name))).toEqual([]);
   });
 
-  test("list each engine of each bundled package under that package: for a new one, first raise @libredb/provider-catalog in the root package.json to the version that lists it, then run bun run engines:reserved", () => {
+  test("list each engine of each bundled package under that package: for a new one, first raise @libredb/provider-catalog in the root package.json to the version that lists it, then run bun install and bun run engines:reserved", () => {
     const listed = new Set(RESERVED_PACKAGES.flatMap(({ name, engines }) => engines.map((id) => `${name} ${id}`)));
     const bundled = bundledPackages(ROOT).flatMap(({ name, manifestFile }) =>
       (JSON.parse(readFileSync(manifestFile, "utf8")) as ProviderManifest).engines.map(({ id }) => `${name} ${id}`),

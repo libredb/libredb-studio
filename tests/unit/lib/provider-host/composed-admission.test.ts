@@ -17,6 +17,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadPackage } from "@libredb/provider-loader";
 import { PROVIDER_CONTRACT } from "@libredb/provider-sdk/calls";
+import { languageDataSha256 } from "@libredb/provider-sdk/digests";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import {
   type ComposedLateSettle,
@@ -25,7 +26,15 @@ import {
 } from "@/lib/provider-host/composed-admission";
 import { STUDIO_PACKAGE_NAME } from "@/lib/provider-host/admission-record";
 import type { PackageName } from "@/lib/provider-host/provider-refusals";
-import { type EditableEngine, rawManifest, VALIDATOR, withStateDirectory } from "../../../helpers/package-catalog";
+import { acmereadData } from "../../../helpers/declared-agent-language";
+import {
+  type EditableEngine,
+  packageRow,
+  rawManifest,
+  VALIDATOR,
+  withStatementLanguageData,
+  withStateDirectory,
+} from "../../../helpers/package-catalog";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 
@@ -359,6 +368,33 @@ describe("the composed admission's record", () => {
     expect(answer.refused.map(({ refusal }) => refusal.sentence)).toEqual([
       `PROVIDER_CATALOG_CONFLICT: ${first.name} 1.0.0: ${why}: ${second.name} 1.0.0`,
       `PROVIDER_CATALOG_CONFLICT: ${second.name} 1.0.0: ${why}: ${first.name} 1.0.0`,
+    ]);
+  });
+
+  test("two composed packages granted one statement language by the register's rows are both refused, each naming the other", async () => {
+    const language = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    // Each package's own data of the one name, so each row grants the language under its own data's digest.
+    const granted = () => {
+      const data = acmereadData(language);
+      const { own, row } = plain(names(), (manifest) => {
+        const engine = manifest.engines[0] as EditableEngine;
+        engine.agent = { statementLanguage: language };
+        withStatementLanguageData(engine, data);
+      });
+      const grants = { statementLanguage: language, languageSha256: languageDataSha256(data) };
+      return { own, row, grant: packageRow({ ...own, version: row.version }, own.engine, grants) };
+    };
+    const first = granted();
+    const second = granted();
+    const answer = await composedAdmission([first.row, second.row], {
+      ...options(),
+      register: STUDIO_GRANT_REGISTER.withPackageRows([first.grant, second.grant]),
+    });
+    expect(answer.admitted).toEqual([]);
+    const why = "it is granted a statement language Studio's catalog holds or another engine is granted";
+    expect(answer.refused.map(({ refusal }) => refusal.sentence)).toEqual([
+      `PROVIDER_CATALOG_CONFLICT: ${first.own.name} 1.0.0: ${why}: ${second.own.name} 1.0.0`,
+      `PROVIDER_CATALOG_CONFLICT: ${second.own.name} 1.0.0: ${why}: ${first.own.name} 1.0.0`,
     ]);
   });
 
