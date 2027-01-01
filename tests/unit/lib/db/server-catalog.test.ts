@@ -1422,9 +1422,10 @@ describe("the set rules", () => {
 
   /** The refusal of the first conflict of `packages`, as boot words it, and that conflict. */
   const firstRefusal = (packages: readonly AdmittedForCatalog[], register: GrantRegister) => {
-    const [conflict] = catalogConflicts(packages, register);
+    const conflictsOf = (of: readonly AdmittedForCatalog[]) => catalogConflicts(of, register);
+    const [conflict] = conflictsOf(packages);
     if (conflict === undefined) throw new Error("no package of the set conflicts");
-    const holders = conflictHolders(conflict, packages, register);
+    const holders = conflictHolders(conflict, packages, conflictsOf);
     return [catalogConflictRefusal(conflict, conflict.rule, holders), conflict] as const;
   };
 
@@ -2336,7 +2337,7 @@ describe("the set rules", () => {
     Object.fromEntries(
       catalogConflicts(packages, register).map((conflict) => [
         `${conflict.name} ${conflict.rule}`,
-        conflictHolders(conflict, packages, register).map(({ name }) => name),
+        conflictHolders(conflict, packages, (of) => catalogConflicts(of, register)).map(({ name }) => name),
       ]),
     );
 
@@ -2427,7 +2428,7 @@ describe("the set rules", () => {
       const refusal = catalogConflictRefusal(
         conflict,
         conflict.rule,
-        conflictHolders(conflict, [pkg, other], STUDIO_GRANT_REGISTER),
+        conflictHolders(conflict, [pkg, other], (of) => catalogConflicts(of, STUDIO_GRANT_REGISTER)),
       );
       expect([refusal.code, refusal.rule, refusal.name, refusal.version]).toEqual([
         "PROVIDER_CATALOG_CONFLICT",

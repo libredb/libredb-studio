@@ -302,7 +302,8 @@ export async function bootAdmission(
       record: answer.record,
     });
   const claimants = admittedPackages.map(({ directory, pkg, answer }) => forCatalog(directory, pkg, answer));
-  const conflicts = setRuleConflicts(claimants, granted, moduleMcpTools);
+  const conflictsOf = (packages: readonly AdmittedForCatalog[]) => setRuleConflicts(packages, granted, moduleMcpTools);
+  const conflicts = conflictsOf(claimants);
   const kept: AdmittedForCatalog[] = [];
   for (const { directory, pkg, answer } of admittedPackages) {
     // The first rule a package breaks names its refusal; conflicts are sorted by name, then by rule. No two admitted
@@ -311,7 +312,7 @@ export async function bootAdmission(
     const refusal =
       conflict === undefined
         ? admission.registerAdmission(answer)
-        : catalogConflictRefusal(answer, conflict.rule, conflictHolders(conflict, claimants, granted));
+        : catalogConflictRefusal(answer, conflict.rule, conflictHolders(conflict, claimants, conflictsOf));
     if (refusal !== undefined) {
       logRefusal(ROUTE, refusal);
       refuse(directory, pkg, refusal);

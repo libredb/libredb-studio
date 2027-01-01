@@ -1699,6 +1699,27 @@ describe("boot admission", () => {
       );
     }
 
+    // Two packages that both state the module language's tool: Studio holds it, so neither line names the other package,
+    // whose absence would free nothing.
+    const twice = granted([moduleTool, moduleTool]);
+    const [one, two, beside] = twice.written as [Written, Written, Written];
+    logs = spyLogs();
+    try {
+      answer = await bootAdmission(
+        { bundled: null, operator: twice.providers },
+        PROVIDER_IMPORT_DEADLINE_MS,
+        twice.register,
+        MODULE_MCP_TOOLS,
+      );
+      expect(conflictLines(logs).sort()).toEqual(
+        [one, two].map((pkg) => `${named("PROVIDER_CATALOG_CONFLICT", pkg)}${SENTENCE}`).sort(),
+      );
+    } finally {
+      logs.restore();
+    }
+    if (!answer.read) throw new Error("the lock written here is refused");
+    expect(answer.admitted.map(({ name }) => name)).toEqual([beside.name]);
+
     // admitProvidersAtBoot hands the module rule the list its caller hands it, by identity.
     const providers = freshProviders();
     writePackages(providers, [{}]);
