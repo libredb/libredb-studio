@@ -73,7 +73,7 @@ const SSL_MODE_HINTS: Record<SSLMode, string> = {
   disable: "Plaintext. Nothing is encrypted.",
   require: "Encrypts but verifies nothing - any certificate is accepted, including a forged one.",
   "verify-system":
-    "Encrypts and verifies the certificate chain and host name against the system trust store - no certificate to paste. Use this for a managed endpoint (Neon, Supabase, Atlas, RDS, Capella).",
+    "Encrypts and verifies the certificate chain and host name against the system trust store - no certificate to paste. Use this for a managed endpoint whose certificate a public authority signed.",
   "verify-ca": "Encrypts and verifies the chain against the CA certificate below. Paste one for a private CA.",
   "verify-full":
     "Encrypts and verifies the chain against the CA certificate below, and that it names the host you typed.",
