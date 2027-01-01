@@ -533,6 +533,77 @@ channels:
         LIBREDB_STUDIO_DEFAULT_IMAGE in the plugin's config file, the image `libredb-studio:install`
         deploys when no --image flag is given.
 
+  - id: ddev-addon
+    name: DDEV add-on (libredb/ddev-libredb-studio)
+    short_name: DDEV add-on
+    status: live
+    category: deploy-recipes
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 2
+    kind: one-click-template
+    update:
+      method: commit
+      sla: on_demand
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/issues/4123
+      catalog: https://addons.ddev.com/addons/libredb/ddev-libredb-studio
+      upstream_repo: https://github.com/libredb/ddev-libredb-studio
+    pin:
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/libredb/ddev-libredb-studio/main/docker-compose.libredb-studio.yaml
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: The add-on is LibreDB-owned, so a version bump is a commit and a release in THAT repo. The release
+        is not optional, because `ddev add-on get` installs the newest release and not main. DDEV's registry
+        lists every public repository with the topic `ddev-get`, so there is no application. GitHub switches
+        the scheduled `tests` workflow off after 60 days without a commit, as it had by 1 Jan 2027, so check
+        that it is active with each bump.
+
+  - id: runtipi-store
+    name: LibreDB app store for Runtipi (libredb/runtipi-appstore)
+    short_name: Runtipi store
+    status: live
+    category: paas-catalogs
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 2
+    kind: one-click-template
+    update:
+      method: commit
+      sla: on_demand
+    links:
+      upstream_repo: https://github.com/libredb/runtipi-appstore
+    pin:
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/libredb/runtipi-appstore/main/apps/libredb-studio/docker-compose.yml
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: A custom app store that a user adds to Runtipi by its address; the app is not in Runtipi's own
+        store. Renovate runs in that repository and opens the bump, which a member merges. The image tag is
+        in docker-compose.yml and docker-compose.json, and the version in config.json.
+
+  - id: umbrel-community-store
+    name: LibreDB community app store for Umbrel (libredb/umbrel-app-store)
+    short_name: Umbrel community store
+    status: live
+    category: paas-catalogs
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 2
+    kind: one-click-template
+    update:
+      method: commit
+      sla: on_demand
+    links:
+      upstream_repo: https://github.com/libredb/umbrel-app-store
+    pin:
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/libredb/umbrel-app-store/main/libredb-studio/docker-compose.yml
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: A community app store that a user adds to umbrelOS by its address. It is older than the listing in
+        the official Umbrel App Store (the `umbrel` row), which its README now names first. A bump changes the
+        image tag in docker-compose.yml together with `version`, the icon address and the release notes in
+        umbrel-app.yml.
+
   # ---- Tier 3: upstream community catalogs, bumped via PR -----------------
 
   - id: caprover-official
@@ -830,8 +901,8 @@ channels:
       docs: docs/DISTRIBUTION.md
     pin:
       strategy: none
-      note: aaPanel/appstore#32 has been open since 7 Sep 2026 without a review, so nothing is listed yet. It pins
-        an old release, so bump it before asking again. On merge, flip to live and add a remote_file pin on the
+      note: aaPanel/appstore#32 has been open since 7 Sep 2026 without a review, so nothing is listed yet. The
+        step to 2.9.0 is yusuf-gundogdu/aapanel-appstore#1, which has to merge before we ask again. On merge, flip to live and add a remote_file pin on the
         app's .env in that repository.
 
   - id: umbrel
@@ -855,7 +926,7 @@ channels:
       strategy: remote_file
       url: https://raw.githubusercontent.com/getumbrel/umbrel-apps/master/libredb-studio/docker-compose.yml
       extract: 'libredb-studio:(\d+\.\d+\.\d+)'
-      note: Merged in getumbrel/umbrel-apps#5847 (2 Dec 2026); the app store serves 1.3.0. The image is
+      note: Merged in getumbrel/umbrel-apps#5847 (2 Dec 2026); the store's own maintainers bump it. The image is
         digest-pinned (tag@sha256) and the regex captures the semver and stops before the @. A bump PR
         changes the image tag and digest in docker-compose.yml together with `version` and the release
         notes in umbrel-app.yml. umbrelOS installs on the user's own device, so the platform is container.
