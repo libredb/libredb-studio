@@ -327,6 +327,10 @@ code --install-extension libredb.libredb-studio
 Or search for LibreDB Studio in the Extensions view.
 It runs its own backend rather than this server; [vscode-extension/ARCHITECTURE.md](../vscode-extension/ARCHITECTURE.md) describes it, and [vscode-extension/RELEASING.md](../vscode-extension/RELEASING.md) how it is released.
 
+Editors that read [Open VSX](https://open-vsx.org) instead of the Marketplace - VSCodium, Cursor, Windsurf and others - cannot install it yet.
+The release workflow uploads the same tested VSIX there, and the namespace is waiting on the Eclipse Foundation ([#4103](https://github.com/libredb/libredb-studio/issues/4103)); the `open-vsx` row of [`distribution/channels.yaml`](../distribution/channels.yaml) stays `pending` until it arrives.
+The extension publishes no VSIX of its own anywhere else, so until then those editors have no copy to install.
+
 ## One-click platforms
 
 Each platform's template deploys the image.

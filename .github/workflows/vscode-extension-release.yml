@@ -16,6 +16,15 @@
 # nothing. Its only credential is the job's GitHub OIDC token, which
 # `vsce publish --oidc` trades for a Marketplace token against the trusted
 # publisher the libredb publisher names; no Marketplace token is stored.
+#
+# publish-open-vsx then sends the same file to Open VSX, which VSCodium, Cursor
+# and Windsurf read instead of the Marketplace (#4103). It needs publish, so the
+# Marketplace upload is finished first, and continue-on-error keeps a failure
+# here from marking a release that already reached the Marketplace as failed -
+# the namespace ownership request is still with the Eclipse Foundation, and
+# until it is granted this job is expected to fail. Its credential is the same
+# OIDC token, which `ovsx publish --trusted-publishing` trades against the
+# workflow registered on open-vsx.org; no Open VSX token is stored either.
 # No GitHub Release: a published release starts the product's own publishes.
 name: VS Code Extension Release
 
@@ -97,3 +106,43 @@ jobs:
       - name: Publish it
         working-directory: vscode-extension
         run: npm run publish:marketplace
+
+  publish-open-vsx:
+    name: Publish to Open VSX
+    needs: publish
+    # The namespace ownership request is still open with the Eclipse Foundation
+    # (#4103). Until it is granted this upload fails, and that must not colour a
+    # release that already reached the Marketplace. Drop this line once the
+    # first upload here succeeds.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: open-vsx
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: vscode-extension/package-lock.json
+
+      - name: Install the extension's dependencies, for ovsx
+        working-directory: vscode-extension
+        run: npm ci --ignore-scripts
+
+      - name: Download the VSIX the gates tested
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vscode-extension-vsix
+          path: vscode-extension/dist-vsix
+
+      - name: Publish it
+        working-directory: vscode-extension
+        run: npm run publish:open-vsx

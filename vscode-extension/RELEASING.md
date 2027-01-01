@@ -30,18 +30,27 @@ A version number can be uploaded once, so a fix to a published version is the ne
 - `gates` calls [`vscode-extension.yml`](../.github/workflows/vscode-extension.yml), the workflow every push to `main` runs, which uploads the tested VSIX as the `vscode-extension-vsix` artifact.
 - `publish` uploads that same VSIX with `npm run publish:marketplace` ([`scripts/publish.mjs`](scripts/publish.mjs)): `vsce publish --oidc --packagePath <file>`, plus `--pre-release` on an odd minor.
   Nothing is rebuilt.
+- `publish-open-vsx` sends the same file to Open VSX with `npm run publish:open-vsx` ([`scripts/publish-open-vsx.mjs`](scripts/publish-open-vsx.mjs)): `ovsx publish --packagePath <file> --trusted-publishing`, plus `--pre-release` on the same minors, so a version is a pre-release in both registries or in neither.
+  It needs `publish`, so the Marketplace upload is finished before Open VSX is tried.
 
 `publish` runs in the `vscode-marketplace` environment, which only `vscode-extension-*` tags can deploy to and which has no required reviewers.
 Its only credential is the job's GitHub OIDC token, which vsce (4.1.0 or later) trades for a short-lived Marketplace token; no Marketplace token is stored.
+`publish-open-vsx` runs the same way in the `open-vsx` environment, and ovsx trades the same OIDC token for a short-lived Open VSX token; no Open VSX token is stored either.
 `tests/unit/vscode-extension-workflow.test.ts` holds the workflow to that shape.
 
 No GitHub Release is created: `npm-publish.yml`, `docker-build-push.yml` and `aws-ami-build.yml` run on every published release and would start a product publish for it.
 
-Two settings live outside the repository, and a rename of either side breaks the token exchange:
+`publish-open-vsx` carries `continue-on-error: true` while the namespace ownership request is open ([#4103](https://github.com/libredb/libredb-studio/issues/4103)).
+Until the Eclipse Foundation grants it, the upload fails, and that must not colour a release that already reached the Marketplace.
+Drop the line once the first upload there succeeds.
+
+Four settings live outside the repository, and a rename of any side breaks a token exchange:
 
 - the `vscode-marketplace` environment under the repository's Settings > Environments, limited to `vscode-extension-*` tags;
 - the trusted publishing policy on the `libredb` publisher's management page, naming the owner `libredb`, the repository `libredb-studio`, the workflow `vscode-extension-release.yml` and the environment `vscode-marketplace`.
-  The Marketplace binds the owner and repository by their numeric ids, so a repository recreated under the same name does not match.
+  The Marketplace binds the owner and repository by their numeric ids, so a repository recreated under the same name does not match;
+- the `open-vsx` environment, limited the same way;
+- the trusted publisher registered at <https://open-vsx.org/user-settings/trusted-publishers>, naming the same workflow and the `open-vsx` environment.
 
 The publisher is owned by named members' Microsoft accounts, added on the publisher's Members page.
 
@@ -54,7 +63,19 @@ When the publish job cannot run, the owner uploads the VSIX the gates tested:
 3. Upload it as a new version at https://marketplace.visualstudio.com/manage/publishers/libredb.
 4. Once verified, check that `code --install-extension libredb.libredb-studio` installs it in another fresh profile, with `--pre-release` on an odd minor.
 
-## Its channel row
+## Open VSX
 
-The extension is the `vscode-marketplace` row of [`distribution/channels.yaml`](../distribution/channels.yaml).
+VSCodium, Cursor, Windsurf and other editors read [Open VSX](https://open-vsx.org) rather than the Marketplace, so an extension that is only on the Marketplace cannot be installed from their extension view.
+
+The namespace is opened once, by hand, before the job above can upload anything ([#4103](https://github.com/libredb/libredb-studio/issues/4103)):
+
+1. Create an Eclipse account that names the same GitHub username, sign in to open-vsx.org and sign the Publisher Agreement.
+2. Create the `libredb` namespace and publish the current VSIX to it by hand, with the VSIX the gates tested.
+3. Open the namespace ownership issue in [EclipseFdn/open-vsx.org](https://github.com/EclipseFdn/open-vsx.org/issues).
+   An extension whose identifier matches a Marketplace one stays under review until the publisher has owner rights, and the GitHub account that asks needs at least a year of history.
+4. Register the workflow at <https://open-vsx.org/user-settings/trusted-publishers>, so the job needs no stored token.
+
+## Its channel rows
+
+The extension is the `vscode-marketplace` and `open-vsx` rows of [`distribution/channels.yaml`](../distribution/channels.yaml).
 `scripts/distribution-check.mjs` compares a pinned row with the root `package.json` version, which is not the extension's, so the row has `strategy: none` and the listed version is checked by hand.

@@ -358,6 +358,37 @@ channels:
         with the root package.json cannot read, so the listed version is checked by hand against the
         listing.
 
+  - id: open-vsx
+    name: VS Code extension (Open VSX)
+    short_name: Open VSX
+    status: pending
+    category: os-desktop
+    platforms: [linux, macos, windows]
+    # The editor runs the providers in Node mode (ELECTRON_RUN_AS_NODE), as on the
+    # Marketplace, so the editor supplies the runtime and not the user.
+    runtime: channel_supplied
+    tier: 2
+    kind: marketplace
+    update:
+      # The same vscode-extension-<version> tag: vscode-extension-release.yml's
+      # publish-open-vsx job uploads the VSIX its gates tested, after the Marketplace
+      # upload, by trusted publishing, from the open-vsx environment.
+      method: ci_publish
+      sla: on_demand
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/issues/4103
+      catalog: https://open-vsx.org/extension/libredb/libredb-studio
+      docs: vscode-extension/RELEASING.md
+    pin:
+      strategy: none
+      note: Pending, and not because nothing was sent. The registry VSCodium, Cursor and Windsurf read
+        instead of the Marketplace; https://open-vsx.org/api/libredb answers "Namespace not found" until the
+        namespace exists. Publishing needs an Eclipse account that signed the Publisher Agreement, the
+        namespace, and then owner rights on it, which the Eclipse Foundation grants on an issue in
+        EclipseFdn/open-vsx.org. The extension carries a version line of its own in
+        vscode-extension/package.json, which the drift check cannot read, so the listed version is checked by
+        hand, as on the vscode-marketplace row.
+
   - id: aur
     name: Arch User Repository (libredb-studio-bin)
     short_name: AUR
