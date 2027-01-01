@@ -1609,6 +1609,42 @@ describe("boot admission", () => {
     ]);
   });
 
+  test("packages whose locks grant them one statement language name each name the other, read with the locks' grants", async () => {
+    const providers = freshProviders();
+    const language = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    // The grants stand in the lock alone: the register handed to boot has no row of either package.
+    const granted = (): Spec => {
+      const data = acmereadData(language);
+      return {
+        engine: (engine) => {
+          engine.agent = { statementLanguage: language };
+          withStatementLanguageData(engine as EditableEngine, data);
+        },
+        grants: { statementLanguage: language, languageSha256: languageDataSha256(data) },
+      };
+    };
+    const [first, second] = writePackages(providers, [granted(), granted()]) as [Written, Written];
+    process.env.LIBREDB_PROVIDERS_DIR = providers;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      const lines = logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("CATALOG"));
+      expect(lines.sort()).toEqual(
+        [
+          [first, second],
+          [second, first],
+        ]
+          .map(
+            ([pkg, other]) =>
+              `${named("PROVIDER_CATALOG_CONFLICT", pkg as Written)}it is granted a statement language Studio's catalog holds or another engine is granted: ${other?.name} 1.0.0`,
+          )
+          .sort(),
+      );
+    } finally {
+      logs.restore();
+    }
+  });
+
   test("packages granted languages of one MCP tool name, or of a module language's tool, are logged with PROVIDER_CATALOG_CONFLICT and none is admitted", async () => {
     const generated = () => randomUUID().replaceAll("-", "").slice(0, 12);
     /** Writes one package per tool of `tools`, each granted a language of its own stating that tool, and a quiet one. */

@@ -2355,6 +2355,23 @@ describe("the set rules", () => {
         [`${c.name} ${rule}`]: [b.name],
       });
       expect(firstRefusal(two, register)[0].sentence).toEndWith(`: ${c.name} 1.0.0, ${b.name} 1.0.0`);
+
+      // A package that conflicts with the refused one by another rule only holds another name, so it is not named.
+      const [{ id }] = a.manifest.engines as [EngineDeclaration];
+      const otherRule = rule === "fence-alias" ? "engine-id" : "fence-alias";
+      const elsewhere = admittedFor(
+        "acme-elsewhere",
+        rule === "fence-alias"
+          ? admittedManifest(id)
+          : admittedManifest("acmeelsewhere", (engine) => {
+              (engine.editor as Record<string, unknown>).fenceAliases = [id];
+            }),
+      );
+      expect(named([elsewhere, a], register)).toContain(`${a.name} 1.0.0 ${otherRule}`);
+      expect(holdersOf([elsewhere, a, shipped(b)], register)).toMatchObject({
+        [`${a.name} ${rule}`]: [b.name],
+        [`${a.name} ${otherRule}`]: [elsewhere.name],
+      });
     },
   );
 
