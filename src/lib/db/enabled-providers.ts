@@ -122,7 +122,8 @@ export function forgetEnabledProviders(): void {
  * first-seen order, an empty list for a set value that lists none; null when the variable is unset or blank. It reads
  * neither the in-process set nor any catalog, so an id no engine serves is listed as written. Besides
  * `readEnabledProviders` its callers are the server's boot, which makes the recorded choice from it
- * (`admitProvidersAtBoot` in src/lib/provider-host/boot.ts), and the published library's open guard (`libraryAdmission` in
+ * (`admitProvidersAtBoot` in src/lib/provider-host/boot.ts) and asks the server store for a choice only without a list
+ * (`newestSetAtBoot` in src/lib/provider-install/newest-set.ts), and the published library's open guard (`libraryAdmission` in
  * src/lib/provider-host/library-admission.ts), which admits the library's provider packages first when the list names
  * an id no engine is served under, which with no catalog installed is every id, since only the catalog their admission
  * installs knows it.
