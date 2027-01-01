@@ -54,6 +54,8 @@ function stub(overrides: Partial<ServerStorageProvider>): ServerStorageProvider 
     writeProviderPlan: unmodelled("writeProviderPlan"),
     readProviderPlan: unmodelled("readProviderPlan"),
     applyProviderPlan: unmodelled("applyProviderPlan"),
+    saveProviderSet: unmodelled("saveProviderSet"),
+    readProviderSetHistory: unmodelled("readProviderSetHistory"),
     reportReplica: unmodelled("reportReplica"),
     listReplicas: unmodelled("listReplicas"),
     pruneReplicas: unmodelled("pruneReplicas"),

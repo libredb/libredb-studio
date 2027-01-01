@@ -1837,6 +1837,74 @@ describe("PostgresStorageProvider", () => {
     }
   });
 
+  const SAVE: import("@/lib/storage/types").ProviderSetSave = {
+    baseVersion: 1,
+    document: '{"schema":"libredb.provider-set/2"}',
+    digest: "c".repeat(64),
+    author: "saver@example.com",
+    action: "choose",
+    subject: "7 of 95 engines",
+    now: "2026-12-15T00:10:00.000Z",
+  };
+
+  test("saveProviderSet bounds its wait, takes the versions table, and only then reads the highest version and appends", async () => {
+    await provider.initialize();
+    const client = scriptedClient((sql) => (sql.includes("MAX(version)") ? { rows: [{ version: "1" }] } : {}));
+    expect(await provider.saveProviderSet(SAVE)).toEqual({
+      version: 2,
+      digest: SAVE.digest,
+      author: SAVE.author,
+      action: "choose",
+      subject: SAVE.subject,
+      createdAt: SAVE.now,
+      document: SAVE.document,
+    });
+    expect(heads(client.sql(), 2)).toEqual([
+      "BEGIN",
+      "SET LOCAL",
+      "LOCK TABLE",
+      "SELECT COALESCE(MAX(version),",
+      "INSERT INTO",
+      "COMMIT",
+    ]);
+    expect(client.statements[1].sql).toBe("SET LOCAL statement_timeout = 2000");
+    expect(client.statements[2].sql).toBe("LOCK TABLE provider_set_versions IN EXCLUSIVE MODE");
+    expect(client.statements[4].params).toEqual([
+      2,
+      SAVE.digest,
+      SAVE.author,
+      "choose",
+      SAVE.subject,
+      SAVE.now,
+      SAVE.document,
+    ]);
+  });
+
+  test("saveProviderSet on a version that is not the highest rolls back and writes nothing", async () => {
+    await provider.initialize();
+    const client = scriptedClient((sql) => (sql.includes("MAX(version)") ? { rows: [{ version: "2" }] } : {}));
+    await expect(provider.saveProviderSet(SAVE)).rejects.toMatchObject({
+      name: "ProviderSetConflict",
+      reason: "base-moved",
+    });
+    expect(heads(client.sql(), 1)).toEqual(["BEGIN", "SET", "LOCK", "SELECT", "ROLLBACK"]);
+  });
+
+  test("readProviderSetHistory reads the newest rows with their documents, each by itself", async () => {
+    await provider.initialize();
+    mockQuery.mockClear();
+    mockQuery.mockResolvedValueOnce({ rows: [{ ...SET_ROW, version: "3", action: "pin" }, SET_ROW] });
+    const history = await provider.readProviderSetHistory(2);
+    expect(history.map((each) => [each.version, "row" in each ? each.row.document : each.unreadable])).toEqual([
+      [3, 'provider_set_versions row 3 has action "pin", which this version does not know'],
+      [2, SET_ROW.document],
+    ]);
+    expect((mockQuery.mock.calls as unknown as [string, unknown[]][])[0]).toEqual([
+      expect.stringContaining("FROM provider_set_versions ORDER BY version DESC LIMIT $1"),
+      [2],
+    ]);
+  });
+
   test("a replica row is upserted, listed by name and pruned by last seen", async () => {
     await provider.initialize();
     mockQuery.mockClear();
@@ -2360,6 +2428,8 @@ describe("PostgresStorageProvider", () => {
       await qualified.writeProviderPlan(PLAN, PLAN.createdAt);
       await qualified.readProviderPlan(PLAN.id);
       await qualified.applyProviderPlan({ id: PLAN.id, author: "a@example.com", now: PLAN.createdAt });
+      await qualified.saveProviderSet(SAVE);
+      await qualified.readProviderSetHistory(21);
       await qualified.reportReplica({
         replica: "studio-0",
         runningVersion: null,

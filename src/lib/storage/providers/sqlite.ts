@@ -22,6 +22,7 @@ import { subjectOwnerKey } from "../owner-key";
 import { PASSKEY_COLUMNS, PASSKEY_COLUMNS_OF_C, passkeyFromRow, type PasskeyRow } from "../passkey-row";
 import {
   connectionEnginesOf,
+  historyRow,
   PLAN_COLUMNS,
   planFromRow,
   planValues,
@@ -32,10 +33,12 @@ import {
   replicaFromRow,
   type ReplicaRow,
   replicaValues,
+  savedVersion,
   SET_SUMMARY_COLUMNS,
   SET_VERSION_COLUMNS,
   setSummaryFromRow,
   setVersionFromRow,
+  setVersionValues,
 } from "../provider-set-row";
 import {
   boundedColumn,
@@ -61,6 +64,8 @@ import type {
   PasskeyRemovalWrite,
   PasskeySignInWrite,
   ProviderPlanApply,
+  ProviderSetHistoryRow,
+  ProviderSetSave,
   ProviderSetVersion,
   ProviderSetVersionSummary,
   SealableStorageProvider,
@@ -750,34 +755,40 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
       if (!row) throw new ProviderSetConflict("plan-missing");
       const plan = planFromRow(row);
       if (plan.expiresAt <= apply.now) throw new ProviderSetConflict("plan-expired");
-      const highest = this.db!.prepare(
-        "SELECT COALESCE(MAX(version), 0) AS version FROM provider_set_versions",
-      ).get() as {
-        version: number;
-      };
-      if (highest.version !== plan.baseVersion) throw new ProviderSetConflict("base-moved");
-      const written: ProviderSetVersion = {
-        version: plan.baseVersion + 1,
-        digest: plan.digest,
-        author: apply.author,
-        action: plan.action,
-        subject: plan.subject,
-        createdAt: apply.now,
-        document: plan.document,
-      };
-      this.db!.prepare(`INSERT INTO provider_set_versions (${SET_VERSION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
-        written.version,
-        written.digest,
-        written.author,
-        written.action,
-        written.subject,
-        written.createdAt,
-        written.document,
-      );
+      const written = this.appendSetVersion({ ...plan, author: apply.author, now: apply.now });
       this.db!.prepare("DELETE FROM provider_set_plans WHERE id = ?").run(plan.id);
       return written;
     });
     return run.immediate();
+  }
+
+  /** `ProviderSetStore.saveProviderSet`: one IMMEDIATE transaction, as `applyProviderPlan`. */
+  async saveProviderSet(save: ProviderSetSave): Promise<ProviderSetVersion> {
+    this.ensureDb();
+    return this.db!.transaction(() => this.appendSetVersion(save)).immediate();
+  }
+
+  /** Writes the version `save` makes, unless its base is not the highest. Runs inside a transaction that holds the write lock. */
+  private appendSetVersion(save: ProviderSetSave): ProviderSetVersion {
+    const highest = this.db!.prepare(
+      "SELECT COALESCE(MAX(version), 0) AS version FROM provider_set_versions",
+    ).get() as {
+      version: number;
+    };
+    if (highest.version !== save.baseVersion) throw new ProviderSetConflict("base-moved");
+    const written = savedVersion(save);
+    this.db!.prepare(`INSERT INTO provider_set_versions (${SET_VERSION_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
+      ...setVersionValues(written),
+    );
+    return written;
+  }
+
+  async readProviderSetHistory(limit: number): Promise<ProviderSetHistoryRow[]> {
+    this.ensureDb();
+    const rows = this.db!.prepare(
+      `SELECT ${SET_VERSION_COLUMNS} FROM provider_set_versions ORDER BY version DESC LIMIT ?`,
+    ).all(limit) as ProviderSetVersionRow[];
+    return rows.map(historyRow);
   }
 
   async reportReplica(row: StoredReplica): Promise<void> {

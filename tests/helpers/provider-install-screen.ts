@@ -15,6 +15,7 @@ import type { ScreenDependencies } from "@/lib/provider-install/screen";
 import { providerSetDigest } from "@/lib/provider-install/set";
 import {
   ProviderSetConflict,
+  type ProviderSetSave,
   type ProviderSetStore,
   type ProviderSetVersion,
   type StoredConnectionEngines,
@@ -198,20 +199,25 @@ export class FakeProviderSetStore implements ProviderSetStore {
     const plan = this.plans.get(id);
     if (plan === undefined) throw new ProviderSetConflict("plan-missing");
     if (plan.expiresAt <= now) throw new ProviderSetConflict("plan-expired");
-    const highest = this.versions.at(-1)?.version ?? 0;
-    if (highest !== plan.baseVersion) throw new ProviderSetConflict("base-moved");
-    const row: ProviderSetVersion = {
-      version: highest + 1,
-      document: plan.document,
-      digest: plan.digest,
-      author,
-      action: plan.action,
-      subject: plan.subject,
-      createdAt: now,
-    };
-    this.versions.push(row);
+    const row = await this.saveProviderSet({ ...plan, author, now });
     this.plans.delete(id);
     return row;
+  }
+
+  async saveProviderSet(save: ProviderSetSave) {
+    const highest = this.versions.at(-1)?.version ?? 0;
+    if (highest !== save.baseVersion) throw new ProviderSetConflict("base-moved");
+    const { document, digest, author, action, subject, now } = save;
+    const row: ProviderSetVersion = { version: highest + 1, document, digest, author, action, subject, createdAt: now };
+    this.versions.push(row);
+    return row;
+  }
+
+  async readProviderSetHistory(limit: number) {
+    return this.versions
+      .toReversed()
+      .slice(0, limit)
+      .map((row) => ({ version: row.version, row }));
   }
 
   async reportReplica(row: StoredReplica) {

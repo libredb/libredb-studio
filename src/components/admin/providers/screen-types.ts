@@ -87,7 +87,8 @@ export interface PlanAnswer {
   readonly plan: {
     readonly id: string;
     readonly baseVersion: number;
-    readonly action: ProviderSetAction;
+    /** A choice of engines is saved without a plan. */
+    readonly action: Exclude<ProviderSetAction, "choose" | "begin">;
     readonly subject: string;
     readonly digest: string;
     readonly author: string;

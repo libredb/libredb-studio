@@ -12,6 +12,8 @@ import { randomBytes } from "node:crypto";
 import {
   ProviderSetConflict,
   type ProviderSetConflictReason,
+  ProviderSetRowError,
+  type ProviderSetSave,
   type ServerStorageProvider,
   type StoredProviderPlan,
   type StoredReplica,
@@ -57,6 +59,32 @@ function plan(fields: Partial<StoredProviderPlan> = {}): StoredProviderPlan {
     createdAt: T0,
     expiresAt: T2,
     ...fields,
+  };
+}
+
+function save(fields: Partial<ProviderSetSave> = {}): ProviderSetSave {
+  return {
+    baseVersion: 0,
+    document: DOCUMENT,
+    digest: "a".repeat(64),
+    author: "saver@example.com",
+    action: "choose",
+    subject: "7 of 95 engines",
+    now: T1,
+    ...fields,
+  };
+}
+
+/** A row of `provider_set_versions` as a writer outside this version of Studio would leave it. */
+function rawVersion(version: number, action: string): Record<string, string | number> {
+  return {
+    version,
+    document: DOCUMENT,
+    digest: "a".repeat(64),
+    author: "a@example.com",
+    action,
+    subject: "x",
+    created_at: T0,
   };
 }
 
@@ -245,6 +273,105 @@ export const PROVIDER_SET_STORE_CONTRACT: ProviderSetContractCase[] = [
       }),
   },
   {
+    name: "a save from the newest version writes the next, and a save from an older one writes nothing",
+    run: (open) =>
+      withStore(open, async ({ provider }) => {
+        const first = await provider.saveProviderSet(save({ action: "begin", subject: "first list" }));
+        const expected = {
+          version: 1,
+          digest: "a".repeat(64),
+          author: "saver@example.com",
+          action: "begin",
+          subject: "first list",
+          createdAt: T1,
+          document: DOCUMENT,
+        };
+        assert.deepEqual(first, expected);
+        assert.deepEqual(await provider.readDesiredProviderSet(), expected);
+        await refusedAs(provider.saveProviderSet(save()), "base-moved");
+        await refusedAs(provider.saveProviderSet(save({ baseVersion: 2 })), "base-moved");
+        assert.deepEqual(
+          (await provider.listProviderSetVersions()).map((row) => row.version),
+          [1],
+        );
+        await provider.saveProviderSet(save({ baseVersion: 1, digest: "b".repeat(64) }));
+        assert.deepEqual(
+          (await provider.listProviderSetVersions()).map((row) => [row.version, row.action, row.digest]),
+          [
+            [2, "choose", "b".repeat(64)],
+            [1, "begin", "a".repeat(64)],
+          ],
+        );
+      }),
+  },
+  {
+    name: "two saves at once from one version: one writes the next version and the other is base-moved",
+    run: (open) =>
+      withStore(open, async (store) => {
+        const peer = await store.peer();
+        const results = await Promise.allSettled([
+          store.provider.saveProviderSet(save({ author: "ada@example.com" })),
+          peer.saveProviderSet(save({ author: "bob@example.com" })),
+        ]);
+        const won = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+        const refused = results.flatMap((result) => (result.status === "rejected" ? [result.reason as unknown] : []));
+        assert.equal(won.length, 1);
+        assert.equal(refused.length, 1);
+        assert.ok(refused[0] instanceof ProviderSetConflict);
+        assert.equal(refused[0].reason, "base-moved");
+        const history = await store.provider.readProviderSetHistory(10);
+        assert.deepEqual(history, [{ version: 1, row: won[0] }]);
+      }),
+  },
+  {
+    name: "a save and an apply at once from one version: one writes the next version and the other is base-moved",
+    run: (open) =>
+      withStore(open, async (store) => {
+        const peer = await store.peer();
+        const written = plan();
+        await store.provider.writeProviderPlan(written, T0);
+        const results = await Promise.allSettled([
+          store.provider.applyProviderPlan({ id: written.id, author: "ada@example.com", now: T1 }),
+          peer.saveProviderSet(save()),
+        ]);
+        const refused = results.flatMap((result) => (result.status === "rejected" ? [result.reason as unknown] : []));
+        assert.equal(refused.length, 1);
+        assert.ok(refused[0] instanceof ProviderSetConflict);
+        assert.equal(refused[0].reason, "base-moved");
+        assert.equal((await store.provider.listProviderSetVersions()).length, 1);
+      }),
+  },
+  {
+    name: "a save over a plan's base refuses the plan as base-moved, and the plan is kept",
+    run: (open) =>
+      withStore(open, async ({ provider }) => {
+        const written = plan();
+        await provider.writeProviderPlan(written, T0);
+        const saved = await provider.saveProviderSet(save());
+        await refusedAs(provider.applyProviderPlan({ id: written.id, author: "a@example.com", now: T1 }), "base-moved");
+        assert.deepEqual(await provider.readDesiredProviderSet(), saved);
+        assert.deepEqual(await provider.readProviderPlan(written.id), written);
+      }),
+  },
+  {
+    name: "the history gives each row by itself, newest first, at most the limit, and a row it does not know by its number",
+    run: (open) =>
+      withStore(open, async (store) => {
+        assert.deepEqual(await store.provider.readProviderSetHistory(10), []);
+        const first = await store.provider.saveProviderSet(save());
+        await store.insertRaw("provider_set_versions", rawVersion(2, "pin"));
+        const third = await store.provider.saveProviderSet(save({ baseVersion: 2, document: `${DOCUMENT} ` }));
+        const unreadable = 'provider_set_versions row 2 has action "pin", which this version does not know';
+        const expected = [
+          { version: 3, row: third },
+          { version: 2, unreadable },
+          { version: 1, row: first },
+        ];
+        assert.deepEqual(await store.provider.readProviderSetHistory(3), expected);
+        assert.deepEqual(await store.provider.readProviderSetHistory(2), expected.slice(0, 2));
+      }),
+  },
+  {
     name: "writing a plan purges the plans that expired before the cutoff and keeps the rest",
     run: (open) =>
       withStore(open, async ({ provider }) => {
@@ -374,16 +501,13 @@ export const PROVIDER_SET_STORE_CONTRACT: ProviderSetContractCase[] = [
     name: "a row holding an action, a state or a version this version does not know is refused by name when read",
     run: (open) =>
       withStore(open, async (store) => {
-        await store.insertRaw("provider_set_versions", {
-          version: 1,
-          document: DOCUMENT,
-          digest: "a".repeat(64),
-          author: "a@example.com",
-          action: "pin",
-          subject: "x",
-          created_at: T0,
+        await store.insertRaw("provider_set_versions", rawVersion(1, "pin"));
+        await assert.rejects(store.provider.readDesiredProviderSet(), (error: unknown) => {
+          assert.ok(error instanceof ProviderSetRowError);
+          assert.equal(error.version, 1);
+          assert.equal(error.message, 'provider_set_versions row 1 has action "pin", which this version does not know');
+          return true;
         });
-        await assert.rejects(store.provider.readDesiredProviderSet(), /provider_set_versions row 1 has action "pin"/);
         await assert.rejects(store.provider.listProviderSetVersions(), /action "pin"/);
         const id = planId();
         await store.insertRaw("provider_set_plans", {
@@ -412,6 +536,23 @@ export const PROVIDER_SET_STORE_CONTRACT: ProviderSetContractCase[] = [
           seen_at: T0,
         });
         await assert.rejects(store.provider.listReplicas(), /provider_replicas row studio-9 has state "restarting"/);
+      }),
+  },
+  {
+    name: "a set row whose version is no positive integer is refused by its number when read, and a save from 0 is base-moved",
+    run: (open) =>
+      withStore(open, async (store) => {
+        await store.insertRaw("provider_set_versions", rawVersion(-1, "install"));
+        await assert.rejects(store.provider.readDesiredProviderSet(), (error: unknown) => {
+          assert.ok(error instanceof ProviderSetRowError);
+          assert.equal(error.version, -1);
+          assert.equal(error.message, "provider_set_versions row -1: version is -1");
+          return true;
+        });
+        assert.deepEqual(await store.provider.readProviderSetHistory(1), [
+          { version: -1, unreadable: "provider_set_versions row -1: version is -1" },
+        ]);
+        await refusedAs(store.provider.saveProviderSet(save()), "base-moved");
       }),
   },
   {

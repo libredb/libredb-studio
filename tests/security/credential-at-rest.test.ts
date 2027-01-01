@@ -165,6 +165,12 @@ class CaptureProvider implements SealableStorageProvider {
   applyProviderPlan(): never {
     return this.noProviderSet("applyProviderPlan");
   }
+  saveProviderSet(): never {
+    return this.noProviderSet("saveProviderSet");
+  }
+  readProviderSetHistory(): never {
+    return this.noProviderSet("readProviderSetHistory");
+  }
   reportReplica(): never {
     return this.noProviderSet("reportReplica");
   }
