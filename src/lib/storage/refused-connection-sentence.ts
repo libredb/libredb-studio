@@ -6,13 +6,17 @@ import type { ConnectionRefusalReason } from "./types";
  * engine, or the paths of the values that cannot be used, and never a value.
  */
 
-/** The longest name or engine id a sentence shows; a longer one is cut and ends with "...". */
+/** The longest name, engine id or field path a sentence shows; a longer one is cut and ends with "...". */
 const MAX_SHOWN_LENGTH = 60;
 
-/** `value` cut and quoted on one line, or null when it is not text or holds nothing to show. */
+/** `text` cut and quoted on one line. */
+function quoted(text: string): string {
+  return quoteOneLine(text.length <= MAX_SHOWN_LENGTH ? text : `${text.slice(0, MAX_SHOWN_LENGTH - 3)}...`);
+}
+
+/** `value` as `quoted` shows it, or null when it is not text or holds nothing to show. */
 function shown(value: unknown): string | null {
-  if (typeof value !== "string" || value.trim() === "") return null;
-  return quoteOneLine(value.length <= MAX_SHOWN_LENGTH ? value : `${value.slice(0, MAX_SHOWN_LENGTH - 3)}...`);
+  return typeof value !== "string" || value.trim() === "" ? null : quoted(value);
 }
 
 /**
@@ -33,7 +37,7 @@ export function refusedConnectionSentence(
       ? `${start}this server ${why}. The server keeps the version it has, and this browser takes that one when the page is loaded again.`
       : `${start}this server ${why}. It stays in this browser and is sent again each time Studio opens, so it is stored once the server serves that engine.`;
   }
-  const values = `its saved values cannot be used (${paths.join(", ")}).`;
+  const values = `its saved values cannot be used (${paths.map((path) => quoted(path).slice(1, -1)).join(", ")}).`;
   return stored
     ? `${start}${values} The server keeps the version it has. Edit the connection and enter them again, or load the page again to take the server's version.`
     : `${start}${values} Edit the connection and enter them again.`;

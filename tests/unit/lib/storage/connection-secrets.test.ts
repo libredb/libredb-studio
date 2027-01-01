@@ -1590,6 +1590,18 @@ describe("encryptConnections refuses one connection and seals the others", () =>
     }
   });
 
+  test("names a field on one line, in reading order and cut to 60 characters", () => {
+    const sealed = () => sealVersionOne(randomUUID());
+    const record = { ...fullConnection(), password: sealed(), [`x\n\u202e${"k".repeat(3000)}`]: sealed() };
+    const served = () => [];
+
+    const { refused } = encryptConnections(OWNER, [record], "v1-accepted", served, null);
+
+    expect(refused[0]?.message).toBe(
+      `"Prod" was not stored on the server: its saved values cannot be used (password, x\\n\\u202e${"k".repeat(54)}...). Edit the connection and enter them again.`,
+    );
+  });
+
   test("refuses the whole list when no answer could name the connection or the store could not tell which to keep", () => {
     const sentence = (index: number) =>
       new ConnectionWriteRefused(
