@@ -9,7 +9,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FailureNotice, Time } from "./screen-parts";
 import { BUNDLED_NAME_RULE } from "@/lib/provider-install/screen-sentences";
-import type { CatalogAnswer, CatalogAnswerRow, Loadable, PlanRequestBody, UnlistedPackage } from "./screen-types";
+import type { BundledInSet } from "@/lib/provider-install/screen";
+import type { CatalogAnswer, CatalogAnswerRow, Loadable, PlanRequestBody } from "./screen-types";
 
 /**
  * The newest provider catalog the installer verified (GET /api/admin/providers/catalog): one row per package, its version
@@ -18,7 +19,8 @@ import type { CatalogAnswer, CatalogAnswerRow, Loadable, PlanRequestBody, Unlist
  * come first: the installable ones, then the ones the set holds, then the ones refused for a reason other than Studio
  * shipping them. A package Studio's bundled set holds is listed below them, in a section that starts collapsed, with the
  * version this Studio ships as text and no action, since it updates with Studio. A package the desired set holds is
- * always listed with Remove, also when the catalog no longer lists its version or its name. A version this Studio would refuse
+ * always listed with Remove, also when the catalog no longer lists its version or its name, and when Studio ships it
+ * (`bundledInSet`), with the version the set pins and the one Studio uses. A version this Studio would refuse
  * shows the installer's reasons,
  * sentence first and rule id second, and offers no action to plan it; whether a change is an upgrade or a downgrade is the server's
  * call, which asks for a downgrade to be confirmed.
@@ -105,13 +107,20 @@ function RemoveButton({
   );
 }
 
-/** A desired set package whose name the catalog no longer lists: nothing to read of it but its version, and Remove. */
-function UnlistedRow({
+/** A desired set package shown by its name and pinned version alone, with why as a badge and a sentence, and Remove. */
+interface HeldPackage {
+  readonly name: string;
+  readonly version: string;
+  readonly badge: string;
+  readonly sentence: string;
+}
+
+function HeldRow({
   pkg,
   busy,
   onPlan,
 }: {
-  pkg: UnlistedPackage;
+  pkg: HeldPackage;
   busy: boolean;
   onPlan: (body: PlanRequestBody, subject: string) => void;
 }) {
@@ -121,8 +130,8 @@ function UnlistedRow({
       <TableCell className="font-mono text-xs align-top">{pkg.version}</TableCell>
       <TableCell colSpan={4} />
       <TableCell className="text-xs whitespace-normal align-top">
-        <Badge className={MUTED}>Not in the catalog</Badge>
-        <p className="mt-1 text-fg-muted">The set holds it, and the catalog no longer lists its name.</p>
+        <Badge className={MUTED}>{pkg.badge}</Badge>
+        <p className="mt-1 text-fg-muted">{pkg.sentence}</p>
       </TableCell>
       <TableCell className="text-right align-top whitespace-nowrap">
         <RemoveButton name={pkg.name} version={pkg.version} busy={busy} onPlan={onPlan} />
@@ -219,6 +228,7 @@ function PackageRow({
 
 export function ProviderCatalogTable({
   bundledVersions,
+  bundledInSet,
   state,
   busy,
   onPlan,
@@ -226,6 +236,8 @@ export function ProviderCatalogTable({
 }: {
   /** The version of each package Studio's bundled providers directory holds, by name, as this replica's boot read it. */
   bundledVersions: Readonly<Record<string, string>>;
+  /** The packages of the desired set that Studio ships. */
+  bundledInSet: readonly BundledInSet[];
   state: Loadable<CatalogAnswer>;
   /** A plan is running: nothing else is planned meanwhile. */
   busy: boolean;
@@ -268,13 +280,30 @@ export function ProviderCatalogTable({
   const unlistedVersions = new Map(
     unlisted.filter(({ missing }) => missing === "version").map(({ name, version }) => [name, version]),
   );
-  // Each actionable entry: a package of the catalog, or a set package whose name the catalog no longer lists, which
-  // ranks with the packages the set holds.
-  const actionable: { readonly name: string; readonly rank: number; readonly unlisted: UnlistedPackage | null }[] = [
+  const shipped = new Set(bundledInSet.map(({ name }) => name));
+  const held: HeldPackage[] = [
+    ...bundledInSet.map(({ name, setVersion, bundledVersion }) => ({
+      name,
+      version: setVersion,
+      badge: "Ships with Studio",
+      sentence: `The set asks for ${setVersion}. Studio ships ${bundledVersion} and uses that one.`,
+    })),
+    ...unlisted
+      .filter(({ name, missing }) => missing === "name" && !shipped.has(name))
+      .map(({ name, version }) => ({
+        name,
+        version,
+        badge: "Not in the catalog",
+        sentence: "The set holds it, and the catalog no longer lists its name.",
+      })),
+  ];
+  // Each actionable entry: a package of the catalog, or a set package that Studio ships or whose name the catalog no
+  // longer lists, which ranks with the packages the set holds.
+  const actionable: { readonly name: string; readonly rank: number; readonly held: HeldPackage | null }[] = [
     ...names
-      .filter((name) => !bundled.includes(name))
-      .map((name) => ({ name, rank: actionRank(byName.get(name) as CatalogAnswerRow[]), unlisted: null })),
-    ...unlisted.filter(({ missing }) => missing === "name").map((pkg) => ({ name: pkg.name, rank: 1, unlisted: pkg })),
+      .filter((name) => !bundled.includes(name) && !shipped.has(name))
+      .map((name) => ({ name, rank: actionRank(byName.get(name) as CatalogAnswerRow[]), held: null })),
+    ...held.map((pkg) => ({ name: pkg.name, rank: 1, held: pkg })),
   ].sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name));
   return (
     <div className="space-y-3">
@@ -322,7 +351,7 @@ export function ProviderCatalogTable({
                 </TableCell>
               </TableRow>
             ) : (
-              actionable.map(({ name, unlisted: pkg }) =>
+              actionable.map(({ name, held: pkg }) =>
                 pkg === null ? (
                   <PackageRow
                     key={name}
@@ -332,7 +361,7 @@ export function ProviderCatalogTable({
                     onPlan={onPlan}
                   />
                 ) : (
-                  <UnlistedRow key={name} pkg={pkg} busy={busy} onPlan={onPlan} />
+                  <HeldRow key={name} pkg={pkg} busy={busy} onPlan={onPlan} />
                 ),
               )
             )}

@@ -27,6 +27,10 @@ describe("markdownCell", () => {
     expect(markdownCell(new Date("2026-08-17T06:31:49.000Z"))).toBe("2026-08-17T06:31:49.000Z");
   });
 
+  test("writes an empty cell for an invalid date instead of throwing", () => {
+    expect(markdownCell(new Date("invalid"))).toBe("");
+  });
+
   test("writes a binary value as the shared hex, escaping its backslash prefix", () => {
     expect(markdownCell({ type: "Buffer", data: [0xde, 0xad] })).toBe("\\\\xdead");
     expect(markdownCell(new Uint8Array([0xde, 0xad]))).toBe("\\\\xdead");

@@ -46,6 +46,7 @@ function plantedServices(): Planted[] {
   const pgha = secret();
   const pgvector = secret();
   const pgvectorcache = secret();
+  const age = secret();
   const pgbuilt = secret();
   const my = secret();
   const maria = secret();
@@ -124,6 +125,16 @@ function plantedServices(): Planted[] {
       label: "PostgreSQL",
       via: "image",
       forwardedEnv: { POSTGRES_PASSWORD: pgvector, REDIS_PASSWORD: pgvectorcache },
+      requirepassEnv: null,
+    },
+    {
+      name: "age1",
+      image: "apache/age:release_PG18_1.8.0",
+      env: [`POSTGRES_PASSWORD=${age}`],
+      engine: "postgres",
+      label: "PostgreSQL",
+      via: "image",
+      forwardedEnv: { POSTGRES_PASSWORD: age },
       requirepassEnv: null,
     },
     {

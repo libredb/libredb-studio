@@ -264,7 +264,9 @@ describe("useProviderInstall", () => {
       failure = await result.current.apply(planAnswer());
     });
     expect(failure).toBeNull();
-    expect(mockToastSuccess).toHaveBeenCalledWith("Set version 2 applied: restart the deployment to install it.");
+    expect(mockToastSuccess).toHaveBeenCalledWith(
+      "Set version 2 applied: it takes effect when the deployment restarts.",
+    );
     expect(onApplied).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(reads("/api/admin/providers/rollout")).toBe(2));
     expect(reads("/api/admin/providers/catalog")).toBe(2);

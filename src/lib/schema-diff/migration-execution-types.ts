@@ -6,7 +6,13 @@
 
 /** Overall outcome status reported by `POST /api/db/schema-migration`. */
 export type MigrationExecutionStatus =
-  "applied" | "rolled_back" | "rollback_failed" | "partial_failure" | "failed" | "interrupted";
+  "applied" | "dry_run_passed" | "rolled_back" | "rollback_failed" | "partial_failure" | "failed" | "interrupted";
+
+/** How long a dry run still starts statements, in milliseconds: until its ROLLBACK they hold their locks. */
+export const DRY_RUN_LIMIT_MS = 60_000;
+
+/** How a migration runs: in one transaction, or each statement on its own. */
+export type MigrationStrategy = "transactional" | "sequential";
 
 /** What a migration is sent to the database in: a batch dialect takes whole batches, which may hold several statements. */
 export type MigrationUnit = "statement" | "batch";
@@ -29,11 +35,13 @@ export interface MigrationStatementError {
 
 export interface MigrationExecutionResult {
   readonly status: MigrationExecutionStatus;
-  readonly strategy: "transactional" | "sequential";
+  readonly strategy: MigrationStrategy;
   readonly strategyReason?: string;
   /** What `statementCount` counts and every index below names. */
   readonly unit: MigrationUnit;
   readonly statementCount: number;
+  /** How long each statement that was sent took, by its index, in milliseconds. */
+  readonly statementDurationsMs: readonly number[];
   readonly appliedStatements: readonly number[];
   readonly rolledBackStatements: readonly number[];
   readonly unconfirmedStatements: readonly number[];

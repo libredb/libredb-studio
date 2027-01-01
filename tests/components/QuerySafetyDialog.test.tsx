@@ -3399,6 +3399,15 @@ describe("QuerySafetyDialog: a schema migration (#3595)", () => {
     }
   });
 
+  test("a dry run says that it runs, what it locks and when it stops", () => {
+    const { details } = confirm({ dryRun: true });
+    expect(screen.getByText("Confirm Dry Run")).toBeTruthy();
+    expect(details).toContain(
+      "Runs in one transaction, which is rolled back even if every statement succeeds. Until then its locks can block other sessions. No statement starts after 60 seconds.",
+    );
+    expect(screen.getByRole("button", { name: "Start Dry Run" })).toBeTruthy();
+  });
+
   test("says before it runs whether a failure undoes the earlier statements", () => {
     const oneByOne = "Runs one statement at a time. If one fails, the ones before it stay applied.";
     const cases: [Partial<MigrationPlan>, string][] = [

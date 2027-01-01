@@ -42,7 +42,8 @@
  *    (`runsStatements`) states `runsStatementsOnHostThread`, and no other session does. A session whose refinement states
  *    an explain format (`explain`) states it as `explainFormat`, read against the formats its engine declares
  *    (`sessionExplainFormat`, refused at step 5 as `refinement-widens` for one it does not), null where it withdraws
- *    Explain, and no other session states one.
+ *    Explain, and no other session states one. A session whose refinement withdraws the guarantee that a ROLLBACK undoes
+ *    its DDL (`transactionalDdl`) states `transactionalDdlNotGuaranteed`, and no other session does.
  *
  * `teardownContractSession` tears a session down under the teardown's deadlines: its close under a cleanup
  * context with the package's environment, waited for at most the close deadline, with no rollback step, since a contract
@@ -92,6 +93,7 @@ import {
   type SocketEgress,
   sessionMaintenance,
   sessionObjectModel,
+  transactionalDdlNotGuaranteed,
 } from "@libredb/provider-sdk/calls";
 import type {
   ComposedAgentCuratedReading,
@@ -287,7 +289,8 @@ function narrowed(
  * and the session is a read-only statement session, and `withholdsInventory` where `readOnly`, the open's policy, is
  * true, `calls` offers `objects.tree` and the model states an agent walk scope of `none`, and
  * `runsStatementsOnHostThread` where `onHostThread`, the claim its open stated, is true, and `explainFormat` where
- * `explainFormat`, the format its open stated, is not undefined. Its Test Connection check is held as offered, its
+ * `explainFormat`, the format its open stated, is not undefined, and `transactionalDdlNotGuaranteed` where
+ * `ddlNotGuaranteed`, the guarantee its open withdrew, is true. Its Test Connection check is held as offered, its
  * function bound, where `calls` offer it, which no refinement withdraws, and otherwise as not offered with the refusals
  * `calls` answer (`testConnectionCheckMember`); its agent reading (`agentReading`) is bound where `calls` offer it, with
  * `readings`, the ones its engine is granted, an empty list where it is granted none.
@@ -304,6 +307,7 @@ function bindSession(
   readOnly: boolean,
   onHostThread: boolean,
   explainFormat: string | null | undefined,
+  ddlNotGuaranteed: boolean,
   readings: readonly ComposedAgentCuratedReading[],
 ): ContractSession {
   const { console: consoleImpl, objects, maintenance: maintenanceImpl, monitoring, testConnection, agent } = impl;
@@ -314,6 +318,7 @@ function bindSession(
     ...(readOnlyStatements && metadataOnly !== undefined && { metadataOnly }),
     ...(onHostThread && { runsStatementsOnHostThread: true as const }),
     ...(explainFormat !== undefined && { explainFormat }),
+    ...(ddlNotGuaranteed && { transactionalDdlNotGuaranteed: true as const }),
     maintenance,
     panels,
     readings,
@@ -474,6 +479,7 @@ export async function openContractSession(
     ctx.policy.readOnly,
     runsStatementsOnHostThread(narrowing.refine),
     narrowing.explainFormat,
+    transactionalDdlNotGuaranteed(narrowing.refine),
     declared.readings ?? NO_READINGS,
   );
   return {

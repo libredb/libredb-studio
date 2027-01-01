@@ -577,6 +577,9 @@ jobs:
           # manifest, read by the real snapshot loader as libredb_studio. Any failed case exits non-zero and fails the
           # step; later governance slices add their cases to the same script.
           bun tests/live/governance-live-check.ts
+          # A dry run of a migration on the same server, in a throwaway database, through the real route and the bundled
+          # provider package: the schema is read before and after.
+          bun tests/live/schema-migration-dry-run.ts
 
       - name: Install Playwright browsers
         # chromium only and no --with-deps: ubuntu-latest ships Google Chrome,

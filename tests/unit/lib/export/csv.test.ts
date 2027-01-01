@@ -35,6 +35,10 @@ describe("csvRow", () => {
     expect(csvRow([new Date("2026-08-17T06:31:49.000Z")])).toBe("2026-08-17T06:31:49.000Z");
   });
 
+  test("writes an empty cell for an invalid date instead of throwing", () => {
+    expect(csvRow([new Date("invalid"), "ok"])).toBe(",ok");
+  });
+
   test("serializes a structured value instead of stringifying it to [object Object]", () => {
     expect(csvRow([{ a: 1 }])).toBe('"{""a"":1}"');
     expect(csvRow([[1, 2]])).toBe('"[1,2]"');

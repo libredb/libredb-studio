@@ -1390,6 +1390,376 @@ describe("KeyBrowser", () => {
       expect(screen.queryByTestId("key-browser-database")).toBeNull();
     });
 
+    test("retries a failed database list before walking a request that names a database", async () => {
+      let containerCalls = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": async (req: Request) => {
+          const body = (await req.json()) as { database?: number };
+          return body.database === 1
+            ? page(["app:one-1", "app:one-2"], "0", 2)
+            : page(["app:zero-1", "app:zero-2"], "0", 2);
+        },
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          if (containerCalls === 1) {
+            return { status: 503, json: { error: "Temporary outage" } };
+          }
+          return { json: DATABASES };
+        },
+      });
+
+      const { rerender } = renderLevel();
+      await waitFor(() => {
+        expect(screen.getByTestId("key-browser-databases-error").textContent).toContain("Temporary outage");
+      });
+      const scansBeforeRequest = walksOf(fetchMock).length;
+
+      rerender(
+        <KeyBrowser
+          connection={CONNECTION}
+          capability={CAPABILITY}
+          databaseLevel={LEVEL}
+          request={{ pattern: "app:*", database: "1" }}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(walksOf(fetchMock).filter((body) => body.database === 1)).toHaveLength(1);
+      });
+      expect(containerCalls).toBe(2);
+      // No scan of the session database was fired as a substitute for the requested database.
+      expect(walksOf(fetchMock).slice(scansBeforeRequest)).toEqual([
+        expect.objectContaining({ pattern: "app:*", cursor: "0", database: 1 }),
+      ]);
+      await waitFor(() => {
+        expect(rows()).toEqual(["1@0", "app:*@1"]);
+      });
+      expect(screen.queryByTestId("key-browser-databases-error")).toBeNull();
+    });
+
+    test("retries a failed database list when Refresh is pressed", async () => {
+      let containerCalls = 0;
+      mockGlobalFetch({
+        "/api/db/keys/scan": page(["app:env"], "0", 1),
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          if (containerCalls === 1) {
+            return { status: 503, json: { error: "Temporary outage" } };
+          }
+          return { json: DATABASES };
+        },
+      });
+
+      renderLevel();
+      await waitFor(() => {
+        expect(screen.getByTestId("key-browser-databases-error").textContent).toContain("Temporary outage");
+      });
+
+      fireEvent.click(screen.getByTestId("key-browser-refresh"));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("key-browser-database")).toBeDefined();
+      });
+      expect(containerCalls).toBe(2);
+      expect(screen.queryByTestId("key-browser-databases-error")).toBeNull();
+    });
+
+    test("does not walk the session database when a retried list fails again for a requested database", async () => {
+      let containerCalls = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": async (req: Request) => {
+          const body = (await req.json()) as { database?: number };
+          return body.database === 1 ? page(["app:one-1"], "0", 1) : page(["app:zero-1"], "0", 1);
+        },
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          return { status: 503, json: { error: "Still unavailable" } };
+        },
+      });
+
+      const { rerender } = renderLevel();
+      await waitFor(() => {
+        expect(screen.getByTestId("key-browser-databases-error").textContent).toContain("Still unavailable");
+      });
+      const scansBeforeRequest = walksOf(fetchMock).length;
+
+      rerender(
+        <KeyBrowser
+          connection={CONNECTION}
+          capability={CAPABILITY}
+          databaseLevel={LEVEL}
+          request={{ pattern: "app:*", database: "1" }}
+        />,
+      );
+
+      await waitFor(() => {
+        expect(containerCalls).toBe(2);
+        expect(screen.getByTestId("key-browser-databases-error").textContent).toContain("Still unavailable");
+      });
+      // Give any accidental scan effect a tick to fire so the assertion catches it.
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(walksOf(fetchMock).slice(scansBeforeRequest)).toEqual([]);
+      expect(rows()).toEqual([]);
+      expect(screen.queryByTestId("key-browser-empty")).toBeNull();
+
+      // Pressing Refresh retries the failed list again without falling back to the session database.
+      const refresh = screen.getByTestId("key-browser-refresh");
+      expect(refresh.getAttribute("aria-disabled")).toBe("false");
+      fireEvent.click(refresh);
+      await waitFor(() => {
+        expect(containerCalls).toBe(3);
+        expect(screen.getByTestId("key-browser-databases-error").textContent).toContain("Still unavailable");
+      });
+      expect(walksOf(fetchMock).slice(scansBeforeRequest)).toEqual([]);
+      expect(rows()).toEqual([]);
+      expect(screen.queryByTestId("key-browser-empty")).toBeNull();
+    });
+
+    test("mounting directly with a database-specific request retries once and never scans the session database on failure", async () => {
+      let containerCalls = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": page(["app:zero-1"], "0", 1),
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          return { status: 503, json: { error: "Database list down" } };
+        },
+      });
+
+      renderLevel({ pattern: "app:*", database: "1" });
+
+      await waitFor(() => {
+        expect(containerCalls).toBe(2);
+        expect(screen.getByTestId("key-browser-databases-error").textContent).toContain("Database list down");
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(walksOf(fetchMock)).toEqual([]);
+      expect(rows()).toEqual([]);
+      expect(screen.queryByTestId("key-browser-empty")).toBeNull();
+    });
+
+    test("disables Scan more and sends no scan request while a requested database list keeps failing", async () => {
+      let containerCalls = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": page(["app:zero-1"], "0", 1),
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          return { status: 503, json: { error: "Database list down" } };
+        },
+      });
+
+      renderLevel({ pattern: "app:*", database: "1" });
+
+      await waitFor(() => {
+        expect(containerCalls).toBe(2);
+        expect(screen.getByTestId("key-browser-databases-error").textContent).toContain("Database list down");
+      });
+
+      const scanMore = screen.getByRole("button", { name: "Scan more" });
+      expect(scanMore.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(scanMore);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(walksOf(fetchMock)).toEqual([]);
+    });
+
+    test("disables Scan all and sends no scan request while a requested database list keeps failing", async () => {
+      let containerCalls = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": page(["app:zero-1"], "0", 1),
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          return { status: 503, json: { error: "Database list down" } };
+        },
+      });
+
+      renderLevel({ pattern: "app:*", database: "1" });
+
+      await waitFor(() => {
+        expect(containerCalls).toBe(2);
+        expect(screen.getByTestId("key-browser-databases-error").textContent).toContain("Database list down");
+      });
+
+      const scanAll = screen.getByRole("button", { name: "Scan all" });
+      expect(scanAll.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(scanAll);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(walksOf(fetchMock)).toEqual([]);
+    });
+
+    test("disables Refresh, shows the spinner, and sends no scan request while the retried database list is pending", async () => {
+      let containerCalls = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": page(["app:zero-1"], "0", 1),
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          if (containerCalls === 1) return { status: 503, json: { error: "Temporary outage" } };
+          return new Promise<MockFetchResponse>(() => {});
+        },
+      });
+
+      renderLevel({ pattern: "app:*", database: "1" });
+
+      await waitFor(() => {
+        expect(containerCalls).toBe(2);
+      });
+
+      const refresh = screen.getByTestId("key-browser-refresh");
+      expect(refresh.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByTestId("key-browser-empty").querySelector("svg.animate-spin")).not.toBeNull();
+      expect(screen.queryByText("This database holds no keys the walk has seen")).toBeNull();
+
+      fireEvent.click(refresh);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(containerCalls).toBe(2);
+      expect(walksOf(fetchMock)).toEqual([]);
+    });
+
+    test("disables Scan more, shows the spinner, and sends no scan request while the retried database list is pending", async () => {
+      let containerCalls = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": page(["app:zero-1"], "0", 1),
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          if (containerCalls === 1) return { status: 503, json: { error: "Temporary outage" } };
+          return new Promise<MockFetchResponse>(() => {});
+        },
+      });
+
+      renderLevel({ pattern: "app:*", database: "1" });
+
+      await waitFor(() => {
+        expect(containerCalls).toBe(2);
+      });
+
+      const scanMore = screen.getByRole("button", { name: "Scan more" });
+      expect(scanMore.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByTestId("key-browser-empty").querySelector("svg.animate-spin")).not.toBeNull();
+      expect(screen.queryByText("This database holds no keys the walk has seen")).toBeNull();
+
+      fireEvent.click(scanMore);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(walksOf(fetchMock)).toEqual([]);
+    });
+
+    test("disables Scan all, shows the spinner, and sends no scan request while the retried database list is pending", async () => {
+      let containerCalls = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": page(["app:zero-1"], "0", 1),
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          if (containerCalls === 1) return { status: 503, json: { error: "Temporary outage" } };
+          return new Promise<MockFetchResponse>(() => {});
+        },
+      });
+
+      renderLevel({ pattern: "app:*", database: "1" });
+
+      await waitFor(() => {
+        expect(containerCalls).toBe(2);
+      });
+
+      const scanAll = screen.getByRole("button", { name: "Scan all" });
+      expect(scanAll.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByTestId("key-browser-empty").querySelector("svg.animate-spin")).not.toBeNull();
+      expect(screen.queryByText("This database holds no keys the walk has seen")).toBeNull();
+
+      fireEvent.click(scanAll);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(walksOf(fetchMock)).toEqual([]);
+    });
+
+    test("changing the requested pattern while a database-list retry is pending sends only one retry and scans the latest pattern", async () => {
+      let containerCalls = 0;
+      let releaseRetry: () => void = () => {};
+      const retryGate = new Promise<void>((resolve) => {
+        releaseRetry = resolve;
+      });
+
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": async (req: Request) => {
+          const body = (await req.json()) as { database?: number; pattern?: string };
+          if (body.database === 1 && body.pattern === "user:*") {
+            return page(["user:one-1"], "0", 1);
+          }
+          return page(["app:zero-1"], "0", 1);
+        },
+        "/api/db/objects/containers": async () => {
+          containerCalls += 1;
+          if (containerCalls === 1) {
+            return { status: 503, json: { error: "Temporary outage" } };
+          }
+          await retryGate;
+          return { json: DATABASES };
+        },
+      });
+
+      const { rerender } = renderLevel();
+      await waitFor(() => {
+        expect(screen.getByTestId("key-browser-databases-error").textContent).toContain("Temporary outage");
+      });
+      const scansBeforeRequest = walksOf(fetchMock).length;
+
+      // Start retry for app:* on database 1.
+      rerender(
+        <KeyBrowser
+          connection={CONNECTION}
+          capability={CAPABILITY}
+          databaseLevel={LEVEL}
+          request={{ pattern: "app:*", database: "1" }}
+        />,
+      );
+      await waitFor(() => {
+        expect(containerCalls).toBe(2);
+      });
+
+      // Change pattern while retry is still pending.
+      rerender(
+        <KeyBrowser
+          connection={CONNECTION}
+          capability={CAPABILITY}
+          databaseLevel={LEVEL}
+          request={{ pattern: "user:*", database: "1" }}
+        />,
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(containerCalls).toBe(2);
+      expect(walksOf(fetchMock).slice(scansBeforeRequest)).toEqual([]);
+
+      releaseRetry();
+
+      await waitFor(() => {
+        expect(walksOf(fetchMock).slice(scansBeforeRequest)).toEqual([
+          expect.objectContaining({ pattern: "user:*", cursor: "0", database: 1 }),
+        ]);
+      });
+      expect(containerCalls).toBe(2);
+      await waitFor(() => {
+        expect(rows()).toEqual(["1@0", "user:*@1"]);
+      });
+    });
+
     test("leaves a container it cannot address to the engine", async () => {
       const fetchMock = mockGlobalFetch({
         "/api/db/keys/scan": page(["app:env"], "0", 31),

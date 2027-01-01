@@ -335,7 +335,10 @@ function sqlValue(value: unknown, writing: SqlWritingSpec, floatColumn = false):
   // column was declared one: a text column may hold the word itself.
   if (floatColumn && isNonFiniteWord(value)) return nonFiniteLiteral(value, exportSpec);
   if (typeof value === "boolean") return String(value);
-  if (value instanceof Date) return writing.escapeLiteral(value.toISOString());
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) throw new UnwritableValue("an invalid date");
+    return writing.escapeLiteral(value.toISOString());
+  }
   // Before the object branch, which used to write a `bytea`/`BLOB` cell as the quoted
   // text `{"type":"Buffer","data":[…]}`. Replayed into one shipped engine that INSERT
   // stored 46 bytes of that JSON where six bytes belonged, and it stored them
