@@ -24,7 +24,7 @@ On the server, only [`providers-dir.ts`](../src/lib/provider-host/providers-dir.
 
 A directory is read only through its lock.
 The lock command writes it: `npx @libredb/studio providers lock --dir <absolute directory>`, or the image's `libredb-studio providers lock`, or `bun run providers:lock -- --dir <absolute directory>` in a checkout.
-Each entry holds a package's name, version, engine ids and entry, the SHA-256 digest of its files, and its import record: every static import of every module file.
+Each entry holds a package's name, version, engine ids and entry, the SHA-256 digest of its files, its import record (every static import of every module file), and the reserved engine ids the operator handed to it.
 The command refuses a module that loads at run time what the record cannot hold (a `createRequire`, a computed `import()` or `require()`), and writes nothing when it refuses anything.
 [DISTRIBUTION.md](DISTRIBUTION.md#locking-a-providers-directory) lists its refusals and its output.
 
@@ -32,6 +32,35 @@ At boot the lock reader ([`providers-lock.ts`](../src/lib/provider-host/provider
 Otherwise it checks each entry: its name and engine ids against the other entries and the bundled packages, its directory inside the providers directory by real path, the digest of its files, its `package.json` and manifest against the entry, and its entry file.
 The digest is computed at every boot, so a package edited after its lock was written is refused.
 Nothing in this step imports or runs a package's code.
+
+## Reserved engine ids
+
+A saved connection names its engine by id alone, so the package that serves `postgres` receives the saved PostgreSQL connections and their passwords.
+The engine ids of LibreDB's own packages are therefore reserved: each id [`distribution/reserved-engines.json`](../distribution/reserved-engines.json) lists is free for the packages it is listed under, by their whole npm name, and for no other.
+The list comes from the published provider catalog and is fixed at each release, so a package published later is not reserved on an older server.
+
+`providers lock` refuses a package under another name that serves such an id, writes nothing, leaves the earlier lock as it is, and prints the row that hands the id over.
+Where Studio ships the package the id is reserved for, take the other package out of the directory: it is refused at the start with a row too.
+The row is for a Studio without that package.
+Put it in a JSON list and name the file with `--reserved-engines <absolute file>`:
+
+```json
+[{ "package": "@acme/provider-pg", "engine": "postgres" }]
+```
+
+The command writes each row into its package's entry as `reservedEngines`, and refuses a row that matches no package of the directory or no engine of it.
+It never reads the lock it replaces, so name the file at every run.
+A row for an id that is not reserved is accepted, so one file serves before and after a release that reserves it.
+
+The server refuses no package for a reservation.
+A package whose lock has no such row, one written by an older release among them, goes on serving; each start logs a warning with the row, and the admin page "Provider packages" shows it, until the lock is written again with the row.
+The packages the installer fetches are LibreDB's own, so its lock needs no row.
+
+This keeps another package from quietly becoming the server of a LibreDB engine.
+It is no protection against someone who can write the providers directory: they can write the row, the lock by hand, or a package under a LibreDB name, which the `local` source of its entry shows did not come through the installer.
+
+LibreDB Studio 2.9.0 and older do not start on a lock that holds such a row.
+To go back, write the lock again with that version's command, without the flag.
 
 ## Admission
 
@@ -254,12 +283,13 @@ Each plan and each apply is a `provider_set` audit event naming its subject, nev
 ### From an artifact you have
 
 1. Put the package's built artifact in the operator's providers directory as `<name>/<version>/`, with its `package.json` and its manifest, `libredb-provider.json`, at its root.
-2. Write the lock: `npx @libredb/studio providers lock --dir <absolute directory>`, adding `--grants <absolute file>` for the claims you grant.
+2. Write the lock: `npx @libredb/studio providers lock --dir <absolute directory>`, adding `--grants <absolute file>` for the claims you grant and `--reserved-engines <absolute file>` for a reserved engine id you hand over ([Reserved engine ids](#reserved-engine-ids)).
 3. Set `LIBREDB_PROVIDERS_DIR` to the directory and restart the server.
 4. Read the boot log: each package is logged as admitted, with its engine ids, or refused, with its code and rule.
 
 Write the lock again after any change in the directory; a package changed after its lock is refused at the next boot.
 A package cannot replace an engine or a package name the bundled directory serves.
+An engine id of a LibreDB package that is not there needs your row ([Reserved engine ids](#reserved-engine-ids)).
 
 ## Repository commands
 
