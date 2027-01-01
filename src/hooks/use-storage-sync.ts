@@ -12,6 +12,7 @@ import {
   type OwnerMove,
   type OwnerRefusalReason,
   recordOwnerRefusal,
+  recordedConnections,
   recordPulledMove,
   removeUnsavedCollections,
   takeUnsavedCollections,
@@ -20,7 +21,8 @@ import {
   WORKSPACE_OWNER_KEY,
   writeCollection,
 } from "@/lib/storage/local-storage";
-import { joinServerRows } from "@/lib/storage/join-copy";
+import type { RefusedConnection } from "@/lib/storage/types";
+import { joinServerRows, withRecordedConnections } from "@/lib/storage/join-copy";
 import { registerWorkspaceSync } from "@/lib/storage/sign-out";
 import type { SessionOwnerState } from "@/lib/storage/session-owner";
 import { ASK_AGAIN_FIRST_MS, ASK_AGAIN_MAX_MS, readStorageOwnerState } from "@/lib/storage/workspace-owner";
@@ -53,6 +55,8 @@ interface PushResult {
   message: string;
   /** Set when the server keeps nothing for this account yet. */
   hold?: OwnerRefusalReason;
+  /** Set when the server took the connections list without these. */
+  refused?: readonly RefusedConnection[];
 }
 
 /** A hold for what the server says, or does not say, of the account's saved work. */
@@ -94,14 +98,20 @@ export interface StorageSyncState {
   hold: StorageHold | null;
   /** The earlier keys that belong to another account, on the one load that tells the user. */
   refusedKeys: string[];
+  /**
+   * The connections the server did not store from the list it was sent last, each with the sentence that says why. The
+   * others of that list are stored, so this is no `syncError`.
+   */
+  refusedConnections: readonly RefusedConnection[];
   /** Asks the server again whether the copy is still held, and reloads the page when only a load can end the hold. */
   checkHold: () => Promise<void>;
   /**
    * Pushes every pending change now, after the push in flight, and answers once the server took each one or with the
    * error of the push that failed. Outside server mode it sends nothing; while the copy is held it sends nothing and
-   * answers the hold. A start on a user's own connection awaits it, so the server opens the copy the browser shows.
+   * answers the hold. A start on a user's own connection awaits it, so the server opens the copy the browser shows, and
+   * names it in `connectionId`: when the server did not store that connection, the answer is its error.
    */
-  flush: () => Promise<StorageFlushResult>;
+  flush: (connectionId?: string) => Promise<StorageFlushResult>;
 }
 
 /**
@@ -115,12 +125,16 @@ export interface StorageSyncState {
  *   for a decision; once they moved, a copy that was not pulled after the move is replaced by them
  * - Sends nothing of a copy that has not held the account's server rows (`holdsServerRows`): it pulls first, what it
  *   holds that the server never took is added to the rows (`joinServerRows`), and a first pull that fails holds it
+ * - Takes a connections list the server stored in part (422 `CONNECTIONS_PARTLY_STORED`) as saved, names the connections
+ *   it did not store (`refusedConnections`), and records each of them the server holds no version of: the next load
+ *   reads the server's list, puts them in and sends it again
  * - Records every change as unsaved while the copy is held, from the first render, and holds the copy with the
  *   browser's message when a step of opening it throws
  *
  * In server mode a load runs in this order: the gate claims the copy for the signed-in account
  * (src/lib/storage/workspace-owner.ts), then this hook asks GET /api/storage/owner whether the copy is held. A copy that
- * has held the server's rows then pushes what an earlier sign-out kept and pulls GET /api/storage; any other copy pulls
+ * has held the server's rows then pushes what an earlier sign-out kept, pulls GET /api/storage and sends the connections recorded by
+ * themselves with what it read; any other copy pulls
  * first and then pushes what it adds. After that each collection the facade reports changed is pushed, DEBOUNCE_MS
  * after the last change, with PUT /api/storage/[collection]. localStorage stays the only source the components read.
  */
@@ -135,6 +149,7 @@ export function useStorageSync(): StorageSyncState {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [hold, setHold] = useState<StorageHold | null>(null);
   const [refusedKeys, setRefusedKeys] = useState<string[]>([]);
+  const [refusedConnections, setRefusedConnections] = useState<readonly RefusedConnection[]>([]);
 
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /**
@@ -150,6 +165,10 @@ export function useStorageSync(): StorageSyncState {
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingCollectionsRef = useRef<Set<string>>(new Set());
   const blockedCollectionsRef = useRef<Map<string, string>>(new Map());
+  /** The connections of `refusedConnections`, for a flush and a load that ask about one of them. */
+  const refusedConnectionsRef = useRef<readonly RefusedConnection[]>([]);
+  /** `NOT_RECORDED_MESSAGE` while the browser could not write what the last push left to send, or null. */
+  const notRecordedRef = useRef<string | null>(null);
   /**
    * The collections whose local copy the server has not taken yet and that must survive a reload: each one a push was
    * refused for with no retry, each one changed under a hold or left unsent by a sign-out, and each one a load found
@@ -266,7 +285,15 @@ export function useStorageSync(): StorageSyncState {
             body: JSON.stringify({ data }),
           });
           if (!res.ok) {
-            const body = (await res.json().catch(() => ({}))) as { error?: unknown; code?: unknown };
+            const body = (await res.json().catch(() => ({}))) as {
+              error?: unknown;
+              code?: unknown;
+              refused?: unknown;
+            };
+            if (res.status === 422 && body.code === "CONNECTIONS_PARTLY_STORED" && Array.isArray(body.refused)) {
+              setLastSyncedAt(new Date());
+              return { ok: true, retry: false, message: "", refused: body.refused as RefusedConnection[] };
+            }
             const serverMessage =
               typeof body.error === "string" && body.error.length > 0 ? body.error : `HTTP ${res.status}`;
             logger.warn("StorageSync push failed", { collection, error: serverMessage, status: res.status });
@@ -313,8 +340,24 @@ export function useStorageSync(): StorageSyncState {
           keptCollectionsRef.current.delete(col);
           landed.push(col);
         }
-        // Whichever tab recorded it: the copy is shared, and the server now holds what it holds.
-        if (landed.length > 0) removeUnsavedCollections(landed);
+        const list = outcomes.find(([col, outcome]) => col === "connections" && outcome.ok)?.[1];
+        if (list !== undefined) {
+          refusedConnectionsRef.current = list.refused ?? [];
+          setRefusedConnections(refusedConnectionsRef.current);
+        }
+        // Of the others the server keeps the version it has, and the next load takes that one.
+        const unstored = (list?.refused ?? []).filter(({ stored }) => !stored).map(({ id }) => id);
+        if (landed.length > 0 || unstored.length > 0) {
+          try {
+            // Whichever tab recorded it: the copy is shared, and the server now holds what it holds.
+            removeUnsavedCollections(landed, unstored);
+            notRecordedRef.current = null;
+          } catch (err) {
+            // A full browser storage. The record is as it was before this push.
+            logger.error("StorageSync could not record the changes to send at the next load", err);
+            notRecordedRef.current = NOT_RECORDED_MESSAGE;
+          }
+        }
 
         const failed = outcomes.filter(([, outcome]) => !outcome.ok);
         const refusal = failed.find(([, outcome]) => outcome.hold !== undefined)?.[1].hold;
@@ -347,7 +390,8 @@ export function useStorageSync(): StorageSyncState {
         setSyncError(
           firstBlockedMessage(refusals) ??
             retryFailures[0]?.[1].message ??
-            firstBlockedMessage(blockedCollectionsRef.current),
+            firstBlockedMessage(blockedCollectionsRef.current) ??
+            notRecordedRef.current,
         );
 
         if (retryFailures.length > 0) {
@@ -407,16 +451,21 @@ export function useStorageSync(): StorageSyncState {
   );
 
   // ── Flush now: a start on a user's own connection waits for the server to take the copy ──
-  const flush = useCallback(async (): Promise<StorageFlushResult> => {
-    if (!isServerMode) return { ok: true };
-    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-    await inFlightRef.current;
-    // Read after the push in flight, which can be refused into a hold.
-    if (holdRef.current !== null) return { ok: false, error: storageHoldSentence(shownHoldRef.current) };
-    // Refused collections included: a start may not run on a copy the server refused.
-    const failure = await pushPending(true);
-    return failure === null ? { ok: true } : { ok: false, error: failure };
-  }, [isServerMode, pushPending]);
+  const flush = useCallback(
+    async (connectionId?: string): Promise<StorageFlushResult> => {
+      if (!isServerMode) return { ok: true };
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      await inFlightRef.current;
+      // Read after the push in flight, which can be refused into a hold.
+      if (holdRef.current !== null) return { ok: false, error: storageHoldSentence(shownHoldRef.current) };
+      // Refused collections included: a start may not run on a copy the server refused.
+      const failure = await pushPending(true);
+      if (failure !== null) return { ok: false, error: failure };
+      const refused = refusedConnectionsRef.current.find(({ id }) => id === connectionId);
+      return refused === undefined ? { ok: true } : { ok: false, error: refused.message };
+    },
+    [isServerMode, pushPending],
+  );
 
   // ── First pull: the copy takes the server's rows, and what it holds unsent is added to them ──
   /**
@@ -452,35 +501,57 @@ export function useStorageSync(): StorageSyncState {
    * write: a sign-out, or another tab claiming the copy for a different account, while the pull was out or between two of
    * its writes, keeps the copy as that left it. A collection whose copy may be newer than the answer keeps its local
    * value: one this tab had waiting or out when the pull was sent, and one changed since, in any tab. A change another
-   * tab had not sent yet at that moment is not known here, and is replaced.
+   * tab had not sent yet at that moment is not known here, and is replaced. So does a connections list that is recorded
+   * unsent, which a push the browser could not record leaves so, and of one that is not, each connection recorded by
+   * itself. Answers whether the server's rows were read and the copy is still the account's.
    */
-  const pullFromServer = useCallback(async (owner: string): Promise<void> => {
+  const pullFromServer = useCallback(async (owner: string): Promise<boolean> => {
     setIsSyncing(true);
     aheadOfPullRef.current = new Set([...pendingCollectionsRef.current, ...[...pushesOutRef.current].flat()]);
     // Another tab's change dispatches no event here, so it shows only as another value.
     const whenSent = copyValues(STORAGE_COLLECTIONS);
     try {
       const res = await appFetch("/api/storage");
-      if (!res.ok) return;
+      if (!res.ok) return false;
       const data = (await res.json()) as Partial<StorageData>;
       for (const collection of STORAGE_COLLECTIONS) {
         const value = data[collection];
         if (!isPulled(collection, value) || aheadOfPullRef.current.has(collection)) continue;
         if (localStorage.getItem(getKey(collection)) !== whenSent.get(collection)) continue;
-        if (localStorage.getItem(WORKSPACE_OWNER_KEY) !== owner) return;
-        writeCollection(collection, value);
+        if (localStorage.getItem(WORKSPACE_OWNER_KEY) !== owner) return false;
+        if (collection === "connections" && unsentCollections().includes(collection)) continue;
+        const recorded = collection === "connections" ? recordedConnections() : null;
+        writeCollection(collection, recorded === null ? value : withRecordedConnections(value, recorded));
       }
       setLastSyncedAt(new Date());
       setHasServerRows(true);
       // A refusal of a push before this pull (a sign-in pushes kept collections first) stays shown.
-      setSyncError(firstBlockedMessage(blockedCollectionsRef.current));
+      setSyncError(firstBlockedMessage(blockedCollectionsRef.current) ?? notRecordedRef.current);
+      return true;
     } catch (err) {
       logger.warn("StorageSync pull failed", { error: err instanceof Error ? err.message : String(err) });
       setSyncError(UNREACHABLE_MESSAGE);
+      return false;
     } finally {
       setIsSyncing(false);
     }
   }, []);
+
+  // ── Send the connections recorded by themselves, in the list the pull just put them into ──
+  const sendRecordedConnections = useCallback(
+    async (owner: string, recorded: readonly unknown[]): Promise<void> => {
+      // Also with none of them left in the copy: the push writes the record anew.
+      pendingCollectionsRef.current.add("connections");
+      await pushPending();
+      if (pendingCollectionsRef.current.has("connections")) return;
+      const refused = new Set<unknown>(refusedConnectionsRef.current.map(({ id }) => id));
+      // The page may hold one that is stored now as the sealed text an earlier read handed it.
+      if (recorded.some((connection) => !refused.has((connection as { id?: unknown } | null)?.id))) {
+        await pullFromServer(owner);
+      }
+    },
+    [pullFromServer, pushPending],
+  );
 
   // ── Open the copy: release the hold, then push the changes the server has not taken ──
   const openCopy = useCallback(async (): Promise<void> => {
@@ -538,8 +609,13 @@ export function useStorageSync(): StorageSyncState {
         if (move === null && holdsServerRows()) {
           shownRowsRef.current = true;
           setRefusedKeys(newlyRefusedKeys(claims));
+          // Read first: a push of the whole list, which `openCopy` may send, records anew and needs no second one.
+          const recorded = recordedConnections();
           await openCopy();
-          if (!cancelled) await pullFromServer(owner);
+          if (cancelled) return;
+          const read = await pullFromServer(owner);
+          if (cancelled || !read || recorded === null || signingOutRef.current) return;
+          await sendRecordedConnections(owner, recorded);
         } else {
           const taken = await takeServerRows(owner, move);
           if (cancelled) return;
@@ -562,7 +638,7 @@ export function useStorageSync(): StorageSyncState {
     return () => {
       cancelled = true;
     };
-  }, [claim, failStart, holdCopy, openCopy, pullFromServer, takeServerRows]);
+  }, [claim, failStart, holdCopy, openCopy, pullFromServer, sendRecordedConnections, takeServerRows]);
 
   // ── Ask again ──
   // A hold ends in place only from `unread`, on a page that shows a copy with the server's rows: nothing is written under
@@ -664,6 +740,7 @@ export function useStorageSync(): StorageSyncState {
     syncError,
     hold,
     refusedKeys,
+    refusedConnections,
     checkHold,
     flush,
   };

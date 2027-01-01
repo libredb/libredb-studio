@@ -238,13 +238,15 @@ describe("asking", () => {
 
   test("an own connection is saved before the question is sent, and a failed save sends nothing", async () => {
     const order: string[] = [];
-    const saveOwnConnections = mock(async () => {
+    const saveOwnConnections = mock(async (_connectionId: string) => {
       order.push(`saved after ${server.questions.length} questions`);
       return { ok: true } as const;
     });
     const { store } = page({ place: OWN, saveOwnConnections });
     await ask(store, "One");
     expect(order).toEqual(["saved after 0 questions"]);
+    // Named as the store holds it, so the save of another connection of the list does not stop the question.
+    expect(saveOwnConnections.mock.calls).toEqual([["mine"]]);
 
     const refusing = page({ place: OWN, saveOwnConnections: async () => ({ ok: false, error: "The store is full." }) });
     refusing.store.startNew();

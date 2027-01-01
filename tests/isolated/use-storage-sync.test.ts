@@ -55,7 +55,13 @@ import { workspaceTabsKey } from "@/lib/storage/local-storage";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
 import { createErrorResponse } from "@/lib/api/errors";
 import { logger } from "@/lib/logger";
-import { STORED_CONNECTIONS_UNREADABLE_SENTENCE, StoredConnectionsUnreadable } from "@/lib/storage/types";
+import {
+  type RefusedConnection,
+  STORED_CONNECTIONS_UNREADABLE_SENTENCE,
+  StoredConnectionsUnreadable,
+} from "@/lib/storage/types";
+import { decryptConnections, encryptConnections, type StoredFieldClassesOf } from "@/lib/storage/connection-secrets";
+import { resetStorageEncryptionKey } from "@/lib/storage/encryption";
 import { WorkspaceOwnerGate } from "@/components/auth/WorkspaceOwnerGate";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -1621,6 +1627,395 @@ describe("useStorageSync", () => {
     });
   });
 
+  // ── A connection the server cannot store ────────────────────────────────
+
+  describe("a connection of the list the server cannot store", () => {
+    /** The stored list as the server holds it, or null for none: sealed and opened by the server's own code. */
+    let row: unknown[] | null;
+    /** Whether the server serves the engine of `S3`. */
+    let served: boolean;
+    /** What was asked of GET /api/storage ("pull") and PUT /api/storage/connections ("push"), in order. */
+    let order: string[];
+    let sent: Connection[][];
+    let pullStatus: number;
+    /** Answers a save in place of the server, when set. */
+    let saveAnswer: (() => MockFetchResponse) | null;
+    const originalSetItem = localStorage.setItem;
+    const originalGetConnections = mockStorage.getConnections.getMockImplementation()!;
+    const key = process.env.JWT_SECRET;
+
+    type Connection = { id?: string; name?: string; type?: string; password?: string; region?: string };
+    const RECORD = "libredb_unsaved_collections";
+    const ENGINE = "acmeaway";
+    const PG: Connection = { id: "pg1", name: "Orders", type: "postgres", password: "pg-secret" };
+    const PG2: Connection = { id: "pg2", name: "From another computer", type: "postgres", password: "pg2-secret" };
+    const S3: Connection = { id: "s31", name: "Archive", type: ENGINE, region: "eu-1", password: "s3-secret" };
+    const UNSERVED =
+      '"Archive" was not stored on the server: this server does not serve its engine acmeaway. It stays in this browser and is sent again each time Studio opens, so it is stored once the server serves that engine.';
+
+    const classesOf: StoredFieldClassesOf = (type) =>
+      type === ENGINE && served ? [{ field: "region", class: "identity" }] : null;
+    const plain = <T,>(value: T) => JSON.parse(JSON.stringify(value)) as T;
+    /** Saves `list` on the server, as a request of any computer does, and answers what it refused. */
+    function save(list: readonly Connection[]): readonly RefusedConnection[] {
+      const sealed = encryptConnections(USERNAME, plain(list) as never, "v1-retired", classesOf, row);
+      row = plain(sealed.connections);
+      return sealed.refused;
+    }
+    const opened = () =>
+      plain(decryptConnections(USERNAME, (row ?? []) as never, "v1-retired", classesOf).connections) as Connection[];
+    const browser = () => JSON.parse(localStorage.getItem("libredb_connections") ?? "[]") as Connection[];
+    const keepInBrowser = (list: readonly Connection[]) =>
+      localStorage.setItem("libredb_connections", JSON.stringify(list));
+    const record = () => JSON.parse(localStorage.getItem(RECORD) ?? "null") as unknown;
+    const names = (list: readonly Connection[]) => list.map(({ name }) => name);
+
+    async function answer(req: Request): Promise<MockFetchResponse> {
+      const { pathname } = new URL(req.url);
+      if (pathname === "/api/storage/config") return { json: { provider: "sqlite", serverMode: true } };
+      if (pathname === "/api/auth/me") return SIGNED_IN["/api/auth/me"];
+      if (pathname === "/api/storage/owner") return SIGNED_IN["/api/storage/owner"];
+      if (pathname === "/api/storage") {
+        order.push("pull");
+        if (pullStatus !== 200) return { ok: false, status: pullStatus, json: {} };
+        return { json: row === null ? {} : { connections: opened() } };
+      }
+      if (pathname !== "/api/storage/connections") return { json: { ok: true } };
+      order.push("push");
+      const { data } = (await req.json()) as { data: Connection[] };
+      sent.push(data);
+      if (saveAnswer !== null) return saveAnswer();
+      const refused = save(data);
+      if (refused.length === 0) return { json: { ok: true } };
+      const json = { error: refused[0]?.message, code: "CONNECTIONS_PARTLY_STORED", statusCode: 422, refused };
+      return { ok: false, status: 422, json };
+    }
+
+    /** A load of the page, after the one before it is gone. */
+    async function load() {
+      cleanup();
+      holdWorkspaceOwner(null);
+      order = [];
+      sent = [];
+      const { result } = renderSync();
+      await waitFor(() => expect(result.current?.isReady).toBe(true), { timeout: 3000 });
+      return result;
+    }
+
+    /** A change of the list on the open page, and its push. */
+    async function change(list: readonly Connection[]) {
+      const before = order.length;
+      keepInBrowser(list);
+      act(() => {
+        window.dispatchEvent(new CustomEvent("libredb-storage-change", { detail: { collection: "connections" } }));
+      });
+      await waitFor(() => expect(order.length).toBeGreaterThan(before), { timeout: 2000 });
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+    }
+
+    /** Refuses a write of the record `refused` accepts, as a browser whose storage is full does. */
+    function refuseRecord(refused: (value: string) => boolean) {
+      localStorage.setItem = (name: string, value: string) => {
+        if (name === RECORD && refused(value)) throw new DOMException("quota exceeded", "QuotaExceededError");
+        originalSetItem.call(localStorage, name, value);
+      };
+    }
+
+    beforeEach(() => {
+      process.env.JWT_SECRET = crypto.randomUUID();
+      resetStorageEncryptionKey();
+      row = null;
+      served = false;
+      order = [];
+      sent = [];
+      pullStatus = 200;
+      saveAnswer = null;
+      mockStorage.getConnections.mockImplementation(() => browser() as { id: string }[]);
+      mockGlobalFetch({ "/api/": answer });
+    });
+
+    afterEach(() => {
+      localStorage.setItem = originalSetItem;
+      mockStorage.getConnections.mockImplementation(originalGetConnections);
+      if (key === undefined) delete process.env.JWT_SECRET;
+      else process.env.JWT_SECRET = key;
+      resetStorageEncryptionKey();
+    });
+
+    test("is named while the rest of the list counts as saved, and a later edit of another connection is sent and lands", async () => {
+      heldCopy();
+      const result = await load();
+
+      await change([PG, S3]);
+
+      expect(names(opened())).toEqual(["Orders"]);
+      expect(result.current.syncError).toBeNull();
+      expect(result.current.refusedConnections).toEqual([
+        { id: "s31", reason: "engine-unserved", stored: false, message: UNSERVED },
+      ]);
+      expect(result.current.lastSyncedAt).toBeInstanceOf(Date);
+      expect(record()).toEqual(["connections", "connections:s31"]);
+      expect(browser()).toEqual([PG, S3]);
+
+      await change([{ ...PG, name: "Orders 2" }, S3]);
+      expect(names(opened())).toEqual(["Orders 2"]);
+      expect(browser()[1]).toEqual(S3);
+
+      // Deleted here, it is refused no more and nothing of it is left to send.
+      await change([PG]);
+      expect(result.current.refusedConnections).toEqual([]);
+      expect(record()).toBeNull();
+    });
+
+    test("is put into the server's list at the next load, which keeps what another computer saved", async () => {
+      heldCopy();
+      await load();
+      await change([PG, S3]);
+      save([PG, PG2]);
+
+      const result = await load();
+
+      expect(order).toEqual(["pull", "push"]);
+      expect(sent).toEqual([[PG, PG2, S3]]);
+      expect(browser()).toEqual([PG, PG2, S3]);
+      expect(names(opened())).toEqual(["Orders", "From another computer"]);
+      expect(result.current.refusedConnections.map(({ id }) => id)).toEqual(["s31"]);
+      expect(record()).toEqual(["connections", "connections:s31"]);
+    });
+
+    test("is stored at the load after its engine is served, and nothing says it was refused", async () => {
+      heldCopy();
+      await load();
+      await change([PG, S3]);
+      served = true;
+
+      const result = await load();
+
+      expect(order).toEqual(["pull", "push", "pull"]);
+      expect(opened()).toEqual([PG, S3]);
+      expect(browser()).toEqual([PG, S3]);
+      expect(result.current.refusedConnections).toEqual([]);
+      expect(record()).toBeNull();
+    });
+
+    test("that the page kept as sealed text is read again once it is stored, so the page holds the opened password", async () => {
+      heldCopy();
+      served = true;
+      save([S3]);
+      served = false;
+      const sealed = opened();
+      expect(sealed[0]?.password).toStartWith("v2:");
+      keepInBrowser(sealed);
+      localStorage.setItem(RECORD, '["connections","connections:s31"]');
+      served = true;
+
+      await load();
+
+      expect(browser()).toEqual([S3]);
+      expect(record()).toBeNull();
+    });
+
+    test("is not sent when the server's list could not be read, and stays recorded", async () => {
+      heldCopy();
+      await load();
+      await change([PG, S3]);
+      pullStatus = 500;
+
+      await load();
+
+      expect(order).toEqual(["pull"]);
+      expect(browser()).toEqual([PG, S3]);
+      expect(record()).toEqual(["connections", "connections:s31"]);
+    });
+
+    test("is not recorded when the server holds an earlier version, which the next load takes", async () => {
+      heldCopy();
+      served = true;
+      save([PG, S3]);
+      served = false;
+      const stored = opened()[1];
+      const result = await load();
+
+      for (const [changed, reason] of [
+        [{ ...S3, region: "us-1" }, "engine-unserved"],
+        [{ ...PG, id: "s31", password: "v2:AAAAAAAAAAAAAAAA:AAAAAAAAAAAAAAAAAAAAAAAA" }, "sealed-value"],
+      ] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- one save and its answer per case, in order.
+        await change([PG, changed]);
+        expect(result.current.refusedConnections.map(({ id, reason, stored }) => ({ id, reason, stored }))).toEqual([
+          { id: "s31", reason, stored: true },
+        ]);
+        expect(record()).toBeNull();
+      }
+
+      const next = await load();
+      expect(order).toEqual(["pull"]);
+      expect(browser()).toEqual([PG, stored as Connection]);
+      expect(next.current.refusedConnections).toEqual([]);
+    });
+
+    test("stays in the copy when a list recorded whole is sent before the read", async () => {
+      heldCopy();
+      save([PG, PG2]);
+      keepInBrowser([PG, S3]);
+      localStorage.setItem(RECORD, '["connections","connections:"]');
+
+      const result = await load();
+
+      expect(order).toEqual(["push", "pull"]);
+      expect(names(opened())).toEqual(["Orders"]);
+      expect(browser()).toEqual([PG, S3]);
+      expect(result.current.refusedConnections.map(({ id }) => id)).toEqual(["s31"]);
+      expect(record()).toEqual(["connections", "connections:s31"]);
+    });
+
+    test("in a list an earlier version recorded, is joined with what another computer saved meanwhile", async () => {
+      heldCopy();
+      save([PG, PG2]);
+      keepInBrowser([{ ...PG, name: "Renamed here" }, S3]);
+      localStorage.setItem(RECORD, '["connections"]');
+
+      await load();
+
+      expect(order[0]).toBe("pull");
+      expect(names(opened())).toEqual(["Renamed here", "From another computer"]);
+      expect(names(browser())).toEqual(["Renamed here", "From another computer", "Archive"]);
+      expect(record()).toEqual(["connections", "connections:s31"]);
+    });
+
+    test("an empty list an earlier version recorded takes the server's, and the record is gone", async () => {
+      heldCopy();
+      save([PG]);
+      keepInBrowser([]);
+      localStorage.setItem(RECORD, '["connections"]');
+
+      await load();
+
+      expect(order).toEqual(["pull", "push"]);
+      expect(browser()).toEqual([PG]);
+      expect(opened()).toEqual([PG]);
+      expect(record()).toBeNull();
+    });
+
+    test("whose stored version this browser never changed brings nothing old back when its engine returns", async () => {
+      heldCopy();
+      served = true;
+      save([PG, S3]);
+      await load();
+      expect(browser()).toEqual([PG, S3]);
+
+      // The engine goes away under the open page, which still holds the opened password.
+      served = false;
+      const renamed = { ...PG, name: "Orders 2" };
+      await change([renamed, S3]);
+      expect(record()).toBeNull();
+      expect(names(opened())).toEqual(["Orders 2", "Archive"]);
+
+      served = true;
+      const newer = { ...S3, password: "s3-newer" };
+      save([renamed, newer]);
+      await load();
+      expect(opened()).toEqual([renamed, newer]);
+      expect(browser()).toEqual([renamed, newer]);
+
+      served = false;
+      await change([renamed, newer]);
+      save([renamed]);
+      served = true;
+      await load();
+      expect(names(opened())).toEqual(["Orders 2"]);
+      expect(names(browser())).toEqual(["Orders 2"]);
+    });
+
+    test("is still in the browser after a move from local mode and a reload when the browser cannot record it", async () => {
+      keepInBrowser([PG, S3]);
+      refuseRecord((value) => value.includes("connections:s31"));
+
+      const result = await load();
+
+      expect(result.current.syncError).toBe(
+        "This browser could not record it for the next load: keep this page open until it is saved.",
+      );
+      expect(result.current.refusedConnections.map(({ id }) => id)).toEqual(["s31"]);
+      expect(browser()).toEqual([PG, S3]);
+      expect(names(opened())).toEqual(["Orders"]);
+
+      for (let reloads = 0; reloads < 2; reloads++) {
+        // oxlint-disable-next-line no-await-in-loop -- one load after the other, as a person reloads the page.
+        await load();
+        expect(browser()).toEqual([PG, S3]);
+      }
+      localStorage.setItem = originalSetItem;
+      const next = await load();
+      expect(next.current.syncError).toBeNull();
+      expect(record()).toEqual(["connections", "connections:s31"]);
+    });
+
+    test("leaves the record of a list that changed while its push was out to the push of that change", async () => {
+      heldCopy();
+      const result = await load();
+      saveAnswer = () => {
+        // Another tab changed the copy while this push was out.
+        keepInBrowser([PG, S3, PG2]);
+        saveAnswer = null;
+        const refused = save([PG, S3]);
+        return { ok: false, status: 422, json: { error: "x", code: "CONNECTIONS_PARTLY_STORED", refused } };
+      };
+
+      await change([PG, S3]);
+
+      expect(result.current.refusedConnections.map(({ id }) => id)).toEqual(["s31"]);
+      expect(record()).toEqual(["connections", "connections:s31"]);
+    });
+
+    test("with an answer that does not name it, the whole list counts as refused", async () => {
+      heldCopy();
+      const result = await load();
+
+      for (const json of [
+        { error: "Refused", refused: [] },
+        { error: "Refused", code: "CONNECTIONS_PARTLY_STORED", refused: "s31" },
+      ]) {
+        saveAnswer = () => ({ ok: false, status: 422, json });
+        // oxlint-disable-next-line no-await-in-loop -- one save and its answer per case, in order.
+        await change([PG, S3]);
+        expect(result.current.syncError).toBe("Refused");
+        expect(result.current.refusedConnections).toEqual([]);
+        expect(record()).toEqual(["connections", "connections:"]);
+      }
+    });
+
+    test("fails a flush that asks for it with its own message, and no other flush", async () => {
+      heldCopy();
+      const result = await load();
+      await change([PG, S3]);
+
+      const flush = async (connectionId?: string) => {
+        let answered: StorageFlushResult | undefined;
+        await act(async () => {
+          answered = await result.current.flush(connectionId);
+        });
+        return answered;
+      };
+
+      expect(await flush()).toEqual({ ok: true });
+      expect(await flush("pg1")).toEqual({ ok: true });
+      expect(await flush("s31")).toEqual({ ok: false, error: UNSERVED });
+    });
+
+    test("keeps the copy for its account at a sign-out", async () => {
+      heldCopy();
+      await load();
+      await change([PG, S3]);
+
+      const signedOut = await releaseAccountWorkspace(async () => new Response("{}", { status: 200 }));
+
+      expect(signedOut.changesKept).toBe(true);
+      expect(browser()).toEqual([PG, S3]);
+      expect(record()).toEqual(["connections", "connections:s31"]);
+    });
+  });
+
   // ── Event listener lifecycle ──────────────────────────────────────────
 
   describe("event listener lifecycle", () => {
@@ -1664,6 +2059,7 @@ describe("useStorageSync", () => {
         syncError: null,
         hold: null,
         refusedKeys: [],
+        refusedConnections: [],
         checkHold: expect.any(Function),
         flush: expect.any(Function),
       });
