@@ -355,6 +355,7 @@ describe("the command line", () => {
     fs.writeFileSync(legacy, JSON.stringify([{ legacy: true }]));
     for (const [grants, sentence] of [
       [missing, "the grants file does not exist"],
+      [scratch, "the grants file cannot be read (EISDIR)"],
       [notJson, "the grants file is not JSON"],
       [legacy, "row 0 is a legacy row, and a grants file holds package rows alone"],
     ] as const) {

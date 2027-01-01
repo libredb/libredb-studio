@@ -710,27 +710,26 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 /**
  * The JSON value of the operator's file `file`, or the sentence of its refusal, which names it as `what`: one that does
- * not exist, is over the lock's byte cap, is not UTF-8 or is not JSON. It is read up to one byte past the cap, never
- * whole.
+ * not exist, that cannot be read, with the system's code, that is over the lock's byte cap, is not UTF-8 or is not JSON.
+ * It is read up to one byte past the cap, never whole.
  */
 function readJsonFile(file: string, what: string): { readonly value: unknown } | { readonly sentence: string } {
-  let descriptor: number;
-  try {
-    descriptor = fs.openSync(file, "r");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    return { sentence: `${what} does not exist` };
-  }
   const buffer = Buffer.alloc(LOCK_BYTE_CAP + 1);
   let length = 0;
   try {
-    while (length < buffer.length) {
-      const read = fs.readSync(descriptor, buffer, length, buffer.length - length, null);
-      if (read === 0) break;
-      length += read;
+    const descriptor = fs.openSync(file, "r");
+    try {
+      while (length < buffer.length) {
+        const read = fs.readSync(descriptor, buffer, length, buffer.length - length, null);
+        if (read === 0) break;
+        length += read;
+      }
+    } finally {
+      fs.closeSync(descriptor);
     }
-  } finally {
-    fs.closeSync(descriptor);
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    return { sentence: code === "ENOENT" ? `${what} does not exist` : `${what} cannot be read (${code})` };
   }
   if (length > LOCK_BYTE_CAP) return { sentence: `${what} is over its byte limit of ${LOCK_BYTE_CAP} bytes` };
   let text: string;

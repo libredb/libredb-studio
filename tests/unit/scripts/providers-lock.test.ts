@@ -1157,6 +1157,7 @@ describe("the lock command", () => {
         () => `the grants file is over its byte limit of ${LOCK_BYTE_CAP} bytes`,
       ],
       [missing, () => "the grants file does not exist"],
+      [scratch, () => "the grants file cannot be read (EISDIR)"],
     ];
     for (const [file, sentence] of cases) {
       const refused = runCommand("--dir", providers, "--grants", file);
@@ -1292,6 +1293,7 @@ describe("the lock command", () => {
       const row = rowOf(ours.engine);
       const cases: readonly [string, readonly string[]][] = [
         [path.join(scratch, "absent-reserved.json"), ["the reserved engines file does not exist"]],
+        [scratch, ["the reserved engines file cannot be read (EISDIR)"]],
         [
           grantsText(" ".repeat(LOCK_BYTE_CAP + 1)),
           ["the reserved engines file is over its byte limit of 1048576 bytes"],
@@ -1335,6 +1337,28 @@ describe("the lock command", () => {
       }
     });
   });
+
+  // Windows holds a file's read permission in an ACL, which chmod does not set, and root reads a file whatever its mode.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "a grants file or a reserved engines file this user may not read is refused by name, writing nothing",
+    () => {
+      const providers = freshProviders();
+      writeArtifact(providers, FOO);
+      const file = grantsText("[]");
+      fs.chmodSync(file, 0o000);
+      for (const [flag, what] of [
+        ["--grants", "the grants file"],
+        ["--reserved-engines", "the reserved engines file"],
+      ] as const) {
+        expect(captured(() => main(["--dir", providers, flag, file]))).toEqual({
+          code: 1,
+          out: [],
+          err: [`providers:lock: ${file}: ${what} cannot be read (EACCES)`, "providers:lock wrote nothing"],
+        });
+        expect(fs.readdirSync(providers)).toEqual(["acme-foo"]);
+      }
+    },
+  );
 
   test("package.json runs the command as providers:lock", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"));
