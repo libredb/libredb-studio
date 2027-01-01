@@ -1,8 +1,9 @@
 /** The figures an engine reported (`QueryResult.stats`), as the results strip writes them. */
 import { describe, expect, test } from "bun:test";
 import { queryStatsDetail, queryStatsParts, statCompactText, statValueText } from "@/lib/results/query-stats";
+import type { QueryStat } from "@/lib/types";
 
-const STATS = [
+const STATS: QueryStat[] = [
   { key: "rowsRead", label: "Rows read", value: 2775, unit: "rows", inline: true },
   { key: "bytesRead", label: "Bytes read", value: "8 MB", inline: true },
   { key: "memoryUsage", label: "Memory usage", value: "1.06 MB", inline: true },

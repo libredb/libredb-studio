@@ -9,7 +9,7 @@
         "@libredb/provider-cassandra": "0.2.4",
         "@libredb/provider-chirpstack": "0.1.7",
         "@libredb/provider-chromadb": "0.1.5",
-        "@libredb/provider-clickhouse": "0.3.5",
+        "@libredb/provider-clickhouse": "0.4.0",
         "@libredb/provider-consul": "0.1.3",
         "@libredb/provider-couchbase": "0.1.21",
         "@libredb/provider-couchdb": "0.1.6",
@@ -113,7 +113,7 @@
 
     "@libredb/provider-chromadb": ["@libredb/provider-chromadb@0.1.5", "", {}, "sha512-6T+rfvIWI/xspx5fBlji7xCwvIRl2x1XigAff/GRIsU/1zELvLQsPGVrDYxvrDpQ3nsva6TMlmjsOH1rucVKAw=="],
 
-    "@libredb/provider-clickhouse": ["@libredb/provider-clickhouse@0.3.5", "", {}, "sha512-9DsYIWwo6BKOdDcUdSfrqnQCRxCIsNwnbuqU5iUcXMaRan/j3iF8hTuzwxNC2vsmj/+hwq2Gn4rzDbLsJFRz6w=="],
+    "@libredb/provider-clickhouse": ["@libredb/provider-clickhouse@0.4.0", "", {}, "sha512-xb80hvbBVDHxXVwdL/MKqMlHOhRD46aruC8ykjekAbrx1/Q5p7F7Q12W5j4yIxSSAHe4pBpX8rPe8OhDCo9bwQ=="],
 
     "@libredb/provider-consul": ["@libredb/provider-consul@0.1.3", "", {}, "sha512-iXBqqNu+GnAg6md4qZbBnLehAIZTip02CrL3CXl2wFwmlotPqqZc2czagG4/6Ywi0uV5uXonf9mtzSkLpvRAbw=="],
 

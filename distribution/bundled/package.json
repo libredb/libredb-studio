@@ -6,7 +6,7 @@
     "@libredb/provider-cassandra": "0.2.4",
     "@libredb/provider-chirpstack": "0.1.7",
     "@libredb/provider-chromadb": "0.1.5",
-    "@libredb/provider-clickhouse": "0.3.5",
+    "@libredb/provider-clickhouse": "0.4.0",
     "@libredb/provider-consul": "0.1.3",
     "@libredb/provider-couchbase": "0.1.21",
     "@libredb/provider-couchdb": "0.1.6",
