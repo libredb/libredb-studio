@@ -37,7 +37,8 @@
  *   (`runtime.stateDirectory`) that another admitted package states, names compared as written; every admitted package that states one is a claimant, whether or not
  *   Studio's distribution ships it and so hands it the directory.
  * A conflict carries the package's name, version and rule, never an alias, dialect, language, tool, scheme, id, or
- * state directory name or variable.
+ * state directory name or variable. `conflictHolders(conflict, admitted, register)` answers the packages that hold the
+ * name, which the refusal names beside the one it refuses.
  *
  * `moduleMcpToolConflicts(admitted, register, moduleMcpTools)` reads the `mcp-tool` rule against the module languages'
  * MCP statement tools, the agent's facets (`MODULE_MCP_TOOLS` in src/lib/agent/languages/mcp.ts), which src/lib/db does
@@ -819,6 +820,25 @@ export function catalogConflicts(
   }
   for (const pkg of stateDirectoryClaimants(admitted)) refuse(pkg, "state-directory");
   return sortedConflicts(found.values());
+}
+
+/**
+ * The packages that hold the name `conflict`'s package is refused for: those of `admitted`, in its order, beside which
+ * alone `catalogConflicts` refuses that package by the same rule. None where the package is refused with no other beside
+ * it, by Studio's own tables or by two engines of its own, since every package would be answered then, and none where
+ * no package of `admitted` refuses it, as for a module language's tool (`moduleMcpToolConflicts`). It reads the rules
+ * once for each admitted package, so it is called for a refused package only.
+ */
+export function conflictHolders(
+  conflict: CatalogConflict,
+  admitted: readonly AdmittedForCatalog[],
+  register: GrantRegister,
+): readonly AdmittedForCatalog[] {
+  const refusedAmong = (packages: readonly AdmittedForCatalog[]) =>
+    catalogConflicts(packages, register).some(({ name, rule }) => name === conflict.name && rule === conflict.rule);
+  const own = admitted.filter(({ name }) => name === conflict.name);
+  if (refusedAmong(own)) return [];
+  return admitted.filter((other) => other.name !== conflict.name && refusedAmong([...own, other]));
 }
 
 /**

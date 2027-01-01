@@ -100,6 +100,7 @@ import {
   type AdmittedForCatalog,
   type CatalogConflict,
   catalogConflicts,
+  conflictHolders,
   composeServerCatalog,
   loosenedClaims,
   moduleMcpToolConflicts,
@@ -291,18 +292,17 @@ export async function bootAdmission(
       manifest: answer.manifest,
       record: answer.record,
     });
-  const conflicts = setRuleConflicts(
-    admittedPackages.map(({ directory, pkg, answer }) => forCatalog(directory, pkg, answer)),
-    granted,
-    moduleMcpTools,
-  );
+  const claimants = admittedPackages.map(({ directory, pkg, answer }) => forCatalog(directory, pkg, answer));
+  const conflicts = setRuleConflicts(claimants, granted, moduleMcpTools);
   const kept: AdmittedForCatalog[] = [];
   for (const { directory, pkg, answer } of admittedPackages) {
     // The first rule a package breaks names its refusal; conflicts are sorted by name, then by rule. No two admitted
     // packages share a name (the operator's lock refuses a bundled package's name), so a conflict names one package.
     const conflict = conflicts.find(({ name }) => name === answer.name);
     const refusal =
-      conflict === undefined ? admission.registerAdmission(answer) : catalogConflictRefusal(answer, conflict.rule);
+      conflict === undefined
+        ? admission.registerAdmission(answer)
+        : catalogConflictRefusal(answer, conflict.rule, conflictHolders(conflict, claimants, granted));
     if (refusal !== undefined) {
       logRefusal(ROUTE, refusal);
       refuse(directory, pkg, refusal);

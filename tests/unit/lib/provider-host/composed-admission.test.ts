@@ -354,6 +354,12 @@ describe("the composed admission's record", () => {
       [first.name, "PROVIDER_CATALOG_CONFLICT", "engine-id", [first.engine]],
       [second.name, "PROVIDER_CATALOG_CONFLICT", "engine-id", [first.engine]],
     ]);
+    // Each refusal names the other package, which holds the id.
+    const why = "it serves an engine id Studio's catalog or another package serves";
+    expect(answer.refused.map(({ refusal }) => refusal.sentence)).toEqual([
+      `PROVIDER_CATALOG_CONFLICT: ${first.name} 1.0.0: ${why}: ${second.name} 1.0.0`,
+      `PROVIDER_CATALOG_CONFLICT: ${second.name} 1.0.0: ${why}: ${first.name} 1.0.0`,
+    ]);
   });
 
   test("two composed packages that state one state directory variable are both refused by the state-directory set rule", async () => {

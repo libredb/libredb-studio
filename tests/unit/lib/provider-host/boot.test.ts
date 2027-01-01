@@ -232,6 +232,10 @@ const NOT_READ =
 /** The boot line `message` begins every package line with: its code, name and version. */
 const named = (code: string, pkg: Written) => `${code}: ${pkg.name} 1.0.0: `;
 
+/** Why a package is refused by the set rule `fence-alias`, before the packages that hold the name. */
+const FENCE_ALIAS =
+  "it states a fence alias Studio's catalog or another package states, or one that names another engine, or it serves an engine id another package states as a fence alias";
+
 /** The name the engine `id` is served under, or the kind `serverEngine` answers for an engine it does not serve. */
 function servedBy(id: string): string {
   const answer = serverEngine(id);
@@ -485,9 +489,7 @@ describe("boot admission of the bundled and the operator's providers directories
     try {
       expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
       const lines = logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("CATALOG"));
-      expect(lines).toEqual([
-        `${named("PROVIDER_CATALOG_CONFLICT", claimant)}it states a fence alias Studio's catalog or another package states, or one that names another engine`,
-      ]);
+      expect(lines).toEqual([`${named("PROVIDER_CATALOG_CONFLICT", claimant)}${FENCE_ALIAS}: ${shipped.name} 1.0.0`]);
     } finally {
       logs.restore();
     }
@@ -496,6 +498,31 @@ describe("boot admission of the bundled and the operator's providers directories
       id: claimant.id,
       codes: ["PROVIDER_CATALOG_CONFLICT"],
     });
+    expect(servedBy(shipped.id)).toBe(shipped.name);
+    expect(servedBy(quiet.id)).toBe(quiet.name);
+  });
+
+  test("an operator's package with no alias whose engine id is a bundled package's alias is refused alone, by a sentence that says so", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const alias = `acmealias${randomUUID().replaceAll("-", "").slice(0, 8)}`;
+    const withAlias = (engine: Record<string, Record<string, unknown>>) => {
+      engine.editor.fenceAliases = [alias];
+    };
+    const [shipped] = writePackages(bundled, [{ engine: withAlias }]) as [Written];
+    const [claimant, quiet] = writePackages(operator, [{ id: alias }, {}]) as [Written, Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      const lines = logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("CATALOG"));
+      expect(lines).toEqual([`${named("PROVIDER_CATALOG_CONFLICT", claimant)}${FENCE_ALIAS}: ${shipped.name} 1.0.0`]);
+      expect(lines.join(" ")).not.toContain(alias);
+    } finally {
+      logs.restore();
+    }
+    expect(servedBy(alias)).toBe("unavailable");
     expect(servedBy(shipped.id)).toBe(shipped.name);
     expect(servedBy(quiet.id)).toBe(quiet.name);
   });
@@ -1371,7 +1398,7 @@ describe("boot admission", () => {
           .sort((a, b) => (a.name < b.name ? -1 : 1))
           .map(
             (pkg) =>
-              `${named("PROVIDER_CATALOG_CONFLICT", pkg)}it states a fence alias Studio's catalog or another package states, or one that names another engine`,
+              `${named("PROVIDER_CATALOG_CONFLICT", pkg)}${FENCE_ALIAS}: ${(pkg === first ? second : first).name} 1.0.0`,
           ),
       );
       expect(lines.join(" ")).not.toContain(alias);
@@ -1404,7 +1431,7 @@ describe("boot admission", () => {
       expect(lines).toEqual(
         [first, second].map(
           (pkg) =>
-            `${named("PROVIDER_CATALOG_CONFLICT", pkg)}it states a state directory name or variable that an engine bundled with Studio or another package states`,
+            `${named("PROVIDER_CATALOG_CONFLICT", pkg)}it states a state directory name or variable that an engine bundled with Studio or another package states: ${(pkg === first ? second : first).name} 1.0.0`,
         ),
       );
       expect(lines.join(" ")).not.toContain(directory);
@@ -1458,7 +1485,7 @@ describe("boot admission", () => {
       expect(lines).toEqual(
         [first, second].map(
           (pkg) =>
-            `${named("PROVIDER_CATALOG_CONFLICT", pkg)}it is granted a statement language Studio's catalog holds or another engine is granted`,
+            `${named("PROVIDER_CATALOG_CONFLICT", pkg)}it is granted a statement language Studio's catalog holds or another engine is granted: ${(pkg === first ? second : first).name} 1.0.0`,
         ),
       );
       expect(lines.join(" ")).not.toContain(language);
@@ -1516,7 +1543,12 @@ describe("boot admission", () => {
         MODULE_MCP_TOOLS,
       );
       const lines = conflictLines(logs);
-      expect(lines).toEqual([first, second].map((pkg) => `${named("PROVIDER_CATALOG_CONFLICT", pkg)}${SENTENCE}`));
+      expect(lines).toEqual(
+        [first, second].map(
+          (pkg) =>
+            `${named("PROVIDER_CATALOG_CONFLICT", pkg)}${SENTENCE}: ${(pkg === first ? second : first).name} 1.0.0`,
+        ),
+      );
       expect(lines.join(" ")).not.toContain(tool);
     } finally {
       logs.restore();
