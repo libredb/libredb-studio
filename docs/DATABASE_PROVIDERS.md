@@ -501,7 +501,7 @@ Notes on Azure Storage:
 | :--- | :--- |
 | Type id | `bigquery` |
 | Package | [`@libredb/provider-bigquery`](https://www.npmjs.com/package/@libredb/provider-bigquery) |
-| Document | [`providers/bigquery/docs/bigquery.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-bigquery@0.1.23/providers/bigquery/docs/bigquery.md) |
+| Document | [`providers/bigquery/docs/bigquery.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-bigquery@0.1.24/providers/bigquery/docs/bigquery.md) |
 | Location | `external` |
 | Connection fields | `database`, `schema`, `password`, `location` |
 | Default host | none |
@@ -926,7 +926,7 @@ Notes on Firebird:
 | :--- | :--- |
 | Type id | `firestore` |
 | Package | [`@libredb/provider-firestore`](https://www.npmjs.com/package/@libredb/provider-firestore) |
-| Document | [`providers/firestore/docs/firestore.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-firestore@0.1.23/providers/firestore/docs/firestore.md) |
+| Document | [`providers/firestore/docs/firestore.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-firestore@0.1.24/providers/firestore/docs/firestore.md) |
 | Location | `external` |
 | Connection fields | `database`, `schema`, `password` |
 | Default host | none |
@@ -1719,7 +1719,7 @@ Notes on GreatSQL:
 | :--- | :--- |
 | Type id | `neo4j` |
 | Package | [`@libredb/provider-neo4j`](https://www.npmjs.com/package/@libredb/provider-neo4j) |
-| Document | [`providers/neo4j/docs/neo4j.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-neo4j@0.3.3/providers/neo4j/docs/neo4j.md) |
+| Document | [`providers/neo4j/docs/neo4j.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-neo4j@0.3.4/providers/neo4j/docs/neo4j.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database` |
 | Default host | none |
