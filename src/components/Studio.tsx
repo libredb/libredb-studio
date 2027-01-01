@@ -20,6 +20,7 @@ import { cancelControlMode } from "@/components/studio/QueryToolbar";
 import { StudioModals } from "@/components/studio/StudioModals";
 import { StorageOwnerNotice } from "@/components/studio/StorageOwnerNotice";
 import { StudioOverlays } from "@/components/studio/StudioOverlays";
+import { AgentColumn } from "@/components/agent/AgentColumn";
 import { AgentNotSetUp, AgentPanel } from "@/components/agent/AgentPanel";
 import { DatabaseConnection, type ColumnSchema, SavedQuery } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
@@ -148,9 +149,6 @@ const STATEMENT_CAPTURE_NOTICE = "Statements you run are recorded in full in thi
  */
 const REQUEST_ANSWERED_WHILE_APPLYING_SENTENCE =
   "The request was answered while an object apply was in flight, so no tab was opened.";
-
-/** The agent's panel beside the editor. A bare number is pixels: its text needs the width, whatever the window has. */
-const AGENT_WIDTH_PX = 400;
 
 export default function Studio() {
   const queryEditorRef = useRef<QueryEditorRef>(null);
@@ -896,6 +894,7 @@ export default function Studio() {
 
   const agent = useAgentShell({
     enabled: agentEnabled,
+    lacksModel: agentMissing?.cause === "model-not-set-up",
     person: user?.username === undefined ? null : sessionPrincipal({ ...user, username: user.username }),
     connection: conn.activeConnection,
     resolved: agentConnectionId,
@@ -1622,7 +1621,7 @@ export default function Studio() {
   );
 
   /** One panel, two places: beside the editor, and under 768 px a sheet. What it holds is above both. */
-  const agentSheet = isMobile ? agent.sheet : undefined;
+  const agentPlace = isMobile ? { sheet: agent.sheet } : { side: agent.side };
   const agentPanel =
     agentMissing === null ? (
       <AgentPanel
@@ -1638,13 +1637,13 @@ export default function Studio() {
         asks={agentEntries.asks}
         columnValues={agent.columnValues}
         onAttach={agentEntries.askAboutEditor}
-        sheet={agentSheet}
+        {...agentPlace}
         isPersonUnread={isUserUnread}
         openPlace={openAgentPlace}
         onSignIn={signInAgain}
       />
     ) : (
-      <AgentNotSetUp cause={agentMissing.cause} details={agentMissing.details} sheet={agentSheet} />
+      <AgentNotSetUp cause={agentMissing.cause} details={agentMissing.details} {...agentPlace} />
     );
 
   const tabBarTabs = useTabSummaries(tabMgr.tabs);
@@ -2101,14 +2100,7 @@ export default function Studio() {
 
         {/* The agent, absent and not only hidden while this server has none to show. No request but the discovery is
             made then. */}
-        {showsAgent && !isMobile && (
-          <>
-            <ResizableHandle className="w-1 bg-transparent hover:bg-brand-tint/30 transition-colors" />
-            <ResizablePanel id="studio-agent" defaultSize={AGENT_WIDTH_PX} minSize={300} maxSize="45">
-              {agentPanel}
-            </ResizablePanel>
-          </>
-        )}
+        {showsAgent && !isMobile && <AgentColumn side={agent.side}>{agentPanel}</AgentColumn>}
       </ResizablePanelGroup>
 
       {/* Under the breakpoint the panel is a sheet that `MobileNav` opens. */}

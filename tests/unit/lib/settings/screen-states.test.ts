@@ -101,6 +101,11 @@ describe("the states of the AI model and the agent", () => {
   });
 
   test("no model, and a setup that lacks a part or does not fit together", async () => {
+    // The page shows the default provider, and is told what that one lacks. The agent's panel does not show it.
+    const { ai, agent } = await states();
+    expect(ai).toEqual({ on: false, sentence: "Gemini API key is required." });
+    expect(agent.sentence).toStartWith("No AI provider is chosen. An administrator chooses one on Admin, Settings,");
+    process.env.LLM_PROVIDER = "gemini";
     expect(await states()).toEqual(both("Gemini API key is required.", orThere("LLM_API_KEY")));
     process.env.LLM_PROVIDER = "custom";
     expect(await states()).toEqual(both("Custom provider requires an API address.", orThere("LLM_API_URL")));

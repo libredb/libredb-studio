@@ -398,7 +398,7 @@ describe("a configuration is judged before anything is sent", () => {
     const reasons: UnknownReason[] = ["unread", "refused", "invalid", "key-elsewhere", "key-gone", "address-held"];
     const cases: [SettingSource, string][] = [
       [from({ ...openai, LLM_API_KEY: undefined }), "OpenAI API key is required."],
-      [from({ LLM_API_URL: secret }), "Gemini API key is required."],
+      [from({ LLM_API_URL: secret }), "No AI provider is chosen."],
       [from({ LLM_PROVIDER: "custom", LLM_API_KEY: key }), "Custom provider requires LLM_API_URL"],
       [from({ ...openai, LLM_MODEL_EFFORT: "low" }), 'LLM_MODEL_EFFORT "low" was refused for the model "model-a"'],
       [from({ ...setup("custom"), LLM_MODEL_EFFORT: "low" }), "LLM_MODEL_EFFORT applies to LLM_PROVIDER=openai only"],

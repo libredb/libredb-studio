@@ -20,7 +20,7 @@ import { decodeJwt, SignJWT } from "jose";
 import config from "../playwright.config";
 import type { SettingsAnswer, SettingsSave } from "../src/lib/settings/answer";
 import { type StandInModelServer, startStandInModelServer } from "../tests/helpers/stand-in-model-server";
-import { ask, ended, openSample, panel, readsAndSays, turn } from "./helpers/agent-panel";
+import { ask, ended, openSample, panel, readsAndSays, strip, turn } from "./helpers/agent-panel";
 import { type OwnStudio, startOwnStudio } from "./helpers/studio-server";
 
 /** The environment of the server these tests run against. */
@@ -228,6 +228,33 @@ test("on the first start an administrator finds what is set, what is missing and
   await page.getByRole("searchbox", { name: "Search settings" }).fill("");
   const shown = await page.content();
   for (const secret of [SERVER.JWT_SECRET, SERVER.ADMIN_PASSWORD]) expect(shown).not.toContain(secret);
+});
+
+test("without a model an administrator finds the agent hidden, with the way to set one, and a user finds none", async ({
+  page,
+  anotherPerson,
+}) => {
+  const person = await anotherPerson();
+  const told = person.waitForResponse((response) => response.url().endsWith("/api/agent/config") && response.ok());
+  await person.goto("/login");
+  await signIn(person, USER);
+  await (await told).finished();
+  await expect(person.getByText("Sample (LibreDB)", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+  await expect(strip(person)).toHaveCount(0);
+  await expect(panel(person)).toHaveCount(0);
+
+  await openSettings(page, ADMIN);
+  await page.getByRole("button", { name: "Editor" }).click();
+  await page.waitForURL("/");
+  await expect(strip(page)).toBeVisible({ timeout: 20_000 });
+  await expect(panel(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Show the agent" }).click();
+  await expect(panel(page)).toContainText("No model is set up on this server.");
+  await expect(panel(page)).toContainText("No AI provider is chosen. An administrator chooses one on Admin, Settings");
+  await expect(panel(page)).not.toContainText("Gemini");
+  await page.getByRole("link", { name: "Set up a model" }).click();
+  await page.waitForURL("**/admin/settings");
+  await expect(modelCard(page)).toBeVisible({ timeout: 20_000 });
 });
 
 test("a limit holds for a person at once, and is taken back just as fast", async ({ page, anotherPerson }) => {

@@ -10,6 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { AdminLink } from "@/components/admin/AdminLink";
 import { Button } from "@/components/ui/button";
 import type { MissingAgent } from "@/hooks/use-agent-capability";
 import { useStableCallback } from "@/hooks/use-stable-callback";
@@ -48,12 +49,15 @@ import {
   placeName,
   TOO_MANY_ATTACHED,
 } from "./copy";
+import { describeFailure } from "./failure-copy";
 import { FirstOpen } from "./FirstOpen";
 import { type AgentActions, Notice } from "./Notice";
 import { type AgentSheet, PanelFrame } from "./PanelFrame";
+import { PanelStrip } from "./PanelStrip";
 import { permissionChoices, permissionInForce } from "./permissions";
 import type { ResultRows } from "./result-rows";
 import type { TurnHost } from "./Turn";
+import type { AgentSide } from "./use-agent-side";
 import { useDraft, useShownConversation } from "./use-conversation";
 import { useModelWindow } from "./use-model-window";
 import { useNow } from "./use-now";
@@ -73,6 +77,9 @@ export interface AgentPanelHandle {
 
 /** What the panel calls a model whose name it could not read. */
 const SOME_MODEL = "the model";
+
+/** What a sentence is said about before there is a conversation. */
+const NOTHING_ASKED = { connection: ITS_CONNECTION, model: SOME_MODEL };
 
 /** What a question here can be limited to, what it is, and the dialog that changes it. */
 interface Limits {
@@ -158,6 +165,7 @@ export const AgentPanel = memo(function AgentPanel({
   asks,
   columnValues,
   sheet,
+  side,
   isPersonUnread,
   openPlace,
   onSignIn,
@@ -181,6 +189,8 @@ export const AgentPanel = memo(function AgentPanel({
   /** What a question on the open connection asks for of the values of columns, null for none. */
   readonly columnValues: () => AgentColumnValuesRequest | null;
   readonly sheet?: AgentSheet;
+  /** Where the panel stands beside the editor, in place of `sheet`. */
+  readonly side?: AgentSide;
   /** It could not be read who is signed in, so nothing can be sent on this page. */
   readonly isPersonUnread: boolean;
   /** Opens the database of a conversation, or answers why the open one has to stay. */
@@ -208,7 +218,7 @@ export const AgentPanel = memo(function AgentPanel({
   const servedAsk = useRef(0);
 
   const focusBox = useCallback(() => box.current?.focus(), []);
-  const isOpen = sheet === undefined || sheet.open;
+  const isOpen = sheet?.open ?? side?.isHidden !== true;
   useEffect(() => {
     if (!isOpen || servedAsk.current === asks) return;
     servedAsk.current = asks;
@@ -316,6 +326,9 @@ export const AgentPanel = memo(function AgentPanel({
     setTimeout(() => historyButton.current?.focus());
   }, [setListed]);
 
+  // After every hook: what leads here from the editor attaches to the conversation of a hidden panel too.
+  if (side?.isHidden === true) return <PanelStrip side={side} last={last} />;
+
   const buttons = (
     <>
       <Button
@@ -343,7 +356,7 @@ export const AgentPanel = memo(function AgentPanel({
 
   if (listed) {
     return (
-      <PanelFrame about={HISTORY.title} buttons={buttons} sheet={sheet} onEscape={closeList}>
+      <PanelFrame about={HISTORY.title} buttons={buttons} sheet={sheet} side={side} onEscape={closeList}>
         <ConversationList
           open={open === null || target === null ? null : { place: open, name: target.name }}
           nameOf={nameOf}
@@ -365,7 +378,7 @@ export const AgentPanel = memo(function AgentPanel({
   const day = lastAskedAtMs === null ? HISTORY.today : dayName(lastAskedAtMs, nowMs);
 
   return (
-    <PanelFrame about={(isElsewhere ? about : target?.name) ?? null} buttons={buttons} sheet={sheet}>
+    <PanelFrame about={(isElsewhere ? about : target?.name) ?? null} buttons={buttons} sheet={sheet} side={side}>
       <Conversation
         shown={shown}
         connection={about ?? ITS_CONNECTION}
@@ -512,19 +525,28 @@ function LineButton({ label, onPress }: { readonly label: string; readonly onPre
 }
 
 /** What an administrator sees while no model is set up, or its settings are not known. Nobody else is shown a panel then. */
-export function AgentNotSetUp({ cause, details, sheet }: MissingAgent & { readonly sheet?: AgentSheet }) {
+export function AgentNotSetUp({
+  cause,
+  details,
+  sheet,
+  side,
+}: MissingAgent & { readonly sheet?: AgentSheet; readonly side?: AgentSide }) {
+  if (side?.isHidden === true) return <PanelStrip side={side} />;
+  const failure = failureOfCause(cause);
   return (
-    <PanelFrame about={null} sheet={sheet}>
+    <PanelFrame about={null} sheet={sheet} side={side}>
       <div className="p-3">
-        <Notice
-          failure={failureOfCause(cause)}
-          connection={ITS_CONNECTION}
-          model={SOME_MODEL}
-          keeps={false}
-          announced={false}
-          details={details}
-          actions={{}}
-        />
+        {cause === "model-not-set-up" ? (
+          <div className="space-y-2" data-testid="agent-set-up">
+            <h3 className="text-sm font-medium text-fg">{describeFailure(failure, NOTHING_ASKED).sentence}</h3>
+            <p className="break-words text-sm text-fg-secondary">{details}</p>
+            <Button asChild variant="outline" size="sm" className="h-7 px-2.5 text-xs">
+              <AdminLink to="settings">{BUTTONS.setUpModel}</AdminLink>
+            </Button>
+          </div>
+        ) : (
+          <Notice failure={failure} {...NOTHING_ASKED} keeps={false} announced={false} details={details} actions={{}} />
+        )}
       </div>
     </PanelFrame>
   );

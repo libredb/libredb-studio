@@ -3,7 +3,7 @@
  * steps a person takes in the panel. They run only under chromium-agent, one worker, whose server asks this stand-in;
  * see playwright.config.ts.
  */
-import { type BrowserContextOptions, expect, type Page, test as base } from "@playwright/test";
+import { type BrowserContextOptions, expect, type Locator, type Page, test as base } from "@playwright/test";
 import {
   type StandInModelServer,
   type StandInReply,
@@ -63,6 +63,11 @@ export async function openSample(page: Page): Promise<void> {
 
 export const panel = (page: Page) => page.getByTestId("agent-panel");
 export const box = (page: Page) => page.getByTestId("agent-box");
+/** What stands at the edge of the window in the place of a hidden panel. */
+export const strip = (page: Page) => page.getByTestId("agent-strip");
+/** How wide an element is, in whole pixels. */
+export const widthOf = async (element: Locator): Promise<number> =>
+  Math.round((await element.boundingBox())?.width ?? 0);
 /** A question with its answer, which is headed by the question. */
 export const turn = (page: Page, question: string) => page.getByRole("article", { name: question, exact: true });
 

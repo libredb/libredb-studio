@@ -1221,12 +1221,13 @@ describe("for an administrator", () => {
     expect(view.queryByRole("button", { name: "Details" })).toBeNull();
   });
 
-  test("without a model the panel says so, with the server's reason in Details", async () => {
-    const view = render(<AgentNotSetUp cause="model-not-set-up" details="LLM_PROVIDER is not set." />);
+  test("without a model the panel says so and what to set, and leads to where it is set", () => {
+    const view = render(<AgentNotSetUp cause="model-not-set-up" details="No AI provider is chosen." />);
     expect(view.getByText("No model is set up on this server.")).toBeTruthy();
+    expect(view.getByText("No AI provider is chosen.")).toBeTruthy();
     expect(view.queryByRole("alert")).toBeNull();
-    await press(view, "Details");
-    expect(view.getByText("LLM_PROVIDER is not set.")).toBeTruthy();
+    expect(view.queryByRole("button", { name: "Details" })).toBeNull();
+    expect(view.getByRole("link", { name: "Set up a model" }).getAttribute("href")).toBe("/admin/settings");
   });
 
   test("while the stored settings are unknown the panel says so, and not that no model is set up", async () => {
@@ -1235,5 +1236,82 @@ describe("for an administrator", () => {
     expect(view.queryByText("No model is set up on this server.")).toBeNull();
     await press(view, "Details");
     expect(view.getByText("The stored settings are not in force.")).toBeTruthy();
+  });
+});
+
+describe("the panel hidden beside the editor", () => {
+  const beside = (isHidden: boolean) => ({
+    isHidden,
+    onHiddenChange: mock((_: boolean) => {}),
+    toggle: { current: null as HTMLButtonElement | null },
+  });
+  const strip = (view: Pick<Panel, "getByRole">) => view.getByRole("button", { name: /^Show the agent/ });
+
+  test("its header hides it, and the strip in its place shows it", async () => {
+    const shown = beside(false);
+    const view = await panel({ side: shown });
+    await press(view, "Hide the agent");
+    expect(shown.onHiddenChange.mock.calls).toEqual([[true]]);
+    expect(shown.toggle.current).toBe(view.getByRole("button", { name: "Hide the agent" }) as HTMLButtonElement);
+
+    const hidden = beside(true);
+    await view.again({ side: hidden });
+    expect(view.queryByTestId("agent-box")).toBeNull();
+    expect(strip(view).textContent).toBe("Agent");
+    expect(hidden.toggle.current).toBe(strip(view) as HTMLButtonElement);
+    await press(view, "Show the agent");
+    expect(hidden.onHiddenChange.mock.calls).toEqual([[false]]);
+  });
+
+  test("a sheet has no such button: it closes", async () => {
+    const view = await panel({ sheet: { open: true, onOpenChange: () => {} } });
+    expect(view.queryByRole("button", { name: "Hide the agent" })).toBeNull();
+  });
+
+  test("an answer goes on while it is hidden, and the strip says that it works and that it is ready", async () => {
+    const view = await panel({ side: beside(false) });
+    await ask(view, "Who?");
+    await view.again({ side: beside(true) });
+    expect(strip(view).getAttribute("aria-label")).toBe("Show the agent. Working");
+    expect(strip(view).textContent).toBe("AgentWorking");
+    await answer("arun_1", "Acme.");
+    await waitFor(() => expect(strip(view).textContent).toBe("AgentAnswer ready"));
+    expect(view.getByTestId("agent-status").textContent).toBe("Answer ready");
+
+    // Seen once it was open: hidden again, it is no news.
+    await view.again({ side: beside(false) });
+    await view.findByText("Acme.");
+    await view.again({ side: beside(true) });
+    expect(strip(view).textContent).toBe("Agent");
+  });
+
+  test("a question that ends without an answer is not called ready", async () => {
+    const view = await panel({ side: beside(false) });
+    await ask(view, "Who?");
+    await view.again({ side: beside(true) });
+    await act(async () => server.record("arun_1", DRIVER, ended({ status: "failed" })));
+    await waitFor(() => expect(strip(view).textContent).toBe("AgentNo answer"));
+  });
+
+  test("an ask made while it is hidden is served when it is shown", async () => {
+    const view = await panel({ side: beside(true), asks: 1 });
+    await view.again({ side: beside(false), asks: 1 });
+    await waitFor(() => expect(document.activeElement).toBe(view.box()));
+  });
+
+  test("without a model the strip is all there is until somebody opens it", async () => {
+    const hidden = beside(true);
+    const notSetUp = (side: typeof hidden) => (
+      <AgentNotSetUp cause="model-not-set-up" details="No AI provider is chosen." side={side} />
+    );
+    const view = render(notSetUp(hidden));
+    expect(view.queryByText("No model is set up on this server.")).toBeNull();
+    await press(view, "Show the agent");
+    expect(hidden.onHiddenChange.mock.calls).toEqual([[false]]);
+    const shown = beside(false);
+    view.rerender(notSetUp(shown));
+    expect(view.getByText("No model is set up on this server.")).toBeTruthy();
+    await press(view, "Hide the agent");
+    expect(shown.onHiddenChange.mock.calls).toEqual([[true]]);
   });
 });

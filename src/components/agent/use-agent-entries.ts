@@ -40,7 +40,7 @@ interface EntriesState {
   readonly catalog: ClientCatalog;
   readonly editor: RefObject<MountedEditor | null>;
   readonly toast: ReturnType<typeof useToast>["toast"];
-  /** Opens the panel where it is a sheet. */
+  /** Opens the panel where it is closed or hidden. */
   readonly show: () => void;
   /** Makes a tab the one in front, with the editor in view. */
   readonly bringToFront: (tabId: string) => void;

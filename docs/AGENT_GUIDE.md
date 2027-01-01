@@ -11,10 +11,16 @@ On a wide window it is a panel to the right of the editor, about 400 pixels wide
 On a window under 768 pixels it is a sheet, opened by **Agent** in the bottom navigation.
 A change of the window's width loses nothing: the conversation and the text you typed are the same in both.
 
+To give its place to the editor, press **Hide the agent** in the panel's header or drag the panel's edge to the right.
+A narrow strip with the word **Agent** stays at the edge of the window; press it, or drag it back, to show the panel with the width it had.
+Your browser remembers that the panel is hidden.
+A question that is being answered goes on while the panel is hidden, and the strip says **Working** and then **Answer ready**.
+Whatever asks the agent from elsewhere, such as **Ask about this query**, shows the panel again.
+
 **Ask the agent** in the command palette moves the cursor to the box.
 
 If there is no agent at all, the server has it turned off or has no model.
-Where only the model is missing, an administrator sees in the place of the panel what to set, and everybody else sees nothing.
+Where only the model is missing, an administrator sees the strip, which opens to what is missing and **Set up a model**, the way to **Admin**, **Settings**; everybody else sees nothing.
 An operator finds every reason in `GET /api/agent/config`; [AGENT.md](./AGENT.md#turning-it-on) lists the reasons.
 
 ## Asking

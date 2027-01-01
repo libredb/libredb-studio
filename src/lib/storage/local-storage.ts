@@ -125,6 +125,12 @@ export const AGENT_PERMISSION_KEY_PREFIX = `${KEY_PREFIX}agent_permission:`;
 /** Which schemas or databases the questions on one database are limited to. */
 export const AGENT_CONTAINERS_KEY_PREFIX = `${KEY_PREFIX}agent_containers:`;
 
+/**
+ * Set while the agent's panel is hidden beside the editor (`components/agent/use-agent-side.ts`). It is how this browser
+ * shows Studio, as the theme is, and says nothing about an account, so a sign-out leaves it.
+ */
+export const AGENT_HIDDEN_KEY = `${KEY_PREFIX}agent_hidden`;
+
 /** The account's keys that are not collections, most of them one per connection, swept by prefix on sign-out. */
 const ACCOUNT_KEY_PREFIXES: readonly string[] = [
   WORKSPACE_TABS_KEY_PREFIX,
