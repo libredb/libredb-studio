@@ -27,6 +27,7 @@ import {
   REDIS,
   screenDependencies,
   setVersion,
+  shippedInReport,
   trialReport,
 } from "../../helpers/provider-install-screen";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
@@ -38,6 +39,9 @@ const scratch = scratchDirectory("libredb-providers-plans-route-");
 let store: FakeProviderSetStore;
 let fake: ReturnType<typeof screenDependencies>;
 let directory: string;
+
+/** A package of the set that Studio ships, at 1.0.0 (`packageStates` of the screen's stand-in dependencies). */
+const POSTGRES = { name: "@libredb/provider-postgres", version: "1.0.1", integrity: integrity("S") };
 
 const REDIS_011 = { name: REDIS, version: "0.1.1", integrity: integrity("Q") };
 
@@ -139,6 +143,30 @@ describe("an install plan", () => {
         route: `${ACME}@2.0.0`,
       }),
     );
+  });
+
+  test("beside a package Studio ships, answers both of its versions and counts what is installed alone", async () => {
+    store.versions.push(setVersion(1, [POSTGRES]));
+    fake.script.trial = (setFile) => ({ report: shippedInReport(trialReport(setFile), POSTGRES.name, "1.0.0") });
+    const res = await POST(post({ action: "install", name: ACME, version: "2.0.0" }));
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(
+      body.report.packages.map((pkg: Record<string, unknown>) => [
+        pkg.name,
+        pkg.version,
+        pkg.outcome,
+        pkg.bundledVersion,
+      ]),
+    ).toEqual([
+      [ACME, "2.0.0", "passed", undefined],
+      [POSTGRES.name, "1.0.1", "bundled", "1.0.0"],
+    ]);
+    expect(body.claims.map((claims: Record<string, unknown>) => claims.name)).toEqual([ACME]);
+    expect(body.restartCost.memory.packagesAdded).toBe(1);
+    // The set keeps the package: an older Studio of a rolling upgrade still needs it.
+    const document = JSON.parse([...store.plans.values()][0]?.document ?? "{}");
+    expect(document.packages.map((pkg: Record<string, unknown>) => pkg.name)).toEqual([ACME, POSTGRES.name]);
   });
 
   test("counts the replicas seen in the last ten minutes and not stopped for the restart cost", async () => {
@@ -520,6 +548,20 @@ describe("a removal plan", () => {
       seeded: [{ id: "seed-redis", name: "Shared cache" }],
     });
     expect(JSON.parse(store.plans.values().next().value?.report ?? "{}").removal.engines).toEqual(["redis"]);
+  });
+
+  test("of a package Studio ships names no connection, since its engines stay", async () => {
+    store.versions.push(setVersion(1, [POSTGRES, REDIS_011]));
+    store.connections = {
+      connections: [{ owner: "alice", id: "c2", name: "Orders", type: "postgres" }],
+      unreadable: [{ owner: "dave", reason: "not-a-list" }],
+    };
+    harness.deps = { ...fake.deps, seeded: async () => [{ id: "seed-pg", name: "Shared orders", type: "postgres" }] };
+    const res = await POST(post({ action: "remove", name: POSTGRES.name }));
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect([body.plan.action, body.plan.subject, body.removal]).toEqual(["remove", `${POSTGRES.name}@1.0.1`, null]);
+    expect(body.report.packages.map((pkg: Record<string, unknown>) => pkg.name)).toEqual([REDIS]);
   });
 
   test("takes the engines the operator directory serves when the newest catalog has no row of that version", async () => {

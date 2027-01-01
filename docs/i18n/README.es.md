@@ -127,7 +127,7 @@ Bajo el nombre de un motor, una línea más pequeña enumera los productos compa
 <tr><td>Meilisearch</td><td>Microsoft Access</td><td>Milvus</td><td>Modbus</td></tr>
 <tr><td>MongoDB<br><sub>FerretDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX</sub></td><td>MTConnect</td><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore, Dolt, GreatSQL</sub></td></tr>
 <tr><td>NATS</td><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td></tr>
-<tr><td>OpenSearch</td><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), Greenplum, AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL</sub></td></tr>
+<tr><td>OpenSearch</td><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), Greenplum, AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL, Neon, Supabase, PostGIS, pgvector, Apache AGE</sub></td></tr>
 <tr><td>Presto</td><td>Prometheus<br><sub>VictoriaMetrics</sub></td><td>Qdrant</td><td>QuestDB</td></tr>
 <tr><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td><td>rqlite</td><td>S3-compatible object storage</td></tr>
 <tr><td>Salesforce</td><td>SAP HANA</td><td>SNMP</td><td>Snowflake</td></tr>

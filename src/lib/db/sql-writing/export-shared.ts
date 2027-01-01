@@ -74,9 +74,7 @@ function jsonSafe(value: unknown, ancestors: readonly object[]): unknown {
   const inside = [...ancestors, value];
   if (Array.isArray(value)) return value.map((item) => jsonSafe(item, inside));
 
-  const out: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value)) out[key] = jsonSafe(item, inside);
-  return out;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, jsonSafe(item, inside)] as const));
 }
 
 /**

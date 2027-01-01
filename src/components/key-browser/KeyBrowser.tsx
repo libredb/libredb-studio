@@ -327,11 +327,13 @@ export function KeyBrowser({
   /** The path whose level the panel's own walk lists, and its identity as a map key. */
   const scope = useMemo(() => levelScope(sent, shape), [sent, shape]);
   const scopeKey = pathKey(scope);
+  const retriedDatabaseRequestRef = useRef<KeyPatternRequest | undefined>(undefined);
   const {
     names,
     answered: databasesAnswered,
     sessionDefault,
     error: databasesError,
+    retry: retryDatabases,
   } = useKeyDatabases(connection, databaseLevel);
 
   /*
@@ -357,9 +359,15 @@ export function KeyBrowser({
    * container it has not been told exists, so starting one anyway would take a page of the session's
    * database and replace it a moment later - the visible flash of one database's keys under another
    * database's name, for no answer. The wait ends when the list answers, whatever it answers: a
-   * refused list is a real answer about the list, and the walk then goes where the panel says it does.
+   * refused list is a real answer about the list, and an explicit database request does not fall
+   * back to the session's database while that list has failed.
    */
   const waitingForChosenDatabase = chosen !== null && !databasesAnswered && databasesError === null;
+  /**
+   * Whether a database was explicitly requested but cannot be resolved because reading the list
+   * failed: the panel must not substitute the session database for that request.
+   */
+  const databaseUnavailable = chosen !== null && databasesError !== null;
   /** What the panel says the walk is reading: the choice, or the engine's own session database. */
   const walked = listed ?? sessionDefault;
   const database = listed === null ? undefined : Number(listed);
@@ -454,9 +462,28 @@ export function KeyBrowser({
    * draw open and empty with no gesture left to list it. A folder lists again when the reader opens it.
    */
   const refresh = useCallback(() => {
+    if (waitingForChosenDatabase) return;
     if (levels) setOpen(scopeChain(scope));
+    if (databasesError !== null) retryDatabases();
+    if (databaseUnavailable) {
+      reset();
+      return;
+    }
     restart();
-  }, [levels, restart, scope]);
+  }, [databaseUnavailable, databasesError, levels, reset, restart, retryDatabases, scope, waitingForChosenDatabase]);
+
+  /*
+   * A request that names a database retries a failed database list at most once, from an effect so
+   * render stays pure. While the list is unavailable, `databaseUnavailable` prevents the walk effects
+   * below from scanning the session database as a substitute.
+   */
+  useEffect(() => {
+    if (request === undefined || request.database === undefined) return;
+    if (databasesError === null) return;
+    if (retriedDatabaseRequestRef.current === request) return;
+    retriedDatabaseRequestRef.current = request;
+    retryDatabases();
+  }, [databasesError, request, retryDatabases]);
 
   /*
    * The first page loads itself, and it is re-taken when the walk's question changes.
@@ -474,8 +501,12 @@ export function KeyBrowser({
    */
   useEffect(() => {
     if (waitingForChosenDatabase) return;
+    if (databaseUnavailable) {
+      reset();
+      return;
+    }
     restart();
-  }, [restart, waitingForChosenDatabase]);
+  }, [databaseUnavailable, reset, restart, waitingForChosenDatabase]);
 
   /*
    * A request handed over again asks again where the walk's last page failed.
@@ -485,9 +516,9 @@ export function KeyBrowser({
    * that effect does, because until then the walk still points at the database the request left.
    */
   useEffect(() => {
-    if (request === undefined || waitingForChosenDatabase) return;
+    if (request === undefined || waitingForChosenDatabase || databaseUnavailable) return;
     retryFailed();
-  }, [request, retryFailed, waitingForChosenDatabase]);
+  }, [databaseUnavailable, request, retryFailed, waitingForChosenDatabase]);
 
   /**
    * Hand a leaf to the shell, with the type this panel already has for it.
@@ -910,8 +941,9 @@ export function KeyBrowser({
    * for either.
    */
   const walkOver = exhausted || heldFull || error !== null;
-  const scanMoreOff = busy || scanningAll || walkOver;
-  const scanAllOff = (busy && !scanningAll) || walkOver;
+  const databaseHeld = waitingForChosenDatabase || databaseUnavailable;
+  const scanMoreOff = busy || scanningAll || walkOver || databaseHeld;
+  const scanAllOff = (busy && !scanningAll) || walkOver || databaseHeld;
 
   /** The folder an upload goes to, by its path: the focused row's, being it or holding it, or the walk's own. */
   const focusedNode = panelRows[focusedRow];
@@ -1044,9 +1076,10 @@ export function KeyBrowser({
           type="button"
           data-testid="key-browser-refresh"
           onClick={refresh}
+          aria-disabled={waitingForChosenDatabase}
           aria-label={levels ? "List this prefix again" : "Scan this database again"}
           title={levels ? "List this prefix again" : "Scan this database again"}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-brand"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-brand aria-disabled:pointer-events-none aria-disabled:opacity-50"
         >
           <RefreshCw strokeWidth={1.5} className="h-3.5 w-3.5" />
         </button>
@@ -1150,8 +1183,10 @@ export function KeyBrowser({
 
       {/*
         THE DATABASE LIST IS ITS OWN REPORT, because it is its own read. A refusal there is not a
-        refusal of the walk — the panel still walks the session's database — so the two sentences are
-        drawn separately rather than ranked into one slot, and the reader can tell which read failed.
+        refusal of the walk — without a requested database the panel still walks the session's
+        database, while an explicit database request stops until the list answers — so the two
+        sentences are drawn separately rather than ranked into one slot, and the reader can tell
+        which read failed.
       */}
       {databasesError !== null && (
         <div
@@ -1229,12 +1264,12 @@ export function KeyBrowser({
 
       {/* Suppressed by an error because it is a claim about the DATABASE, and a read that failed is
           not evidence about what the database holds. */}
-      {error === null && rows.length === 0 && (
+      {error === null && !databaseUnavailable && rows.length === 0 && (
         <div
           className="flex flex-col items-center px-2 py-6 text-center text-muted-foreground"
           data-testid="key-browser-empty"
         >
-          {busy ? (
+          {busy || waitingForChosenDatabase ? (
             <LoaderCircle strokeWidth={1.5} className="h-5 w-5 animate-spin text-brand/40" />
           ) : (
             <>

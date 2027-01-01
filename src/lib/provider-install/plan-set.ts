@@ -5,8 +5,8 @@
  * - `{ action: "install", name, version, confirmDowngrade? }`: the version must be a row of the newest catalog the
  *   installer verified, else 400 `not-in-catalog`, and a row the installer would refuse here is 409 `not-installable`
  *   with its reasons. A name the set already holds at another version is recorded as `upgrade`.
- * - `{ action: "remove", name }`: a bundled package is 409 `bundled`, only set packages being removable; a name the set
- *   does not hold is 404 `not-in-set`.
+ * - `{ action: "remove", name }`: any package the set holds, one Studio ships included. A name the set does not hold is
+ *   409 `bundled` for a bundled package and 404 `not-in-set` for any other.
  * - `{ action: "revert", toVersion, confirmDowngrade? }`: the packages of that older set version, which the caller reads
  *   from the store (`revertTo`).
  *
@@ -14,7 +14,8 @@
  * the action, since the installer reads the newest catalog on every run anyway. A package whose version is below the
  * desired set's of its name needs `confirmDowngrade`, else 409 `downgrade-unconfirmed` naming each, and the candidate
  * states `"downgrade": true` on it; no other package states it. Packages equal to the desired set's, by name and version,
- * are 409 `no-change`.
+ * are 409 `no-change`. A package of the set that Studio ships stays in every candidate until it is removed, and is counted
+ * in none, since the installer leaves it out.
  */
 import type { ProviderSetAction } from "@/lib/storage/types";
 import { isExactVersion, isJsonObject, isProviderPackageName } from "./document-forms";
@@ -42,8 +43,9 @@ export interface Candidate {
   readonly digest: string;
   readonly action: ProviderSetAction;
   readonly subject: string;
+  /** Packages the installer installs: every one but those Studio ships. */
   readonly packageCount: number;
-  /** Packages whose name the desired set does not hold. */
+  /** Packages of those whose name the desired set does not hold. */
   readonly packagesAdded: number;
   /** The package a removal drops. */
   readonly removed: { readonly name: string; readonly version: string } | null;
@@ -121,10 +123,10 @@ function changed(
     };
   }
   if (request.action === "remove") {
-    if (input.bundledNames.has(request.name)) {
+    const held = current.find((pkg) => pkg.name === request.name);
+    if (held === undefined && input.bundledNames.has(request.name)) {
       return { status: 409, reason: "bundled", error: `${request.name} is bundled with Studio and cannot be removed.` };
     }
-    const held = current.find((pkg) => pkg.name === request.name);
     if (held === undefined) {
       return { status: 404, reason: "not-in-set", error: `The desired provider set holds no ${request.name}.` };
     }
@@ -175,14 +177,15 @@ export function candidateSet(input: CandidateInput): Candidate | PlanRefusal {
       ...(lowered.includes(name) ? { downgrade: true } : {}),
     })),
   };
+  const installed = packages.filter((pkg) => !input.bundledNames.has(pkg.name));
   const removedPackage = input.request.action === "remove" ? current.find((pkg) => !packages.includes(pkg)) : undefined;
   return {
     document: `${JSON.stringify(document, null, 2)}\n`,
     digest: providerSetDigest(document),
     action: result.action,
     subject: result.subject,
-    packageCount: packages.length,
-    packagesAdded: packages.filter((pkg) => !current.some((held) => held.name === pkg.name)).length,
+    packageCount: installed.length,
+    packagesAdded: installed.filter((pkg) => !current.some((held) => held.name === pkg.name)).length,
     removed: removedPackage === undefined ? null : { name: removedPackage.name, version: removedPackage.version },
   };
 }

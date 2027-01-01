@@ -276,6 +276,8 @@ describe("GET /api/admin/providers", () => {
           failedDigest: desired.digest,
           refusals: [{ rule: "install-directory-refused", sentence: "<install directory>/studio-0/set-1: differs" }],
         },
+        desiredIsEmpty: false,
+        bundledInSet: [],
       });
       recordProviderInstallOutcome({
         bootedAt: "2026-12-15T09:00:00.000Z",
@@ -288,11 +290,55 @@ describe("GET /api/admin/providers", () => {
         desired: summary,
         served: { version: 2, digest: desired.digest },
         failure: null,
+        desiredIsEmpty: false,
+        bundledInSet: [],
       });
       installStore.versions.length = 0;
       expect((await parseResponseJSON<ProviderPackagesResponse>(await GET(request()))).install).toMatchObject({
         desired: null,
+        desiredIsEmpty: false,
+        bundledInSet: [],
       });
+    } finally {
+      installStore.versions.length = 0;
+      forgetProviderInstallConfig();
+      forgetProviderInstallOutcome();
+    }
+  });
+
+  test("in store mode, install names each package of the set that Studio ships, with both versions and whether Studio's is older, and says when the set is empty", async () => {
+    recordProviderInstallConfig({
+      directory: scratch,
+      grantsFile: null,
+      installer: "/opt/i.mjs",
+      bundledDirectory: "/app/p",
+    });
+    recordProviderInstallOutcome({ bootedAt: "2026-12-15T09:00:00.000Z", served: null, failure: null });
+    const redis = { name: "@libredb/provider-redis", version: "0.1.4", integrity: integrity("R") };
+    // The screen's stand-in dependencies name this one as bundled at 1.0.0.
+    const name = "@libredb/provider-postgres";
+    const installOf = async (row: ReturnType<typeof setVersion>) => {
+      installStore.versions.splice(0, installStore.versions.length, row);
+      const { install } = await parseResponseJSON<ProviderPackagesResponse>(await GET(request()));
+      if (install.mode !== "store") throw new Error("the screen is off");
+      return [install.desiredIsEmpty, install.bundledInSet];
+    };
+    try {
+      for (const [setPins, bundledIsOlder] of [
+        ["1.0.1", true],
+        ["1.0.0", false],
+        ["0.9.0", false],
+      ] as const) {
+        const row = setVersion(1, [{ name, version: setPins, integrity: integrity("S") }, redis]);
+        // oxlint-disable-next-line no-await-in-loop -- each read answers the one store the route reads.
+        expect(await installOf(row)).toEqual([
+          false,
+          [{ name, setVersion: setPins, bundledVersion: "1.0.0", bundledIsOlder }],
+        ]);
+      }
+      expect(await installOf(setVersion(2, [], "remove"))).toEqual([true, []]);
+      // A stored set the strict reader refuses names nothing here: the boot's failure and the rollout answer its rule.
+      expect(await installOf({ ...setVersion(2, [], "remove"), digest: "0".repeat(64) })).toEqual([false, []]);
     } finally {
       installStore.versions.length = 0;
       forgetProviderInstallConfig();

@@ -192,6 +192,43 @@ describe("candidateSet", () => {
     });
   });
 
+  const POSTGRES = { name: "@libredb/provider-postgres", version: "0.1.7", integrity: INT("S"), downgrade: false };
+
+  test("a bundled package the set holds can be removed, and one it does not hold stays 409", () => {
+    const candidate = candidateSet(input({ action: "remove", name: POSTGRES.name }, desired([POSTGRES, REDIS_014])));
+    if ("status" in candidate) throw new Error(candidate.reason);
+    expect(JSON.parse(candidate.document).packages.map((pkg: { name: string }) => pkg.name)).toEqual([REDIS]);
+    expect(candidate).toMatchObject({
+      action: "remove",
+      subject: `${POSTGRES.name}@0.1.7`,
+      removed: { name: POSTGRES.name, version: "0.1.7" },
+    });
+    expect(candidateSet(input({ action: "remove", name: POSTGRES.name }))).toMatchObject({
+      status: 409,
+      reason: "bundled",
+    });
+  });
+
+  test("an install, a removal and a revert beside a bundled package keep it in the set and never count it", () => {
+    const held = desired([POSTGRES, REDIS_014]);
+    const names = (candidate: ReturnType<typeof candidateSet>) => {
+      if ("status" in candidate) throw new Error(candidate.reason);
+      const packages = (JSON.parse(candidate.document) as { packages: { name: string }[] }).packages;
+      return [packages.map(({ name }) => name), candidate.packageCount, candidate.packagesAdded];
+    };
+    expect(names(candidateSet(input({ action: "install", name: ACME, version: "2.0.0" }, held)))).toEqual([
+      [ACME, POSTGRES.name, REDIS],
+      2,
+      1,
+    ]);
+    expect(names(candidateSet(input({ action: "remove", name: REDIS }, held)))).toEqual([[POSTGRES.name], 0, 0]);
+    const reverted = candidateSet({
+      ...input({ action: "revert", toVersion: 2 }, desired([REDIS_014])),
+      revertTo: held.set,
+    });
+    expect(names(reverted)).toEqual([[POSTGRES.name, REDIS], 1, 0]);
+  });
+
   test("a revert takes an older version's packages, re-pinned to the newest catalog, its downgrades confirmed", () => {
     const older: ProviderSet = {
       catalog: { version: "1.2.0", integrity: INT("P") },

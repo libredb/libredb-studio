@@ -144,6 +144,36 @@ describe("the install report", () => {
     expect(Array.isArray(readInstallReport(bytes(invocation)))).toBe(false);
   });
 
+  test("a bundled package states the version Studio ships, and no other outcome does", () => {
+    const value = installReport();
+    value.packages.push({
+      name: "@libredb/provider-acme",
+      version: "0.1.7",
+      integrity: INTEGRITY,
+      outcome: "bundled",
+      bundledVersion: "0.1.6",
+      engines: null,
+      unpackedSize: null,
+      native: null,
+      stateDirectory: null,
+      ungrantedEngines: null,
+      lockDigest: null,
+      manifest: null,
+    });
+    expect(readInstallReport(bytes(value))).toEqual(value as InstallReport);
+    const [passed, bundled] = value.packages;
+    const { bundledVersion: _bundledVersion, ...unstated } = bundled;
+    expect(installRefusals({ ...value, packages: [passed, unstated] })).toEqual([
+      refusal("/packages/1/bundledVersion", "missing-key"),
+    ]);
+    expect(installRefusals({ ...value, packages: [{ ...passed, bundledVersion: "0.1.6" }, bundled] })).toEqual([
+      refusal("/packages/0/bundledVersion", "value-not-allowed"),
+    ]);
+    expect(installRefusals({ ...value, packages: [passed, { ...bundled, bundledVersion: "^0.1" }] })).toEqual([
+      refusal("/packages/1/bundledVersion", "pattern-mismatch"),
+    ]);
+  });
+
   test("bytes that are not JSON or not an object are refused at the top", () => {
     expect(readInstallReport(new TextEncoder().encode("{"))).toEqual([refusal("", "not-json")]);
     expect(installRefusals([])).toEqual([refusal("", "wrong-type")]);
