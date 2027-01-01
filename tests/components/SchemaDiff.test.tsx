@@ -257,7 +257,7 @@ import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
-import type { MigrationControl } from "@/lib/schema-diff/apply-migration";
+import type { MigrationControl, MigrationPlan } from "@/lib/schema-diff/apply-migration";
 import type { DatabaseConnection } from "@/lib/types";
 import { migrationPlan, migrationResult } from "../fixtures/migrations";
 import { committedPackageEngine } from "../helpers/committed-package-catalog";
@@ -2834,7 +2834,7 @@ describe("SchemaDiff", () => {
       }
     });
 
-    test("schema-diff-migration-copy button is pinned over the scrollable pre container rather than inside it", async () => {
+    test("schema-diff-migration-copy button is in a row above the scrollable pre, which wraps in a narrow panel", async () => {
       const { getByText, getByTestId, container } = await renderWithDiff();
       fireEvent.click(getByText("SQL Migration"));
 
@@ -2847,17 +2847,14 @@ describe("SchemaDiff", () => {
       // where scrolling long migration text would carry the button away (#1080).
       expect(pre!.contains(copyBtn)).toBe(false);
 
-      // The pre must be constrained with a scrollable max-height, and the button must be
-      // pinned absolutely over the relative wrapper container.
+      // The pre scrolls in its own height, and the row above it covers none of its text: four buttons
+      // are wider than a narrow panel, so the row wraps instead of leaving it.
       expect(pre!.className).toContain("overflow-auto");
       expect(pre!.className).toContain("max-h-");
-      const pinned = copyBtn.parentElement;
-      expect(pinned!.className).toContain("absolute");
-
-      const parentWrapper = pinned!.parentElement;
-      expect(parentWrapper).toBeTruthy();
-      expect(parentWrapper!.className).toContain("relative");
-      expect(parentWrapper!.contains(pre!)).toBe(true);
+      const row = copyBtn.parentElement!;
+      expect(row.nextElementSibling).toBe(pre);
+      expect(row.className).toContain("flex-wrap");
+      expect(row.className).not.toContain("absolute");
     });
 
     test("schema-diff-migration-open-editor is omitted when onOpenInEditor is not provided", async () => {
@@ -5751,24 +5748,27 @@ describe("SchemaDiff: Apply Migration (#3595)", () => {
 
   /** The shell's half, as `useStudioMigration` answers it: what it does with a plan is tests/hooks/use-studio-migration.test.ts. */
   function control(overrides: Partial<MigrationControl> = {}): MigrationControl {
-    return { run: null, changes: 0, apply: mock(() => {}), dismiss: mock(() => {}), ...overrides };
+    const ask = mock(async (plan: MigrationPlan): Promise<MigrationPlan | null> => plan);
+    return { run: null, changes: 0, ask, apply: mock(() => {}), dismiss: mock(() => {}), ...overrides };
   }
 
   /** The reads of the open connection, which count themselves and answer what `reads` says when they are asked. */
   const reads = { count: 0, scopes: undefined as string[] | undefined, containers: undefined as unknown, fails: false };
   let gate: Promise<void> | undefined;
+  /** What the open connection's engine declares. */
+  let declared = committedPackageEngine("provider-postgres", "postgres").capabilities;
   const origFetch = globalThis.fetch;
 
   beforeEach(() => {
+    declared = committedPackageEngine("provider-postgres", "postgres").capabilities;
     Object.assign(reads, { count: 0, scopes: undefined, containers: undefined, fails: false });
     gate = undefined;
     mockDiffSchemas.mockImplementation(() => structuredClone(placed));
     mockGenerateMigrationSQL.mockImplementation(() => SQL);
-    const { capabilities } = committedPackageEngine("provider-postgres", "postgres");
     globalThis.fetch = mock(async (url: string, init?: RequestInit) => {
       if (String(url).includes("provider-meta")) {
         const scoped = reads.scopes && { schemaDiffScope: "session-container" };
-        return Response.json({ capabilities: { ...capabilities, ...scoped } });
+        return Response.json({ capabilities: { ...declared, ...scoped } });
       }
       if (String(url).includes("containers")) {
         return Response.json(reads.scopes?.map((name, i) => ({ name, path: [name], isSessionDefault: i === 0 })));
@@ -5796,11 +5796,14 @@ describe("SchemaDiff: Apply Migration (#3595)", () => {
     await settleRead();
     fireEvent.click(view.getByText("SQL Migration"));
     const apply = () => view.queryByTestId("schema-diff-migration-apply") as HTMLButtonElement | null;
+    const dryRun = () => view.queryByTestId("schema-diff-migration-dry-run") as HTMLButtonElement | null;
+    /** Presses a button, and waits until the server has said how it runs the migration. */
+    const press = (button: HTMLButtonElement | null) => act(async () => void fireEvent.click(button!));
     const rerender = async (props: Overrides) => {
       view.rerender(<SchemaDiff schema={mockSchema} connection={mockPostgresConnection} {...overrides} {...props} />);
       await settleRead();
     };
-    return { view, apply, rerender };
+    return { view, apply, dryRun, press, rerender };
   }
 
   test("is not offered in an embedded shell, for a text with no statement, or with no connection", async () => {
@@ -5842,8 +5845,9 @@ describe("SchemaDiff: Apply Migration (#3595)", () => {
     ];
     for (const [reason, overrides, arrange] of refusals) {
       arrange?.();
-      const { apply } = await openMigration({ migration: control(), ...overrides });
+      const { apply, dryRun } = await openMigration({ migration: control(), ...overrides });
       expect({ title: apply()?.title, disabled: apply()?.disabled }).toEqual({ title: reason, disabled: true });
+      expect({ title: dryRun()?.title, disabled: dryRun()?.disabled }).toEqual({ title: reason, disabled: true });
       cleanup();
       reads.fails = false;
       mockDiffSchemas.mockImplementation(() => structuredClone(placed));
@@ -5862,44 +5866,10 @@ describe("SchemaDiff: Apply Migration (#3595)", () => {
     );
   });
 
-  test("Dry Run drops the confirmation when the same connection is pointed at a different host", async () => {
-    const migration = control();
-    const { view, rerender } = await openMigration({ migration, connection: mockPostgresConnection });
-    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
-    expect(view.getByTestId("migration-confirmation-details")).toBeTruthy();
-    await rerender({ connection: { ...mockPostgresConnection, host: "elsewhere.example" } });
-    expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
-    expect(migration.apply).not.toHaveBeenCalled();
-  });
-
-  test("Dry Run needs the current source and drops the confirmation when the connection changes", async () => {
-    const { view, rerender } = await openMigration();
-    const button = () => view.getByTestId("schema-diff-migration-dry-run");
-    fireEvent.click(button());
-    expect(view.getByTestId("migration-confirmation-details")).toBeTruthy();
-    await rerender({ connection: mockSecondPostgresConnection });
-    expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
-    changeSource("snap-1");
-    changeTarget("current");
-    await settleRead();
-    expect(button().hasAttribute("disabled")).toBe(true);
-    expect(button().title).toContain("Current Schema");
-  });
-
-  test("Dry Run is unavailable to read-only connections and absent without a migration control", async () => {
-    const { view, rerender } = await openMigration({
-      migration: control(),
-      connection: { ...mockPostgresConnection, readOnly: true },
-    });
-    expect(view.getByTestId("schema-diff-migration-dry-run").title).toContain("read-only");
-    await rerender({ migration: undefined });
-    expect(view.queryByTestId("schema-diff-migration-dry-run")).toBeNull();
-  });
-
   test("asks first, and applies only what was confirmed", async () => {
     const migration = control();
-    const { view, apply, rerender } = await openMigration({ migration });
-    fireEvent.click(apply()!);
+    const { view, apply, press, rerender } = await openMigration({ migration });
+    await press(apply());
     const details = () => view.getByTestId("migration-confirmation-details").textContent;
     expect(details()).toContain("Schemapublic");
     expect(details()).toContain("2 statements");
@@ -5907,7 +5877,7 @@ describe("SchemaDiff: Apply Migration (#3595)", () => {
     expect(migration.apply).not.toHaveBeenCalled();
 
     // A read that lands while the person reads makes another text of the comparison, which nobody confirmed.
-    fireEvent.click(apply()!);
+    await press(apply());
     mockGenerateMigrationSQL.mockImplementation(() => 'DROP TABLE "users";');
     mockDiffSchemas.mockImplementation(() => ({ ...structuredClone(placed), tables: placed.tables.slice(0, 1) }));
     await rerender({ schema: [], migration });
@@ -5924,19 +5894,64 @@ describe("SchemaDiff: Apply Migration (#3595)", () => {
   test("a production connection's typed name goes with it", async () => {
     const migration = control();
     const connection = { ...mockPostgresConnection, name: "Prod", environment: "production" as const };
-    const { view, apply } = await openMigration({ migration, connection });
-    fireEvent.click(apply()!);
+    const { view, apply, press } = await openMigration({ migration, connection });
+    await press(apply());
     fireEvent.change(view.getByLabelText("Type Prod to confirm"), { target: { value: "Prod" } });
     fireEvent.click(view.getByRole("button", { name: "Apply Migration" }));
     expect((migration.apply as ReturnType<typeof mock>).mock.calls[0][1]).toBe("Prod");
   });
 
   test("a confirmation is never answered on a connection that was opened behind it", async () => {
-    const { view, apply, rerender } = await openMigration();
-    fireEvent.click(apply()!);
+    const { view, apply, press, rerender } = await openMigration();
+    await press(apply());
     expect(view.getByTestId("migration-confirmation-details")).toBeTruthy();
     await rerender({ connection: mockSecondPostgresConnection });
     expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
+  });
+
+  test("the person confirms how the server runs it, not what the engine declares", async () => {
+    const ask = mock(async (plan: MigrationPlan) => ({ ...plan, transactional: false }));
+    const migration = control({ ask });
+    const { view, apply, press } = await openMigration({ migration });
+    await press(apply());
+    expect(ask.mock.calls).toEqual([[expect.objectContaining({ sql: SQL, transactional: true })]]);
+    expect(view.getByTestId("migration-confirmation-details").textContent).toContain("Runs one statement at a time.");
+    fireEvent.click(view.getByRole("button", { name: "Apply Migration" }));
+    expect((migration.apply as ReturnType<typeof mock>).mock.calls[0][0]).toMatchObject({ transactional: false });
+  });
+
+  test("while the server is asked the button says so and asks nothing more, and a refusal opens no confirmation", async () => {
+    const answer = Promise.withResolvers<MigrationPlan | null>();
+    const migration = control({ ask: mock(() => answer.promise) });
+    const { view, apply, dryRun, press } = await openMigration({ migration });
+    await press(dryRun());
+    expect([dryRun()?.textContent, apply()?.textContent]).toEqual(["Checking...", "Apply Migration"]);
+    await press(apply());
+    expect(migration.ask).toHaveBeenCalledTimes(1);
+    await act(async () => answer.resolve(null));
+    expect(dryRun()?.textContent).toBe("Dry Run");
+    expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
+  });
+
+  test("Dry Run asks and runs the same migration as one that is rolled back", async () => {
+    const migration = control();
+    const { view, dryRun, press } = await openMigration({ migration });
+    await press(dryRun());
+    expect(view.getByText("Confirm Dry Run")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
+    expect((migration.apply as ReturnType<typeof mock>).mock.calls).toEqual([
+      [expect.objectContaining({ sql: SQL, dryRun: true }), undefined],
+    ]);
+  });
+
+  test("Dry Run is not offered where the engine declares no transaction for the migration", async () => {
+    declared = { ...declared, supportsTransactions: false };
+    const { apply, dryRun } = await openMigration();
+    expect(apply()?.disabled).toBe(false);
+    expect({ title: dryRun()?.title, disabled: dryRun()?.disabled }).toEqual({
+      title: "This migration cannot run in one transaction on this database",
+      disabled: true,
+    });
   });
 
   test("a migration that may have changed the schema is followed by a read, in the scope that was picked", async () => {

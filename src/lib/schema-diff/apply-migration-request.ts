@@ -1,7 +1,7 @@
 import { buildConnectionPayload } from "@/hooks/use-connection-payload";
 import { ASK_AS_RESULT, isRunConfirmationResult } from "@/lib/api/run-confirmation-result";
 import { appFetch } from "@/lib/config/base-path";
-import type { MigrationOutcome, MigrationPlan } from "@/lib/schema-diff/apply-migration";
+import { asServerRuns, type MigrationOutcome, type MigrationPlan } from "@/lib/schema-diff/apply-migration";
 import type { MigrationExecutionResult } from "@/lib/schema-diff/migration-execution-types";
 import type { DatabaseConnection } from "@/lib/types";
 
@@ -36,9 +36,47 @@ function isMigrationResult(body: object): body is MigrationExecutionResult {
   return typeof status === "string" && Array.isArray(appliedStatements);
 }
 
+/** The request of `plan` on `connection`, without its confirmation. */
+function requestOf(connection: DatabaseConnection, plan: MigrationPlan): Record<string, unknown> {
+  const [outermost] = plan.places;
+  return {
+    ...buildConnectionPayload(connection),
+    sql: plan.sql,
+    ...(plan.dryRun === undefined ? {} : { mode: "dry-run" }),
+    ...(plan.catalog === undefined ? {} : { catalog: plan.catalog }),
+    // What the audit events name as the migration's target.
+    ...(outermost === undefined ? {} : { container: outermost.names.join(", ") }),
+  };
+}
+
+type Refusal = Extract<MigrationOutcome, { readonly kind: "refused" }>;
+
+/** What the server asks a confirmation for: the plan as it runs it, and the token that confirms that. */
+export interface MigrationAsk {
+  readonly kind: "asks";
+  readonly plan: MigrationPlan;
+  readonly token: string;
+}
+
+/** Asks the server how it runs `plan`. Nothing of it is run, and the answer never rejects. */
+export async function askSchemaMigration(
+  connection: DatabaseConnection,
+  plan: MigrationPlan,
+): Promise<MigrationAsk | Refusal> {
+  const asked = await post({ ...requestOf(connection, plan), confirmation: ASK_AS_RESULT });
+  if ("lost" in asked) return { kind: "refused", message: asked.lost };
+  if (!isRunConfirmationResult(asked.body)) return { kind: "refused", message: sentenceOf(asked) };
+  const { confirmation, strategy } = asked.body;
+  if (strategy !== "transactional" && strategy !== "sequential") {
+    // A server of an older release, which would also apply a migration it was asked to dry run.
+    return { kind: "refused", message: "Studio's server did not say how it would run the migration." };
+  }
+  return { kind: "asks", plan: asServerRuns(plan, strategy), token: confirmation.token };
+}
+
 /**
- * Applies a plan a person confirmed: asks the server for its confirmation token, then sends the same migration with
- * it. Never rejects, and never sends a migration twice.
+ * Runs a plan a person confirmed: asks the server for a token once more, since they may have read the confirmation for
+ * longer than one lives, then sends the same migration with it. Never rejects, and never sends a migration twice.
  *
  * A failure of the first request, a refusal, and a failure the server says came before the migration started
  * (`outcome: "not-sent"`) are `refused`: nothing was run. Any other failure of the second may have come after it.
@@ -49,26 +87,15 @@ export async function applySchemaMigrationRequest(params: {
   readonly typedConfirmation?: string;
 }): Promise<MigrationOutcome> {
   const { connection, plan, typedConfirmation } = params;
-  const [outermost] = plan.places;
-  const migration = {
-    ...buildConnectionPayload(connection),
-    sql: plan.sql,
-    ...(plan.dryRun ? { mode: "dry-run", sourceConnectionId: connection.id } : {}),
-    ...(plan.catalog === undefined ? {} : { catalog: plan.catalog }),
-    // What the audit events name as the migration's target.
-    ...(outermost === undefined ? {} : { container: outermost.names.join(", ") }),
-  };
+  const asked = await askSchemaMigration(connection, plan);
+  if (asked.kind === "refused") return asked;
+  if (asked.plan.transactional !== plan.transactional) {
+    return { kind: "refused", message: "The database no longer runs this migration the way it was confirmed." };
+  }
 
-  const asked = await post({ ...migration, confirmation: ASK_AS_RESULT });
-  if ("lost" in asked) return { kind: "refused", message: asked.lost };
-  if (!isRunConfirmationResult(asked.body)) return { kind: "refused", message: sentenceOf(asked) };
-
-  // An older server ignores mode and offers an Apply token. Never send it back.
-  if (plan.dryRun && asked.body.mode !== "dry-run")
-    return { kind: "refused", message: "This server does not support Dry Run." };
-  const { token } = asked.body.confirmation;
+  const { token } = asked;
   const confirmation = typedConfirmation === undefined ? { token } : { token, typed: typedConfirmation };
-  const answer = await post({ ...migration, confirmation });
+  const answer = await post({ ...requestOf(connection, plan), confirmation });
   if ("lost" in answer) return { kind: "unknown", message: answer.lost };
   if (isMigrationResult(answer.body)) return { kind: "result", result: answer.body };
   const { outcome } = answer.body;

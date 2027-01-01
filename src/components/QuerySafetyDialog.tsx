@@ -24,6 +24,7 @@ import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import type { TypedConfirmation } from "@/lib/editor/statement-analysis";
 import { hasUnreadableRun } from "@/lib/sql/dangerous-query";
 import type { MigrationPlan } from "@/lib/schema-diff/apply-migration";
+import { DRY_RUN_LIMIT_MS } from "@/lib/schema-diff/migration-execution-types";
 import { type MigrationSafetySummary, migrationWarningText } from "@/lib/schema-diff/migration-safety";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
 
@@ -45,7 +46,7 @@ interface SafetyAnalysis {
   recommendation: string;
 }
 
-/** A schema migration to confirm: what is applied, and what it does to which tables. */
+/** A schema migration to confirm: what is applied or dry run, and what it does to which tables. */
 interface MigrationConfirmation {
   readonly plan: MigrationPlan;
   readonly summary: MigrationSafetySummary;
@@ -393,11 +394,11 @@ export function QuerySafetyDialog({
           <div className="flex items-center gap-2">
             <ShieldAlert strokeWidth={1.5} className="w-3.5 h-3.5 text-warning" />
             <AlertDialogTitle className="text-xs font-medium text-fg">
-              {migrationConfirmation?.plan.dryRun
-                ? "Confirm Dry Run"
-                : migrationConfirmation !== undefined
-                  ? "Confirm Schema Migration"
-                  : "Query Safety Check"}
+              {migrationConfirmation === undefined
+                ? "Query Safety Check"
+                : migrationConfirmation.plan.dryRun
+                  ? "Confirm Dry Run"
+                  : "Confirm Schema Migration"}
             </AlertDialogTitle>
           </div>
           <button
@@ -686,7 +687,7 @@ function MigrationConfirmationSection({
         )}
       >
         {plan.dryRun
-          ? "Dry Run executes real SQL in one transaction and requests rollback even on success. DDL locks can block other sessions until rollback. Execution stops after at most 60 seconds, but a pending call and cleanup may take longer."
+          ? `Runs in one transaction, which is rolled back even if every statement succeeds. Until then its locks can block other sessions. No statement starts after ${DRY_RUN_LIMIT_MS / 1000} seconds.`
           : plan.transactional
             ? "Runs in one transaction. If a statement fails, the transaction is rolled back."
             : `Runs one ${plan.unit} at a time. If one fails, the ones before it stay applied.`}

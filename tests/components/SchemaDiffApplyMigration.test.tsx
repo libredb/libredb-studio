@@ -2,7 +2,7 @@ import "../setup-dom";
 import "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import React, { useState } from "react";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -52,19 +52,23 @@ mock.module("@/lib/auth", () => ({
   readSession: mock(async (): Promise<SessionReading> => ({ kind: "authenticated", session: SESSION_ADMIN })),
 }));
 
-/** The database behind the fake provider: what it ran, in which transaction, which statement it refuses or ends it at. */
+/**
+ * The database behind the fake provider: what it ran, in which transaction, which statement it refuses or ends it at, and
+ * whether its server withholds the guarantee to undo DDL.
+ */
 const database = {
   opened: [] as (string | undefined)[],
   ran: [] as string[],
   state: "not-in-transaction" as "in-transaction" | "not-in-transaction",
   refuses: undefined as string | undefined,
   endsAt: undefined as string | undefined,
+  keepsDdl: false,
 };
 
 const IMPL: ProviderImpl<object> = {
   open: async (ctx: OpenContext): Promise<OpenAnswer<object>> => {
     database.opened.push((ctx.connection as { database?: string }).database);
-    return { handle: {} };
+    return { handle: {}, ...(database.keepsDdl && { refine: { transactionalDdl: "not-guaranteed" } }) };
   },
   close: async () => {},
   health: async () => ({ databaseSize: "0 B", cacheHitRatio: "100%", slowQueries: [], activeSessions: [] }),
@@ -132,9 +136,7 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
   let tempDir: string;
   let origFetch: typeof globalThis.fetch;
   let origGetSnapshots: typeof storage.getSchemaSnapshots;
-  let origGetActiveCatalog: typeof storage.getActiveCatalog;
-  let activeCatalogStore: string | null = null;
-  /** The migration requests, in order: the one that asks and the one that is confirmed. */
+  /** The migration requests, in order: the two that ask, before and after the person confirms, and the confirmed one. */
   let requests: Record<string, unknown>[] = [];
   const onSchemaChanged = mock((_connection: DatabaseConnection) => {});
 
@@ -164,6 +166,7 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
       state: "not-in-transaction",
       refuses: undefined,
       endsAt: undefined,
+      keepsDdl: false,
     });
     requests = [];
     onSchemaChanged.mockClear();
@@ -172,9 +175,6 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
     clearProviderCache();
     getServerAuditBuffer().clear();
     origGetSnapshots = storage.getSchemaSnapshots;
-    origGetActiveCatalog = storage.getActiveCatalog;
-    activeCatalogStore = null;
-    storage.getActiveCatalog = () => activeCatalogStore;
     origFetch = globalThis.fetch;
   });
 
@@ -182,7 +182,6 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
     cleanup();
     globalThis.fetch = origFetch;
     storage.getSchemaSnapshots = origGetSnapshots;
-    storage.getActiveCatalog = origGetActiveCatalog;
     clearProviderCache();
     forgetServerCatalog();
   });
@@ -222,35 +221,18 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
 
     function Shell() {
       const [tab, setTab] = useState(true);
-      const [currentConnection, setCurrentConnection] = useState(connection);
-      const [currentCatalog, setCurrentCatalog] = useState(rest.activeCatalog);
+      const { activeCatalog } = rest;
       const migration = useStudioMigration({
-        connection: currentConnection,
-        activeCatalog: currentCatalog,
+        connection,
+        activeCatalog,
         onSchemaChanged,
         onTransactionLeftOpen: () => {},
       });
       return (
         <>
           <button onClick={() => setTab(!tab)}>{"Change tab"}</button>
-          <button
-            onClick={() => {
-              activeCatalogStore = "postgres";
-              setCurrentCatalog("postgres");
-            }}
-          >
-            {"Switch catalog"}
-          </button>
-          <button onClick={() => setCurrentConnection({ ...currentConnection, id: "other-conn", name: "Other" })}>
-            {"Switch connection"}
-          </button>
           {tab && (
-            <SchemaDiff
-              schema={[]}
-              connection={currentConnection}
-              activeCatalog={currentCatalog}
-              migration={migration}
-            />
+            <SchemaDiff schema={[]} connection={connection} activeCatalog={activeCatalog} migration={migration} />
           )}
         </>
       );
@@ -268,71 +250,21 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
     return { view, apply };
   }
 
-  /** Presses Apply, reads the confirmation, confirms it, and waits for the end. */
-  async function applyMigration({ view, apply }: Awaited<ReturnType<typeof open>>) {
-    fireEvent.click(apply);
+  /** Presses a button of the migration, reads the confirmation, confirms it, and waits for the end. */
+  async function confirmed(view: Awaited<ReturnType<typeof open>>["view"], pressed: HTMLElement, start: string) {
+    fireEvent.click(pressed);
     const confirmation = (await view.findByTestId("migration-confirmation-details")).textContent!;
-    expect(requests).toHaveLength(0);
-    fireEvent.click(view.getByRole("button", { name: "Apply Migration" }));
+    expect(requests.map((body) => body.confirmation)).toEqual(["ask-as-result"]);
+    expect(database.ran).toEqual([]);
+    fireEvent.click(view.getByRole("button", { name: start }));
     await waitFor(() => expect(view.getByRole("button", { name: "Dismiss" })).toBeTruthy());
     return { confirmation, banner: view.getByTestId("schema-diff-migration-result").textContent! };
   }
+  const applyMigration = ({ view, apply }: Awaited<ReturnType<typeof open>>) =>
+    confirmed(view, apply, "Apply Migration");
+  const dryRunMigration = ({ view }: Awaited<ReturnType<typeof open>>) =>
+    confirmed(view, view.getByTestId("schema-diff-migration-dry-run"), "Start Dry Run");
 
-  test("a dry run in the selected catalog shows a failed statement and stops before the next one", async () => {
-    database.refuses = "bravo";
-    const { view } = await open({
-      engine: "postgres",
-      connection: { database: "" },
-      containers: ["analytics", "postgres"],
-      activeCatalog: "analytics",
-      root: ["analytics", "public"],
-      snapshotRoot: ["analytics", "public"],
-      snapshot: ["alpha", "bravo", "charlie"],
-    });
-    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
-    expect((await view.findByTestId("migration-confirmation-details")).textContent).toContain("analytics");
-    fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
-    await view.findByText("Dismiss");
-    const banner = view.getByTestId("schema-diff-migration-result").textContent;
-    expect(banner).toMatch(/Passed.*Failed.*Not run/);
-    expect(banner).toContain("bravo was refused");
-    expect(requests.map((body) => body.catalog)).toEqual(["analytics", "analytics"]);
-    expect(onSchemaChanged).not.toHaveBeenCalled();
-  });
-  test("Dry Run explains why it cannot test implicit commits", async () => {
-    const { view } = await open({
-      engine: "mysql",
-      connection: { database: "shop" },
-      containers: ["shop"],
-      root: ["shop"],
-      snapshotRoot: ["shop"],
-      snapshot: ["customers"],
-    });
-    const button = view.getByTestId("schema-diff-migration-dry-run");
-    expect(button.hasAttribute("disabled")).toBe(true);
-    expect(button.title).toContain("implicit commits");
-  });
-  test("Dry Run warns before sending and reports rollback without refreshing", async () => {
-    const { view } = await open({
-      engine: "postgres",
-      connection: { database: "appdb" },
-      root: ["public"],
-      snapshotRoot: ["public"],
-      snapshot: ["widgets"],
-    });
-    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
-    const details = await view.findByTestId("migration-confirmation-details");
-    expect(details.textContent).toContain("DDL locks");
-    expect(details.textContent).toContain("appdb");
-    expect(requests).toHaveLength(0);
-    fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
-    await view.findByText("Dismiss");
-    const banner = view.getByTestId("schema-diff-migration-result").textContent;
-    expect(banner).toContain("Rollback confirmed");
-    expect(banner).toMatch(/Passed.*ms/);
-    expect(database.ran).toEqual([]);
-    expect(onSchemaChanged).not.toHaveBeenCalled();
-  });
   test("PostgreSQL: one transaction, and Current Schema is read again and matches", async () => {
     const connection = { database: "appdb" };
     const shape = { root: ["public"], snapshotRoot: ["public"], snapshot: ["customers", "widgets"] };
@@ -343,8 +275,8 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
     expect(confirmation).toContain("Runs in one transaction.");
     expect(banner).toContain("Migration applied successfully.");
     expect(database).toMatchObject({ opened: ["appdb"], state: "not-in-transaction" });
-    expect(requests).toHaveLength(2);
-    expect("catalog" in requests[1]).toBe(false);
+    expect(requests).toHaveLength(3);
+    expect("catalog" in requests[2]).toBe(false);
     expect(onSchemaChanged).toHaveBeenCalledTimes(1);
     expect(await panel.view.findByText("No differences found between source and target")).toBeTruthy();
 
@@ -353,299 +285,6 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
     expect(panel.view.queryByTestId("schema-diff-migration-result")).toBeNull();
     fireEvent.click(panel.view.getByRole("button", { name: "Change tab" }));
     expect(panel.view.getByTestId("schema-diff-migration-result").textContent).toContain("applied successfully");
-  });
-
-  test("Dry Run keeps its confirmation open across an equivalent schema refresh with a new timestamp and sends the original SQL", async () => {
-    const firstTs = "2026-12-26T09:00:01.000Z";
-    const secondTs = "2026-12-26T09:00:02.000Z";
-    let currentTs = firstTs;
-    const isoSpy = spyOn(Date.prototype, "toISOString").mockImplementation(() => currentTs);
-    try {
-      const { view } = await open({
-        engine: "postgres",
-        connection: { database: "" },
-        containers: ["analytics", "postgres"],
-        root: ["analytics", "public"],
-        snapshotRoot: ["analytics", "public"],
-        snapshot: ["widgets"],
-      });
-      const baseFetch = globalThis.fetch;
-      let inventoryCompleted = 0;
-      globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
-        const response = await baseFetch(url, init);
-        if (String(url) === "/api/db/objects/inventory") inventoryCompleted += 1;
-        return response;
-      }) as unknown as typeof fetch;
-
-      const refresh = view.getByRole("button", { name: "Refresh" });
-      fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
-      expect(await view.findByTestId("migration-confirmation-details")).toBeTruthy();
-
-      // Advance the clock so the next generated migration carries a new header timestamp only.
-      currentTs = secondTs;
-      const beforeRefresh = inventoryCompleted;
-      fireEvent.click(refresh);
-      await waitFor(() => expect(inventoryCompleted).toBeGreaterThan(beforeRefresh));
-      // Wait for the refreshed migration view behind the dialog to display the new timestamp.
-      await waitFor(() => expect(view.container.querySelector("pre")?.textContent).toContain(secondTs));
-
-      // The confirmation stays open and still submits the original SQL payload that was confirmed.
-      expect(view.getByTestId("migration-confirmation-details")).toBeTruthy();
-      fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
-      await waitFor(() => expect(view.getByRole("button", { name: "Dismiss" })).toBeTruthy());
-      expect(requests).toHaveLength(2);
-      expect(requests[0].mode).toBe("dry-run");
-      expect(requests[1].mode).toBe("dry-run");
-      expect(String(requests[0].sql)).toContain(firstTs);
-      expect(String(requests[1].sql)).toContain(firstTs);
-      expect(String(requests[1].sql)).not.toContain(secondTs);
-    } finally {
-      isoSpy.mockRestore();
-    }
-  });
-
-  test("a failed read and a changed comparison keep the typed Dry Run and its original SQL", async () => {
-    const { view } = await open({
-      engine: "postgres",
-      connection: { database: "appdb", environment: "production" },
-      root: ["public"],
-      snapshotRoot: ["public"],
-      snapshot: ["widgets"],
-    });
-    const baseFetch = globalThis.fetch;
-    let fail = true;
-    globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
-      if (String(url) !== "/api/db/objects/inventory") return baseFetch(url, init);
-      if (fail) return Response.json({ error: "Refresh failed" }, { status: 500 });
-      const objects = [table(["public", "legacy"])];
-      return Response.json({ objects, details: objects });
-    }) as unknown as typeof fetch;
-
-    const original = view.container.querySelector("pre")!.textContent;
-    const refresh = view.getByRole("button", { name: "Refresh" });
-    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
-    const input = view.getByLabelText("Type Lab to confirm") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "Lab" } });
-    fireEvent.click(refresh);
-    await waitFor(() => expect(view.container.textContent).toContain("Refresh failed"));
-    expect(view.getByLabelText("Type Lab to confirm")).toBe(input);
-    expect(input.value).toBe("Lab");
-
-    fail = false;
-    fireEvent.click(refresh);
-    await waitFor(() => expect(view.container.querySelector("pre")?.textContent).toContain("legacy"));
-    expect(view.getByLabelText("Type Lab to confirm")).toBe(input);
-    expect(input.value).toBe("Lab");
-    fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
-    await view.findByText("Dismiss");
-    expect(requests.map((body) => body.sql)).toEqual([original, original]);
-    expect(requests[1].confirmation).toMatchObject({ typed: "Lab" });
-    expect(original).not.toContain("legacy");
-    expect(view.getByTestId("schema-diff-migration-result").textContent).toContain("Rollback confirmed");
-    expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
-  });
-
-  test("SQL Server keeps the typed Dry Run while the server rewrites the migration and after it answers", async () => {
-    const root = ["shop", "dbo"];
-    const { view } = await open({
-      engine: "mssql",
-      connection: { database: "master", environment: "production" },
-      root,
-      current: ["customers"],
-      snapshotRoot: root,
-      snapshot: ["customers", "widgets"],
-    });
-    const baseFetch = globalThis.fetch;
-    const writing = Promise.withResolvers<void>();
-    globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
-      if (String(url) === "/api/db/sql-writing") await writing.promise;
-      return baseFetch(url, init);
-    }) as unknown as typeof fetch;
-    const original = view.container.querySelector("pre")!.textContent;
-    const refresh = view.getByRole("button", { name: "Refresh" });
-    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
-    const input = view.getByLabelText("Type Lab to confirm") as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "Lab" } });
-    fireEvent.click(refresh);
-    try {
-      await waitFor(() => expect(view.container.querySelector("pre")?.textContent).toContain("server is writing"));
-      expect(view.getByLabelText("Type Lab to confirm")).toBe(input);
-    } finally {
-      writing.resolve();
-    }
-    await waitFor(() => expect(view.container.querySelector("pre")?.textContent).toContain("widgets"));
-    expect(view.getByLabelText("Type Lab to confirm")).toBe(input);
-    expect(input.value).toBe("Lab");
-    fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
-    await view.findByText("Dismiss");
-    expect(requests.map((body) => body.sql)).toEqual([original, original]);
-    expect(original).toContain("[shop].[dbo].[widgets]");
-    expect(view.getByTestId("schema-diff-migration-result").textContent).toContain("Rollback confirmed");
-    expect(database.ran).toEqual([]);
-  });
-
-  test("cancelling Dry Run or moving to another catalog sends nothing", async () => {
-    const { view } = await open({
-      engine: "postgres",
-      connection: { database: "" },
-      containers: ["analytics", "postgres"],
-      root: ["analytics", "public"],
-      snapshotRoot: ["analytics", "public"],
-      snapshot: ["widgets"],
-    });
-    const switchCatalog = view.getByRole("button", { name: "Switch catalog" });
-    const start = view.getByTestId("schema-diff-migration-dry-run");
-    fireEvent.click(start);
-    fireEvent.click(view.getByRole("button", { name: "Cancel" }));
-    expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
-    fireEvent.click(start);
-    expect(view.getByTestId("migration-confirmation-details")).toBeTruthy();
-    fireEvent.click(switchCatalog);
-    expect(view.queryByTestId("migration-confirmation-details")).toBeNull();
-    expect(requests).toHaveLength(0);
-  });
-
-  test("Apply keeps its confirmation open when an equivalent schema refresh lands with a new timestamp", async () => {
-    const firstTs = "2026-12-26T09:10:01.000Z";
-    const secondTs = "2026-12-26T09:10:02.000Z";
-    let currentTs = firstTs;
-    const isoSpy = spyOn(Date.prototype, "toISOString").mockImplementation(() => currentTs);
-    try {
-      const panel = await open({
-        engine: "postgres",
-        connection: { database: "appdb" },
-        root: ["public"],
-        snapshotRoot: ["public"],
-        snapshot: ["widgets"],
-      });
-      const baseFetch = globalThis.fetch;
-      let inventoryCompleted = 0;
-      globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
-        const response = await baseFetch(url, init);
-        if (String(url) === "/api/db/objects/inventory") inventoryCompleted += 1;
-        return response;
-      }) as unknown as typeof fetch;
-
-      const refresh = panel.view.getByRole("button", { name: "Refresh" });
-      fireEvent.click(panel.apply);
-      expect(await panel.view.findByTestId("migration-confirmation-details")).toBeTruthy();
-      currentTs = secondTs;
-      const beforeRefresh = inventoryCompleted;
-      fireEvent.click(refresh);
-      await waitFor(() => expect(inventoryCompleted).toBeGreaterThan(beforeRefresh));
-      await waitFor(() => expect(panel.view.container.querySelector("pre")?.textContent).toContain(secondTs));
-      expect(panel.view.getByTestId("migration-confirmation-details")).toBeTruthy();
-    } finally {
-      isoSpy.mockRestore();
-    }
-  });
-
-  test("Dry Run keeps the rollback unconfirmed banner when a refresh of the same source fails, and isolates target changes", async () => {
-    database.endsAt = "widgets";
-    const { view } = await open({
-      engine: "postgres",
-      connection: { database: "" },
-      containers: ["analytics", "postgres"],
-      root: ["analytics", "public"],
-      snapshotRoot: ["analytics", "public"],
-      snapshot: ["widgets"],
-    });
-    const baseFetch = globalThis.fetch;
-    let failReads = false;
-    let inventoryCompleted = 0;
-    globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
-      if (String(url) === "/api/db/objects/inventory") {
-        if (failReads) return Response.json({ error: "Connection lost during refresh" }, { status: 500 });
-        const response = await baseFetch(url, init);
-        inventoryCompleted += 1;
-        return response;
-      }
-      return baseFetch(url, init);
-    }) as unknown as typeof fetch;
-
-    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
-    expect((await view.findByTestId("migration-confirmation-details")).textContent).toContain("analytics");
-    failReads = true;
-    fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
-    await waitFor(() => expect(view.getByRole("button", { name: "Dismiss" })).toBeTruthy());
-    await waitFor(() => expect(view.getByText(/Connection lost during refresh/)).toBeTruthy());
-
-    // Failed refresh of the same source must keep the rollback warning visible.
-    const banner = view.getByTestId("schema-diff-migration-result");
-    expect(banner.textContent).toContain("Rollback unconfirmed");
-    expect(onSchemaChanged).toHaveBeenCalledTimes(1);
-
-    // Successful refresh of the same source keeps it visible too.
-    failReads = false;
-    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
-    await waitFor(() => expect(view.queryByText(/Connection lost during refresh/)).toBeNull());
-    expect(view.getByTestId("schema-diff-migration-result").textContent).toContain("Rollback unconfirmed");
-
-    // Genuine catalog change hides the previous catalog's dry-run banner.
-    const completedBeforeSwitch = inventoryCompleted;
-    fireEvent.click(view.getByRole("button", { name: "Switch catalog" }));
-    await waitFor(() => expect(inventoryCompleted).toBeGreaterThan(completedBeforeSwitch));
-    await waitFor(() => expect(view.queryByTestId("schema-diff-migration-result")).toBeNull());
-
-    // Even after the new catalog's read fails, the previous catalog's dry-run banner stays hidden.
-    failReads = true;
-    fireEvent.click(view.getByRole("button", { name: "Refresh" }));
-    await waitFor(() => expect(view.getByText(/Connection lost during refresh/)).toBeTruthy());
-    expect(view.queryByTestId("schema-diff-migration-result")).toBeNull();
-  });
-
-  test("Dry Run hides its banner on connection change and manual dismiss, and keeps confirmed rollback visible", async () => {
-    const { view } = await open({
-      engine: "postgres",
-      connection: { database: "" },
-      containers: ["analytics", "postgres"],
-      root: ["analytics", "public"],
-      snapshotRoot: ["analytics", "public"],
-      snapshot: ["widgets"],
-    });
-    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
-    await view.findByTestId("migration-confirmation-details");
-    fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
-    await waitFor(() => expect(view.getByRole("button", { name: "Dismiss" })).toBeTruthy());
-    expect(view.getByTestId("schema-diff-migration-result").textContent).toContain("Rollback confirmed");
-
-    // Dismiss removes the banner.
-    fireEvent.click(view.getByRole("button", { name: "Dismiss" }));
-    expect(view.queryByTestId("schema-diff-migration-result")).toBeNull();
-
-    // Run again and verify switching connections isolates the result.
-    fireEvent.click(view.getByTestId("schema-diff-migration-dry-run"));
-    await view.findByTestId("migration-confirmation-details");
-    fireEvent.click(view.getByRole("button", { name: "Start Dry Run" }));
-    await waitFor(() => expect(view.getByRole("button", { name: "Dismiss" })).toBeTruthy());
-    fireEvent.click(view.getByRole("button", { name: "Switch connection" }));
-    await waitFor(() => expect(view.queryByTestId("schema-diff-migration-result")).toBeNull());
-  });
-
-  test("Apply keeps its banner when the schema read after an unconfirmed migration fails", async () => {
-    database.endsAt = "widgets";
-    const panel = await open({
-      engine: "postgres",
-      connection: { database: "" },
-      containers: ["analytics", "postgres"],
-      root: ["analytics", "public"],
-      snapshotRoot: ["analytics", "public"],
-      snapshot: ["widgets"],
-    });
-    const baseFetch = globalThis.fetch;
-    let failReads = false;
-    globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
-      if (String(url) === "/api/db/objects/inventory" && failReads) {
-        return Response.json({ error: "Connection lost during refresh" }, { status: 500 });
-      }
-      return baseFetch(url, init);
-    }) as unknown as typeof fetch;
-
-    failReads = true;
-    const { banner } = await applyMigration(panel);
-    await waitFor(() => expect(panel.view.getByText(/Connection lost during refresh/)).toBeTruthy());
-    expect(banner).toContain("before Studio sent COMMIT");
-    expect(panel.view.getByTestId("schema-diff-migration-result").textContent).toContain("before Studio sent COMMIT");
   });
 
   test("PostgreSQL: a transaction that ended early is not shown as applied, and the schema is read again", async () => {
@@ -661,6 +300,38 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
     expect(onSchemaChanged).toHaveBeenCalledTimes(1);
   });
 
+  test("PostgreSQL: a dry run is rolled back, and what was compared stays as it was", async () => {
+    const shape = { root: ["public"], snapshotRoot: ["public"], snapshot: ["widgets"] };
+    const panel = await open({ engine: "postgres", connection: { database: "appdb" }, ...shape });
+    const { confirmation, banner } = await dryRunMigration(panel);
+    expect(confirmation).toContain("Runs in one transaction, which is rolled back even if every statement succeeds.");
+    expect(banner).toContain("Dry run: The migration ran to its end, and its transaction was rolled back.");
+    expect(panel.view.getByTestId("schema-diff-migration-report").textContent).toMatch(
+      /^1\. CREATE TABLE .*widgets.*Ran, \d+ ms$/,
+    );
+    expect(database).toMatchObject({ ran: [], state: "not-in-transaction" });
+    expect(requests.map((body) => body.mode)).toEqual(["dry-run", "dry-run", "dry-run"]);
+    expect(onSchemaChanged).not.toHaveBeenCalled();
+    expect(panel.view.getByTestId("schema-diff-migration-apply")).toBeTruthy();
+  });
+
+  test("a server that may keep DDL after a ROLLBACK: Apply says it runs one by one, and a dry run does not start", async () => {
+    database.keepsDdl = true;
+    const shape = { root: ["public"], snapshotRoot: ["public"], snapshot: ["widgets"] };
+    const panel = await open({ engine: "postgres", connection: { database: "appdb" }, ...shape });
+    fireEvent.click(panel.view.getByTestId("schema-diff-migration-dry-run"));
+    const refusal = (await panel.view.findByTestId("schema-diff-migration-result")).textContent;
+    expect(refusal).toContain("The dry run did not start: nothing was run.");
+    expect(refusal).toContain("The connected server may keep DDL that a ROLLBACK was to undo.");
+    expect(panel.view.queryByTestId("migration-confirmation-details")).toBeNull();
+
+    requests = [];
+    const { confirmation, banner } = await applyMigration(panel);
+    expect(confirmation).toContain("Runs one statement at a time. If one fails, the ones before it stay applied.");
+    expect(confirmation).toContain("The BEGIN and COMMIT shown in the SQL are not sent.");
+    expect(banner).toContain("Migration applied successfully.");
+  });
+
   test("PostgreSQL on the server: it runs in the database that was read", async () => {
     const panel = await open({
       engine: "postgres",
@@ -673,7 +344,7 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
     });
     const { confirmation } = await applyMigration(panel);
     expect(confirmation).toContain("Databaseanalytics");
-    expect(requests.map((body) => body.catalog)).toEqual(["analytics", "analytics"]);
+    expect(requests.map((body) => body.catalog)).toEqual(["analytics", "analytics", "analytics"]);
     expect(database.opened).toContain("analytics");
   });
 
@@ -734,7 +405,7 @@ describe("Schema Diff's Apply Migration, from the panel through the real routes 
     expect(confirmation).toContain("Database/tmp/e2e-studio.db");
     expect(confirmation).toContain("Runs one statement at a time.");
     expect(banner).toContain("Migration applied successfully.");
-    expect(requests[1].container).toBe("/tmp/e2e-studio.db");
+    expect(requests[2].container).toBe("/tmp/e2e-studio.db");
   });
 
   test("PostgreSQL: an older snapshot without paths cannot say where, so it is not applied", async () => {

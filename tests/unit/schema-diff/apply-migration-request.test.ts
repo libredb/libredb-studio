@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { MigrationPlan } from "@/lib/schema-diff/apply-migration";
-import { applySchemaMigrationRequest } from "@/lib/schema-diff/apply-migration-request";
+import { applySchemaMigrationRequest, askSchemaMigration } from "@/lib/schema-diff/apply-migration-request";
 import type { DatabaseConnection } from "@/lib/types";
 
 const CONNECTION: DatabaseConnection = {
@@ -27,7 +27,11 @@ const PLAN: MigrationPlan = {
   transactional: true,
   wrapperNotSent: false,
 };
-const ASKED = { outcome: "confirmation-required", confirmation: { token: "t1", expiresAt: 1, statements: [] } };
+const ASKED = {
+  outcome: "confirmation-required",
+  strategy: "transactional",
+  confirmation: { token: "t1", expiresAt: 1, statements: [] },
+};
 const RESULT = { status: "applied", appliedStatements: [0], message: "Migration applied successfully." };
 
 let answers: (() => Response | Promise<Response>)[] = [];
@@ -51,7 +55,44 @@ afterEach(() => {
 const apply = (plan: MigrationPlan = PLAN, typedConfirmation?: string) =>
   applySchemaMigrationRequest({ connection: CONNECTION, plan, typedConfirmation });
 
+describe("askSchemaMigration", () => {
+  const ask = (plan: MigrationPlan = PLAN) => askSchemaMigration(CONNECTION, plan);
+
+  test("answers the plan as the server runs it, with the token that confirms that", async () => {
+    answers = [json(200, ASKED), json(200, { ...ASKED, strategy: "sequential" })];
+    expect(await ask()).toEqual({ kind: "asks", plan: PLAN, token: "t1" });
+    // The engine declares one transaction and the connected server gives none: the BEGIN in the text is not sent.
+    const alone = { ...PLAN, transactional: false, wrapperNotSent: true };
+    expect(await ask()).toEqual({ kind: "asks", plan: alone, token: "t1" });
+    expect(sent.map(({ confirmation }) => confirmation)).toEqual(["ask-as-result", "ask-as-result"]);
+  });
+
+  test("a dry run is asked for by its mode, and an applied migration names none", async () => {
+    answers = [json(200, ASKED), json(200, ASKED)];
+    await ask({ ...PLAN, dryRun: true });
+    await ask();
+    expect(sent[0].mode).toBe("dry-run");
+    expect("mode" in sent[1]).toBe(false);
+  });
+
+  test("a server that does not say how it would run the migration is sent nothing more", async () => {
+    // One of an older release reads no mode, and would apply what it was asked to dry run.
+    const { strategy: _strategy, ...older } = ASKED;
+    answers = [json(200, older)];
+    const message = "Studio's server did not say how it would run the migration.";
+    expect(await apply({ ...PLAN, dryRun: true })).toEqual({ kind: "refused", message });
+    expect(sent).toHaveLength(1);
+  });
+});
+
 describe("applySchemaMigrationRequest", () => {
+  test("a migration the server would now run another way than was confirmed is not sent", async () => {
+    answers = [json(200, { ...ASKED, strategy: "sequential" })];
+    const message = "The database no longer runs this migration the way it was confirmed.";
+    expect(await apply()).toEqual({ kind: "refused", message });
+    expect(sent).toHaveLength(1);
+  });
+
   test("asks, then sends the same migration with the token and what was typed, naming the containers it changes", async () => {
     answers = [json(200, ASKED), json(200, RESULT)];
     expect(await apply(PLAN, "Shop")).toEqual({ kind: "result", result: RESULT as never });
@@ -108,11 +149,4 @@ describe("applySchemaMigrationRequest", () => {
       expect((await apply()).kind).toBe("unknown");
     }
   });
-});
-
-test("a server that ignores dry-run mode never receives an Apply token", async () => {
-  answers = [json(200, ASKED)];
-  const result = await applySchemaMigrationRequest({ connection: CONNECTION, plan: { ...PLAN, dryRun: true } });
-  expect(result.kind).toBe("refused");
-  expect(sent).toHaveLength(1);
 });

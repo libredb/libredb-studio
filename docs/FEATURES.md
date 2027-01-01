@@ -71,14 +71,14 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **ER diagram:** tables and their foreign keys, laid out automatically, with search, a minimap below a few hundred tables, and PNG or SVG export.
 - **Schema diff:** two snapshots, or two connections, compared side by side, with migration DDL where the engine declares it.
   The DDL is a draft to review before it runs: the diff holds no constraint names, so a foreign key is written and dropped as `fk_<table>_<column>` whatever its real name, and a removed table is dropped before any other change.
-  In standalone Studio, **Dry Run** tests the migration on the active connection with Current Schema as the source. It requires write access, a known source scope, no open transaction and provider support for transactional DDL. Studio refuses statements that the editor’s SANDBOX identifies as ending the transaction.
-  Review the database and schema before confirming. DDL locks can block other sessions. Studio runs each statement or batch in order, stops at the first failure and requests rollback even after success. The report shows each outcome and elapsed time for attempted units.
-  Execution has one time limit of 60 seconds or the connection’s shorter statement timeout. A pending database call can outlast that limit and delay rollback. If rollback is unconfirmed, check the database before retrying and use ROLLBACK in the editor if the transaction remains open.
-  On PostgreSQL, if a dry run calls `nextval()`, the sequence stays advanced even when rollback of the schema changes is confirmed.
   In standalone Studio, Apply Migration runs it on the active connection, after a confirmation that names the tables it changes and the databases and schemas they are in, as far as the connection says which it opens.
-  Where the engine can run its DDL in one transaction a failure rolls all of it back; elsewhere it runs statement by statement and stops at the first failure, and the statements before that one stay applied.
-  When a statement succeeds and that transaction is already over, before Studio has sent COMMIT, Studio stops there and says that it does not know whether what it sent was applied.
+  Where the engine and the connected server can run its DDL in one transaction a failure rolls all of it back; elsewhere it runs statement by statement and stops at the first failure, and the statements before that one stay applied.
+  The server is asked first, so the confirmation says which of the two it is.
   The schema is then read again, and the comparison shows what is there.
+  **Dry Run** runs the same migration in one transaction and rolls it back even when every statement succeeds, and lists how each statement went and how long it took.
+  It does not start where the migration cannot run in one transaction.
+  It holds its locks until the rollback, so no statement starts after 60 seconds.
+  A rollback does not set back what the database keeps outside transactions, such as a PostgreSQL sequence that was advanced.
 - **Snapshot timeline:** saved snapshots on a timeline; any two are compared.
 
 ## Administration

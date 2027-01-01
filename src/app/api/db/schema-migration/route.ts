@@ -18,10 +18,10 @@ import { guardRoute } from "@/lib/api/require-session";
 import { gateHttpRun } from "@/lib/api/run-confirmation";
 import { runConfirmationIssuerForSession } from "@/lib/api/run-confirmation-token";
 import {
-  requireTransactionalDdl,
   assertMigrationWithinBounds,
   assertMigrationWritable,
   determineMigrationStrategy,
+  dryRunSchemaMigration,
   executeSchemaMigration,
   MIGRATION_BODY_BYTE_LIMIT,
   type MigrationEnd,
@@ -43,7 +43,7 @@ import {
   watchTransactionTimeout,
 } from "@/lib/api/transaction-ownership";
 import { type AuditEvent, emitAuditEvent } from "@/lib/audit";
-import { assertCatalogServed, requestCatalog, servesCatalogSessions } from "@/lib/db/catalog-scope";
+import { assertCatalogServed, requestCatalog } from "@/lib/db/catalog-scope";
 import { QueryCancelledError } from "@/lib/db/errors";
 import { editorCacheKey } from "@/lib/db/factory";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
@@ -87,6 +87,18 @@ function requestContainer(body: Record<string, unknown>): string | undefined {
   return container || undefined;
 }
 
+/**
+ * Whether the request asks for a dry run: its `mode` is `"dry-run"`, where `"apply"` or none applies the migration.
+ *
+ * @throws {ObjectRouteError} 400, for any other value: a mode Studio does not know is never read as an apply.
+ */
+function requestsDryRun({ mode }: Record<string, unknown>): boolean {
+  if (mode !== undefined && mode !== "apply" && mode !== "dry-run") {
+    throw new ObjectRouteError('"mode" must be "apply" or "dry-run"', 400);
+  }
+  return mode === "dry-run";
+}
+
 /** Why no migration may start while `holder`'s record holds the connection. */
 function heldAnswer(holder: TransactionOwner): { readonly error: string; readonly code: ApiErrorCode } {
   if (holder.migrating) return { error: MIGRATION_RUNNING, code: ApiErrorCode.TRANSACTION_CALL_RUNNING };
@@ -116,7 +128,12 @@ function outcomeOf(result: MigrationExecutionResult): Pick<AuditEvent, "details"
 
 /**
  * Applies a confirmed migration on the editor's session of a connection, in one transaction where the engine runs its
- * DDL in one and statement by statement otherwise (`executeSchemaMigration`).
+ * DDL in one and statement by statement otherwise (`executeSchemaMigration`), or dry runs it
+ * (`dryRunSchemaMigration`), which a migration that cannot run in one transaction is refused.
+ *
+ * How it runs depends on the server the session opened, not on the engine alone, so the session is opened before the
+ * confirmation is asked for, unlike on the query routes. The answer that asks for it says the `strategy`, which is what
+ * the person confirms, and the token is good for that one alone. Nothing of the migration is sent before it.
  *
  * It holds the connection by the record of the console's transaction (src/lib/api/transaction-ownership.ts): claimed
  * before the first statement, in the same synchronous step as the checks that found the connection free, and ended by
@@ -151,14 +168,12 @@ export async function POST(req: NextRequest) {
     const answering = packageAnswers(engine, connectionScrub, ROUTE);
     answers = answering;
 
-    if (body.mode !== undefined && body.mode !== "apply" && body.mode !== "dry-run")
-      throw new ObjectRouteError("Invalid migration mode.", 400);
-    const dryRun = body.mode === "dry-run";
     const sql = body.sql;
     if (typeof sql !== "string") {
       return NextResponse.json({ error: "Migration SQL is required" }, { status: 400 });
     }
     submitted = sql;
+    const dryRun = requestsDryRun(body);
     const catalog = requestCatalog(body);
     const container = requestContainer(body) ?? catalog;
 
@@ -167,37 +182,13 @@ export async function POST(req: NextRequest) {
       assertCatalogServed(engine, connection, catalog);
     }
     assertMigrationWithinBounds(sql, engine);
-    const parsed = validateAndUnwrapMigration(sql, engine, dryRun);
-    if (dryRun) {
-      if (body.sourceConnectionId !== connection.id)
-        throw new MigrationValidationError("Dry Run requires the active connection as the comparison source.");
-      if (catalog === undefined && servesCatalogSessions(engine, connection))
-        throw new MigrationValidationError("Select the source database before starting a dry run.");
-      requireTransactionalDdl(determineMigrationStrategy(engine, parsed.innerSql));
-    }
+    const parsed = validateAndUnwrapMigration(sql, engine);
 
     if (
       connection.environment === "production" &&
       (typeof connection.name !== "string" || connection.name.trim() === "")
     ) {
       return NextResponse.json({ error: TYPED_NAME_MISSING_REFUSAL }, { status: 400 });
-    }
-
-    const gate = await gateHttpRun({
-      route: dryRun ? "schema-migration-dry-run" : "schema-migration",
-      issuer: runConfirmationIssuerForSession(guard.session),
-      connection,
-      engine,
-      catalog,
-      sql,
-      params: undefined,
-      confirmation: body.confirmation,
-      explain: false,
-      alwaysConfirm: true,
-    });
-    if (gate.kind === "answer") {
-      recordGateRefusal(events, { connection, statement: submitted, started, body: gate.body });
-      return NextResponse.json(dryRun ? { ...gate.body, mode: "dry-run" } : gate.body, { status: gate.status });
     }
 
     // The key and the record are the transaction route's, per user under governance.
@@ -217,10 +208,38 @@ export async function POST(req: NextRequest) {
     });
     if (req.signal.aborted) throw new QueryCancelledError("The migration was cancelled.");
 
-    const caller: TransactionCaller = { signal: req.signal, route: ROUTE };
     const offersTransaction = transactionOffered(target);
-    const strategy = determineMigrationStrategy(engine, parsed.innerSql, offersTransaction);
-    if (dryRun) requireTransactionalDdl(strategy);
+    const strategy = determineMigrationStrategy(engine, parsed.innerSql, {
+      offersTransaction,
+      ddlNotGuaranteed: target.session.transactionalDdlNotGuaranteed === true,
+    });
+    if (dryRun && strategy.strategy === "sequential") {
+      const error = `A dry run needs a migration that runs in one transaction. ${strategy.reason}`;
+      return NextResponse.json({ error }, { status: 409 });
+    }
+
+    const gate = await gateHttpRun({
+      route: dryRun ? "schema-migration-dry-run" : "schema-migration",
+      issuer: runConfirmationIssuerForSession(guard.session),
+      connection,
+      engine,
+      catalog,
+      sql,
+      params: undefined,
+      confirmation: body.confirmation,
+      explain: false,
+      alwaysConfirm: true,
+      strategy: strategy.strategy,
+    });
+    if (gate.kind === "answer") {
+      recordGateRefusal(events, { connection, statement: submitted, started, body: gate.body });
+      const asks = gate.body.confirmation !== undefined;
+      return NextResponse.json(asks ? { ...gate.body, strategy: strategy.strategy } : gate.body, {
+        status: gate.status,
+      });
+    }
+
+    const caller: TransactionCaller = { signal: req.signal, route: ROUTE };
     const readMark = markTransaction(owned);
     const sessionState = offersTransaction
       ? await readTransactionState(target, caller).catch((error: unknown) => {
@@ -288,9 +307,9 @@ export async function POST(req: NextRequest) {
     };
     let left: MigrationEnd["left"] = "unknown";
     try {
-      const ended = await executeSchemaMigration({
+      const run = dryRun ? dryRunSchemaMigration : executeSchemaMigration;
+      const ended = await run({
         target,
-        dryRun,
         parsed,
         strategy,
         caller,

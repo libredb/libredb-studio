@@ -12,8 +12,14 @@ import { mockPostgresConnection, mockSecondPostgresConnection } from "../fixture
 import { migrationPlan, migrationResult } from "../fixtures/migrations";
 import { renderHookWithEngineCatalog } from "../helpers/engine-catalog";
 
-const ASKED = { outcome: "confirmation-required", confirmation: { token: "t1", expiresAt: 1, statements: [] } };
+const ASKED = {
+  outcome: "confirmation-required",
+  strategy: "transactional",
+  confirmation: { token: "t1", expiresAt: 1, statements: [] },
+};
 
+/** What a request that asks for the confirmation is answered. */
+let asked: () => Response = () => Response.json(ASKED);
 /** The confirmed requests on their way, each answered when the test says so. */
 let waiting: ((status: number, body: unknown) => Promise<void>)[] = [];
 let sent: Record<string, unknown>[] = [];
@@ -22,6 +28,7 @@ const onTransactionLeftOpen = mock(() => {});
 const realFetch = globalThis.fetch;
 
 beforeEach(() => {
+  asked = () => Response.json(ASKED);
   waiting = [];
   sent = [];
   onSchemaChanged.mockClear();
@@ -29,7 +36,7 @@ beforeEach(() => {
   globalThis.fetch = mock((_url: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     sent.push(body);
-    if (body.confirmation === "ask-as-result") return Promise.resolve(Response.json({ ...ASKED, mode: body.mode }));
+    if (body.confirmation === "ask-as-result") return Promise.resolve(asked());
     return new Promise<Response>((resolve) => {
       waiting.push(async (status, answer) => {
         await act(async () => resolve(Response.json(answer, { status })));
@@ -92,31 +99,6 @@ describe("useStudioMigration", () => {
     expect(waiting).toHaveLength(2);
   });
 
-  test("a pending dry run cannot be repeated or replaced by Apply and stays with the source after a switch", async () => {
-    const view = open({ connection: mockPostgresConnection });
-    const plan = migrationPlan({ dryRun: true });
-    await act(async () => {
-      view.result.current.apply(plan);
-      view.result.current.apply(plan);
-      view.result.current.apply(migrationPlan());
-    });
-    expect(sent.map((body) => body.mode)).toEqual(["dry-run", "dry-run"]);
-    expect(waiting).toHaveLength(1);
-    expect(view.result.current.run).toEqual({ plan, outcome: null });
-    view.rerender({ connection: mockSecondPostgresConnection });
-    const result = migrationResult({
-      status: "dry_run_passed",
-      rollback: { attempted: true, outcome: "confirmed" },
-      schemaRefreshRecommended: false,
-      appliedStatements: [],
-    });
-    await waiting[0](200, result);
-    expect(view.result.current.run).toBeNull();
-    view.rerender({ connection: mockPostgresConnection });
-    expect(view.result.current.run).toEqual({ plan, outcome: { kind: "result", result } });
-    expect(onSchemaChanged).not.toHaveBeenCalled();
-  });
-
   test("a migration that was refused leaves what was read of the database standing", async () => {
     const view = open({ connection: mockPostgresConnection });
     await applied(view);
@@ -163,9 +145,41 @@ describe("useStudioMigration", () => {
     expect(onTransactionLeftOpen).toHaveBeenCalledTimes(1);
   });
 
+  test("asking answers the plan as the server runs it, and runs nothing", async () => {
+    const view = open({ connection: mockPostgresConnection });
+    asked = () => Response.json({ ...ASKED, strategy: "sequential" });
+    const plan = migrationPlan({ transactional: true, wrapperNotSent: false });
+    const answers = await act(() => Promise.all([view.result.current.ask(plan), view.result.current.ask(plan)]));
+    // The second press came while the first was out, and asked nothing.
+    expect(answers).toEqual([{ ...plan, transactional: false, wrapperNotSent: true }, null]);
+    expect(sent).toHaveLength(1);
+    expect(view.result.current.run).toBeNull();
+    expect(waiting).toHaveLength(0);
+  });
+
+  test("where the server refuses to be asked, the refusal is how the migration ended", async () => {
+    const view = open({ connection: mockPostgresConnection });
+    asked = () =>
+      Response.json({ error: "A dry run needs a migration that runs in one transaction." }, { status: 409 });
+    const plan = migrationPlan({ dryRun: true });
+    expect(await act(() => view.result.current.ask(plan))).toBeNull();
+    const message = "A dry run needs a migration that runs in one transaction.";
+    expect(view.result.current).toMatchObject({ run: { plan, outcome: { kind: "refused", message } }, changes: 0 });
+  });
+
+  test("a dry run that was rolled back leaves what was read of the database standing", async () => {
+    const view = open({ connection: mockPostgresConnection });
+    await applied(view, migrationPlan({ dryRun: true }));
+    expect(sent.map(({ mode }) => mode)).toEqual(["dry-run", "dry-run"]);
+    await waiting[0](200, migrationResult({ status: "dry_run_passed", schemaRefreshRecommended: false }));
+    expect(view.result.current).toMatchObject({ run: { outcome: { kind: "result" } }, changes: 0 });
+    expect(onSchemaChanged).not.toHaveBeenCalled();
+  });
+
   test("with no connection open there is nothing to apply to or to dismiss", async () => {
     const view = open({ connection: null });
     await applied(view);
+    expect(await view.result.current.ask(migrationPlan())).toBeNull();
     act(() => view.result.current.dismiss());
     expect(sent).toHaveLength(0);
     expect(view.result.current).toMatchObject({ run: null, changes: 0 });

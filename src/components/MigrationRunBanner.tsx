@@ -5,7 +5,7 @@ import { CheckCircle2, LoaderCircle, TriangleAlert } from "lucide-react";
 import { BoundedMessage } from "@/components/BoundedMessage";
 import { Button } from "@/components/ui/button";
 import type { MigrationPlace, MigrationRun } from "@/lib/schema-diff/apply-migration";
-import type { MigrationStatementError } from "@/lib/schema-diff/migration-execution-types";
+import type { MigrationExecutionResult, MigrationStatementError } from "@/lib/schema-diff/migration-execution-types";
 import { cn } from "@/lib/utils";
 
 /** "Database: shop, Schema: dbo": the containers a migration changes. */
@@ -20,29 +20,27 @@ const UNCERTAIN = "bg-hue-red-tint/10 text-danger";
 
 /** What the banner leads with, and how it looks. */
 function headlineOf({ plan, outcome }: MigrationRun): { readonly text: string; readonly tone: string } {
-  if (plan.dryRun) {
-    if (outcome === null) return { text: "Running migration dry run…", tone: RUNNING };
-    if (outcome.kind === "refused") return { text: "Dry run refused. Nothing ran.", tone: FAILED };
-    if (outcome.kind === "unknown")
-      return { text: "Dry run outcome unknown. Rollback unconfirmed. Check the database.", tone: UNCERTAIN };
-    const { result } = outcome;
-    const warning = result.rollback.outcome === "unknown" || result.rollback.outcome === "failed";
-    return {
-      text: `${result.timedOut ? "Dry run timed out. " : ""}${result.message}${warning ? " Rollback unconfirmed. Check the database." : ""}`,
-      tone: warning ? UNCERTAIN : result.status === "dry_run_passed" ? DONE : FAILED,
-    };
+  const dryRun = plan.dryRun === true;
+  if (outcome === null) return { text: dryRun ? "Dry run..." : "Applying the migration...", tone: RUNNING };
+  if (outcome.kind === "refused") {
+    const what = dryRun ? "The dry run did not start" : "The migration was not applied";
+    return { text: `${what}: nothing was run.`, tone: FAILED };
   }
-  if (outcome === null) return { text: "Applying the migration...", tone: RUNNING };
-  if (outcome.kind === "refused") return { text: "The migration was not applied: nothing was run.", tone: FAILED };
   if (outcome.kind === "unknown") {
-    const text =
-      "Studio does not know whether the migration was applied. Compare the refreshed schema before applying it again.";
+    const text = dryRun
+      ? "Studio does not know whether the dry run was rolled back. Check the refreshed schema."
+      : "Studio does not know whether the migration was applied. Compare the refreshed schema before applying it again.";
     return { text, tone: UNCERTAIN };
   }
   const { message, status } = outcome.result;
-  if (status === "applied") return { text: message, tone: DONE };
+  const text = dryRun ? `Dry run: ${message}` : message;
+  if (succeeded(outcome.result)) return { text, tone: DONE };
   const unresolved = status === "interrupted" || status === "rollback_failed";
-  return { text: message, tone: unresolved ? UNCERTAIN : FAILED };
+  return { text, tone: unresolved ? UNCERTAIN : FAILED };
+}
+
+function succeeded({ status }: MigrationExecutionResult): boolean {
+  return status === "applied" || status === "dry_run_passed";
 }
 
 /** One statement of the migration on one line, without the comments the generator heads it with. The title is all of it. */
@@ -65,6 +63,15 @@ function StatementFailure({ index, sql, error }: MigrationStatementError) {
   );
 }
 
+/** What became of statement `index` of a dry run, and how long it took. */
+function statementOutcome(result: MigrationExecutionResult, index: number): string {
+  if (result.notExecutedStatements.includes(index)) return "Not run";
+  const duration = result.statementDurationsMs[index];
+  const took = duration === undefined ? "" : `, ${duration} ms`;
+  if (result.failedStatement?.index === index) return `Failed${took}`;
+  return `${result.unansweredStatements.some((statement) => statement.index === index) ? "No answer" : "Ran"}${took}`;
+}
+
 /**
  * How the last migration on the open connection went: while it runs, and then until it is dismissed. Its statements are
  * those of the plan that was confirmed, since the migration on screen is written again from the schema it left.
@@ -73,8 +80,8 @@ export function MigrationRunBanner({ run, onDismiss }: { run: MigrationRun; onDi
   const { plan, outcome } = run;
   const { text, tone } = headlineOf(run);
   const result = outcome?.kind === "result" ? outcome.result : null;
-  const succeeded = result?.status === "applied" || result?.status === "dry_run_passed";
-  const Icon = outcome === null ? LoaderCircle : succeeded ? CheckCircle2 : TriangleAlert;
+  const done = result !== null && succeeded(result);
+  const Icon = outcome === null ? LoaderCircle : done ? CheckCircle2 : TriangleAlert;
   const failures = result === null ? [] : [result.failedStatement ?? [], result.unansweredStatements].flat();
   // The COMMIT's, the BEGIN's and the ROLLBACK's own failures belong to no statement.
   const reasons = new Set(
@@ -82,7 +89,7 @@ export function MigrationRunBanner({ run, onDismiss }: { run: MigrationRun; onDi
       ? [outcome.message]
       : [failures.length === 0 ? result?.error : undefined, result?.rollback.error].filter((r) => r !== undefined),
   );
-  const kept = succeeded || result === null ? [] : result.appliedStatements;
+  const kept = done || result === null ? [] : result.appliedStatements;
 
   return (
     <div
@@ -93,20 +100,17 @@ export function MigrationRunBanner({ run, onDismiss }: { run: MigrationRun; onDi
       <div className="flex-1 min-w-0 space-y-1">
         <output className="block font-medium">{text}</output>
         {plan.places.length > 0 && <p className="text-fg-muted break-words">{placesText(plan.places)}</p>}
-        {result?.dryRun && (
-          <div className="max-h-40 overflow-y-auto">
-            <p>{result.unit === "batch" ? "Batches" : "Statements"}</p>
-            {result.dryRun.map((unit) => (
-              <div key={unit.index} className="grid grid-cols-[1fr_auto] gap-2">
-                <StatementLine number={unit.index + 1} sql={plan.units[unit.index]} />
-                <span>
-                  {unit.status === "not-run"
-                    ? "Not run"
-                    : `${unit.status === "passed" ? "Passed" : unit.status === "failed" ? "Failed" : "Unknown"} · ${unit.durationMs} ms`}
+        {plan.dryRun && result !== null && (
+          <ol data-testid="schema-diff-migration-report" className="max-h-40 overflow-y-auto">
+            {plan.units.map((sql, index) => (
+              <li key={index} className="flex gap-3">
+                <span className="flex-1 min-w-0">
+                  <StatementLine number={index + 1} sql={sql} />
                 </span>
-              </div>
+                <span className="shrink-0 text-fg-muted">{statementOutcome(result, index)}</span>
+              </li>
             ))}
-          </div>
+          </ol>
         )}
         {failures.map((failure) => (
           <StatementFailure key={failure.index} {...failure} />

@@ -1,7 +1,7 @@
 import "../setup-dom";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { MigrationRunBanner } from "@/components/MigrationRunBanner";
 import type { MigrationOutcome } from "@/lib/schema-diff/apply-migration";
 import type { MigrationExecutionResult } from "@/lib/schema-diff/migration-execution-types";
@@ -99,40 +99,65 @@ describe("MigrationRunBanner", () => {
     expect(unknown.getByText("Failed to fetch")).toBeTruthy();
   });
 
-  test("a migration that names no place says none", () => {
-    expect(show(null, migrationPlan({ places: [] })).container.textContent).toBe("Applying the migration...");
-  });
-});
-
-describe("Dry Run results", () => {
-  const plan = migrationPlan({ dryRun: true });
-  test("refusal and lost response have distinct recovery messages", () => {
-    const refused = show({ kind: "refused", message: "Busy" }, plan);
-    expect(refused.getByRole("status").textContent).toContain("Nothing ran");
-    refused.unmount();
-    const lost = show({ kind: "unknown", message: "Disconnected" }, plan);
-    expect(lost.getByRole("status").textContent).toContain("Rollback unconfirmed");
-  });
-  test("an unresolved batch is distinct from one never sent", () => {
-    const view = showResult(
+  test("a dry run lists what became of each statement and how long it took", () => {
+    const plan = migrationPlan({ dryRun: true, units: ["CREATE TABLE a (id int)", "DROP TABLE b", "DROP TABLE c"] });
+    const passed = showResult(
       {
-        status: "interrupted",
-        unit: "batch",
-        message: "Stopped.",
-        timedOut: true,
-        rollback: { attempted: false, outcome: "unknown" },
+        status: "dry_run_passed",
         appliedStatements: [],
-        dryRun: [
-          { index: 0, status: "unknown", durationMs: 47 },
-          { index: 1, status: "not-run" },
-        ],
+        rolledBackStatements: [0, 1, 2],
+        statementDurationsMs: [4, 0, 12],
+        rollback: { attempted: true, outcome: "confirmed" },
+        message: "The migration ran to its end, and its transaction was rolled back.",
       },
       plan,
     );
-    expect(view.getByRole("status").textContent).toContain("timed out");
-    expect(view.getByRole("status").textContent).toContain("Rollback unconfirmed");
-    expect(view.getByText("Batches")).toBeTruthy();
-    expect(view.getByText("Unknown · 47 ms")).toBeTruthy();
-    expect(view.getByText("Not run")).toBeTruthy();
+    expect(passed.getByRole("status").textContent).toBe(
+      "Dry run: The migration ran to its end, and its transaction was rolled back.",
+    );
+    expect(passed.getByTestId("schema-diff-migration-result").className).toContain("text-hue-emerald");
+    const report = (view: typeof passed) =>
+      within(view.getByTestId("schema-diff-migration-report"))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent);
+    expect(report(passed)).toEqual([
+      "1. CREATE TABLE a (id int)Ran, 4 ms",
+      "2. DROP TABLE bRan, 0 ms",
+      "3. DROP TABLE cRan, 12 ms",
+    ]);
+    cleanup();
+
+    const second = { index: 1, sql: "DROP TABLE b", error: "no such table" };
+    const stopped = { appliedStatements: [], notExecutedStatements: [2], statementDurationsMs: [4, 7] };
+    const failed = showResult({ ...stopped, status: "rolled_back", failedStatement: second }, plan);
+    expect(report(failed).slice(1)).toEqual(["2. DROP TABLE bFailed, 7 ms", "3. DROP TABLE cNot run"]);
+    expect(failed.getByTestId("schema-diff-migration-failure").textContent).toContain("no such table");
+    cleanup();
+
+    // A defect of Studio's own leaves a statement without an answer and without a time.
+    const lost = { ...stopped, statementDurationsMs: [4], unansweredStatements: [second] };
+    expect(report(showResult({ ...lost, status: "interrupted" }, plan))[1]).toBe("2. DROP TABLE bNo answer");
+  });
+
+  test("a dry run says that it is one while it runs, where it did not start, and where its answer was lost", () => {
+    const plan = migrationPlan({ dryRun: true });
+    const outcomes: [MigrationOutcome | null, string][] = [
+      [null, "Dry run..."],
+      [{ kind: "refused", message: "no" }, "The dry run did not start: nothing was run."],
+      [
+        { kind: "unknown", message: "lost" },
+        "Studio does not know whether the dry run was rolled back. Check the refreshed schema.",
+      ],
+    ];
+    for (const [outcome, text] of outcomes) {
+      const view = show(outcome, plan);
+      expect(view.getByRole("status").textContent).toBe(text);
+      expect(view.queryByTestId("schema-diff-migration-report")).toBeNull();
+      cleanup();
+    }
+  });
+
+  test("a migration that names no place says none", () => {
+    expect(show(null, migrationPlan({ places: [] })).container.textContent).toBe("Applying the migration...");
   });
 });

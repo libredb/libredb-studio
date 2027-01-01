@@ -1,15 +1,21 @@
 /**
- * What a person confirms before a migration is applied, read once from the generated SQL, the diff and the panel's own
- * read of the connection, and how the applied migration ended.
+ * What a person confirms before a migration is applied or dry run, read once from the generated SQL, the diff and the
+ * panel's own read of the connection, and how the migration ended.
  *
- * The plan is what is confirmed AND what is sent: a dialog opened over it never sends a text it did not show.
+ * The plan is what is confirmed AND what is sent: a dialog opened over it never sends a text it did not show. How the
+ * migration runs is the server's to say, since it depends on the server the connection opens: the panel plans it from
+ * what the engine declares, and the dialog shows it as the server answered (`asServerRuns`).
  */
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { declaredLevels } from "@/lib/db/object-kinds";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
-import type { MigrationExecutionResult, MigrationUnit } from "@/lib/schema-diff/migration-execution-types";
+import type {
+  MigrationExecutionResult,
+  MigrationStrategy,
+  MigrationUnit,
+} from "@/lib/schema-diff/migration-execution-types";
 import { isTableDdlTarget } from "@/lib/schema-diff/migration-safety";
 import { validateAndUnwrapMigrationWith } from "@/lib/schema-diff/migration-sql";
 import type { SchemaDiff } from "@/lib/schema-diff/types";
@@ -24,7 +30,6 @@ export interface MigrationPlace {
 
 /** A generated migration as a person confirms it. */
 export interface MigrationPlan {
-  readonly dryRun?: boolean;
   readonly sql: string;
   /** What is sent to the database one by one, in order, and what each of them is. */
   readonly units: readonly string[];
@@ -37,6 +42,8 @@ export interface MigrationPlan {
   readonly transactional: boolean;
   /** Whether the SQL shows a BEGIN and a COMMIT that are not sent, because this engine's DDL cannot run in one. */
   readonly wrapperNotSent: boolean;
+  /** Whether the migration is rolled back once it ran, so that it only says what applying it would do. */
+  readonly dryRun?: true;
 }
 
 export type MigrationPlanOutcome =
@@ -66,6 +73,12 @@ export interface MigrationControl {
   readonly run: MigrationRun | null;
   /** How many migrations may have changed this connection's schema: a new number means what was read of it is old. */
   readonly changes: number;
+  /**
+   * Asks the server how it runs `plan`, before the person confirms it, and answers the plan as it runs it: null where it
+   * is refused, which `run` then says.
+   */
+  readonly ask: (plan: MigrationPlan) => Promise<MigrationPlan | null>;
+  /** Runs a plan that `ask` answered. */
   readonly apply: (plan: MigrationPlan, typedConfirmation?: string) => void;
   readonly dismiss: () => void;
 }
@@ -73,6 +86,12 @@ export interface MigrationControl {
 /** Whether the database may hold another schema than before `outcome`, so that what was read of it is out of date. */
 export function mayHaveChangedSchema(outcome: MigrationOutcome): boolean {
   return outcome.kind === "unknown" || (outcome.kind === "result" && outcome.result.schemaRefreshRecommended);
+}
+
+/** `plan` as the server runs it: a wrapper the SQL shows is sent only with a migration that runs in one transaction. */
+export function asServerRuns(plan: MigrationPlan, strategy: MigrationStrategy): MigrationPlan {
+  const transactional = strategy === "transactional";
+  return { ...plan, transactional, wrapperNotSent: !transactional && (plan.transactional || plan.wrapperNotSent) };
 }
 
 /**
@@ -111,8 +130,8 @@ function placesOf(
 /**
  * The plan of the generated migration `sql` of `diff` on `connection`, or why it cannot be applied.
  *
- * `capabilities` and `catalog` are what the panel's own read of the connection answered. How it runs is decided again
- * by the server, by the same rules (`determineMigrationStrategy` in src/lib/api/schema-migration.ts).
+ * `capabilities` and `catalog` are what the panel's own read of the connection answered. How it runs is what the engine
+ * declares, until the server has said (`determineMigrationStrategy` in src/lib/api/schema-migration.ts).
  */
 export function planMigration(input: {
   readonly connection: DatabaseConnection;
