@@ -292,19 +292,15 @@ export function MaskingSettings() {
                   <p>
                     Read-only policy loaded from{" "}
                     <code className="font-mono text-fg">{filePath ?? "MASKING_POLICY_PATH"}</code>. Edit the file and
-                    restart Studio to update it, or enable server storage (
-                    <code className="font-mono text-fg">STORAGE_PROVIDER=sqlite</code>,{" "}
-                    <code className="font-mono text-fg">libredb</code>, or{" "}
-                    <code className="font-mono text-fg">postgres</code>) to edit masking settings here.
+                    restart Studio to update it, or configure a server{" "}
+                    <code className="font-mono text-fg">STORAGE_PROVIDER</code> to edit masking settings here.
                   </p>
                 ) : (
                   <p>
                     Read-only built-in defaults (local storage mode has no server-side writable store). Set{" "}
                     <code className="font-mono text-fg">MASKING_POLICY_PATH</code> to a YAML or JSON policy file and
-                    restart Studio, or enable server storage (
-                    <code className="font-mono text-fg">STORAGE_PROVIDER=sqlite</code>,{" "}
-                    <code className="font-mono text-fg">libredb</code>, or{" "}
-                    <code className="font-mono text-fg">postgres</code>) to edit masking settings here.
+                    restart Studio, or configure a server <code className="font-mono text-fg">STORAGE_PROVIDER</code> to
+                    edit masking settings here.
                   </p>
                 )}
               </div>
@@ -313,9 +309,9 @@ export function MaskingSettings() {
 
           {/* Unsaved changes banner */}
           {isDirty && (
-            <output className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-fg">
+            <output className="flex items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-fg">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0" />
+                <AlertTriangle className="h-4 w-4 text-warning shrink-0" />
                 <span>Unsaved changes — click Save Config to apply this policy to all users.</span>
               </div>
               <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={handleDiscard} disabled={saving}>

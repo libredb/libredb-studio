@@ -236,7 +236,7 @@ describe("MaskingSettings", () => {
     expect(view.queryByText("Read-only")).not.toBeNull();
     const banner = view.getByRole("status");
     expect(banner.textContent).toContain("MASKING_POLICY_PATH");
-    expect(banner.textContent).toContain("STORAGE_PROVIDER=sqlite");
+    expect(banner.textContent).toContain("STORAGE_PROVIDER");
 
     // No mutating controls are offered in read-only mode
     expect(view.queryByRole("button", { name: "Save Config" })).toBeNull();

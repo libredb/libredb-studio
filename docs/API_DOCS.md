@@ -76,6 +76,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 |---|---|---|---|
 | `/health` | GET | public | Liveness, with no dependency. |
 | `/api/health` | GET | public | The same liveness answer. |
+| `/api/masking-policy` | GET, PUT | session / admin | Reads the deployment-wide display masking policy; saves it (admin, server storage only). |
 | `/api/ready` | GET | public | Readiness: the process's governance state, for an orchestrator's probe ([GOVERNANCE.md](GOVERNANCE.md)). |
 | `/api/auth/login` | POST | public | Signs in with email and password (local mode). |
 | `/api/auth/logout` | POST | public | Signs out, and under OIDC answers the identity provider's sign-out address. |

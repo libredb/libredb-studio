@@ -84,6 +84,7 @@ export function mcpDefaultUrlEnv(hostname, port) {
  * - LIBREDB_PROVIDERS_DIR: src/lib/provider-host/providers-dir.ts, read once at boot
  * - LIBREDB_PROVIDER_INSTALL_DIR, LIBREDB_PROVIDER_GRANTS_FILE: src/lib/provider-install/install-mode.ts, read at boot
  *   only in provider install store mode, whose preflight refuses a relative value the launcher did not resolve
+ * - MASKING_POLICY_PATH: src/lib/masking-policy-config.ts, read at boot for display masking policy file loading
  *
  * A variable only a provider package reads is not listed: its manifest declares it as a path (`runtime.env[].path`),
  * and the server resolves a relative value against the directory launchDirectoryEnv states. tests/unit/launcher-utils.test.ts
@@ -111,6 +112,7 @@ export const PATH_VARIABLES = Object.freeze([
   "LIBREDB_PROVIDERS_DIR",
   "LIBREDB_PROVIDER_INSTALL_DIR",
   "LIBREDB_PROVIDER_GRANTS_FILE",
+  "MASKING_POLICY_PATH",
 ]);
 
 /**

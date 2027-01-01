@@ -7,8 +7,8 @@
  * - First-boot migration of legacy per-admin `masking_config` rows
  */
 
-import { readFileSync, statSync } from "node:fs";
-import { parse as parseYaml } from "yaml";
+import { closeSync, fstatSync, openSync, readFileSync } from "node:fs";
+import { parseYamlDocument } from "@/lib/yaml/parse";
 import {
   ALL_MASK_TYPES,
   DEFAULT_MASKING_CONFIG,
@@ -238,8 +238,10 @@ export function loadMaskingPolicyFile(
   if (!configured) return { kind: "absent" };
 
   let rawText: string;
+  let fd: number | null = null;
   try {
-    const stats = statSync(configured);
+    fd = openSync(configured, "r");
+    const stats = fstatSync(fd);
     if (!stats.isFile()) {
       return { kind: "invalid", path: configured, reason: "path is not a regular file" };
     }
@@ -250,19 +252,20 @@ export function loadMaskingPolicyFile(
         reason: `file exceeds maximum size of ${MASKING_POLICY_MAX_BYTES} bytes`,
       };
     }
-    rawText = readFileSync(configured, "utf8");
+    rawText = readFileSync(fd, "utf8");
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     return { kind: "invalid", path: configured, reason: `cannot read file (${detail})` };
+  } finally {
+    if (fd !== null) closeSync(fd);
   }
 
-  let parsed: unknown;
-  try {
-    parsed = parseYaml(rawText);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    return { kind: "invalid", path: configured, reason: `invalid YAML/JSON (${detail})` };
+  const doc = parseYamlDocument(rawText);
+  const yamlProblem = doc.errors[0] ?? doc.warnings[0];
+  if (yamlProblem !== undefined) {
+    return { kind: "invalid", path: configured, reason: `invalid YAML/JSON (${yamlProblem.message})` };
   }
+  const parsed: unknown = doc.toJS();
 
   const validated = validateMaskingConfig(parsed);
   if (!validated.ok) {

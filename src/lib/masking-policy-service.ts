@@ -1,7 +1,7 @@
 /**
  * Server-side deployment-wide masking policy service (#2573).
  *
- * - Server storage (`sqlite`, `libredb`, `postgres`): stores one policy in `storage_meta`
+ * - Server storage providers: store one policy in `storage_meta`
  *   (`masking_policy`). On first boot / first read, migrates legacy per-admin `masking_config`
  *   rows from `user_storage` (adopting a single admin row, or falling back to `MASKING_POLICY_PATH`
  *   / built-in defaults with a warning when multiple admin rows exist). When `MASKING_POLICY_PATH`
@@ -22,7 +22,7 @@ import { getStorageProvider, isServerStorageEnabled } from "@/lib/storage/factor
 import type { LegacyMaskingConfigRow, MaskingPolicyInitDecision, MaskingPolicyStore } from "@/lib/storage/types";
 
 const LOCAL_READ_ONLY_ERROR =
-  "Masking policy is read-only in local storage mode. Configure MASKING_POLICY_PATH or enable server storage (STORAGE_PROVIDER=sqlite, libredb, or postgres).";
+  "Masking policy is read-only in local storage mode. Configure MASKING_POLICY_PATH or enable a server STORAGE_PROVIDER.";
 
 /**
  * Pure migration / initial-value decision over any legacy per-user `masking_config` rows.
