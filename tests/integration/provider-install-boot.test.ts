@@ -19,6 +19,7 @@ import { logger } from "@/lib/logger";
 import { admitProvidersAtBoot } from "@/lib/provider-host/boot";
 import { forgetProvidersDirectory, providersDirectory } from "@/lib/provider-host/providers-dir";
 import { installStoredProviderSetAtBoot } from "@/lib/provider-install/boot-install";
+import { readNewestSet } from "@/lib/provider-install/newest-set";
 import { forgetProviderInstallOutcome, providerInstallOutcome } from "@/lib/provider-install/install-outcome";
 import { startProviderReplicaReports } from "@/lib/provider-install/replica-report";
 import { providerSetDigest } from "@/lib/provider-install/set";
@@ -95,7 +96,7 @@ describe("store mode's boot over a real SQLite store and a real installer child"
     );
     try {
       forgetProvidersDirectory();
-      await installStoredProviderSetAtBoot(config);
+      await installStoredProviderSetAtBoot(config, await readNewestSet());
       const directory = path.join(install, os.hostname(), `set-${digest}`);
       expect(providerInstallOutcome()).toMatchObject({ served: { version: 1, digest, directory }, failure: null });
       expect(providersDirectory()).toBe(directory);
@@ -114,7 +115,7 @@ describe("store mode's boot over a real SQLite store and a real installer child"
       forgetProvidersDirectory();
       forgetServerCatalog();
       forgetProviderInstallOutcome();
-      await installStoredProviderSetAtBoot(config);
+      await installStoredProviderSetAtBoot(config, await readNewestSet());
       expect(providersDirectory()).toBe(directory);
       expect(fs.existsSync(path.join(directory, "rewritten.js"))).toBe(false);
       expect(fs.readFileSync(path.join(install, "runs.log"), "utf8")).toBe(`${directory}\n${directory}\n`);

@@ -158,8 +158,9 @@ export async function register(): Promise<void> {
   // this replica's own directory, never one an earlier boot left. A failed install is the explicit install-failed
   // state, logged at error, and the replica serves the bundled packages alone; it never stops the boot.
   if (providerInstall !== null) {
+    const { readNewestSet } = await import("@/lib/provider-install/newest-set");
     const { installStoredProviderSetAtBoot } = await import("@/lib/provider-install/boot-install");
-    await installStoredProviderSetAtBoot(providerInstall);
+    await installStoredProviderSetAtBoot(providerInstall, await readNewestSet());
   }
 
   const { admitProvidersAtBoot } = await import("@/lib/provider-host/boot");

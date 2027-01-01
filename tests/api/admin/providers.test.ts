@@ -305,7 +305,7 @@ describe("GET /api/admin/providers", () => {
       failedDigest: desired.digest,
       refusals: [{ rule: "install-directory-refused", sentence: `${scratch}/studio-0/set-1: differs` }],
     };
-    recordProviderInstallOutcome({ bootedAt: "2026-12-15T09:00:00.000Z", served: null, failure });
+    recordProviderInstallOutcome({ bootedAt: "2026-12-15T09:00:00.000Z", served: null, applied: null, failure });
     try {
       const body = await parseResponseJSON<ProviderPackagesResponse>(await GET(request()));
       const { document: _document, ...summary } = desired;
@@ -323,6 +323,7 @@ describe("GET /api/admin/providers", () => {
       recordProviderInstallOutcome({
         bootedAt: "2026-12-15T09:00:00.000Z",
         served: { version: 2, digest: desired.digest, directory: "/var/lib/libredb/providers/studio-0/set-x" },
+        applied: { version: 2, digest: desired.digest },
         failure: null,
       });
       const served = await parseResponseJSON<ProviderPackagesResponse>(await GET(request()));
@@ -354,7 +355,7 @@ describe("GET /api/admin/providers", () => {
       installer: "/opt/i.mjs",
       bundledDirectory: "/app/p",
     });
-    recordProviderInstallOutcome({ bootedAt: "2026-12-15T09:00:00.000Z", served: null, failure: null });
+    recordProviderInstallOutcome({ bootedAt: "2026-12-15T09:00:00.000Z", served: null, applied: null, failure: null });
     const redis = { name: "@libredb/provider-redis", version: "0.1.4", integrity: integrity("R") };
     // The screen's stand-in dependencies name this one as bundled at 1.0.0.
     const name = "@libredb/provider-postgres";

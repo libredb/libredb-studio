@@ -1268,6 +1268,7 @@ describe("boot admission", () => {
     recordProviderInstallOutcome({
       bootedAt: "2026-12-15T00:00:00.000Z",
       served: { version: 7, digest, directory: installed },
+      applied: { version: 7, digest },
       failure: null,
     });
     const exit = spyOn(process, "exit").mockImplementation((() => {}) as typeof process.exit);
@@ -1281,6 +1282,7 @@ describe("boot admission", () => {
       expect(providerInstallOutcome()).toEqual({
         bootedAt: "2026-12-15T00:00:00.000Z",
         served: null,
+        applied: null,
         failure: { failedDigest: digest, refusals: [{ rule: "install-directory-refused", sentence }] },
       });
       expect(logs.error.mock.calls).toEqual([
@@ -2330,6 +2332,7 @@ describe("the engines the server's list puts in use", () => {
     recordProviderInstallOutcome({
       bootedAt: "2026-12-15T00:00:00.000Z",
       served: { version: 7, digest: "c".repeat(64), directory: installed },
+      applied: { version: 7, digest: "c".repeat(64) },
       failure: null,
     });
     try {

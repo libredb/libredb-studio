@@ -23,6 +23,7 @@ import * as declaredSamples from "@/lib/provider-host/declared-samples";
 import * as providersDir from "@/lib/provider-host/providers-dir";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import * as bootInstall from "@/lib/provider-install/boot-install";
+import * as newestSet from "@/lib/provider-install/newest-set";
 import * as replicaReport from "@/lib/provider-install/replica-report";
 import * as resealAtBoot from "@/lib/storage/reseal-at-boot";
 import * as maskingPolicyService from "@/lib/masking-policy-service";
@@ -737,7 +738,7 @@ describe("control 0.6: instrumentation register()", () => {
     expect(hostInstalled()).toBe(false);
   });
 
-  test("in store mode register() installs the stored set after the host core and before admission, and starts the replica reports after admission", async () => {
+  test("in store mode register() reads the newest set once and installs it after the host core and before admission, and starts the replica reports after admission", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
     process.env[SECOND_SAMPLE_SWITCH] = "false";
@@ -754,8 +755,13 @@ describe("control 0.6: instrumentation register()", () => {
     process.env.LIBREDB_PROVIDER_INSTALLER = installer;
     const events: string[] = [];
     const handed: unknown[] = [];
-    const install = spyOn(bootInstall, "installStoredProviderSetAtBoot").mockImplementation(async (config) => {
-      handed.push(config);
+    const read = { kind: "none" } as const;
+    const newest = spyOn(newestSet, "readNewestSet").mockImplementation(async () => {
+      events.push(`newest set, host core ${hostInstalled() ? "installed" : "absent"}`);
+      return read;
+    });
+    const install = spyOn(bootInstall, "installStoredProviderSetAtBoot").mockImplementation(async (...given) => {
+      handed.push(given);
       events.push(`install, host core ${hostInstalled() ? "installed" : "absent"}`);
     });
     const original = boot.admitProvidersAtBoot;
@@ -773,6 +779,7 @@ describe("control 0.6: instrumentation register()", () => {
     try {
       await register();
     } finally {
+      newest.mockRestore();
       install.mockRestore();
       admit.mockRestore();
       reports.mockRestore();
@@ -780,15 +787,18 @@ describe("control 0.6: instrumentation register()", () => {
       await closeStorageProvider();
     }
     expect(events).toEqual([
+      "newest set, host core installed",
       "install, host core installed",
       "admit",
       "reports, catalog installed",
       "governance catalog check",
     ]);
-    expect(handed).toEqual([{ directory: installDir, grantsFile: null, installer, bundledDirectory: bundledDir }]);
+    expect(handed).toEqual([
+      [{ directory: installDir, grantsFile: null, installer, bundledDirectory: bundledDir }, read],
+    ]);
   });
 
-  test("with the switch off register() runs neither the boot install nor the replica reports", async () => {
+  test("with the switch off register() runs neither the boot install nor the replica reports, and asks the store for no set", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
     process.env[SECOND_SAMPLE_SWITCH] = "false";
@@ -796,11 +806,14 @@ describe("control 0.6: instrumentation register()", () => {
     process.env.JWT_SECRET = randomUUID();
     const install = spyOn(bootInstall, "installStoredProviderSetAtBoot");
     const reports = spyOn(replicaReport, "startProviderReplicaReports");
+    const newest = spyOn(newestSet, "readNewestSet");
     try {
       await register();
+      expect(newest).not.toHaveBeenCalled();
       expect(install).not.toHaveBeenCalled();
       expect(reports).not.toHaveBeenCalled();
     } finally {
+      newest.mockRestore();
       install.mockRestore();
       reports.mockRestore();
     }

@@ -48,7 +48,7 @@ describe("the store-mode config", () => {
 describe("the outcome", () => {
   test("is null before a boot install, kept on globalThis under a registered symbol once recorded, and forgotten", () => {
     expect(providerInstallOutcome()).toBeNull();
-    const outcome = { bootedAt: "2026-12-15T00:00:00.000Z", served: null, failure: null };
+    const outcome = { bootedAt: "2026-12-15T00:00:00.000Z", served: null, applied: null, failure: null };
     recordProviderInstallOutcome(outcome);
     expect(providerInstallOutcome()).toEqual(outcome);
     expect(Object.isFrozen(providerInstallOutcome())).toBe(true);
@@ -83,6 +83,7 @@ describe("an installed set whose lock admission refuses as a whole", () => {
     recordProviderInstallOutcome({
       bootedAt: "2026-12-15T00:00:00.000Z",
       served: { version: 4, digest: DIGEST, directory: "/install/set-a" },
+      applied: { version: 4, digest: DIGEST },
       failure: null,
     });
     expect(refuseInstalledSet("/install/set-a", "the lock is not JSON")).toBe(true);
@@ -90,7 +91,12 @@ describe("an installed set whose lock admission refuses as a whole", () => {
       failedDigest: DIGEST,
       refusals: [{ rule: "install-directory-refused", sentence: "/install/set-a: the lock is not JSON" }],
     };
-    expect(providerInstallOutcome()).toEqual({ bootedAt: "2026-12-15T00:00:00.000Z", served: null, failure });
+    expect(providerInstallOutcome()).toEqual({
+      bootedAt: "2026-12-15T00:00:00.000Z",
+      served: null,
+      applied: null,
+      failure,
+    });
     expect(error.mock.calls).toEqual([
       [
         "The desired provider set could not be installed, so this replica serves the bundled provider packages alone",
@@ -106,11 +112,12 @@ describe("an installed set whose lock admission refuses as a whole", () => {
 
   test("an operator directory that is no adopted set is not the install's: nothing changes", () => {
     expect(refuseInstalledSet("/operator", "bad")).toBe(false);
-    recordProviderInstallOutcome({ bootedAt: "2026-12-15T00:00:00.000Z", served: null, failure: null });
+    recordProviderInstallOutcome({ bootedAt: "2026-12-15T00:00:00.000Z", served: null, applied: null, failure: null });
     expect(refuseInstalledSet("/operator", "bad")).toBe(false);
     recordProviderInstallOutcome({
       bootedAt: "2026-12-15T00:00:00.000Z",
       served: { version: 1, digest: DIGEST, directory: "/install/set-a" },
+      applied: { version: 1, digest: DIGEST },
       failure: null,
     });
     expect(refuseInstalledSet("/operator", "bad")).toBe(false);

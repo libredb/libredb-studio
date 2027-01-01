@@ -80,6 +80,7 @@ describe("the row", () => {
     const outcome: ProviderInstallOutcome = {
       bootedAt: BOOTED,
       served: { version: 3, digest: DIGEST, directory: "/i/set-a" },
+      applied: { version: 3, digest: DIGEST },
       failure: null,
     };
     expect(replicaRow(outcome, "h", "2026-12-15T10:01:00.000Z")).toEqual({
@@ -95,7 +96,7 @@ describe("the row", () => {
 
   test("install-failed: no set served, and the detail names the failed digest, each rule and sentence, and the bundled packages served", () => {
     const failure = { failedDigest: DIGEST, refusals: [{ rule: "install-timeout", sentence: "late" }] };
-    const row = replicaRow({ bootedAt: BOOTED, served: null, failure }, "h", BOOTED);
+    const row = replicaRow({ bootedAt: BOOTED, served: null, applied: null, failure }, "h", BOOTED);
     expect([row.state, row.runningVersion, row.runningDigest]).toEqual(["install-failed", null, null]);
     expect(JSON.parse(row.detail as string)).toEqual({
       failedDigest: DIGEST,
@@ -109,20 +110,22 @@ describe("the row's failure, read back", () => {
   const failure = { failedDigest: DIGEST, refusals: [{ rule: "install-timeout", sentence: "late" }] };
 
   test("reads back what the writer wrote: the failure of an install-failed row, null for a serving one", () => {
-    expect(replicaFailure(replicaRow({ bootedAt: BOOTED, served: null, failure }, "h", BOOTED))).toEqual(failure);
+    expect(replicaFailure(replicaRow({ bootedAt: BOOTED, served: null, applied: null, failure }, "h", BOOTED))).toEqual(
+      failure,
+    );
     const unread = replicaRow(
-      { bootedAt: BOOTED, served: null, failure: { failedDigest: null, refusals: [] } },
+      { bootedAt: BOOTED, served: null, applied: null, failure: { failedDigest: null, refusals: [] } },
       "h",
       BOOTED,
     );
     expect(replicaFailure(unread)).toEqual({ failedDigest: null, refusals: [] });
-    const serving = replicaRow({ bootedAt: BOOTED, served: null, failure: null }, "h", BOOTED);
+    const serving = replicaRow({ bootedAt: BOOTED, served: null, applied: null, failure: null }, "h", BOOTED);
     expect(replicaFailure(serving)).toBeNull();
     expect(replicaFailure({ ...serving, state: "stopped" })).toBeNull();
   });
 
   test("a row whose state and detail disagree, or whose detail is not the writer's form, is raised naming the replica", () => {
-    const row = replicaRow({ bootedAt: BOOTED, served: null, failure }, "studio-0", BOOTED);
+    const row = replicaRow({ bootedAt: BOOTED, served: null, applied: null, failure }, "studio-0", BOOTED);
     const refused = [
       { ...row, detail: null },
       { ...row, state: "serving" as const },
@@ -155,6 +158,7 @@ describe("the reports", () => {
     recordProviderInstallOutcome({
       bootedAt: BOOTED,
       served: { version: 1, digest: DIGEST, directory: "/x" },
+      applied: { version: 1, digest: DIGEST },
       failure: null,
     });
     const h = harness();
@@ -166,7 +170,12 @@ describe("the reports", () => {
     expect([REPLICA_REPORT_INTERVAL_MS, REPLICA_PRUNE_AFTER_MS]).toEqual([60_000, 24 * 60 * 60 * 1000]);
     expect(h.timer.every).toBe(60_000);
     // Boot admission may change the outcome after the install (an adopted set refused), and each report reads it afresh.
-    recordProviderInstallOutcome({ bootedAt: BOOTED, served: null, failure: { failedDigest: DIGEST, refusals: [] } });
+    recordProviderInstallOutcome({
+      bootedAt: BOOTED,
+      served: null,
+      applied: null,
+      failure: { failedDigest: DIGEST, refusals: [] },
+    });
     h.advance(60_000);
     await h.timer.tick?.();
     expect(h.rows.at(-1)).toMatchObject({
@@ -181,7 +190,7 @@ describe("the reports", () => {
   });
 
   test("a store that fails at boot is logged at error and the timer still starts; a failing tick warns once per run of failures and says when it recovers", async () => {
-    recordProviderInstallOutcome({ bootedAt: BOOTED, served: null, failure: null });
+    recordProviderInstallOutcome({ bootedAt: BOOTED, served: null, applied: null, failure: null });
     const failing = { on: true };
     const h = harness(failing);
     await startProviderReplicaReports(h.deps);
@@ -210,6 +219,7 @@ describe("the reports", () => {
     recordProviderInstallOutcome({
       bootedAt: BOOTED,
       served: { version: 2, digest: DIGEST, directory: "/x" },
+      applied: { version: 2, digest: DIGEST },
       failure: null,
     });
     const h = harness();
@@ -236,6 +246,7 @@ describe("the reports", () => {
     recordProviderInstallOutcome({
       bootedAt: BOOTED,
       served: null,
+      applied: null,
       failure: { failedDigest: DIGEST, refusals: [{ rule: "install-timeout", sentence: "late" }] },
     });
     const h = harness();
@@ -247,7 +258,7 @@ describe("the reports", () => {
   });
 
   test("a report still being written when the server stops lands before the stopped row, never after it", async () => {
-    recordProviderInstallOutcome({ bootedAt: BOOTED, served: null, failure: null });
+    recordProviderInstallOutcome({ bootedAt: BOOTED, served: null, applied: null, failure: null });
     const h = harness();
     const writes: string[] = [];
     const gate: { held: Promise<void> | null } = { held: null };
@@ -281,7 +292,7 @@ describe("the reports", () => {
   });
 
   test("a stopped row the store refuses is logged at error, and the shutdown goes on", async () => {
-    recordProviderInstallOutcome({ bootedAt: BOOTED, served: null, failure: null });
+    recordProviderInstallOutcome({ bootedAt: BOOTED, served: null, applied: null, failure: null });
     const failing = { on: false };
     const h = harness(failing);
     await startProviderReplicaReports(h.deps);
