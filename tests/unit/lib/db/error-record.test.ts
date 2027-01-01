@@ -37,6 +37,7 @@ import {
   CutValueRefusal,
   DatabaseConfigError,
   DatabaseError,
+  EngineNotInUseError,
   ExecutionProfileError,
   FacetNotOfferedError,
   PackageEngineUnsupportedError,
@@ -220,10 +221,19 @@ describe("kinds", () => {
     expect(errorKind(Object.create(null))).toBe("internal");
   });
 
-  test("every class errors.ts exports has exactly one kind, and no two share one", () => {
-    const exported = (Object.values(errorsModule) as unknown[]).filter(
-      (value): value is ErrorClass => typeof value === "function" && value.prototype instanceof Error,
-    );
+  test("an engine that is not in use is a configuration refusal under a code of its own", () => {
+    const error = new EngineNotInUseError(marker(), "acmeidle");
+    expect([errorKind(error), errorCode(error), errorOutcome(error)]).toEqual([
+      "config",
+      ApiErrorCode.ENGINE_NOT_IN_USE,
+      "unknown",
+    ]);
+  });
+
+  test("every class errors.ts exports has exactly one kind, and no two share one but the engine not in use", () => {
+    const exported = (Object.values(errorsModule) as unknown[])
+      .filter((value): value is ErrorClass => typeof value === "function" && value.prototype instanceof Error)
+      .filter((value) => value !== EngineNotInUseError);
     expect(exported.map((Class) => Class.name).sort()).toEqual(CLASSES.map(([Class]) => Class.name).sort());
     const kinds = exported.map((Class) => errorKind(Object.create(Class.prototype)));
     expect(kinds).not.toContain("internal");

@@ -64,8 +64,8 @@ export interface DatabaseErrorLog {
     /** On a `PROVIDER_UNKNOWN` refusal only: whether the type was absent, not text, or named no provider. */
     readonly reason?: TypeIdRefusal["reason"];
     /**
-     * On an `unknown` refusal, a `PROVIDER_UNAVAILABLE`, an `ENGINE_NOT_IN_USE` and a `PACKAGE_ENGINE_UNSUPPORTED` answer: the type, quoted by
-     * `quoteTypeId` so it stays one line in the log.
+     * On an `unknown` refusal, a `PROVIDER_UNAVAILABLE`, an `ENGINE_NOT_IN_USE` and a `PACKAGE_ENGINE_UNSUPPORTED`
+     * answer: the type, quoted by `quoteTypeId` so it stays one line in the log.
      */
     readonly type?: string;
     /** On a `PROVIDER_UNAVAILABLE` answer only: the codes the packages naming the engine were refused with. */

@@ -1,7 +1,8 @@
 /**
  * The error record: what a failed call answers beside its words, as closed fields a reader can branch on.
  *
- * - `kind`: which class of failure it is, one per error class of `./errors`. A class declared elsewhere, such as a
+ * - `kind`: which class of failure it is, one per error class of `./errors`, but for `EngineNotInUseError`, which the
+ *   contract's closed list has no kind of its own for and which its base class's `config` describes. A class declared elsewhere, such as a
  *   provider's own `QueryError` subclass, takes the kind of its nearest class here, so a kind decides exactly what
  *   `instanceof` decides. Any other thrown value is `internal`.
  * - `code`: the `ApiErrorCode` for every database kind, and `INTERNAL_ERROR` for `internal`; for the two execution
