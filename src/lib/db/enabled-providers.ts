@@ -3,13 +3,18 @@
  * leaves out before anything is built, loaded or dialled (`assertProviderEnabled` in ./open-check), and the built-in
  * sample, which is neither seeded nor listed when the factory could never open it.
  *
- * It has two sources. A process that sets its enabled set in process (`setEnabledProviders`) reads that list: the VS
+ * It has three sources, asked in this order. A process that sets its enabled set in process (`setEnabledProviders`)
+ * reads that list: the VS
  * Code backend child sets it once at its start, after its admission installed its catalog, from the engines that
- * catalog serves less the channel's held-back ones (`admitChannelEngines` in vscode-extension/src/backend/channel.ts). Every other process reads `LIBREDB_ENABLED_PROVIDERS`, which the web app,
- * Docker, Helm, npx and the desktop launchers leave unset. The two never meet: a set variable refuses the in-process
+ * catalog serves less the channel's held-back ones (`admitChannelEngines` in vscode-extension/src/backend/channel.ts).
+ * A server reads the choice its boot recorded (src/lib/provider-host/engine-choice.ts), which parted the entries of
+ * `LIBREDB_ENABLED_PROVIDERS` once into the engines its packages name and the entries none names: an entry none names
+ * refuses nothing while another is known, and the boot's log and the admin page name it; with none known every open is
+ * refused. Every other process, the published library's, reads the variable itself on each call, as the rest of this
+ * docblock says. The in-process list and the variable never meet: a set variable refuses the in-process
  * set by name, and the VS Code host forks its backend without the variable.
  *
- * Each entry of a set variable is checked against the engines the server's installed catalog knows, so an operator
+ * Without a recorded choice each entry of a set variable is checked against the engines the installed catalog knows, so an operator
  * names an engine the catalog serves, from an admitted provider package, or one it knows only as unavailable, an id only refused packages name. Such an id is a known name, not a typo, so it
  * stays in the list and its connections answer `PROVIDER_UNAVAILABLE` naming the codes, as with no list; one refused
  * package never refuses every other engine's open. An entry naming nothing the catalog knows refuses the whole list by
@@ -27,15 +32,17 @@
  * (src/lib/provider-host/instance.ts), so every module instance of one process reads one slot.
  */
 
+import { engineChoice } from "@/lib/provider-host/engine-choice";
 import { DatabaseConfigError } from "./errors";
 import { installedServerCatalog, serverCatalogBooting, serverCatalogBootUnfinished } from "./server-catalog-slot";
 
 /**
  * The enabled set as it stands: `listed` with the in-process list where one is set, its engine ids as set. Otherwise
- * what `LIBREDB_ENABLED_PROVIDERS` says: `every` when it is unset or blank, which enables every provider; `listed` with
+ * what the boot's recorded choice says, or with none what `LIBREDB_ENABLED_PROVIDERS` says: `every` when it is unset or blank, which enables every provider; `listed` with
  * the engine ids it names, served or unavailable, trimmed, with empty entries dropped and each id kept once in
  * first-seen order; or `refused` with the `DatabaseConfigError` that names why the value cannot be read, an entry that
- * names no engine the server's catalog knows or a set value that lists none.
+ * names no engine the server's catalog knows (under a recorded choice, only when no entry names one) or a set value
+ * that lists none.
  */
 export type EnabledProviders =
   | { readonly kind: "every" }
@@ -131,6 +138,15 @@ export function enabledProvidersListed(): readonly string[] | null {
   ];
 }
 
+/** The refusal of a list whose entries `unknown` name no engine: by the first of them, or of a list with no entry. */
+function listRefusal(unknown: readonly string[]): DatabaseConfigError {
+  return new DatabaseConfigError(
+    unknown.length === 0
+      ? "LIBREDB_ENABLED_PROVIDERS is set but lists no connection type id. Leave it unset to enable every provider."
+      : `LIBREDB_ENABLED_PROVIDERS names ${JSON.stringify(unknown[0])}, which names no engine this LibreDB Studio knows, from an admitted provider package or from a refused one. List the ids of served engines, separated by commas.`,
+  );
+}
+
 /**
  * The enabled set as it stands, read on every call and never cached.
  *
@@ -142,39 +158,30 @@ export function enabledProvidersListed(): readonly string[] | null {
 export function readEnabledProviders(): EnabledProviders {
   const set = holder()[ENABLED_PROVIDERS_KEY];
   if (set !== undefined) return { kind: "listed", types: set };
+  const choice = engineChoice();
+  if (choice !== null) {
+    if (!("types" in choice)) return { kind: "every" };
+    if (choice.types.length === 0) return { kind: "refused", error: listRefusal(choice.unknown) };
+    return { kind: "listed", types: choice.types };
+  }
   const entries = enabledProvidersListed();
   if (entries === null) return { kind: "every" };
-  if (entries.length === 0) {
-    return {
-      kind: "refused",
-      error: new DatabaseConfigError(
-        "LIBREDB_ENABLED_PROVIDERS is set but lists no connection type id. Leave it unset to enable every provider.",
-      ),
-    };
-  }
+  if (entries.length === 0) return { kind: "refused", error: listRefusal(entries) };
   if (serverCatalogBootUnfinished()) throw new EnabledProvidersBootUnfinishedError();
   if (serverCatalogBooting()) throw new EnabledProvidersOrderError();
   const catalog = installedServerCatalog();
   // With no catalog installed Studio knows no engine, so the first entry names nothing.
-  const unknown = entries.find(
+  const unknown = entries.filter(
     (entry) => catalog === undefined || (!catalog.engines.has(entry) && !catalog.unavailable.has(entry)),
   );
-  if (unknown !== undefined) {
-    return {
-      kind: "refused",
-      error: new DatabaseConfigError(
-        `LIBREDB_ENABLED_PROVIDERS names ${JSON.stringify(unknown)}, which names no engine this LibreDB Studio knows, from an admitted provider package or from a refused one. List the ids of served engines, separated by commas.`,
-      ),
-    };
-  }
+  if (unknown.length > 0) return { kind: "refused", error: listRefusal(unknown) };
   return { kind: "listed", types: entries };
 }
 
 /**
  * The engine ids this process may open, or `null` when every provider is enabled (`readEnabledProviders`).
  *
- * @throws DatabaseConfigError naming the entry when an entry names no engine the server's catalog knows, served or
- *   unavailable, or when a set value lists none.
+ * @throws DatabaseConfigError Where `readEnabledProviders` answers `refused`, its error.
  * @throws {EnabledProvidersOrderError} As `readEnabledProviders` does, while boot has begun and not installed the
  *   catalog.
  * @throws {EnabledProvidersBootUnfinishedError} As `readEnabledProviders` does, after a boot that ended unfinished.
