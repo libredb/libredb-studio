@@ -1,4 +1,198 @@
 {
+  "@libredb/provider-activemq": {
+    "artemis": {
+      "confirmation": {
+        "decidesAlone": true,
+        "maxTextBytes": null,
+        "operations": [],
+        "reader": "names-no-operation",
+        "safetyAnalysis": true
+      },
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "quoted-identifier",
+        "completionWords": null,
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "dollarTags": true,
+        "doubleQuoteBackslashEscapes": null,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "comment-unless-operator",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [
+          {
+            "class": "identity",
+            "field": "origin"
+          }
+        ],
+        "decidesAlone": true,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "hostPathFields": [],
+        "languageSha256": "944cecb51e79900b19443c9fda9fe10d8612e70d07dd13268663ab9aa6b77b18",
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": false,
+        "redaction": {
+          "kind": "none"
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    },
+    "activemq": {
+      "confirmation": {
+        "decidesAlone": true,
+        "maxTextBytes": null,
+        "operations": [],
+        "reader": "names-no-operation",
+        "safetyAnalysis": true
+      },
+      "consoleData": null,
+      "grammar": {
+        "alternateQuoting": false,
+        "backslashAlwaysEscapes": false,
+        "backtickBackslashEscapes": false,
+        "blockComment": "flat",
+        "bracket": "quoted-identifier",
+        "completionWords": null,
+        "confirmCodeForms": [],
+        "confirmConfigKeys": null,
+        "confirmExemptForms": [],
+        "confirmForms": [],
+        "confirmFormsWhen": [],
+        "dollarTags": true,
+        "doubleQuoteBackslashEscapes": null,
+        "doubleSlashComment": false,
+        "executingKeywords": [],
+        "explainExecutesWithAnalyze": false,
+        "formatterLanguage": "postgresql",
+        "hash": "comment-unless-operator",
+        "hintsAreCode": false,
+        "lineCommentBackslashContinues": false,
+        "lineCommentEndsAtCarriageReturn": false,
+        "nonNumericRowBounds": [],
+        "rawStrings": false,
+        "script": {
+          "blocks": "none",
+          "separatorLine": null,
+          "terminatedStatements": [],
+          "unit": "statement"
+        },
+        "selectInto": null,
+        "singleQuoteBackslashEscapes": null,
+        "trailingLimitClauses": [],
+        "tripleQuotedStrings": false
+      },
+      "grants": {
+        "agentCredential": null,
+        "agentCredentialForm": null,
+        "agentCredentialRequired": false,
+        "agentExecution": false,
+        "agentReadings": [
+          "health"
+        ],
+        "catalogReadCommandShaped": false,
+        "confirmExemptForms": [],
+        "connectionFieldClasses": [
+          {
+            "class": "identity",
+            "field": "origin"
+          }
+        ],
+        "decidesAlone": true,
+        "deniedFileAccessRefusal": null,
+        "exposable": false,
+        "grammarSha256": "77c2870f3b951b5d2136f8eb6b6bfbb2718c42365932bf51832097355cc9d910",
+        "hostPathFields": [],
+        "languageSha256": "a16de6e5c8cf222cb999c13e220f78400197d2f64d8bd6b02a7d4d292e360f86",
+        "maskingExemptColumns": null,
+        "metadataEndpoint": false,
+        "metadataReadChangesState": false,
+        "opensLocalFile": false,
+        "ownWords": "scrubbed",
+        "readRootsRequired": false,
+        "readsFileAccessPosture": false,
+        "readsSqlText": false,
+        "redaction": {
+          "kind": "none"
+        },
+        "serverLevelWithoutDatabase": false,
+        "servesOneSession": null,
+        "singleWriterFile": false,
+        "sshTunnel": null,
+        "statementLanguage": null,
+        "statementRead": false,
+        "writeReach": "none"
+      },
+      "writes": {
+        "paths": {
+          "editor": "absent",
+          "maintenance": "absent",
+          "objectEdit": "absent",
+          "objectUpload": "absent",
+          "transaction": "absent"
+        },
+        "uploadKinds": {}
+      }
+    }
+  },
   "@libredb/provider-athena": {
     "athena": {
       "confirmation": null,

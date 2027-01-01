@@ -202,6 +202,9 @@ keywords:
   - azurestorage
   - azure-storage
   - iceberg
+  # One package and two type-ids, one for each broker of the project.
+  - activemq
+  - artemis
   - web-ide
 maintainers:
   - name: cevheri
@@ -534,7 +537,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "Grafana Loki, VictoriaLogs, Graylog, Typesense, LDAP, SPARQL, Azure Storage and Apache Iceberg, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.9.0"
+    - "Grafana Loki, VictoriaLogs, Graylog, Typesense, LDAP, SPARQL, Azure Storage, Apache Iceberg, Apache Artemis and Apache ActiveMQ Classic, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.9.0"
 dependencies:
   - name: postgresql
     version: "16.x.x"

@@ -204,6 +204,9 @@ describe("the login showcase", () => {
       // Behind Firestore and ahead of libSQL (#1656): the message broker a team runs beside its databases, so only
       // libSQL and the embedded store move, as they did for Firestore.
       "rabbitmq",
+      // Behind RabbitMQ: the two brokers of one project, one connection type for each, the older first.
+      "activemq",
+      "artemis",
       // Behind RabbitMQ: the other message broker of the page, whose streams keep what was published.
       "nats",
       // Behind RabbitMQ and ahead of libSQL: the third cloud data warehouse, so only libSQL and the embedded store

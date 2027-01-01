@@ -4,7 +4,7 @@
 
 Every engine of the provider packages Studio bundles, as each package's `libredb-provider.json` declares it.
 The packages are the ones `distribution/bundled/package.json` lists.
-This list holds 93 engines from 87 packages.
+This list holds 95 engines from 88 packages.
 A member a manifest leaves out is shown at the value Studio reads its absence as.
 Write reach, the two MCP rows and the agent credential form are the manifest's claims: Studio grants each only as far as the engine's grant allows.
 Write reach `none` means no code of the provider can send a write, `guarded` that every write path is refused while a connection's read-only mode holds, and `open` that at least one path sends a write no Studio gate refuses.
@@ -85,6 +85,50 @@ Notes on Amazon Redshift:
 
 - Amazon Redshift itself has not been measured yet: its behaviour is taken from AWS's documentation and AWS's drivers.
 - The version is the one of the wire protocol, and the image is PostgreSQL 17.6, with which the protocol's client was measured. It is no server to use this engine for.
+
+## Apache ActiveMQ Classic
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `activemq` |
+| Package | [`@libredb/provider-activemq`](https://www.npmjs.com/package/@libredb/provider-activemq) |
+| Document | [`providers/activemq/docs/activemq.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-activemq@0.1.1/providers/activemq/docs/activemq.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `apiPath`, `origin`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 8161 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Apache ActiveMQ Classic | 5.19.13, 6.4.1 | 5.19.13 (`apache/activemq`), 6.4.1 (`apache/activemq`) |
+
+## Apache Artemis
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `artemis` |
+| Package | [`@libredb/provider-activemq`](https://www.npmjs.com/package/@libredb/provider-activemq) |
+| Document | [`providers/activemq/docs/artemis.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-activemq@0.1.1/providers/activemq/docs/artemis.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `apiPath`, `origin`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 8161 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Apache Artemis | 2.44.0, 2.58.0 | 2.44.0 (`apache/activemq-artemis`), 2.58.0 (`apache/artemis`) |
 
 ## Apache Cassandra
 

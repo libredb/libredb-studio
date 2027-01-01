@@ -1,6 +1,7 @@
 {
   "private": true,
   "dependencies": {
+    "@libredb/provider-activemq": "0.1.1",
     "@libredb/provider-athena": "0.1.6",
     "@libredb/provider-azurestorage": "0.1.0",
     "@libredb/provider-bigquery": "0.1.24",

@@ -4,6 +4,7 @@
   "workspaces": {
     "": {
       "dependencies": {
+        "@libredb/provider-activemq": "0.1.1",
         "@libredb/provider-athena": "0.1.6",
         "@libredb/provider-azurestorage": "0.1.0",
         "@libredb/provider-bigquery": "0.1.24",
@@ -110,6 +111,8 @@
     "@duckdb/node-bindings-win32-arm64": ["@duckdb/node-bindings-win32-arm64@2.0.1-r.2", "", { "os": "win32", "cpu": "arm64" }, "sha512-niiGb35MZQAfkowvCw4zdtS+DBQ7+M4j/Xmdo9ptcHKJ1KOX91TIhzSE619CzxmiXuSsTbjjOtpl5upW0PFwOQ=="],
 
     "@duckdb/node-bindings-win32-x64": ["@duckdb/node-bindings-win32-x64@2.0.1-r.2", "", { "os": "win32", "cpu": "x64" }, "sha512-E3QYSYD59h6YHWrUMR9Rw6Dmpv2f6taTJFXFlbQvNbj5GET0u92L9TP2JIuNQhaTN7rg28/b1uMwQCoPRHczrw=="],
+
+    "@libredb/provider-activemq": ["@libredb/provider-activemq@0.1.1", "", {}, "sha512-E+FXnxp88eNnI2qd+9LsHwr8UgezC8l/l7mnPb+oN+FtAi8rUBnCNJApqj5HFd5cE8DqUJ3/tmJ0yjWyM/rfAw=="],
 
     "@libredb/provider-athena": ["@libredb/provider-athena@0.1.6", "", {}, "sha512-pKDnSvkWPYRsmlDAX6Q2Hv8cMSqjg41qunwkDKoYIMHvBAlBiqyNjNKiQwnF88QXY/XRDGVxY/DCLfCu+xRmnQ=="],
 

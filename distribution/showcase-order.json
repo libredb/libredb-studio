@@ -73,6 +73,8 @@
     "athena",
     "firestore",
     "rabbitmq",
+    "activemq",
+    "artemis",
     "nats",
     "snowflake",
     "databricks",
