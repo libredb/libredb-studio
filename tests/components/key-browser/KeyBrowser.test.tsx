@@ -1505,7 +1505,9 @@ describe("KeyBrowser", () => {
       expect(screen.queryByTestId("key-browser-empty")).toBeNull();
 
       // Pressing Refresh retries the failed list again without falling back to the session database.
-      fireEvent.click(screen.getByTestId("key-browser-refresh"));
+      const refresh = screen.getByTestId("key-browser-refresh");
+      expect(refresh.getAttribute("aria-disabled")).toBe("false");
+      fireEvent.click(refresh);
       await waitFor(() => {
         expect(containerCalls).toBe(3);
         expect(screen.getByTestId("key-browser-databases-error").textContent).toContain("Still unavailable");
@@ -1586,6 +1588,97 @@ describe("KeyBrowser", () => {
 
       const scanAll = screen.getByRole("button", { name: "Scan all" });
       expect(scanAll.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(scanAll);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(walksOf(fetchMock)).toEqual([]);
+    });
+
+    test("disables Refresh, shows the spinner, and sends no scan request while the retried database list is pending", async () => {
+      let containerCalls = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": page(["app:zero-1"], "0", 1),
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          if (containerCalls === 1) return { status: 503, json: { error: "Temporary outage" } };
+          return new Promise<MockFetchResponse>(() => {});
+        },
+      });
+
+      renderLevel({ pattern: "app:*", database: "1" });
+
+      await waitFor(() => {
+        expect(containerCalls).toBe(2);
+      });
+
+      const refresh = screen.getByTestId("key-browser-refresh");
+      expect(refresh.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByTestId("key-browser-empty").querySelector("svg.animate-spin")).not.toBeNull();
+      expect(screen.queryByText("This database holds no keys the walk has seen")).toBeNull();
+
+      fireEvent.click(refresh);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(containerCalls).toBe(2);
+      expect(walksOf(fetchMock)).toEqual([]);
+    });
+
+    test("disables Scan more, shows the spinner, and sends no scan request while the retried database list is pending", async () => {
+      let containerCalls = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": page(["app:zero-1"], "0", 1),
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          if (containerCalls === 1) return { status: 503, json: { error: "Temporary outage" } };
+          return new Promise<MockFetchResponse>(() => {});
+        },
+      });
+
+      renderLevel({ pattern: "app:*", database: "1" });
+
+      await waitFor(() => {
+        expect(containerCalls).toBe(2);
+      });
+
+      const scanMore = screen.getByRole("button", { name: "Scan more" });
+      expect(scanMore.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByTestId("key-browser-empty").querySelector("svg.animate-spin")).not.toBeNull();
+      expect(screen.queryByText("This database holds no keys the walk has seen")).toBeNull();
+
+      fireEvent.click(scanMore);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(walksOf(fetchMock)).toEqual([]);
+    });
+
+    test("disables Scan all, shows the spinner, and sends no scan request while the retried database list is pending", async () => {
+      let containerCalls = 0;
+      const fetchMock = mockGlobalFetch({
+        "/api/db/keys/scan": page(["app:zero-1"], "0", 1),
+        "/api/db/objects/containers": () => {
+          containerCalls += 1;
+          if (containerCalls === 1) return { status: 503, json: { error: "Temporary outage" } };
+          return new Promise<MockFetchResponse>(() => {});
+        },
+      });
+
+      renderLevel({ pattern: "app:*", database: "1" });
+
+      await waitFor(() => {
+        expect(containerCalls).toBe(2);
+      });
+
+      const scanAll = screen.getByRole("button", { name: "Scan all" });
+      expect(scanAll.getAttribute("aria-disabled")).toBe("true");
+      expect(screen.getByTestId("key-browser-empty").querySelector("svg.animate-spin")).not.toBeNull();
+      expect(screen.queryByText("This database holds no keys the walk has seen")).toBeNull();
+
       fireEvent.click(scanAll);
       await act(async () => {
         await Promise.resolve();

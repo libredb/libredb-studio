@@ -462,6 +462,7 @@ export function KeyBrowser({
    * draw open and empty with no gesture left to list it. A folder lists again when the reader opens it.
    */
   const refresh = useCallback(() => {
+    if (waitingForChosenDatabase) return;
     if (levels) setOpen(scopeChain(scope));
     if (databasesError !== null) retryDatabases();
     if (databaseUnavailable) {
@@ -469,7 +470,7 @@ export function KeyBrowser({
       return;
     }
     restart();
-  }, [databaseUnavailable, databasesError, levels, reset, restart, retryDatabases, scope]);
+  }, [databaseUnavailable, databasesError, levels, reset, restart, retryDatabases, scope, waitingForChosenDatabase]);
 
   /*
    * A request that names a database retries a failed database list at most once, from an effect so
@@ -940,8 +941,9 @@ export function KeyBrowser({
    * for either.
    */
   const walkOver = exhausted || heldFull || error !== null;
-  const scanMoreOff = busy || scanningAll || walkOver || databaseUnavailable;
-  const scanAllOff = (busy && !scanningAll) || walkOver || databaseUnavailable;
+  const databaseHeld = waitingForChosenDatabase || databaseUnavailable;
+  const scanMoreOff = busy || scanningAll || walkOver || databaseHeld;
+  const scanAllOff = (busy && !scanningAll) || walkOver || databaseHeld;
 
   /** The folder an upload goes to, by its path: the focused row's, being it or holding it, or the walk's own. */
   const focusedNode = panelRows[focusedRow];
@@ -1074,9 +1076,10 @@ export function KeyBrowser({
           type="button"
           data-testid="key-browser-refresh"
           onClick={refresh}
+          aria-disabled={waitingForChosenDatabase}
           aria-label={levels ? "List this prefix again" : "Scan this database again"}
           title={levels ? "List this prefix again" : "Scan this database again"}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-brand"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-1 focus-visible:ring-brand aria-disabled:pointer-events-none aria-disabled:opacity-50"
         >
           <RefreshCw strokeWidth={1.5} className="h-3.5 w-3.5" />
         </button>
@@ -1266,7 +1269,7 @@ export function KeyBrowser({
           className="flex flex-col items-center px-2 py-6 text-center text-muted-foreground"
           data-testid="key-browser-empty"
         >
-          {busy ? (
+          {busy || waitingForChosenDatabase ? (
             <LoaderCircle strokeWidth={1.5} className="h-5 w-5 animate-spin text-brand/40" />
           ) : (
             <>

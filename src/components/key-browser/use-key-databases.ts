@@ -14,9 +14,10 @@
  * list — the same `POST /api/db/objects/containers` the object tree's top level comes from, because
  * a database on this engine IS that tree's container level — rather than inventing a range.
  *
- * IT IS NOT A FAILURE THAT COSTS THE PANEL. The list is a convenience: the walk works without it,
- * because an absent database means the session's own. A refused read is kept as a sentence and shown
- * beside a panel that still walks, rather than blanking the one thing the reader asked for.
+ * IT IS NOT A FAILURE THAT COSTS THE PANEL WHEN NO DATABASE WAS REQUESTED. The list is a convenience
+ * for a session walk, because an absent database means the session's own; a refused read is kept as
+ * a sentence beside that walk. A request that names a database does not fall back to the session's
+ * database while the list has failed.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ContainerLevelSpec } from "@/lib/db/types";
