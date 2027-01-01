@@ -1907,38 +1907,40 @@ describe("useStorageSync", () => {
     const READY: StorageHold = { reason: "ready", legacyKeys: [] };
     const DOWN = { ok: false, status: 503, json: {} };
 
-    test.each(["the read of the server's list", "the read of the storage owner"])(
-      "is not sent by a page whose load got no answer to %s, which waits for the next load",
-      async (what) => {
-        heldCopy();
-        await load();
-        await change([PG, S3]);
-        if (what === "the read of the server's list") pullStatus = 500;
-        else ownerAnswer = DOWN;
+    test.each([
+      "the read of the server's list",
+      "the read of the server's list, which broke off",
+      "the read of the storage owner",
+    ])("is not sent by a page whose load got no answer to %s, which waits for the next load", async (what) => {
+      heldCopy();
+      await load();
+      await change([PG, S3]);
+      if (what === "the read of the server's list") pullStatus = 500;
+      else if (what === "the read of the server's list, which broke off") pullStatus = 0;
+      else ownerAnswer = DOWN;
 
-        const result = await load();
-        expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [] });
-        expect(await result.current.flush("s31")).toEqual({
-          ok: false,
-          error: storageHoldSentence({ reason: "unread", legacyKeys: [] }),
-        });
-        await act(() => result.current.checkHold());
-        expect(result.current.hold?.reason).toBe("unread");
+      const result = await load();
+      expect(result.current.hold).toEqual({ reason: "unread", legacyKeys: [] });
+      expect(await result.current.flush("s31")).toEqual({
+        ok: false,
+        error: storageHoldSentence({ reason: "unread", legacyKeys: [] }),
+      });
+      await act(() => result.current.checkHold());
+      expect(result.current.hold?.reason).toBe("unread");
 
-        pullStatus = 200;
-        ownerAnswer = SIGNED_IN["/api/storage/owner"];
-        await waitFor(() => expect(result.current.hold).toEqual(READY), { timeout: 4000 });
-        expect(await result.current.flush("s31")).toEqual({ ok: false, error: storageHoldSentence(READY) });
-        expect(order).not.toContain("push");
-        expect(browser()).toEqual([PG, S3]);
-        expect(record()).toEqual(["connections", "connections:s31"]);
+      pullStatus = 200;
+      ownerAnswer = SIGNED_IN["/api/storage/owner"];
+      await waitFor(() => expect(result.current.hold).toEqual(READY), { timeout: 4000 });
+      expect(await result.current.flush("s31")).toEqual({ ok: false, error: storageHoldSentence(READY) });
+      expect(order).not.toContain("push");
+      expect(browser()).toEqual([PG, S3]);
+      expect(record()).toEqual(["connections", "connections:s31"]);
 
-        const next = await load();
-        expect(order).toEqual(["pull", "push"]);
-        expect(next.current.hold).toBeNull();
-        expect(next.current.refusedConnections.map(({ id }) => id)).toEqual(["s31"]);
-      },
-    );
+      const next = await load();
+      expect(order).toEqual(["pull", "push"]);
+      expect(next.current.hold).toBeNull();
+      expect(next.current.refusedConnections.map(({ id }) => id)).toEqual(["s31"]);
+    });
 
     test("in a list an earlier version recorded, is held by a page the server did not answer, so what another computer saved stays", async () => {
       heldCopy();
