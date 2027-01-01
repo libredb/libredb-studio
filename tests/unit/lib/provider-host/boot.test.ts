@@ -21,6 +21,7 @@ import { pathToFileURL } from "node:url";
 import { admitted } from "@libredb/provider-loader";
 import { parseGrantRegister, type RegisterGrants } from "@/lib/grant-register";
 import { MANIFEST_SCHEMA_SHA256 } from "@libredb/provider-sdk/manifest";
+import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import { STUDIO_GRANT_REGISTER, UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { languageDataSha256 } from "@libredb/provider-sdk/digests";
@@ -79,6 +80,7 @@ import {
   withStateDirectory,
   withStatementLanguageData,
   withSqlWritingFacts,
+  withUrlForm,
 } from "../../../helpers/package-catalog";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
 import { RESERVED_PACKAGES } from "../../../helpers/reserved-packages";
@@ -2337,6 +2339,314 @@ describe("the engines the server's list puts in use", () => {
       expect(answer.read && answer.choice).toEqual({ source: "none" });
     } finally {
       logs.restore();
+    }
+  });
+});
+
+describe("a package none of whose engines is in use", () => {
+  const RAN = Symbol.for("libredb-boot-ran");
+  const ran = () => (globalThis as { [RAN]?: string[] })[RAN] ?? [];
+  const markOf = (name: string) => path.join(scratch, `ran-${name}`);
+  const ADMITTED = "A provider package was admitted";
+
+  beforeEach(() => {
+    delete (globalThis as { [RAN]?: string[] })[RAN];
+  });
+
+  /** A package whose entry writes a file and a global as it is imported, so a run of its code is seen. */
+  function marking(spec: Spec = {}): Spec & { readonly name: string } {
+    const name = spec.name ?? `acme-marked-${randomUUID().slice(0, 8)}`;
+    const edit = [
+      `process.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(markOf(name))}, "ran");`,
+      `(globalThis[Symbol.for("libredb-boot-ran")] ??= []).push(${JSON.stringify(name)});`,
+      spec.edit ?? "",
+    ].join("\n");
+    return { ...spec, name, edit };
+  }
+
+  /** A second engine for a package, of id `id`. */
+  const withSecond = (id: string) => (manifest: EditableManifest) => {
+    manifest.engines.push({ ...structuredClone(manifest.engines[0]), id, displayName: `Second ${id}` } as never);
+    const compatibility = manifest.compatibility as Record<string, unknown>[];
+    compatibility.push({ ...structuredClone(compatibility[0]), engine: id });
+  };
+
+  /** Boots over the directories under `listed` and answers every line logged, each message with its context. */
+  async function boot(listed: string | null, bundled: string | null, operator: string | null) {
+    if (bundled !== null) process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    if (operator === null) delete process.env.LIBREDB_PROVIDERS_DIR;
+    else process.env.LIBREDB_PROVIDERS_DIR = operator;
+    if (listed !== null) process.env.LIBREDB_ENABLED_PROVIDERS = listed;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      return {
+        admitted: logs.info.mock.calls.filter(([line]) => line === ADMITTED).map(([, context]) => context?.package),
+        refusals: [...logs.warn.mock.calls, ...logs.error.mock.calls].map(([line]) => line),
+      };
+    } finally {
+      logs.restore();
+    }
+  }
+
+  const stateOf = (pkg: Written) => providerPackageStates().find(({ name }) => name === pkg.name);
+
+  test("is not imported, bundled or the operator's: none of its code runs, and it is known by its manifest and its grants", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const fields = (engine: Record<string, Record<string, unknown>>) =>
+      withDeclaredFields([{ name: "plannedRoute", class: "identity", cacheKey: false }])(engine as EditableEngine);
+    const granted = { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] } as const;
+    const second = `acmehalf${++counter}`;
+    const [half, left] = writePackages(bundled, [
+      marking({ manifest: withSecond(second) }),
+      marking({ engine: fields, manifestGrants: granted, manifest: withStateDirectory("acme-left", "ACME_LEFT_ROOT") }),
+    ]) as [Written, Written];
+    const [own, ownLeft] = writePackages(operator, [marking(), marking({ engine: fields, grants: granted })]) as [
+      Written,
+      Written,
+    ];
+
+    const lines = await boot(`${half.id},${own.id}`, bundled, operator);
+
+    expect(ran()).toEqual([half.name, own.name]);
+    expect([half, left, own, ownLeft].map(({ name }) => fs.existsSync(markOf(name)))).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+    expect(lines).toEqual({
+      admitted: [`${half.name} 1.0.0`, `${own.name} 1.0.0`],
+      refusals: [LOOSENED],
+    });
+    expect([...servedEngines().keys()]).toEqual([half.id, own.id]);
+    expect([...notInUseEngines().keys()].sort()).toEqual([second, left.id, ownLeft.id].sort());
+    expect(notInUseEngines().get(left.id)?.stateDirectory).toEqual({
+      name: "acme-left",
+      environment: "ACME_LEFT_ROOT",
+    });
+    for (const { id } of [left, ownLeft]) {
+      expect(storedFieldClasses(id)).toEqual({
+        classes: [{ field: "plannedRoute", class: "identity" }],
+        served: false,
+      } as never);
+    }
+    expect([half, left, own, ownLeft].map((pkg) => stateOf(pkg)?.state)).toEqual([
+      "admitted",
+      "not-in-use",
+      "admitted",
+      "not-in-use",
+    ]);
+    expect(stateOf(left)).toEqual({
+      directory: "bundled",
+      name: left.name,
+      version: "1.0.0",
+      engines: [left.id],
+      digest: left.digest,
+      state: "not-in-use",
+      refusal: null,
+      source: "local",
+      grantSource: "manifest",
+      loosenedClaims: [],
+      reservedWithoutLine: [],
+      nativeAddon: false,
+    });
+    const names = new Set(admitted().map(({ name }) => name));
+    expect([half, left, own, ownLeft].map(({ name }) => names.has(name))).toEqual([true, false, true, false]);
+  });
+
+  test("is imported once its engine is in the list, with nothing else changed", async () => {
+    const bundled = freshProviders();
+    const [one, other] = writePackages(bundled, [marking(), marking()]) as [Written, Written];
+    await boot(other.id, bundled, null);
+    expect([ran(), servedBy(one.id)]).toEqual([[other.name], "not-in-use"]);
+
+    // The other package is registered in this process already, so the second start, a new process, is read without it.
+    forgetServerCatalog();
+    forgetEngineChoice();
+    await boot(one.id, bundled, null);
+    expect([ran(), servedBy(one.id)]).toEqual([[other.name, one.name], one.name]);
+  });
+
+  test("is every package where no entry of the list is known, and none where no list is set", async () => {
+    const bundled = freshProviders();
+    const specs = [marking(), marking(), marking()];
+    const written = writePackages(bundled, specs);
+    await boot("postgre", bundled, null);
+    expect(ran()).toEqual([]);
+    expect(written.map((pkg) => stateOf(pkg)?.state)).toEqual(["not-in-use", "not-in-use", "not-in-use"]);
+
+    forgetServerCatalog();
+    forgetEngineChoice();
+    await boot(" ", bundled, null);
+    expect(ran()).toEqual(specs.map(({ name }) => name).sort());
+  });
+
+  test("is refused with the code and the sentence it is refused with when it is loaded, logged once, and the others are served", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [served] = writePackages(bundled, [marking()]) as [Written];
+    const broken = writePackages(operator, [
+      marking(),
+      marking({ manifest: (manifest) => void (manifest.unknownMember = true) }),
+      marking({ files: { "dist/acme.node": "" } }),
+      marking({ files: { "dist/mod.ts": "export const x = 1;\n" } }),
+      marking({ entry: "dist/index.js", files: { "dist/package.json": "{}" } }),
+      marking({ edit: 'import("acme-nowhere");' }),
+    ]);
+    fs.appendFileSync(path.join(operator, (broken[0] as Written).name, "1.0.0", "dist", "index.mjs"), " ");
+
+    const { refusals } = await boot(served.id, bundled, operator);
+
+    expect(ran()).toEqual([served.name]);
+    expect(servedBy(served.id)).toBe(served.name);
+    expect(
+      broken.map((pkg) => refusals.filter((line) => line.includes(pkg.name)).map((line) => line.split(":")[0])),
+    ).toEqual([
+      ["PROVIDER_DIGEST_MISMATCH"],
+      ["PROVIDER_SCHEMA_INVALID"],
+      ["PROVIDER_NATIVE_UNSUPPORTED"],
+      ["PROVIDER_MODULE_FORMAT"],
+      ["PROVIDER_MODULE_FORMAT"],
+      ["PROVIDER_LOAD_FAILED"],
+    ]);
+    for (const pkg of broken) {
+      expect([servedBy(pkg.id), stateOf(pkg)?.state]).toEqual(["unavailable", "refused"]);
+    }
+
+    forgetServerCatalog();
+    forgetEngineChoice();
+    const loaded = await boot(broken.map(({ id }) => id).join(","), null, operator);
+    const refusal = (line: string) => line.startsWith("PROVIDER_");
+    expect(loaded.refusals.filter((line) => refusal(line) && !line.includes(served.name))).toEqual(
+      refusals.filter(refusal),
+    );
+  });
+
+  test("keeps its names and loses the ones it must: every choice of engines refuses the same packages with the same words", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const text = () => `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    const [alias, scheme, state, language] = [text(), text(), text(), text()];
+    const aliased = (engine: Record<string, Record<string, unknown>>) => void (engine.editor.fenceAliases = [alias]);
+    const schemed = (engine: Record<string, Record<string, unknown>>) =>
+      withUrlForm({ schemes: [[scheme, 5000, null]] })(engine as EditableEngine);
+    // Each language is granted by the package's own grant, a manifest's or a lock entry's, or no rule would see it.
+    const data = [acmereadData(language), acmereadData(language)] as const;
+    const speaking = (index: 0 | 1) => ({
+      engine: (engine: Record<string, Record<string, unknown>>) => {
+        engine.agent = { statementLanguage: language };
+        withStatementLanguageData(engine as EditableEngine, data[index]);
+      },
+      grants: { statementLanguage: language, languageSha256: languageDataSha256(data[index]) },
+    });
+    const { grants: manifestGrant, ...shipped } = speaking(0);
+    const ours = writePackages(bundled, [
+      { engine: aliased, manifest: withStateDirectory(state, "ACME_OURS_ROOT") },
+      { ...shipped, manifestGrants: manifestGrant },
+    ]);
+    const theirs = writePackages(operator, [
+      { engine: aliased },
+      { manifest: withStateDirectory(state, "ACME_THEIRS_ROOT") },
+      speaking(1),
+      { engine: schemed },
+      { engine: schemed },
+    ]);
+    const engines = [...ours, ...theirs].map(({ id }) => id);
+
+    // Every boot of the case reads one compiled validator, and registers nothing, so each one is a first start.
+    const validator = admission.hostManifestValidator(new TextEncoder().encode(MANIFEST_SCHEMA_TEXT));
+    const compiled = spyOn(admission, "hostManifestValidator").mockReturnValue(validator);
+    const registering = spyOn(admission, "registerAdmission").mockReturnValue(undefined);
+    const logs = spyLogs();
+    const refusedUnder = async (listed: readonly string[] | null) => {
+      logs.warn.mockClear();
+      const answer = await bootAdmission(
+        { bundled, operator },
+        PROVIDER_IMPORT_DEADLINE_MS,
+        STUDIO_GRANT_REGISTER,
+        MODULE_MCP_TOOLS,
+        listed,
+      );
+      if (!answer.read) throw new Error(answer.refusal.sentence);
+      return {
+        refused: answer.refused.map(({ name, code }) => `${name} ${code}`),
+        sentences: logs.warn.mock.calls.map(([line]) => line).filter((line) => line.startsWith("PROVIDER_")),
+        loaded: answer.admitted.map(({ name }) => name),
+      };
+    };
+    try {
+      const every = await refusedUnder(null);
+      expect(every.refused).toEqual(theirs.map(({ name }) => `${name} PROVIDER_CATALOG_CONFLICT`).sort());
+      expect(every.sentences.map((line) => line.split(": ").at(-1))).toEqual(
+        [ours[0], ours[0], ours[1], theirs[4], theirs[3]].map((pkg) => `${pkg?.name} 1.0.0`),
+      );
+      const other: string[] = [];
+      for (let choice = 0; choice < 2 ** engines.length; choice += 1) {
+        const listed = engines.filter((_, index) => (choice >> index) % 2 === 1);
+        const { refused, sentences, loaded } = await refusedUnder(listed);
+        const named = ours.filter(({ id }) => listed.includes(id)).map(({ name }) => name);
+        const same =
+          Bun.deepEquals({ refused, sentences }, { refused: every.refused, sentences: every.sentences }) &&
+          Bun.deepEquals(loaded, named);
+        if (!same) other.push(listed.join(","));
+      }
+      expect(other).toEqual([]);
+    } finally {
+      compiled.mockRestore();
+      registering.mockRestore();
+      logs.restore();
+    }
+  });
+
+  test("leaves nothing of its manifest behind but how its engines are discovered", async () => {
+    const bundled = freshProviders();
+    const discovery = {
+      variants: [{ label: "Acme", images: [`acmeimage${randomUUID().slice(0, 8)}`] }],
+      envKeys: ["ACME_IMAGE_USER"],
+      connection: "discovered",
+    };
+    const [one, left] = writePackages(bundled, [{}, { engine: (engine) => void (engine.discovery = discovery) }]) as [
+      Written,
+      Written,
+    ];
+    const compiled = spyOn(admission, "hostManifestValidator");
+    const read = spyOn(admission, "admitUnloaded");
+    const again = spyOn(admission, "readVerifiedManifest");
+    const composed = spyOn(compose, "composeServerCatalog");
+    try {
+      await boot(one.id, bundled, null);
+      expect([compiled, read, again].map((spy) => spy.mock.calls.length)).toEqual([1, 1, 0]);
+      const answer = read.mock.results[0]?.value as admission.VerifiedManifest;
+      if (!answer.read) throw new Error(answer.refusal.sentence);
+
+      /** Every object `root` reaches by its own properties, a Map's entries among them. */
+      const reached = (root: unknown): Set<object> => {
+        const found = new Set<object>();
+        const pending = [root];
+        while (pending.length > 0) {
+          const next = pending.pop();
+          if ((typeof next !== "object" && typeof next !== "function") || next === null || found.has(next)) continue;
+          found.add(next);
+          if (next instanceof Map) pending.push(...next.keys(), ...next.values());
+          for (const key of Reflect.ownKeys(next)) {
+            pending.push(Object.getOwnPropertyDescriptor(next, key)?.value);
+          }
+        }
+        return found;
+      };
+      const kept = reached([composed.mock.results[0]?.value, engineChoice(), providerPackageStates()]);
+      const discovered = reached(answer.manifest.engines[0]?.discovery);
+      expect(discovered.size).toBeGreaterThan(0);
+      const held = [...reached(answer.manifest)].filter((part) => kept.has(part) && !discovered.has(part));
+      // What every object of the process reaches is no part of the manifest.
+      expect(held.filter((part) => Object.getPrototypeOf(part) === Object.prototype || Array.isArray(part))).toEqual(
+        [],
+      );
+      expect(servedBy(left.id)).toBe("not-in-use");
+    } finally {
+      for (const spy of [compiled, read, again, composed]) spy.mockRestore();
     }
   });
 });
