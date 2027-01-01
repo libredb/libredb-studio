@@ -83,6 +83,10 @@
  * are LibreDB's review shipped with Studio and are not named. Each package of the operator's directory the set rules
  * keep whose manifest states `grants` on any engine is logged once at warn, `A provider package's manifest grants are
  * not read`, with the package and the advice that its grant is written with providers lock --grants, never a value.
+ * Each engine id such a package serves that is reserved for another package and that its lock entry does not hand to it
+ * (`reservedWithoutLine`, ./reserved-engines) is logged once at warn with the package, the id, the packages it is
+ * reserved for and the row that hands it over. Boot never refuses a package for it: the lock command does, so a package
+ * locked before the id was reserved goes on serving.
  */
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -119,6 +123,7 @@ import { withManifestGrants } from "./manifest-grants";
 import { catalogConflictRefusal, type LockRefusal, type PackageRefusal } from "./provider-refusals";
 import { bundledProvidersDirectory, providersDirectory } from "./providers-dir";
 import * as providersLock from "./providers-lock";
+import { type ReservedEngine, reservedWithoutLine } from "./reserved-engines";
 
 /** How long the import of one package's entry may take, in milliseconds (./admission-record). */
 export { PROVIDER_IMPORT_DEADLINE_MS };
@@ -132,6 +137,10 @@ const LOOSENED = "An operator grant loosens a claim of a provider package";
 /** The line an operator package whose manifest states grants is named with, once per package, with the advice. */
 const MANIFEST_GRANTS_NOT_READ =
   "A provider package's manifest grants are not read: a package of the operator's providers directory is granted by its lock entry, written with providers lock --grants";
+
+/** The line each reserved engine id an operator package serves without its lock handing it over is named with. */
+const RESERVED_WITHOUT_LINE =
+  "A package of the operator's providers directory serves an engine id reserved for another package, and its lock does not hand the id to it. It is served; the next providers lock refuses it until the row is in the file named with --reserved-engines";
 
 /** The grants of `pkg`'s lock entry, each as the grant register's package row of its name, version and digest. */
 function lockRows(pkg: providersLock.VerifiedPackage): RegisterPackageRow[] {
@@ -217,7 +226,7 @@ export async function bootAdmission(
     pkg: providersLock.VerifiedPackage | providersLock.RefusedPackage,
     refusal: PackageRefusal,
   ) => {
-    states.push(packageState(directory, pkg, { code: refusal.code, rule: refusal.rule }, []));
+    states.push(packageState(directory, pkg, { code: refusal.code, rule: refusal.rule }, [], []));
     refused.push(refusedOf(refusal, catalogEngines(directory, pkg.engines)));
   };
   const verified: { readonly directory: DirectoryKind; readonly pkg: providersLock.VerifiedPackage }[] = [];
@@ -293,7 +302,8 @@ export async function bootAdmission(
       record: answer.record,
     });
   const claimants = admittedPackages.map(({ directory, pkg, answer }) => forCatalog(directory, pkg, answer));
-  const conflicts = setRuleConflicts(claimants, granted, moduleMcpTools);
+  const conflictsOf = (packages: readonly AdmittedForCatalog[]) => setRuleConflicts(packages, granted, moduleMcpTools);
+  const conflicts = conflictsOf(claimants);
   const kept: AdmittedForCatalog[] = [];
   for (const { directory, pkg, answer } of admittedPackages) {
     // The first rule a package breaks names its refusal; conflicts are sorted by name, then by rule. No two admitted
@@ -302,7 +312,7 @@ export async function bootAdmission(
     const refusal =
       conflict === undefined
         ? admission.registerAdmission(answer)
-        : catalogConflictRefusal(answer, conflict.rule, conflictHolders(conflict, claimants, granted));
+        : catalogConflictRefusal(answer, conflict.rule, conflictHolders(conflict, claimants, conflictsOf));
     if (refusal !== undefined) {
       logRefusal(ROUTE, refusal);
       refuse(directory, pkg, refusal);
@@ -316,8 +326,19 @@ export async function bootAdmission(
       const claims = loosenedClaims(admittedPkg, engine, granted);
       return claims.length === 0 ? [] : [{ engine, claims }];
     });
-    states.push(packageState(directory, pkg, null, loosened));
+    // Studio's own build writes the bundled lock, so a bundled package is not judged for a reserved engine id.
+    const reserved = directory === "operator" ? reservedWithoutLine(pkg) : [];
+    states.push(packageState(directory, pkg, null, loosened, reserved));
     if (directory === "operator") {
+      for (const { engine, reservedFor } of reserved) {
+        logger.warn(RESERVED_WITHOUT_LINE, {
+          route: ROUTE,
+          package: `${answer.name} ${answer.version}`,
+          engine,
+          reservedFor,
+          row: JSON.stringify({ package: answer.name, engine }),
+        });
+      }
       if (answer.manifest.engines.some((engine) => engine.grants !== undefined)) {
         logger.warn(MANIFEST_GRANTS_NOT_READ, { route: ROUTE, package: `${answer.name} ${answer.version}` });
       }
@@ -345,13 +366,15 @@ export async function bootAdmission(
 
 /**
  * The state of `pkg` of the `directory` lock, named only by its lock entry, refused with `refusal`'s code and rule, or
- * admitted where it is null with the claims `loosened` names (./package-states).
+ * admitted where it is null with the claims `loosened` names and the reserved engine ids `reserved` names
+ * (./package-states).
  */
 function packageState(
   directory: DirectoryKind,
   pkg: providersLock.VerifiedPackage | providersLock.RefusedPackage,
   refusal: ProviderPackageState["refusal"],
   loosened: readonly LoosenedEngineClaims[],
+  reserved: readonly ReservedEngine[],
 ): ProviderPackageState {
   return {
     directory,
@@ -364,6 +387,7 @@ function packageState(
     source: pkg.source,
     grantSource: directory === "bundled" ? "manifest" : "lock",
     loosenedClaims: loosened,
+    reservedWithoutLine: reserved,
     nativeAddon: pkg.verified ? pkg.files.some((file) => admission.isNativeAddonFile(file.path)) : null,
   };
 }

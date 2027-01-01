@@ -915,6 +915,52 @@ describe("the lock's format", () => {
     expect(shape(1, withoutIntegrity)).toEqual({ rule: "value-not-allowed", pointer: "/entries/0/source" });
   });
 
+  test("an entry carries the reserved engine ids the operator handed to it, and only a version-2 lock holds them", () => {
+    const pkg = fixture("@acme/handed", ["acmehandeda", "acmehandedb", "acmehandedc"]);
+    const providers = freshProviders();
+    writeArtifact(providers, pkg);
+    const locked = lockEntryOf(providers, pkg);
+    const handed = { ...locked, reservedEngines: ["acmehandedc", "acmehandeda"] };
+
+    // Written last, in order, and read back frozen; an entry without them is written as it always was.
+    writeLock(providers, [handed]);
+    const text = fs.readFileSync(path.join(providers, LOCK_FILE_NAME), "utf8");
+    const written = JSON.parse(text);
+    expect(written.lockVersion).toBe(2);
+    expect(Object.keys(written.entries[0]).slice(-2)).toEqual(["imports", "reservedEngines"]);
+    expect(written.entries[0].reservedEngines).toEqual(["acmehandeda", "acmehandedc"]);
+    const [read] = readPackages(providers);
+    if (!read?.verified) throw new Error("the package was not verified");
+    expect(read.reservedEngines).toEqual(["acmehandeda", "acmehandedc"]);
+    expect(Object.isFrozen(read.reservedEngines)).toBe(true);
+    // They are no part of the artifact: the digest the entry pins is the one it pins without them.
+    expect(read.digest).toBe(locked.digest);
+    delete written.entries[0].reservedEngines;
+    expect(serializeProvidersLock([locked])).toBe(`${JSON.stringify(written, null, 2)}\n`);
+    expect(serializeProvidersLock([{ ...locked, reservedEngines: [] }])).toBe(serializeProvidersLock([locked]));
+    writeLock(providers, [locked]);
+    const [plain] = readPackages(providers);
+    expect(plain?.verified && plain.reservedEngines).toEqual([]);
+
+    // The bundled directory's reader reads the member too, where nothing asks for it.
+    writeLock(providers, [handed]);
+    expect(readBundledProvidersLock(providers).read).toBe(true);
+
+    const shape = (reservedEngines: unknown, lockVersion = 2) => {
+      lockOf(providers, { lockVersion, entries: [{ ...locked, reservedEngines }] });
+      return lockRefusal(providers);
+    };
+    const at = "/entries/0/reservedEngines";
+    expect(shape(["acmehandeda"], 1)).toEqual({ rule: "unknown-key", pointer: "/entries/0", key: "reservedEngines" });
+    expect(shape("acmehandeda")).toEqual({ rule: "wrong-type", pointer: at });
+    expect(shape([])).toEqual({ rule: "too-few", pointer: at });
+    expect(shape(Array(LOCK_ENGINE_CAP + 1).fill("acmehandeda"))).toEqual({ rule: "too-many", pointer: at });
+    expect(shape([7])).toEqual({ rule: "wrong-type", pointer: `${at}/0` });
+    expect(shape(["Acme"])).toEqual({ rule: "pattern-mismatch", pointer: `${at}/0` });
+    expect(shape(["acmehandeda", "acmehandeda"])).toEqual({ rule: "duplicate", pointer: `${at}/1` });
+    expect(shape(["acmehandeda", "acmeother"])).toEqual({ rule: "value-not-allowed", pointer: `${at}/1` });
+  });
+
   test("the bundled providers directory's lock is refused by pointer where an entry holds a grant, and an operator's lock with one is read", () => {
     const plain = fixture("@acme/bundled-plain");
     const granted = fixture("@acme/bundled-granted");
@@ -1480,6 +1526,7 @@ describe("what a refusal carries", () => {
           files: walked.files,
           imports: [],
           grants: [],
+          reservedEngines: [],
         },
       ],
     });

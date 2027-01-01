@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * The image's `libredb-studio` command (docs/DISTRIBUTION.md, "Docker"): it serves three subcommands.
- * `libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>]` writes the lock of a
- * providers directory, with an operator's grants when given (docs/PROVIDER_HOST.md, "The lock").
+ * `libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>] [--reserved-engines <absolute
+ * file>]` writes the lock of a providers directory, with an operator's grants and the reserved engine ids handed over
+ * when given (docs/PROVIDER_HOST.md, "The lock").
  * `libredb-studio providers install --set <absolute file> --out <absolute directory> ...` installs a provider set
  * from the npm registry into a new providers directory, checked against the image's bundled providers directory,
  * which LIBREDB_BUNDLED_PROVIDERS_DIR names (docs/PROVIDER_HOST.md, "Installing a package").

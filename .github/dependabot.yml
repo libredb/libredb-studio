@@ -162,6 +162,13 @@ updates:
       # decision to make in a browser, not a version bump.
       - dependency-name: "@zumer/snapdom"
 
+      # The published provider catalog, which distribution/reserved-engines.json
+      # is generated from: a bump needs bun run engines:reserved and a commit of
+      # that file, which no bot makes, and tests/unit/reserved-engines.test.ts
+      # fails until then. It moves with the bundled set or at a release
+      # (docs/TOOLCHAIN.md, "The provider SDK and the bundled set").
+      - dependency-name: "@libredb/provider-catalog"
+
       # Held at the major @simplewebauthn/server depends on (^2.1.0 as of
       # 14.0.3). tests/helpers/attestation-chain.ts builds attestation chains
       # with it, and tests/unit/lib/passkey/dependency-floor.test.ts fails unless

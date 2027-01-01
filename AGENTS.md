@@ -77,6 +77,7 @@ Change these only through their generator, then commit the output; a check or te
 - `bun run models:docs`: the model roster block of `docs/llms/README.md`.
 - `bun run openai:windows`: `src/lib/agent/context/window/openai-windows.generated.json`, the windows of OpenAI's own models.
 - `bun run bundled:review`: `distribution/bundled-review.json`.
+- `bun run engines:reserved`: `distribution/reserved-engines.json`, from the pinned `@libredb/provider-catalog`.
 - `bun run shortcuts:sync`: the shortcut line of `docs/FEATURES.md`.
 - `bun run channels:showcase`, `bun run editor:languages` and `bun run yaml:entry:generate`: the `*.generated.*` files under `src/lib/distribution/`, `src/lib/editor/` and `src/lib/yaml/`.
 - `bun run prose:baseline` and `bun run isolation:baseline`: the ratchet baselines under `tests/unit/`, which only fall.

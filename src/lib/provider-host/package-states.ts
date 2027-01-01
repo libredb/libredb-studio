@@ -6,13 +6,16 @@
  * lock entry pins and its lock entry's source, `local` or `registry`. Every other member is Studio's own: the directory, the state, the refusal's code and rule, both
  * members of Studio's closed lists (./provider-refusals), never the refusal's sentence or any other text of it, the
  * grant source boot's one grant rule decides by the directory, the names of the grant members a package engine's
- * grants loosen, never a value, and whether the package's verified listing holds a native addon, never a path. So no
- * value read from a package's files is in a state.
+ * grants loosen, never a value, the packages Studio's own file reserves one of its engine ids for (./reserved-engines),
+ * and whether the package's verified listing holds a native addon, never a path. So no value read from a package's files
+ * is in a state.
  *
  * The record lives in a global under a registered symbol, as ./package-directories keeps its own, so every bundled
  * copy of this module in one process, the instrumentation's and a route's, reads the one record. The module imports
  * nothing at run time.
  */
+
+import type { ReservedEngine } from "./reserved-engines";
 
 /** The grant members one engine's grants loosen, by name. */
 export interface LoosenedEngineClaims {
@@ -41,6 +44,11 @@ export interface ProviderPackageState {
   readonly grantSource: "manifest" | "lock";
   /** Each engine of an admitted package whose grants loosen a claim, with the members they loosen; empty otherwise. */
   readonly loosenedClaims: readonly LoosenedEngineClaims[];
+  /**
+   * Each engine id an admitted package of the operator's directory serves that is reserved for another package and that
+   * its lock entry does not hand to it, with the packages it is reserved for; empty otherwise.
+   */
+  readonly reservedWithoutLine: readonly ReservedEngine[];
   /** Whether its verified listing holds a native addon, a `.node` file; null for a package the lock's read refused. */
   readonly nativeAddon: boolean | null;
 }
@@ -60,6 +68,11 @@ export function recordProviderPackageStates(states: readonly ProviderPackageStat
         loosenedClaims: Object.freeze(
           state.loosenedClaims.map(({ engine, claims }) =>
             Object.freeze({ engine, claims: Object.freeze([...claims]) }),
+          ),
+        ),
+        reservedWithoutLine: Object.freeze(
+          state.reservedWithoutLine.map(({ engine, reservedFor }) =>
+            Object.freeze({ engine, reservedFor: Object.freeze([...reservedFor]) }),
           ),
         ),
       }),

@@ -278,6 +278,7 @@ export function screenDependencies(store: FakeProviderSetStore, now = new Date("
         source: "local",
         grantSource: "manifest",
         loosenedClaims: [],
+        reservedWithoutLine: [],
         nativeAddon: false,
       },
     ],

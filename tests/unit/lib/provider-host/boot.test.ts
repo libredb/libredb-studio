@@ -75,6 +75,7 @@ import {
   withSqlWritingFacts,
 } from "../../../helpers/package-catalog";
 import { platformTimeoutMs } from "../../../helpers/platform-timeout";
+import { RESERVED_PACKAGES } from "../../../helpers/reserved-packages";
 
 // Every boot compiles the manifest schema, a tenth of a second here, and one test makes up to four of them.
 // At the speed of a slow CI runner two of these tests take more than five seconds.
@@ -139,6 +140,10 @@ interface Spec {
   readonly files?: Readonly<Record<string, string>>;
   /** The integrity its lock entry holds as a `registry` entry; a `local` entry where left out. */
   readonly integrity?: string;
+  /** The package's name, in place of the case's own. */
+  readonly name?: string;
+  /** The reserved engine ids its lock entry hands to it. */
+  readonly reservedEngines?: readonly string[];
 }
 
 /** A sha512 integrity in npm's form, for a `registry` lock entry. */
@@ -175,7 +180,7 @@ function entrySource(manifest: unknown, edit = ""): string {
 function writePackages(providers: string, specs: readonly Spec[]): Written[] {
   const written = specs.map((spec) => {
     counter += 1;
-    const name = `acme-boot-${counter}`;
+    const name = spec.name ?? `acme-boot-${counter}`;
     const id = spec.id ?? `acmeboot${counter}`;
     const manifest = rawManifest(id);
     spec.engine?.(manifest.engines[0] as Record<string, Record<string, unknown>>);
@@ -195,10 +200,11 @@ function writePackages(providers: string, specs: readonly Spec[]): Written[] {
       },
     };
     writeArtifact(providers, pkg);
-    return { name, id, pkg, grants: spec.grants, integrity: spec.integrity };
+    const { grants, integrity, reservedEngines } = spec;
+    return { name, id, pkg, grants, integrity, handed: reservedEngines === undefined ? {} : { reservedEngines } };
   });
-  const entries = written.map(({ id, pkg, grants, integrity }): LockEntry => {
-    const local = lockEntryOf(providers, pkg);
+  const entries = written.map(({ id, pkg, grants, integrity, handed }): LockEntry => {
+    const local = { ...lockEntryOf(providers, pkg), ...handed };
     const entry: LockEntry = integrity === undefined ? local : { ...local, source: "registry", integrity };
     return grants === undefined
       ? entry
@@ -228,6 +234,20 @@ const LOOSENED = "An operator grant loosens a claim of a provider package";
 /** The line boot names each operator package whose manifest states grants with, once. */
 const NOT_READ =
   "A provider package's manifest grants are not read: a package of the operator's providers directory is granted by its lock entry, written with providers lock --grants";
+
+/** The line boot names each reserved engine id an operator package serves without its lock handing it over with. */
+const RESERVED =
+  "A package of the operator's providers directory serves an engine id reserved for another package, and its lock does not hand the id to it. It is served; the next providers lock refuses it until the row is in the file named with --reserved-engines";
+
+/** Each LibreDB package with an engine id reserved for it, from the generated file. */
+const RESERVED_IDS = RESERVED_PACKAGES.map(({ name, engines }) => ({ name, id: engines[0] as string }));
+
+/** A LibreDB package and its engine id no case used before, since the loader's registry keeps what a case admitted. */
+function unusedReserved(): { readonly name: string; readonly id: string } {
+  const next = RESERVED_IDS.shift();
+  if (next === undefined) throw new Error("every reserved engine id is used");
+  return next;
+}
 
 /** The boot line `message` begins every package line with: its code, name and version. */
 const named = (code: string, pkg: Written) => `${code}: ${pkg.name} 1.0.0: `;
@@ -482,17 +502,22 @@ describe("boot admission of the bundled and the operator's providers directories
       engine.editor.fenceAliases = [alias];
     };
     const [shipped] = writePackages(bundled, [{ engine: withAlias }]) as [Written];
-    const [claimant, quiet] = writePackages(operator, [{ engine: withAlias }, {}]) as [Written, Written];
+    // Its engine id is reserved for another package: refused for another name, it serves nothing the warning could name.
+    const [claimant, quiet] = writePackages(operator, [{ id: unusedReserved().id, engine: withAlias }, {}]) as [
+      Written,
+      Written,
+    ];
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
     process.env.LIBREDB_PROVIDERS_DIR = operator;
     const logs = spyLogs();
     try {
       expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
-      const lines = logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("CATALOG"));
+      const lines = logs.warn.mock.calls.map(([message]) => message);
       expect(lines).toEqual([`${named("PROVIDER_CATALOG_CONFLICT", claimant)}${FENCE_ALIAS}: ${shipped.name} 1.0.0`]);
     } finally {
       logs.restore();
     }
+    expect(providerPackageStates().flatMap((pkg) => pkg.reservedWithoutLine)).toEqual([]);
     expect<unknown>(serverEngine(claimant.id)).toEqual({
       kind: "unavailable",
       id: claimant.id,
@@ -699,6 +724,121 @@ describe("boot admission of the bundled and the operator's providers directories
     expect([grantsOf(unread).agentExecution, grantsOf(locked).agentExecution]).toEqual([false, true]);
   });
 
+  test("a package serving an engine id reserved for another one is served, and named with the row its lock lacks", async () => {
+    const [ours, other] = [unusedReserved(), unusedReserved()];
+    const operator = freshProviders();
+    const [without, handed, plain] = writePackages(operator, [
+      { id: ours.id },
+      { id: other.id, reservedEngines: [other.id] },
+      {},
+    ]) as [Written, Written, Written];
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      // Once for the id, and nothing for the one the lock hands over.
+      expect(logs.warn.mock.calls).toEqual([
+        [
+          RESERVED,
+          {
+            route: "provider-boot",
+            package: `${without.name} 1.0.0`,
+            engine: ours.id,
+            reservedFor: [ours.name],
+            row: `{"package":"${without.name}","engine":"${ours.id}"}`,
+          },
+        ],
+      ]);
+    } finally {
+      logs.restore();
+    }
+    expect([servedBy(ours.id), servedBy(plain.id)]).toEqual([without.name, plain.name]);
+    expect(servedBy(other.id)).toBe(handed.name);
+    const reserved = new Map(providerPackageStates().map((pkg) => [pkg.name, pkg.reservedWithoutLine]));
+    expect([without, handed, plain].map(({ name }) => reserved.get(name))).toEqual([
+      [{ engine: ours.id, reservedFor: [ours.name] }],
+      [],
+      [],
+    ]);
+  });
+
+  test("our own package serves its reserved engine id from the operator's directory with no row and no line", async () => {
+    const ours = unusedReserved();
+    const operator = freshProviders();
+    writePackages(operator, [ours]);
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      expect(logs.warn.mock.calls).toEqual([]);
+    } finally {
+      logs.restore();
+    }
+    expect(servedBy(ours.id)).toBe(ours.name);
+    expect(providerPackageStates().map((pkg) => pkg.reservedWithoutLine)).toEqual([[]]);
+  });
+
+  test("a row does not displace a bundled package: the operator's is refused with it and without it, with no line about the reservation", async () => {
+    for (const handed of [false, true]) {
+      const [ours, other] = [unusedReserved(), unusedReserved()];
+      forgetServerCatalog();
+      forgetProvidersDirectory();
+      const bundled = freshProviders();
+      const operator = freshProviders();
+      // A bundled package under another name is not judged for a reserved id either.
+      writePackages(bundled, [ours, { id: other.id }]);
+      const [taker] = writePackages(operator, [{ id: ours.id, ...(handed ? { reservedEngines: [ours.id] } : {}) }]) as [
+        Written,
+      ];
+      process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+      process.env.LIBREDB_PROVIDERS_DIR = operator;
+      const logs = spyLogs();
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- one boot after another, each over its own directories.
+        expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+        expect(logs.warn.mock.calls.map(([message]) => message)).toEqual([
+          `${named("PROVIDER_ID_COLLISION", taker)}it serves an engine id a package of Studio's bundled providers directory serves: ${ours.name} 1.0.0`,
+        ]);
+      } finally {
+        logs.restore();
+      }
+      expect(servedBy(ours.id)).toBe(ours.name);
+      const states = providerPackageStates();
+      expect(states.find(({ name }) => name === taker.name)?.refusal?.rule).toBe("bundled-package");
+      expect(states.flatMap((pkg) => pkg.reservedWithoutLine)).toEqual([]);
+    }
+  });
+
+  test("a row does not displace our own package in the operator's directory: both are refused with it, and ours serves once the other is out", async () => {
+    const ours = unusedReserved();
+    const operator = freshProviders();
+    const [own, taker] = writePackages(operator, [ours, { id: ours.id, reservedEngines: [ours.id] }]) as [
+      Written,
+      Written,
+    ];
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      const refusals = providerPackageStates().map(({ name, refusal }) => [name, refusal?.code, refusal?.rule]);
+      expect(new Map(refusals.map(([name, ...why]) => [name, why]))).toEqual(
+        new Map([own, taker].map(({ name }) => [name, ["PROVIDER_ID_COLLISION", "shared-engine"]])),
+      );
+      expect(servedBy(ours.id)).toBe("unavailable");
+
+      forgetServerCatalog();
+      forgetProvidersDirectory();
+      fs.rmSync(path.join(operator, taker.name), { recursive: true });
+      writePackages(operator, [ours]);
+      process.env.LIBREDB_PROVIDERS_DIR = operator;
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+    } finally {
+      logs.restore();
+    }
+    expect(servedBy(ours.id)).toBe(ours.name);
+    expect(providerPackageStates().map(({ name, state }) => [name, state])).toEqual([[ours.name, "admitted"]]);
+  });
+
   test("each claim an operator grant loosens is named once at boot", async () => {
     const bundled = freshProviders();
     const operator = freshProviders();
@@ -813,6 +953,7 @@ describe("boot admission of the bundled and the operator's providers directories
       source: "local",
       grantSource: directory === "bundled" ? "manifest" : "lock",
       loosenedClaims: [],
+      reservedWithoutLine: [],
       nativeAddon: false,
       ...fields,
     });
@@ -1500,6 +1641,42 @@ describe("boot admission", () => {
     ]);
   });
 
+  test("packages whose locks grant them one statement language name each name the other, read with the locks' grants", async () => {
+    const providers = freshProviders();
+    const language = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    // The grants stand in the lock alone: the register handed to boot has no row of either package.
+    const granted = (): Spec => {
+      const data = acmereadData(language);
+      return {
+        engine: (engine) => {
+          engine.agent = { statementLanguage: language };
+          withStatementLanguageData(engine as EditableEngine, data);
+        },
+        grants: { statementLanguage: language, languageSha256: languageDataSha256(data) },
+      };
+    };
+    const [first, second] = writePackages(providers, [granted(), granted()]) as [Written, Written];
+    process.env.LIBREDB_PROVIDERS_DIR = providers;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      const lines = logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("CATALOG"));
+      expect(lines.sort()).toEqual(
+        [
+          [first, second],
+          [second, first],
+        ]
+          .map(
+            ([pkg, other]) =>
+              `${named("PROVIDER_CATALOG_CONFLICT", pkg as Written)}it is granted a statement language Studio's catalog holds or another engine is granted: ${other?.name} 1.0.0`,
+          )
+          .sort(),
+      );
+    } finally {
+      logs.restore();
+    }
+  });
+
   test("packages granted languages of one MCP tool name, or of a module language's tool, are logged with PROVIDER_CATALOG_CONFLICT and none is admitted", async () => {
     const generated = () => randomUUID().replaceAll("-", "").slice(0, 12);
     /** Writes one package per tool of `tools`, each granted a language of its own stating that tool, and a quiet one. */
@@ -1589,6 +1766,27 @@ describe("boot admission", () => {
         admittedHeld ? [claimant.name, bystander.name] : [bystander.name],
       );
     }
+
+    // Two packages that both state the module language's tool: Studio holds it, so neither line names the other package,
+    // whose absence would free nothing.
+    const twice = granted([moduleTool, moduleTool]);
+    const [one, two, beside] = twice.written as [Written, Written, Written];
+    logs = spyLogs();
+    try {
+      answer = await bootAdmission(
+        { bundled: null, operator: twice.providers },
+        PROVIDER_IMPORT_DEADLINE_MS,
+        twice.register,
+        MODULE_MCP_TOOLS,
+      );
+      expect(conflictLines(logs).sort()).toEqual(
+        [one, two].map((pkg) => `${named("PROVIDER_CATALOG_CONFLICT", pkg)}${SENTENCE}`).sort(),
+      );
+    } finally {
+      logs.restore();
+    }
+    if (!answer.read) throw new Error("the lock written here is refused");
+    expect(answer.admitted.map(({ name }) => name)).toEqual([beside.name]);
 
     // admitProvidersAtBoot hands the module rule the list its caller hands it, by identity.
     const providers = freshProviders();
