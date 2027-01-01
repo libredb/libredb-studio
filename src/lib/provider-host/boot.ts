@@ -88,7 +88,9 @@
  * grants loosen (`loosenedClaims` in src/lib/db/server-catalog-compose.ts) is logged once at warn, `An operator grant
  * loosens a claim of a provider package`, with the package, the engine and the claim's member name, never its value,
  * `hostPathFields` among them where the grant makes Studio admit the engine's host files; a bundled package's grants
- * are LibreDB's review shipped with Studio and are not named. Each package of the operator's directory the set rules
+ * are LibreDB's review shipped with Studio and are not named. Of a package of the operator's directory handed as
+ * `unloaded` only its grant of `connectionFieldClasses` is in force, so that claim alone is read and named, in the same
+ * line (`enginesWithLoosenedFieldClasses`). Each package of the operator's directory the set rules
  * keep whose manifest states `grants` on any engine is logged once at warn, `A provider package's manifest grants are
  * not read`, with the package and the advice that its grant is written with providers lock --grants, never a value.
  * Each engine id such a package serves that is reserved for another package and that its lock entry does not hand to it
@@ -114,6 +116,7 @@ import {
   catalogConflicts,
   conflictHolders,
   composeServerCatalog,
+  enginesWithLoosenedFieldClasses,
   type GrantedPackage,
   loosenedClaims,
   moduleMcpToolConflicts,
@@ -389,6 +392,12 @@ export async function bootAdmission(
       }
     }
     kept.push(admittedPkg);
+  }
+  for (const pkg of unloaded.filter(({ bundled }) => !bundled)) {
+    for (const engine of enginesWithLoosenedFieldClasses(pkg, granted)) {
+      const claim = "connectionFieldClasses";
+      logger.warn(LOOSENED, { route: ROUTE, package: `${pkg.name} ${pkg.version}`, engine, claim });
+    }
   }
   return Object.freeze({
     read: true,

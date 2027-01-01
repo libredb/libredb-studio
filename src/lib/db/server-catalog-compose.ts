@@ -918,6 +918,20 @@ function declaredConnectionFieldRequest(engine: EngineDeclaration): ConnectionFi
 }
 
 /**
+ * The engines of `pkg`, a package that was not loaded, whose connection fields its row of `register` lets be stored
+ * otherwise than they would be with no row, in its manifest's order: the one claim of such a package that is in force,
+ * so the one boot names (src/lib/provider-host/boot.ts). No other grant of the row is read.
+ */
+export function enginesWithLoosenedFieldClasses(pkg: GrantedPackage, register: GrantRegister): readonly string[] {
+  return pkg.manifest.engines.flatMap((engine) => {
+    const request = declaredConnectionFieldRequest(engine);
+    const granted = grantConnectionFieldClasses(engine.id, request, claimRow({ pkg, engine }, register));
+    const restrictive = grantConnectionFieldClasses(engine.id, request, null);
+    return JSON.stringify(granted) === JSON.stringify(restrictive) ? [] : [engine.id];
+  });
+}
+
+/**
  * The classes of the connection fields of each engine of `unloaded`, packages on the server that were not loaded, as
  * the record of the engine would grant them under its row of `register` (`grantConnectionFieldClasses`). An engine of
  * `served` is left out, since its own record answers, and so is one that two of the packages name, since neither can be

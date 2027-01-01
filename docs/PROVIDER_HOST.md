@@ -114,6 +114,7 @@ Where a grant comes from depends on the directory a package was admitted from:
 
 So a grant serves only the artifact its lock entry pins.
 A lock written without `--grants` grants nothing, and each claim an operator's grant loosens is logged at boot by package, engine and claim name.
+Of a package that was not loaded only the grant of how its connection fields are stored is in force, so only that claim is logged.
 In a checkout, `bun run providers:key -- --dir <absolute artifact directory>` prints the keys a grant row names a package and its engines by, so nobody hashes a package or a grammar by hand ([`scripts/providers-key.ts`](../scripts/providers-key.ts)).
 
 ## What a package's code is handed

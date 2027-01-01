@@ -2054,6 +2054,42 @@ describe("how the connection fields of a package boot verified and did not load 
     expect(storedFieldClasses(away.id)?.classes).toEqual(classes("identity") as never);
   });
 
+  test("is named at boot where an operator's grant loosens it, as that one claim, for each package not loaded", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    writePackages(bundled, [{ engine: fields, source: THROWS, manifestGrants: ROUTE_GRANTED }]);
+    const alias = `acmealias${randomUUID().replaceAll("-", "").slice(0, 8)}`;
+    const aliased = (engine: Record<string, Record<string, unknown>>) => {
+      fields(engine);
+      engine.editor.fenceAliases = [alias];
+    };
+    // No other grant of a package that is not served is in force, or read: a field it names may not exist.
+    const agentCredential = { form: "secret", supersededBy: ["misspelt"] } as const;
+    const [threw, ruled] = writePackages(operator, [
+      { engine: fields, source: THROWS, grants: { ...ROUTE_GRANTED, agentCredential, agentExecution: true } },
+      { engine: aliased, grants: ROUTE_GRANTED },
+      { engine: aliased },
+      { engine: fields, source: THROWS },
+    ]) as [Written, Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      const named = logs.warn.mock.calls.filter(([message]) => message === LOOSENED).map(([, context]) => context);
+      expect(named).toEqual(
+        [threw, ruled].map(({ name, id }) => ({
+          route: "provider-boot",
+          package: `${name} 1.0.0`,
+          engine: id,
+          claim: "connectionFieldClasses",
+        })),
+      );
+    } finally {
+      logs.restore();
+    }
+  });
+
   test("is read of a package a set rule refuses, bundled or the operator's", async () => {
     const bundled = freshProviders();
     const operator = freshProviders();
