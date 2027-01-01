@@ -27,10 +27,10 @@ export { jsonText } from "@/lib/db/sql-writing/export-shared";
  * Buffer form, because that is the shape the browser recognises a binary cell by.
  */
 export function binaryCellsAsHex(row: Readonly<Record<string, unknown>>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(row)) {
-    const bytes = asBytes(value);
-    out[key] = bytes === undefined ? value : binaryText(bytes);
-  }
-  return out;
+  return Object.fromEntries(
+    Object.entries(row).map(([key, value]) => {
+      const bytes = asBytes(value);
+      return [key, bytes === undefined ? value : binaryText(bytes)] as const;
+    }),
+  );
 }

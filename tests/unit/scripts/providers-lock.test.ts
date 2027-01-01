@@ -996,6 +996,32 @@ describe("the lock command", () => {
     }
   });
 
+  test("writeLockWithSources leaves out a grants row of a package granted elsewhere, and the command itself still refuses it", () => {
+    const providers = freshProviders();
+    writeArtifact(providers, FOO);
+    const foo = lockEntryOf(providers, FOO);
+    const elsewhere = { name: "acme-elsewhere", version: "2.0.0", digest: foo.digest };
+    const grants = grantsFile([packageRow(elsewhere, "acmeelsewhere"), packageRow(foo, "acmefoob")]);
+    const refusal = `providers:lock: ${grants}: row 0 grants acmeelsewhere of acme-elsewhere 2.0.0, a package the directory does not hold`;
+    const refused: string[] = [];
+    const write = (names: ReadonlySet<string> | undefined) =>
+      writeLockWithSources(providers, grants, [], (lines) => refused.push(...lines), names);
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect([write(undefined), refused]).toEqual([1, [refusal]]);
+      expect(main(["--dir", providers, "--grants", grants])).toBe(1);
+      expect(error.mock.calls[0]).toEqual([refusal]);
+      expect(write(new Set(["acme-elsewhere"]))).toBe(0);
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
+    const written = JSON.parse(fs.readFileSync(path.join(providers, LOCK_FILE_NAME), "utf8"));
+    expect(written.entries.map((entry: Record<string, unknown>) => entry.name)).toEqual(["acme-foo"]);
+    expect(written.entries[0].grants.map((grant: Record<string, unknown>) => grant.engine)).toEqual(["acmefoob"]);
+  });
+
   test("writeLockWithSources writes a registry source with its integrity for each package it names, and refuses a source naming no package of the directory", () => {
     const providers = freshProviders();
     writeArtifact(providers, FOO);

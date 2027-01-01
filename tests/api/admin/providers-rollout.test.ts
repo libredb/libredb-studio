@@ -158,6 +158,14 @@ describe("GET /api/admin/providers/rollout", () => {
     expect((await (await GET(request())).json()).restartRequired).toBe(true);
   });
 
+  test("a replica that serves a set of packages Studio ships alone asks for no restart", async () => {
+    // Its boot installed nothing and records the whole set's digest (src/lib/provider-install/boot-install.ts).
+    const row = setVersion(1, [{ name: "@libredb/provider-postgres", version: "1.0.1", integrity: integrity("S") }]);
+    store.versions.push(row);
+    await store.reportReplica(replica("studio-0", row.digest, "2026-12-15T09:59:00.000Z"));
+    expect((await (await GET(request())).json()).restartRequired).toBe(false);
+  });
+
   test("a set of no package and no set at all are served as no installed set", async () => {
     await store.reportReplica(replica("studio-0", null, "2026-12-15T09:59:00.000Z"));
     const none = await (await GET(request())).json();

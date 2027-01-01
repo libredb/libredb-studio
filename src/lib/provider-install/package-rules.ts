@@ -17,7 +17,8 @@
  * - `install-not-in-catalog`: no row in the pinned catalog for the version, a row of another integrity, or a row whose
  *   engines are not the manifest's.
  * - `install-withdrawn`: a row withdrawn in the pinned catalog or in the newest one.
- * - `install-bundled-name`, `install-bundled-engine`: a name or an engine id the bundled lock holds.
+ * - `install-bundled-name`, `install-bundled-engine`: a name or an engine id the bundled lock holds. The name is a
+ *   reason of a catalog row alone: the installer leaves a set package of a bundled name out before it judges any.
  * - `install-downgrade`: a version below the one the replaced directory's lock holds, unless the set says
  *   `"downgrade": true` for it.
  *

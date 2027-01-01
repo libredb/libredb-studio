@@ -8,8 +8,8 @@
  *       "outcome": "written" | "would-write" | "refused" | "registry-failed" | "invocation-failed",
  *       "set", "out", "setDigest": "sha256:<hex>" | null,
  *       "catalog": { "pinned": { "version", "sequence" } | null, "newest": { "version", "sequence" } | null },
- *       "packages": [ { "name", "version", "integrity", "outcome": "passed" | "refused" | "not-judged",
- *                       "engines", "unpackedSize", "native", "stateDirectory", "ungrantedEngines",
+ *       "packages": [ { "name", "version", "integrity", "outcome": "passed" | "refused" | "not-judged" | "bundled",
+ *                       "bundledVersion" (of a bundled one alone), "engines", "unpackedSize", "native", "stateDirectory", "ungrantedEngines",
  *                       "lockDigest", "manifest" } ],
  *       "refusals": [ { "rule", "subject", "sentence" } ],
  *       "timing": { "startedAt", "durationMs", "admissionMs" } }
@@ -19,8 +19,10 @@
  *   hold no refusal and a set digest; every other holds at least one refusal.
  * - `setDigest`: the set's digest as the installer prints it, null when the set could not be read.
  * - `catalog`: the version and sequence of the pinned catalog and of the registry's newest, each null when not read.
- * - `packages`: each package of the set, in its order. `outcome` is `refused` when a refusal names the package version
- *   as its subject, `passed` when it was judged with none, `not-judged` when the run stopped before it. `engines`,
+ * - `packages`: each package of the set, in its order. `outcome` is `bundled` when Studio ships a package of its name,
+ *   so Studio's own is used and nothing of this one is read or installed, every member below null, `version` the one the
+ *   set pins and `bundledVersion` the one Studio ships; `refused` when a refusal names the package version as its
+ *   subject, `passed` when it was judged with none, `not-judged` when the run stopped before it. `engines`,
  *   `native` and `stateDirectory` are what its own verified files state, `unpackedSize` the bytes of its files, each
  *   null when its files were not read; `ungrantedEngines` its engine ids the written lock holds no grant for, so every
  *   claim of each is read at its restrictive value, null when no lock was written; `lockDigest` the digest of its entry in
@@ -49,7 +51,10 @@
  * A package's `lockDigest` and `ungrantedEngines` are null together, and one stated with a lock digest states its
  * manifest too, refused at `/packages/<i>/lockDigest` or `/packages/<i>/manifest` otherwise.
  *
- * Every object is closed and every member required. Every refusal is collected and answered as `report-shape` with its
+ * A package states `bundledVersion` exactly when its outcome is `bundled`, refused at `/packages/<i>/bundledVersion`
+ * otherwise.
+ *
+ * Every object is closed and every other member required. Every refusal is collected and answered as `report-shape` with its
  * JSON pointer and problem, never the value; the agreement of an outcome with its members is checked only once the
  * shape holds, and refused at `/outcome` (or at a row's `installable`). A report the reader admits is frozen at every
  * level. Pure: it reads no file and runs nothing.
@@ -97,7 +102,7 @@ export type InstallMode = "trial" | "install";
 
 export type InstallOutcome = "written" | "would-write" | "refused" | "registry-failed" | "invocation-failed";
 
-export type PackageOutcome = "passed" | "refused" | "not-judged";
+export type PackageOutcome = "passed" | "refused" | "not-judged" | "bundled";
 
 /** One package of the set, as the run found it. */
 export interface InstallReportPackage {
@@ -105,6 +110,8 @@ export interface InstallReportPackage {
   readonly version: string;
   readonly integrity: string;
   readonly outcome: PackageOutcome;
+  /** The version Studio ships of this name, stated by the outcome `bundled` alone. */
+  readonly bundledVersion?: string;
   readonly engines: readonly string[] | null;
   readonly unpackedSize: number | null;
   readonly native: boolean | null;
@@ -195,7 +202,12 @@ type Shape =
   | { readonly kind: "enum"; readonly values: readonly string[] }
   | { readonly kind: "nullable"; readonly of: Shape }
   | { readonly kind: "list"; readonly of: Shape }
-  | { readonly kind: "object"; readonly members: Readonly<Record<string, Shape>> }
+  | {
+      readonly kind: "object";
+      readonly members: Readonly<Record<string, Shape>>;
+      /** The members that may be left out. */
+      readonly optional: readonly string[];
+    }
   | { readonly kind: "catalog-row" };
 
 function form(test: (text: string) => boolean, problem: DocumentProblem = "pattern-mismatch"): Shape {
@@ -214,8 +226,8 @@ function list(of: Shape): Shape {
   return { kind: "list", of };
 }
 
-function object(members: Record<string, Shape>): Shape {
-  return { kind: "object", members };
+function object(members: Record<string, Shape>, optional: readonly string[] = []): Shape {
+  return { kind: "object", members, optional };
 }
 
 const TEXT = form((text) => text.length <= TEXT_MAX_LENGTH && ONE_LINE.test(text));
@@ -247,19 +259,23 @@ const INSTALL_REPORT = object({
   setDigest: nullable(form((text) => DIGEST_FORM.test(text))),
   catalog: object({ pinned: nullable(CATALOG_VERSION), newest: nullable(CATALOG_VERSION) }),
   packages: list(
-    object({
-      name: NAME,
-      version: VERSION,
-      integrity: INTEGRITY,
-      outcome: oneOf("passed", "refused", "not-judged"),
-      engines: nullable(list(ENGINE)),
-      unpackedSize: nullable(COUNT),
-      native: nullable(BOOLEAN),
-      stateDirectory: nullable(BOOLEAN),
-      ungrantedEngines: nullable(list(ENGINE)),
-      lockDigest: nullable(form((text) => DIGEST_FORM.test(text))),
-      manifest: nullable(form((text) => text.length <= MANIFEST_BASE64_MAX_LENGTH && BASE64_FORM.test(text))),
-    }),
+    object(
+      {
+        name: NAME,
+        version: VERSION,
+        integrity: INTEGRITY,
+        outcome: oneOf("passed", "refused", "not-judged", "bundled"),
+        bundledVersion: VERSION,
+        engines: nullable(list(ENGINE)),
+        unpackedSize: nullable(COUNT),
+        native: nullable(BOOLEAN),
+        stateDirectory: nullable(BOOLEAN),
+        ungrantedEngines: nullable(list(ENGINE)),
+        lockDigest: nullable(form((text) => DIGEST_FORM.test(text))),
+        manifest: nullable(form((text) => text.length <= MANIFEST_BASE64_MAX_LENGTH && BASE64_FORM.test(text))),
+      },
+      ["bundledVersion"],
+    ),
   ),
   refusals: list(RUN_REFUSAL),
   timing: object({ startedAt: TIMESTAMP, durationMs: COUNT, admissionMs: nullable(COUNT) }),
@@ -315,7 +331,8 @@ function check(value: unknown, shape: Shape, pointer: string, refusals: ReportRe
         return;
       }
       const members = Object.keys(shape.members);
-      refusals.push(...keyRefusals("report-shape", value, members, [], pointer));
+      const required = members.filter((member) => !shape.optional.includes(member));
+      refusals.push(...keyRefusals("report-shape", value, required, shape.optional, pointer));
       for (const member of members) {
         if (Object.hasOwn(value, member)) {
           check(value[member], shape.members[member] as Shape, `${pointer}/${member}`, refusals);
@@ -370,6 +387,10 @@ export function readInstallReport(bytes: Uint8Array): InstallReport | ReportRefu
       ? []
       : [documentRefusal("report-shape", "/outcome", "value-not-allowed")];
     report.packages.forEach((pkg, index) => {
+      if ((pkg.outcome === "bundled") !== (pkg.bundledVersion !== undefined)) {
+        const problem = pkg.outcome === "bundled" ? "missing-key" : "value-not-allowed";
+        refusals.push(documentRefusal("report-shape", `/packages/${index}/bundledVersion`, problem));
+      }
       // Both come from the lock the installer wrote, which it writes only once every package's tarball was verified.
       if ((pkg.lockDigest === null) !== (pkg.ungrantedEngines === null)) {
         refusals.push(documentRefusal("report-shape", `/packages/${index}/lockDigest`, "value-not-allowed"));

@@ -17,6 +17,12 @@ import * as fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
+import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
+import { forgetServerCatalog } from "@/lib/db/server-catalog";
+import { logger } from "@/lib/logger";
+import { admitProvidersAtBoot } from "@/lib/provider-host/boot";
+import { forgetProviderPackageStates, providerPackageStates } from "@/lib/provider-host/package-states";
+import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import { CATALOG_PACKAGE } from "@/lib/provider-install/package-rules";
 import {
   type CatalogReport,
@@ -720,16 +726,7 @@ describe("a set that is refused writes nothing", () => {
     ]);
   });
 
-  test("a name or an engine id the bundled lock holds is refused", async () => {
-    const name = lockedDirectory([{ name: REDIS, engine: "acmeredis" }]);
-    const byName = await run(
-      ["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", fresh("out")],
-      channel({ bundled: name }),
-    );
-    expect(byName.err).toEqual([
-      `install-bundled-name: ${REDIS}@0.1.4: the bundled providers directory holds a package of this name`,
-      "providers:install wrote nothing",
-    ]);
+  test("an engine id a bundled package of another name serves is refused", async () => {
     const engine = lockedDirectory([{ name: "@libredb/provider-keyvalue", engine: "redis" }]);
     const byEngine = await run(
       ["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", fresh("out")],
@@ -782,6 +779,202 @@ describe("a set that is refused writes nothing", () => {
     ]);
     expect(result.code).toBe(1);
     expect(result.err[0]).toStartWith(`install-provenance: ${REDIS}@0.1.4: the Sigstore bundle does not verify`);
+  });
+});
+
+describe("a set that names a package Studio ships", () => {
+  const SHIPPED = "@libredb/provider-boxed";
+  const STUDIO = lockedDirectory([{ name: SHIPPED, engine: "acmeboxed" }]);
+  const SHIPPED_INTEGRITY = `sha512-${"S".repeat(85)}A==`;
+  // No catalog and no registry response of the test holds this package, so a run that judged or fetched it would fail.
+  const SHIPPED_IN_SET = { name: SHIPPED, version: "1.0.1", integrity: SHIPPED_INTEGRITY };
+  const REDIS_IN_SET = { name: REDIS, version: "0.1.4" };
+  const USES_OWN = `providers:install: ${SHIPPED}: the set pins 1.0.1 and Studio ships 1.0.0, so Studio's own package is used and the set's is not installed`;
+
+  /** What the report states of the package Studio ships. */
+  const SHIPPED_REPORTED = {
+    ...SHIPPED_IN_SET,
+    outcome: "bundled",
+    bundledVersion: "1.0.0",
+    engines: null,
+    unpackedSize: null,
+    native: null,
+    stateDirectory: null,
+    ungrantedEngines: null,
+    lockDigest: null,
+    manifest: null,
+  } as const;
+
+  /** The digest the installer states of the whole set in `set`. */
+  function wholeDigest(set: string): string {
+    const canonical = JSON.stringify(canonicalSet(JSON.parse(fs.readFileSync(set, "utf8"))));
+    return `sha256:${createHash("sha256").update(canonical).digest("hex")}`;
+  }
+
+  /** The names and versions the lock of `directory` holds. */
+  function locked(directory: string): string[] {
+    const lock = JSON.parse(fs.readFileSync(path.join(directory, "providers.lock.json"), "utf8"));
+    return lock.entries.map((entry: Record<string, unknown>) => `${entry.name}@${entry.version}`);
+  }
+
+  test("that package is not fetched or judged, and the others are installed, for an install and for a trial", async () => {
+    const set = writeSet([SHIPPED_IN_SET, REDIS_IN_SET]);
+    for (const trial of [false, true]) {
+      const out = fresh("out");
+      const report = `${fresh("report")}.json`;
+      const over = channel({ bundled: STUDIO });
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await run(["--set", set, "--out", out, "--report", report, ...(trial ? ["--trial"] : [])], over);
+      expect([result.code, result.err]).toEqual([0, []]);
+      expect(over.reads.filter((url) => url.includes("provider-boxed"))).toEqual([]);
+      expect(result.out[0]).toBe(USES_OWN);
+      // The digest is the whole set's, which the boot and the rollout compare; only what is installed is listed.
+      expect(result.out.slice(-3)).toEqual([
+        `Set digest ${wholeDigest(set)}`,
+        trial ? `Trial passed: --out ${out} would be written` : `Wrote ${out}`,
+        `${REDIS} 0.1.4 ${recordedIntegrity("redis", "0.1.4")}`,
+      ]);
+      const read = installReportAt(report);
+      expect([read.outcome, read.setDigest]).toEqual([trial ? "would-write" : "written", wholeDigest(set)]);
+      expect(read.packages[0]).toEqual(SHIPPED_REPORTED);
+      expect([read.packages[1]?.name, read.packages[1]?.outcome]).toEqual([REDIS, "passed"]);
+      expect(read.packages[1]).not.toHaveProperty("bundledVersion");
+      if (trial) expect(fs.existsSync(out)).toBe(false);
+      else expect(locked(out)).toEqual([`${REDIS}@0.1.4`]);
+    }
+  });
+
+  test("a set of such packages alone writes a lock of no entries and reads nothing from the registry", async () => {
+    const set = writeSet([SHIPPED_IN_SET]);
+    for (const trial of [false, true]) {
+      const out = fresh("out");
+      const report = `${fresh("report")}.json`;
+      const over = channel({ bundled: STUDIO, responses: new Map() });
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await run(["--set", set, "--out", out, "--report", report, ...(trial ? ["--trial"] : [])], over);
+      expect([result.code, result.err, over.reads]).toEqual([0, [], []]);
+      const read = installReportAt(report);
+      expect([read.outcome, read.setDigest, read.catalog, read.packages]).toEqual([
+        trial ? "would-write" : "written",
+        wholeDigest(set),
+        { pinned: null, newest: null },
+        [SHIPPED_REPORTED],
+      ]);
+      expect(read.timing.admissionMs).not.toBeNull();
+      if (trial) expect(fs.existsSync(out)).toBe(false);
+      else expect([fs.readdirSync(out), locked(out)]).toEqual([["providers.lock.json"], []]);
+    }
+  });
+
+  test("a set of such packages alone is still refused for what was found before the registry, and writes nothing", async () => {
+    const out = fresh("out");
+    const over = channel({ bundled: STUDIO, responses: new Map() });
+    const args = ["--set", writeSet([SHIPPED_IN_SET]), "--out", out, "--previous", fresh("previous")];
+    const result = await run(args, over);
+    expect([result.code, over.reads]).toEqual([1, []]);
+    expect(result.err[0]).toStartWith("install-downgrade: ");
+    expect(result.err.at(-1)).toBe("providers:install wrote nothing");
+    expect(fs.existsSync(out)).toBe(false);
+  });
+
+  test("a registry failure still states it in the report, beside the package not judged", async () => {
+    const report = `${fresh("report")}.json`;
+    const result = await run(
+      ["--set", writeSet([SHIPPED_IN_SET, REDIS_IN_SET]), "--out", fresh("out"), "--report", report],
+      channel({ bundled: STUDIO, failing: packumentOf(REDIS) }),
+    );
+    expect(result.code).toBe(3);
+    expect(installReportAt(report).packages.map((pkg) => pkg.outcome)).toEqual(["bundled", "not-judged"]);
+  });
+
+  test("a version of it below the one --previous holds is no downgrade", async () => {
+    const previous = lockedDirectory([{ name: SHIPPED, engine: "acmeboxed" }]);
+    const set = writeSet([{ ...SHIPPED_IN_SET, version: "0.9.0" }, REDIS_IN_SET]);
+    const result = await run(
+      ["--set", set, "--out", fresh("out"), "--previous", previous],
+      channel({ bundled: STUDIO }),
+    );
+    expect([result.code, result.err]).toEqual([0, []]);
+  });
+
+  test("its grants row is not used and is named, whether the set names the package or not", async () => {
+    const installed = fresh("out");
+    expect((await run(["--set", writeSet([REDIS_IN_SET]), "--out", installed])).code).toBe(0);
+    const [redis] = JSON.parse(fs.readFileSync(path.join(installed, "providers.lock.json"), "utf8")).entries;
+    const grants = `${fresh("grants")}.json`;
+    const row = packageRow({ name: SHIPPED, version: "1.0.1", digest: `sha256:${"0".repeat(64)}` }, "acmeboxed");
+    fs.writeFileSync(grants, JSON.stringify([row, packageRow(redis, "redis")]));
+    const unused = `providers:install: ${grants}: row 0 grants acmeboxed of ${SHIPPED} 1.0.1, a package Studio ships, so the row is not used`;
+    for (const [packages, printed] of [
+      [
+        [SHIPPED_IN_SET, REDIS_IN_SET],
+        [USES_OWN, unused],
+      ],
+      [[REDIS_IN_SET], [unused]],
+    ] as const) {
+      const out = fresh("out");
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await run(
+        ["--set", writeSet(packages), "--out", out, "--grants", grants],
+        channel({ bundled: STUDIO }),
+      );
+      expect([result.code, result.err]).toEqual([0, []]);
+      expect(result.out.filter((line) => line.startsWith("providers:install: "))).toEqual([...printed]);
+      const lock = JSON.parse(fs.readFileSync(path.join(out, "providers.lock.json"), "utf8"));
+      // The row of the installed package is used as before.
+      expect(lock.entries[0].grants.map((grant: Record<string, unknown>) => grant.engine)).toEqual(["redis"]);
+    }
+  });
+
+  test("a grants row for a package neither the set nor Studio holds is refused by its own row number", async () => {
+    const grants = `${fresh("grants")}.json`;
+    const digest = `sha256:${"0".repeat(64)}`;
+    fs.writeFileSync(
+      grants,
+      JSON.stringify([
+        packageRow({ name: SHIPPED, version: "1.0.1", digest }, "acmeboxed"),
+        packageRow({ name: "@libredb/provider-nobody", version: "1.0.0", digest }, "nobody"),
+      ]),
+    );
+    const out = fresh("out");
+    const set = writeSet([SHIPPED_IN_SET, REDIS_IN_SET]);
+    const result = await run(["--set", set, "--out", out, "--grants", grants], channel({ bundled: STUDIO }));
+    expect(result.code).toBe(1);
+    expect(result.err).toEqual([
+      `install-lock: ${stagingDirectory(out)}: providers:lock: ${grants}: row 1 grants nobody of @libredb/provider-nobody 1.0.0, a package the directory does not hold`,
+      "providers:install wrote nothing",
+    ]);
+    expect(fs.existsSync(out)).toBe(false);
+  });
+
+  test("the server's boot serves that package from Studio's own directory, and the others from the installed one", async () => {
+    const out = fresh("out");
+    const set = writeSet([SHIPPED_IN_SET, REDIS_IN_SET]);
+    expect((await run(["--set", set, "--out", out], channel({ bundled: STUDIO }))).code).toBe(0);
+    const names = ["LIBREDB_BUNDLED_PROVIDERS_DIR", "LIBREDB_PROVIDERS_DIR"] as const;
+    const saved = names.map((name) => process.env[name]);
+    const logs = (["info", "warn", "error"] as const).map((level) => spyOn(logger, level).mockImplementation(() => {}));
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = STUDIO;
+    process.env.LIBREDB_PROVIDERS_DIR = out;
+    forgetProvidersDirectory();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      expect(
+        providerPackageStates().map((pkg) => [pkg.directory, pkg.name, pkg.version, pkg.engines, pkg.state]),
+      ).toEqual([
+        ["bundled", SHIPPED, "1.0.0", ["acmeboxed"], "admitted"],
+        ["operator", REDIS, "0.1.4", ["redis"], "admitted"],
+      ]);
+    } finally {
+      for (const log of logs) log.mockRestore();
+      names.forEach((name, index) => {
+        if (saved[index] === undefined) delete process.env[name];
+        else process.env[name] = saved[index];
+      });
+      forgetProvidersDirectory();
+      forgetServerCatalog();
+      forgetProviderPackageStates();
+    }
   });
 });
 

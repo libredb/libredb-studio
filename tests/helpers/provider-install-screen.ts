@@ -124,6 +124,25 @@ export function trialReport(setFile: string, refusal?: { rule: string; subject: 
   };
 }
 
+/** `report` with its package `name` as one Studio ships at `bundledVersion`, so the trial installs the others alone. */
+export function shippedInReport(report: ReturnType<typeof trialReport>, name: string, bundledVersion: string) {
+  const nothingRead = {
+    engines: null,
+    unpackedSize: null,
+    native: null,
+    stateDirectory: null,
+    ungrantedEngines: null,
+    lockDigest: null,
+    manifest: null,
+  };
+  return {
+    ...report,
+    packages: report.packages.map((pkg) =>
+      pkg.name === name ? { ...pkg, outcome: "bundled", bundledVersion, ...nothingRead } : pkg,
+    ),
+  };
+}
+
 /** A stored set document of `packages`, as the store keeps it, and its row at `version`. */
 export function setVersion(
   version: number,
