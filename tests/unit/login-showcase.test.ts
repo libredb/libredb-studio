@@ -130,6 +130,8 @@ describe("the login showcase", () => {
       "impala",
       // Behind the engines of a Hadoop cluster: the query engine over the files of a data lake.
       "dremio",
+      // Behind Dremio: the catalog of the tables such an engine reads.
+      "iceberg",
       // Behind Trino and ahead of libSQL (#1085): a name every cloud-native evaluator knows,
       // met as the metrics store beside their databases rather than as one of them.
       "prometheus",

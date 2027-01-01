@@ -105,14 +105,14 @@ function coreSchemaOf(dottedPath: string): z.ZodType | undefined {
 
 describe("the governed catalog of the bundled engines", () => {
   test("lists every bundled engine, governable exactly where its grants open no local file, keep no single handle and scope the server", () => {
-    expect(records).toHaveLength(92);
+    expect(records).toHaveLength(93);
     for (const record of records) {
       const entry = governedEngine(record);
       const { opensLocalFile, singleWriterFile, serverLevelAtAdmission } = record.grants;
       const expected = !opensLocalFile && !singleWriterFile && serverLevelAtAdmission?.field !== null;
       expect([record.id, entry.governable]).toEqual([record.id, expected]);
     }
-    expect(governable()).toHaveLength(88);
+    expect(governable()).toHaveLength(89);
   });
 
   test("each engine a control plane governs today lists every TLS mode, so its ssl rows keep their outcome", () => {
@@ -331,6 +331,7 @@ describe("the published rules of the bundled engines", () => {
       "hbase",
       "hive",
       "impala",
+      "iceberg",
       "ignite",
       "iotdbtable",
       "iris",
@@ -427,6 +428,6 @@ describe("the published rules of the bundled engines", () => {
       expect([record.id, opened]).toEqual([record.id, []]);
       checked += 1;
     }
-    expect(checked).toBe(84);
+    expect(checked).toBe(85);
   });
 });

@@ -32,6 +32,7 @@
     "@libredb/provider-harper": "0.1.1",
     "@libredb/provider-hbase": "0.1.4",
     "@libredb/provider-hive": "0.1.7",
+    "@libredb/provider-iceberg": "0.1.0",
     "@libredb/provider-ignite": "0.1.4",
     "@libredb/provider-influxdb": "0.1.23",
     "@libredb/provider-iotdb": "0.1.4",

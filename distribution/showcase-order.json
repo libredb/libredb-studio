@@ -39,6 +39,7 @@
     "hive",
     "impala",
     "dremio",
+    "iceberg",
     "prometheus",
     "influxdb",
     "influxdb3",

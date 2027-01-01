@@ -201,6 +201,7 @@ keywords:
   # The type-id `azurestorage`, and `azure-storage`, the product's own name.
   - azurestorage
   - azure-storage
+  - iceberg
   - web-ide
 maintainers:
   - name: cevheri
@@ -533,7 +534,7 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "Grafana Loki, VictoriaLogs, Graylog, Typesense, LDAP, SPARQL and Azure Storage, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.9.0"
+    - "Grafana Loki, VictoriaLogs, Graylog, Typesense, LDAP, SPARQL, Azure Storage and Apache Iceberg, engines of the next image, are search words of the chart; no template, value or default moves, and the default image stays 2.9.0"
 dependencies:
   - name: postgresql
     version: "16.x.x"

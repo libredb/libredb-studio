@@ -4,7 +4,7 @@
 
 Every engine of the provider packages Studio bundles, as each package's `libredb-provider.json` declares it.
 The packages are the ones `distribution/bundled/package.json` lists.
-This list holds 92 engines from 86 packages.
+This list holds 93 engines from 87 packages.
 A member a manifest leaves out is shown at the value Studio reads its absence as.
 Write reach, the two MCP rows and the agent credential form are the manifest's claims: Studio grants each only as far as the engine's grant allows.
 Write reach `none` means no code of the provider can send a write, `guarded` that every write path is refused while a connection's read-only mode holds, and `open` that at least one path sends a write no Studio gate refuses.
@@ -224,6 +224,34 @@ Notes on Apache HBase:
 Notes on Apache Kyuubi:
 
 - Runs Spark SQL. Raw strings (r'...') are read as Spark reads them only by the server; the editor's splitter does not know them.
+
+## Apache Iceberg
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `iceberg` |
+| Package | [`@libredb/provider-iceberg`](https://www.npmjs.com/package/@libredb/provider-iceberg) |
+| Document | [`providers/iceberg/docs/iceberg.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-iceberg@0.1.0/providers/iceberg/docs/iceberg.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `apiPath`, `warehouse`, `authMethod`, `user`, `password`, `sessionToken`, `region`, `oauthScope`, `tokenUrl`, `schema`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 8181 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Apache Iceberg | 1.10.1 | 1.10.1 (`apache/iceberg-rest-fixture`) |
+| Apache Polaris | 1.10.0 | 1.10.0 (`apache/polaris`) |
+| Lakekeeper | 0.15.3 | 0.15.3 (`quay.io/lakekeeper/catalog`) |
+| Project Nessie | 0.110.2 | 0.110.2 (`ghcr.io/projectnessie/nessie`) |
+| Apache Gravitino | 2.0.0 | 2.0.0 (`apache/gravitino-iceberg-rest`) |
+| Unity Catalog | 0.8.0 | 0.8.0 (`unitycatalog/unitycatalog`) |
+| SeaweedFS Iceberg Catalog | 4.60 | 4.60 (`chrislusf/seaweedfs`) |
 
 ## Apache Ignite
 

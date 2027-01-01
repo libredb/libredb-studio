@@ -6587,6 +6587,326 @@
       ]
     },
     {
+      "id": "iceberg",
+      "displayName": "Apache Iceberg",
+      "governable": true,
+      "notGovernable": [],
+      "serverLevelField": null,
+      "tlsModes": [
+        "disable",
+        "require",
+        "verify-system",
+        "verify-ca",
+        "verify-full"
+      ],
+      "definition": [
+        {
+          "path": "host",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Host"
+          },
+          "rules": {
+            "required": "nonEmpty",
+            "host": {
+              "form": "bare"
+            }
+          }
+        },
+        {
+          "path": "port",
+          "domain": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "control": {
+            "kind": "integer",
+            "label": "Port",
+            "default": 8181
+          }
+        },
+        {
+          "path": "apiPath",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Path prefix"
+          },
+          "rules": {
+            "format": {
+              "pattern": "^(?:\\/|(?:\\/(?!(?:\\.|%2[Ee]){1,2}(?:\\/|$))(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+)+\\/?)$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "path": "warehouse",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Warehouse"
+          },
+          "rules": {
+            "format": {
+              "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]{1,2048}$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "path": "authMethod",
+          "domain": {
+            "type": "string",
+            "enum": [
+              "none",
+              "token",
+              "oauth",
+              "sigv4"
+            ]
+          },
+          "control": {
+            "kind": "select",
+            "label": "Sign-in",
+            "choices": [
+              {
+                "value": "none",
+                "label": "None"
+              },
+              {
+                "value": "token",
+                "label": "Bearer token"
+              },
+              {
+                "value": "oauth",
+                "label": "OAuth client credentials"
+              },
+              {
+                "value": "sigv4",
+                "label": "AWS access key"
+              }
+            ],
+            "default": "none"
+          }
+        },
+        {
+          "path": "region",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Region",
+            "shownWhen": {
+              "field": "authMethod",
+              "equals": "sigv4"
+            }
+          },
+          "rules": {
+            "format": {
+              "pattern": "^[a-z0-9-]{1,64}$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "path": "oauthScope",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Scope",
+            "shownWhen": {
+              "field": "authMethod",
+              "equals": "oauth"
+            }
+          },
+          "rules": {
+            "format": {
+              "pattern": "^(?=.{1,1024}$)[\\x21-\\x7e]+(?: [\\x21-\\x7e]+)*$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "path": "tokenUrl",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Token URL",
+            "shownWhen": {
+              "field": "authMethod",
+              "equals": "oauth"
+            }
+          },
+          "rules": {
+            "format": {
+              "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/[^\\/\\s?#@][^\\s?#@]{0,2047}$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "path": "schema",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Namespace"
+          }
+        },
+        {
+          "path": "allowInsecureAuth",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Send the secret without TLS"
+          }
+        },
+        {
+          "path": "skipObjectScan",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Skip object scan"
+          }
+        },
+        {
+          "path": "ssl.mode",
+          "domain": {
+            "type": "string",
+            "enum": [
+              "disable",
+              "require",
+              "verify-system",
+              "verify-ca",
+              "verify-full"
+            ]
+          },
+          "control": {
+            "kind": "select",
+            "label": "SSL Mode",
+            "choices": [
+              {
+                "value": "disable",
+                "label": "disable"
+              },
+              {
+                "value": "require",
+                "label": "require"
+              },
+              {
+                "value": "verify-system",
+                "label": "verify-system"
+              },
+              {
+                "value": "verify-ca",
+                "label": "verify-ca"
+              },
+              {
+                "value": "verify-full",
+                "label": "verify-full"
+              }
+            ]
+          }
+        },
+        {
+          "path": "ssl.rejectUnauthorized",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Reject unauthorized certificates"
+          }
+        },
+        {
+          "path": "ssl.caCert",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "pem",
+            "label": "CA Certificate (PEM)"
+          }
+        }
+      ],
+      "credentials": [
+        {
+          "key": "user",
+          "control": {
+            "kind": "text",
+            "label": "Client ID or access key ID"
+          },
+          "rules": {
+            "format": {
+              "pattern": "^[\\x21-\\x7e]{1,512}$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "key": "password",
+          "control": {
+            "kind": "secret",
+            "label": "Token or secret"
+          },
+          "rules": {
+            "format": {
+              "pattern": "^[\\x21-\\x7e]{1,8000}$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "key": "sessionToken",
+          "control": {
+            "kind": "secret",
+            "label": "Session token",
+            "shownWhen": {
+              "field": "authMethod",
+              "equals": "sigv4"
+            }
+          },
+          "rules": {
+            "format": {
+              "pattern": "^[\\x21-\\x7e]{1,8192}$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "key": "sslClientKey",
+          "control": {
+            "kind": "pem",
+            "label": "Client Private Key (PEM)"
+          }
+        },
+        {
+          "key": "sslClientCert",
+          "control": {
+            "kind": "pem",
+            "label": "Client Certificate (PEM)"
+          }
+        }
+      ]
+    },
+    {
       "id": "ignite",
       "displayName": "Apache Ignite",
       "governable": true,

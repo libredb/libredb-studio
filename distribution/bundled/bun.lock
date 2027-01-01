@@ -35,6 +35,7 @@
         "@libredb/provider-harper": "0.1.1",
         "@libredb/provider-hbase": "0.1.4",
         "@libredb/provider-hive": "0.1.7",
+        "@libredb/provider-iceberg": "0.1.0",
         "@libredb/provider-ignite": "0.1.4",
         "@libredb/provider-influxdb": "0.1.23",
         "@libredb/provider-iotdb": "0.1.4",
@@ -171,6 +172,8 @@
     "@libredb/provider-hbase": ["@libredb/provider-hbase@0.1.4", "", {}, "sha512-JV+DCvhl0L5j9+lJMll0N8+mhW+EnhhVtXKAg5BeEMeDxWP40LQZXZfXTMYu1OODynLB7OhNA9BcRlDdjdygvg=="],
 
     "@libredb/provider-hive": ["@libredb/provider-hive@0.1.7", "", {}, "sha512-5a8TKHiOKePhXJDqQRFHVIgl6ZdE7tJ6NTBEqjHybK5uL94gRkJWoACnIw8/EDFv6PrnvHUZvCP/4nBannq+kg=="],
+
+    "@libredb/provider-iceberg": ["@libredb/provider-iceberg@0.1.0", "", {}, "sha512-Yvh3YJGwfGisTCsOl7Aw6a8p0ysdKB8T8LnDEMFR1fY2jg+UNJdGyN5yaM9z/3Xwv8NrF5fcuZenvWwPKbsvLg=="],
 
     "@libredb/provider-ignite": ["@libredb/provider-ignite@0.1.4", "", {}, "sha512-a7Otc345v+C65D7aOLLwylAch5jda+nVENl+PcRTgOL/2d0ZMpBieJFrCvdSM/9gQpUPTjDGu+hrbVXrBwaDgQ=="],
 
