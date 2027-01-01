@@ -53,7 +53,7 @@ describe("a user whose rows moved before", () => {
     server.ownerAnswer = null;
     await untilRetried(() => expect(sorted(serverIds())).toEqual(["edit", "moved"]));
     await waitFor(() => expect(localStorage.getItem(UNSAVED_KEY)).toBeNull());
-    expect(result.current.hold).toBeNull();
+    await waitFor(() => expect(result.current.hold).toBeNull());
     expect(server.requests).not.toContain("GET /api/storage");
     expect(reload).not.toHaveBeenCalled();
 
@@ -181,7 +181,7 @@ describe("a server that does not say is asked again", () => {
     server.ownerAnswer = null;
 
     await untilRetried(() => expect(serverIds()).toEqual(["edit"]));
-    expect(result.current.hold).toBeNull();
+    await waitFor(() => expect(result.current.hold).toBeNull());
     expect(server.requests).toEqual([
       "GET /api/storage/owner",
       "GET /api/storage/owner",
@@ -235,7 +235,7 @@ describe("a server that does not say is asked again", () => {
     expect(await signOut(500)).toMatchObject({ signedOut: false });
     server.ownerAnswer = null;
     await untilRetried(() => expect(serverIds()).toEqual(["edit"]));
-    expect(result.current.hold).toBeNull();
+    await waitFor(() => expect(result.current.hold).toBeNull());
   });
 
   test.each(["pending", "issuer"] as const)("it gives way to %s", async (state) => {
