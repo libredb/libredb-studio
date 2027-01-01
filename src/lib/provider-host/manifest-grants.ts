@@ -12,8 +12,8 @@
  * Only the two admissions of first-party packages decide whose manifest is read: boot's, for a bundled package, keyed
  * by its verified lock entry's name, version and digest, never an operator package's, whose grant is its lock entry's;
  * and the published library's composed admission (./composed-admission), for a package its build composed, keyed by
- * its composed name, version and digest. Each hands the rows through `withManifestGrants`, which throws the same
- * sentence for a row the register refuses. The first-party grant census
+ * its composed name, version and digest. The library hands each package's rows through `withManifestGrants`, and boot
+ * every package's through `withEveryManifestGrant`; both throw the same sentence for a row the register refuses. The first-party grant census
  * (tests/unit/db/register-package-row-census.test.ts) and tests/helpers/published-engines.ts read the in-repository
  * manifests through this function too, so one function turns a manifest into rows. A reader that needs an engine's
  * composed grant with no package key, the bundled review (scripts/bundled-review.ts), reads `manifestEngineGrants`,
@@ -79,5 +79,25 @@ export function withManifestGrants(
       ].join("\n"),
       { cause: error },
     );
+  }
+}
+
+/**
+ * `register` with the grants the manifests of `packages` state, first-party packages', as its package rows, each keyed
+ * by its package, in the order of `packages`: what `withManifestGrants` answers one after another, in one call of the
+ * register, which reads every row it holds again at each. Where that call refuses a row, the packages are handed one by
+ * one, so the error names the package that states it.
+ *
+ * @throws {Error} As `withManifestGrants` does.
+ */
+export function withEveryManifestGrant(
+  register: GrantRegister,
+  packages: readonly (RegisterPackage & { readonly manifest: ProviderManifest })[],
+): GrantRegister {
+  const rows = packages.flatMap((pkg) => manifestGrantRows(pkg, pkg.manifest));
+  try {
+    return register.withPackageRows(rows);
+  } catch {
+    return packages.reduce((granted, pkg) => withManifestGrants(granted, pkg, pkg.manifest), register);
   }
 }

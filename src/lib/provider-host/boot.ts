@@ -64,11 +64,12 @@
  * ./admission), each manifest's query languages, Monaco languages and formatter languages held to
  * Studio's own tables, `STUDIO_HELD_NAMES` (src/lib/db/studio-held-names.ts). Before the first import it adds every
  * verified package's lock grants to `register` as package rows, so a lock grant whose key `register` already holds is
- * thrown as `duplicate-key`, an error of the register handed, not of the lock; only an operator's lock holds one. Each
- * bundled package admitted, or handed to the composer as `unloaded`, adds its manifest's grants the same way, once its
- * manifest is validated; a row the register's code rules refuse is thrown, a refused package's too, naming the package
- * and its version and listing the register's refusal lines, so the boot ends unfinished, since the bundled directory is
- * LibreDB's own build. An operator package's manifest
+ * thrown as `duplicate-key`, an error of the register handed, not of the lock; only an operator's lock holds one. The
+ * manifest's grants of each bundled package admitted, or handed to the composer as `unloaded`, are added the same way,
+ * all in one call after the last package is read (`withEveryManifestGrant`), since the register reads every row it
+ * holds again at each call; a row the register's code rules refuse is thrown, a refused package's too, naming the
+ * package and its version and listing the register's refusal lines, so the boot ends unfinished, since the bundled
+ * directory is LibreDB's own build. An operator package's manifest
  * grants are never handed to the register. The catalog's set rules
  * (`catalogConflicts`, and `moduleMcpToolConflicts` over `moduleMcpTools`) then run once over every admitted package of
  * both directories and its rows of that register. A bundled package keeps a name an operator's package claims too, and
@@ -142,7 +143,7 @@ import { logAdmitted, logEngineChoice, logLateSettle, logRefusal } from "./admis
 import { type EngineChoice, engineChoiceOf, inUse, recordEngineChoice } from "./engine-choice";
 import { recordPackageDirectories } from "./package-directories";
 import { type LoosenedEngineClaims, type ProviderPackageState, recordProviderPackageStates } from "./package-states";
-import { withManifestGrants } from "./manifest-grants";
+import { withEveryManifestGrant } from "./manifest-grants";
 import { catalogConflictRefusal, type LockRefusal, type PackageRefusal } from "./provider-refusals";
 import { bundledProvidersDirectory, providersDirectory } from "./providers-dir";
 import * as providersLock from "./providers-lock";
@@ -291,16 +292,9 @@ export async function bootAdmission(
     }
   }
   // Before any import: a lock grant whose key `register` already holds is thrown here, as `duplicate-key`.
-  let granted = register.withPackageRows(verified.flatMap(({ pkg }) => lockRows(pkg)));
-  // A bundled package's grants are its manifest's, added once its manifest is validated, before the set rules.
-  const grantByManifest = (
-    directory: DirectoryKind,
-    pkg: providersLock.VerifiedPackage,
-    manifest: ProviderManifest,
-  ) => {
-    if (directory !== "bundled") return;
-    granted = withManifestGrants(granted, { name: pkg.name, version: pkg.version, digest: pkg.digest }, manifest);
-  };
+  const lockGranted = register.withPackageRows(verified.flatMap(({ pkg }) => lockRows(pkg)));
+  // Each package whose manifest was validated, in that order.
+  const validated: GrantedPackage[] = [];
   const admittedPackages: {
     readonly directory: DirectoryKind;
     readonly pkg: providersLock.VerifiedPackage;
@@ -331,7 +325,7 @@ export async function bootAdmission(
         nativeAddons: directory === "bundled" ? "declared" : "refused",
       });
       if (answer.admitted) {
-        grantByManifest(directory, pkg, answer.manifest);
+        validated.push(grantedPackage(directory, pkg, answer.manifest));
         admittedPackages.push({ directory, pkg, answer });
         continue;
       }
@@ -342,10 +336,16 @@ export async function bootAdmission(
       const read = admission.readVerifiedManifest(pkg, { validator, heldNames: STUDIO_HELD_NAMES });
       // A manifest that cannot be read is what the package was refused for, logged above.
       if (!read.read) continue;
-      grantByManifest(directory, pkg, read.manifest);
-      unloaded.push(grantedPackage(directory, pkg, read.manifest));
+      const away = grantedPackage(directory, pkg, read.manifest);
+      validated.push(away);
+      unloaded.push(away);
     }
   }
+  // A bundled package's grants are its manifest's, all of them added in one call, before the set rules read them.
+  const granted = withEveryManifestGrant(
+    lockGranted,
+    validated.filter(({ bundled }) => bundled),
+  );
   const forCatalog = (
     directory: DirectoryKind,
     pkg: providersLock.VerifiedPackage,
