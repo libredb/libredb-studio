@@ -1009,7 +1009,6 @@ describe("the ENGINE check", () => {
 
     expect(run({ posture })).toEqual([
       `${POSTURE}: line ${line} links tests/unit/db/acme/x.test.ts, which is an engine's (a test in an engine's test tree): the page links only Studio's own files and tests`,
-      
     ]);
   });
 
