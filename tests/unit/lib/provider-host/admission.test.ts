@@ -32,6 +32,7 @@ import {
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import {
   admitPackage,
+  admitUnloaded,
   hostManifestValidator,
   type PackageAdmission,
   readVerifiedManifest,
@@ -1177,6 +1178,92 @@ describe("the manifest of a verified package, read without an import", () => {
   test("an error that is no refusal is thrown on", () => {
     expect(() =>
       readVerifiedManifest(verified(write()), { validator: UNREACHABLE_VALIDATOR, heldNames: STUDIO_HELD_NAMES }),
+    ).toThrow("the schema validator ran");
+  });
+});
+
+describe("the checks of a package that is not loaded", () => {
+  const unloaded = (pkg: VerifiedPackage, nativeAddons: "declared" | "refused" = "refused") =>
+    admitUnloaded(pkg, { validator: VALIDATOR, heldNames: STUDIO_HELD_NAMES, nativeAddons });
+  const native = (file: string) => [
+    { package: "acme-native", version: "1.0.0", targets: [{ os: "linux", cpu: "x64", file }], nodeApi: 8 },
+  ];
+
+  test("refuse it with the refusal it gets when it is loaded, and run none of its code", async () => {
+    const own = names();
+    const declaring = names();
+    const undeclaring = names();
+    const later = names();
+    const broken: readonly (readonly [string, Written, ("declared" | "refused")?])[] = [
+      ["PROVIDER_SCHEMA_INVALID", write({ ...own, manifest: { ...manifestFor(own.id), unknownMember: true } })],
+      ["PROVIDER_CONTRACT_UNSUPPORTED", write({ ...later, manifest: { ...manifestFor(later.id), contract: "9.0" } })],
+      ["PROVIDER_ID_COLLISION", write({ id: "constructor" })],
+      ["PROVIDER_ID_COLLISION", write({ name: "@libredb/studio" })],
+      ["PROVIDER_MODULE_FORMAT", write({ entry: "dist/index.js", files: { "dist/package.json": "{}" } })],
+      ["PROVIDER_MODULE_FORMAT", write({ files: { "dist/mod.ts": "export const x = 1;\n" } })],
+      ["PROVIDER_LOAD_FAILED", write({ source: 'import "acme-nowhere";\nexport default {};\n' })],
+      ["PROVIDER_NATIVE_UNSUPPORTED", write({ files: { "dist/acme.node": "" } })],
+      [
+        "PROVIDER_NATIVE_UNSUPPORTED",
+        write({
+          ...declaring,
+          manifest: {
+            ...manifestFor(declaring.id),
+            runtime: { entry: "dist/index.mjs", native: native("dist/a.node") },
+          },
+        }),
+      ],
+      [
+        "PROVIDER_NATIVE_UNSUPPORTED",
+        write({
+          ...undeclaring,
+          manifest: {
+            ...manifestFor(undeclaring.id),
+            runtime: { entry: "dist/index.mjs", native: native("dist/a.node") },
+          },
+          files: { "dist/other.node": "" },
+        }),
+        "declared",
+      ],
+    ];
+    for (const [code, written, nativeAddons] of broken) {
+      const pkg = verified(written);
+      const refusal = refusalOf(await admit(pkg, VALIDATOR, nativeAddons));
+      expect(refusal.code).toBe(code as never);
+      expect(unloaded(pkg, nativeAddons)).toEqual({ read: false, refusal });
+      expect(fs.existsSync(written.sentinel)).toBe(false);
+    }
+
+    const changed = write();
+    const pkg = verified(changed);
+    fs.appendFileSync(path.join(changed.directory, MANIFEST_FILE_NAME), " ");
+    const refusal = refusalOf(await admit(pkg));
+    expect([refusal.code, refusal.rule]).toEqual(["PROVIDER_DIGEST_MISMATCH", "digest-differs"]);
+    expect(unloaded(pkg)).toEqual({ read: false, refusal });
+  });
+
+  test("answer the manifest of one they pass, whatever its import would do", () => {
+    const own = names();
+    const key = `libredb-unloaded-${randomUUID()}`;
+    const manifest = manifestFor(own.id);
+    const source = [
+      entrySource(manifest, own.sentinel),
+      `globalThis[Symbol.for(${JSON.stringify(key)})] = true;`,
+      'throw new Error("the entry ran");',
+    ].join("\n");
+    const answer = unloaded(verified(write({ ...own, manifest, source })));
+    expect(answer).toEqual({ read: true, manifest: manifest as never });
+    expect(answer.read && Object.isFrozen(answer.manifest.engines[0])).toBe(true);
+    expect([Symbol.for(key) in globalThis, fs.existsSync(own.sentinel)]).toEqual([false, false]);
+  });
+
+  test("throw on an error that is no refusal", () => {
+    expect(() =>
+      admitUnloaded(verified(write()), {
+        validator: UNREACHABLE_VALIDATOR,
+        heldNames: STUDIO_HELD_NAMES,
+        nativeAddons: "refused",
+      }),
     ).toThrow("the schema validator ran");
   });
 });

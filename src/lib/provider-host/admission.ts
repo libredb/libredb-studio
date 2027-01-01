@@ -70,8 +70,9 @@
  * package's name, with no `await` between the check and the registration. So the loader's registry and the server's
  * engine catalog name the same packages.
  *
- * No step before the import runs any of the package's code. `readVerifiedManifest(pkg, options)` runs steps 1 to 3 alone
- * and answers the manifest, for a package that is not served. A package refused after its import has run its top level,
+ * No step before the import runs any of the package's code. `admitUnloaded(pkg, options)` runs steps 1 to 8 and answers
+ * the manifest, for a package none of whose engines is in use; `readVerifiedManifest(pkg, options)` runs steps 1 to 3
+ * alone, for a package already refused. A package refused after its import has run its top level,
  * is never registered and serves no engine. The entry module is read by the runtime's loader, not by admission, so a
  * change to it after the lock's read is not seen; the providers directory must be writable only by the operator.
  * Admission grants no claim: every claim of its engines is read at its restrictive value where no register row
@@ -337,8 +338,11 @@ function checkNativeAddons(pkg: VerifiedPackage, manifest: ProviderManifest, nat
   }
 }
 
-/** The admission of `pkg`, before its answer is built; every refusal is thrown as `Refused`. */
-async function admit(pkg: VerifiedPackage, options: AdmissionOptions): Promise<AdmittedProviderRecord> {
+/** What the steps before the import read besides the package. */
+type FileOptions = Pick<AdmissionOptions, "validator" | "heldNames" | "nativeAddons">;
+
+/** Steps 1 to 8 of the admission of `pkg`, which run none of its code; every refusal is thrown as `Refused`. */
+function admitFiles(pkg: VerifiedPackage, options: FileOptions): ProviderManifest {
   const manifest = admitManifest(pkg, options.validator, options.heldNames);
   checkServed(pkg, manifest);
   checkEntryFormat(pkg, manifest.runtime.entry);
@@ -347,6 +351,12 @@ async function admit(pkg: VerifiedPackage, options: AdmissionOptions): Promise<A
     throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_LOAD_FAILED", rule: "closure-outside" }));
   }
   checkNativeAddons(pkg, manifest, options.nativeAddons);
+  return manifest;
+}
+
+/** The admission of `pkg`, before its answer is built; every refusal is thrown as `Refused`. */
+async function admit(pkg: VerifiedPackage, options: AdmissionOptions): Promise<AdmittedProviderRecord> {
+  const manifest = admitFiles(pkg, options);
   const loaded = await loadPackage(pkg.entryFile, {
     deadlineMs: options.deadlineMs,
     onLateSettle: options.onLateSettle,
@@ -395,21 +405,36 @@ export type VerifiedManifest =
   | { readonly read: true; readonly manifest: ProviderManifest }
   | { readonly read: false; readonly refusal: PackageRefusal };
 
+/** The manifest `read` answers, or the refusal it throws. */
+function manifestOf(read: () => ProviderManifest): VerifiedManifest {
+  try {
+    return Object.freeze({ read: true, manifest: read() });
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    return Object.freeze({ read: false, refusal: error.refusal });
+  }
+}
+
 /**
  * The manifest of `pkg`, which its lock read verified, by steps 1 to 3 of the admission alone, with the lock's digest
  * vouching for it and none of the package's code run; or the refusal of the first of those steps it fails. Boot reads
- * it of a package it does not serve, for how the connection fields of its engines are stored (./boot).
+ * it of a package it refused, for how the connection fields of its engines are stored (./boot).
  */
 export function readVerifiedManifest(
   pkg: VerifiedPackage,
   options: Pick<AdmissionOptions, "validator" | "heldNames">,
 ): VerifiedManifest {
-  try {
-    return Object.freeze({ read: true, manifest: admitManifest(pkg, options.validator, options.heldNames) });
-  } catch (error) {
-    if (!(error instanceof Refused)) throw error;
-    return Object.freeze({ read: false, refusal: error.refusal });
-  }
+  return manifestOf(() => admitManifest(pkg, options.validator, options.heldNames));
+}
+
+/**
+ * The manifest of `pkg`, which its lock read verified, by every step of the admission before the import, with none of
+ * the package's code run; or the refusal of the first of those steps it fails, the one `admitPackage` answers. Boot
+ * reads it of a package none of whose engines is in use (./boot). What only an import shows, steps 9 to 13, is not
+ * judged.
+ */
+export function admitUnloaded(pkg: VerifiedPackage, options: FileOptions): VerifiedManifest {
+  return manifestOf(() => admitFiles(pkg, options));
 }
 
 /** A package admission admitted. */
