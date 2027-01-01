@@ -1794,6 +1794,16 @@ describe("useStorageSync", () => {
       expect(record()).toBeNull();
     });
 
+    test("does not keep the save of the others from being the last one the page tells of", async () => {
+      heldCopy();
+      const result = await load();
+      const read = result.current.lastSyncedAt!.getTime();
+
+      await change([PG, S3]);
+
+      expect(result.current.lastSyncedAt!.getTime()).toBeGreaterThan(read);
+    });
+
     test("is put into the server's list at the next load, which keeps what another computer saved", async () => {
       heldCopy();
       await load();
