@@ -11582,6 +11582,38 @@
           }
         },
         {
+          "path": "tenant",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Tenant"
+          },
+          "rules": {
+            "format": {
+              "pattern": "^(?!\\.{1,2}(?:\\||$))[A-Za-z0-9!_.*'()-]{1,150}(?:\\|(?!\\.{1,2}(?:\\||$))[A-Za-z0-9!_.*'()-]{1,150}){0,31}$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "path": "apiPath",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Path prefix"
+          },
+          "rules": {
+            "format": {
+              "pattern": "^(?:\\/(?!\\.{1,2}(?:\\/|$))[A-Za-z0-9._~-]+)+\\/?$",
+              "flags": ""
+            }
+          }
+        },
+        {
           "path": "skipObjectScan",
           "domain": {
             "type": "boolean"

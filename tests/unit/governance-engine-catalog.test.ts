@@ -337,6 +337,7 @@ describe("the published rules of the bundled engines", () => {
       "kubernetes",
       "loki",
       "nats",
+      "prometheus",
       "pulsar",
       "rabbitmq",
       "redis",

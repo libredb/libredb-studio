@@ -59,7 +59,7 @@
     "@libredb/provider-oracle": "0.2.11",
     "@libredb/provider-oxia": "0.1.22",
     "@libredb/provider-postgres": "0.5.12",
-    "@libredb/provider-prometheus": "0.1.22",
+    "@libredb/provider-prometheus": "0.2.1",
     "@libredb/provider-pulsar": "0.1.4",
     "@libredb/provider-qdrant": "0.1.23",
     "@libredb/provider-questdb": "0.1.6",

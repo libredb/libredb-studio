@@ -62,7 +62,7 @@
         "@libredb/provider-oracle": "0.2.11",
         "@libredb/provider-oxia": "0.1.22",
         "@libredb/provider-postgres": "0.5.12",
-        "@libredb/provider-prometheus": "0.1.22",
+        "@libredb/provider-prometheus": "0.2.1",
         "@libredb/provider-pulsar": "0.1.4",
         "@libredb/provider-qdrant": "0.1.23",
         "@libredb/provider-questdb": "0.1.6",
@@ -226,7 +226,7 @@
 
     "@libredb/provider-postgres": ["@libredb/provider-postgres@0.5.12", "", {}, "sha512-U1PcPTLJeyaZj0N98tNJNgpPJwOP3bN3E0NqYIzRTic4msm5gMt0QoUcgv6Svt6d17cXiKev5Q6Cxg8s2YNlRA=="],
 
-    "@libredb/provider-prometheus": ["@libredb/provider-prometheus@0.1.22", "", {}, "sha512-UPlTxmqKHiBHYJcmuv36nm5dxZ+hXupiPxx1EG1OFnbIGJUAnondc6+0YoyFObm/7gihtq3dpNVQrRbGYrPVjQ=="],
+    "@libredb/provider-prometheus": ["@libredb/provider-prometheus@0.2.1", "", {}, "sha512-q9E4TYj8o+wmsnNKzsgRxpYm0AzxXhSxeAp/R4OA0/ZaUlS1GlNszeCiSnC5mGZtbnZ+2zSgJ3b03UnHLV4aMQ=="],
 
     "@libredb/provider-pulsar": ["@libredb/provider-pulsar@0.1.4", "", {}, "sha512-tE4qyZYu2zq/lzUT4smMTmAO5HYHNfBdgTp7IozWVjQ0u7pE3gN9HhNXz+3zFQ/qkBc/g79dHtMXOAAdTwlcZw=="],
 

@@ -2094,9 +2094,9 @@ Notes on Presto:
 | :--- | :--- |
 | Type id | `prometheus` |
 | Package | [`@libredb/provider-prometheus`](https://www.npmjs.com/package/@libredb/provider-prometheus) |
-| Document | [`providers/prometheus/docs/prometheus.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-prometheus@0.1.22/providers/prometheus/docs/prometheus.md) |
+| Document | [`providers/prometheus/docs/prometheus.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-prometheus@0.2.1/providers/prometheus/docs/prometheus.md) |
 | Location | `external` |
-| Connection fields | `host`, `port`, `user`, `password` |
+| Connection fields | `host`, `port`, `tenant`, `user`, `password`, `apiPath` |
 | Default host | none |
 | Default port | 9090 |
 | TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
@@ -2110,6 +2110,9 @@ Notes on Presto:
 | :--- | :--- | :--- |
 | Prometheus | 3.13.3 | 3.13.3 (`prom/prometheus`) |
 | VictoriaMetrics | 1.152.0 | 1.152.0 (`victoriametrics/victoria-metrics`) |
+| Thanos | 0.42.5 | 0.42.5 (`quay.io/thanos/thanos`) |
+| Grafana Mimir | 3.2.8 | 3.2.8 (`grafana/mimir`) |
+| Cortex | 1.22.0 | 1.22.0 (`cortexproject/cortex`) |
 
 Notes on VictoriaMetrics:
 
@@ -2121,6 +2124,33 @@ Notes on VictoriaMetrics:
 - A string expression such as "libredb" returns no rows: VictoriaMetrics answers it with an empty vector, where Prometheus answers a string.
 - A subquery's points are counted back from its evaluation time, both ends of its window kept: avg_over_time(up[5m])[30m:1m] answered 31 points ending at that time, where Prometheus 3.13.3 answers 30 on whole minutes.
 - PromQL infos and warnings do not appear beside a result: VictoriaMetrics answered rate(up[5m]) with no notice where Prometheus 3.13.3 attaches 'PromQL info: metric might not be a counter', and it sent none with any other answer measured.
+
+Notes on Thanos:
+
+- Connect to the querier, whose HTTP port is 10902 as it comes. The Scrape pools folder has no count and does not open: Thanos answers /api/v1/scrape_pools with HTTP 404. The targets are in the Targets folder.
+- The Overview shows N/A as uptime, and the Storage tab shows no chunk count and no retention: Thanos publishes none of them. The series counts of the Storage and Tables tabs are added over the Prometheus servers behind it.
+- Only stores that answer are in an answer. While Thanos warns, counts read as at least and the panels refuse. It warns for under a minute where a sidecar lost its Prometheus, and for one slow read where the sidecar itself went, then no more. With --endpoint-strict the warning stays.
+- A label given to Thanos with --query.replica-label is not in the rows: series that differ in it alone are shown as one. The columns of a metric still list it.
+
+Notes on Grafana Mimir:
+
+- Write /prometheus in Path prefix and the tenant in Tenant, which is sent as X-Scope-OrgID; the port is 8080 as it comes. Where multitenancy is off, leave Tenant empty.
+- A tenant Mimir does not know is no error: every answer is empty. If the tree shows no metric, check Tenant.
+- Several tenants joined with |, such as team-a|team-b, need tenant federation in Mimir. The rows then carry a label __tenant_id__, and the rule folders have no count: Mimir answers 'no valid org id found'.
+- The Overview, Tables and Storage tabs and the Scrape pools and Targets folders say that the server does not serve them: Mimir is fed by other servers and answers those addresses with HTTP 404.
+- Health is read as one metric name of the tenant: under the path prefix Mimir has no health address, and its own is /ready at the root.
+- An agent with statements reads with PromQL, and one without them does not. Both read the object tree and the health. The Tables and Storage readings of both fail, because Mimir serves no TSDB status.
+- A rule group's Source tab shows the rule namespace as its file, and no limit, which Mimir leaves out.
+
+Notes on Cortex:
+
+- Write /prometheus in Path prefix and the tenant in Tenant, which is sent as X-Scope-OrgID; the port is 80 as it comes. Where -auth.enabled is false, leave Tenant empty.
+- A tenant Cortex does not know is no error: every answer is empty. If the tree shows no metric, check Tenant.
+- Several tenants joined with |, such as team-a|team-b, need tenant federation in Cortex. The rows then carry a label __tenant_id__, and the rule folders have no count: Cortex answers 'no valid org id found'.
+- The Overview, Tables and Storage tabs and the Scrape pools and Targets folders say that the server does not serve them: Cortex is fed by other servers and answers those addresses with HTTP 404.
+- Health is read as one metric name of the tenant: under the path prefix Cortex has no health address, and its own is /ready at the root.
+- An agent with statements reads with PromQL, and one without them does not. Both read the object tree and the health. The Tables and Storage readings of both fail, because Cortex serves no TSDB status.
+- The rule folders have no count unless Cortex runs with -ruler.enable-api: without it /api/v1/rules answers HTTP 404.
 
 ## Qdrant
 

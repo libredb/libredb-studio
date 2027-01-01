@@ -7802,7 +7802,12 @@
         ],
         "catalogReadCommandShaped": false,
         "confirmExemptForms": [],
-        "connectionFieldClasses": [],
+        "connectionFieldClasses": [
+          {
+            "class": "public",
+            "field": "tenant"
+          }
+        ],
         "decidesAlone": true,
         "deniedFileAccessRefusal": null,
         "exposable": true,
