@@ -222,8 +222,7 @@ describe("control 3.43: createErrorResponse with the connection's scrub", () => 
       ["ConnectionWriteRefused", (text) => new ConnectionWriteRefused(text), "warn"],
       [
         "ConnectionsPartlyStored",
-        (text) =>
-          new ConnectionsPartlyStored([{ id: "s31", reason: "not-text", stored: false, message: text }], text),
+        (text) => new ConnectionsPartlyStored([{ id: "s31", reason: "not-text", stored: false, message: text }], text),
         "warn",
       ],
       ["LLMConfigError", (text) => new LLMConfigError(text, "openai"), "warn"],

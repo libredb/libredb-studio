@@ -596,6 +596,7 @@ Set `STORAGE_PROVIDER` and restart.
 At each person's first sign-in in a browser that holds local-mode data, Studio reads the account's server data first and then adds what only the browser holds.
 Nothing the server holds is changed or removed: an entry both sides have keeps the server's version, and so does a single setting such as the masking configuration.
 A connection copied from a seed the account dismissed is not added again.
+A connection the server cannot store, because it does not serve its engine, stays in that browser, and the others move.
 
 Only the first account to sign in on that browser profile takes its local data.
 Switching back to `local` does not bring the server data into the browser; the rows stay in the server store until you switch again.
@@ -729,6 +730,7 @@ In server mode the copy is recorded as the signed-in account's, and every page t
 - A different account clears the copy first, open editor tabs and drafts included, and starts from its own server data.
 - Signing out sends the pending changes while the session is still valid, ends the session, and then clears the copy.
   When the server store cannot be reached, or the session had already ended, the copy stays for that account with the unsent changes, and the sign-out says so.
+  The same holds while the copy has a connection the server could not store.
   Local-mode data the server has not received yet stays too.
 - A session that ends by itself, by expiry or because the server ended it ([Accounts](#accounts)), clears nothing: the copy stays in that browser until the next sign-in there.
   The same holds for **Sign in again** on Admin, Settings while something typed there is not saved, because that page stays open.
@@ -769,7 +771,13 @@ A page closed or reloaded before that succeeds can lose the change, since the ne
 A second tab that loads or signs out before then can lose it too, and so can one that does so in the half second before a change is first sent.
 Any other refusal is not sent again until that collection changes, and the browser records the collection as unsent, as it does for the changes a sign-out keeps.
 The next load of that account there sends a recorded collection whole before it reads the server's rows, so it replaces what another computer saved to that collection meanwhile.
-The server log names a refused connection write as `Connection write refused`, with the list index and the field.
+A connection the server cannot store does not keep the others from being saved.
+A row above the editor names it and says why.
+When the server holds no version of it, it stays in that browser, and each load there reads the server's connections first, adds it and sends the list again.
+When the server holds an earlier version, it keeps that one, and the next load takes it.
+A connections list that Studio 2.9.0 or earlier recorded as unsent is joined with the server's in the same way, once, so a connection deleted there while the list could not be sent comes back once.
+The server log names a connection that was not stored as `Connection write refused`, with the list index and the field.
+A list in which such a connection has no id, or shares its id with another, is refused whole.
 
 A page reads `GET /api/storage/config` once each time it opens, before it shows anything, and the editor takes that answer; a sign-out reads it again.
 When it cannot be read, the pages show a message instead of the copy, since the server may hold work for the account, and ask again by themselves, after 1 second and then up to every 30 seconds.
@@ -780,6 +788,7 @@ When the browser's storage for the site is full, the notice says so, and room ha
 
 A stored connection can name a `type` this Studio has no provider for: a newer Studio sharing the store saved an engine this one does not ship, or a tool wrote the record.
 Studio keeps such a record in the browser and the server store as it was saved, and never rewrites its `type`.
+A new one that has a field only its provider knows stays in that browser alone until the server serves its type ([When the server cannot be reached](#when-the-server-cannot-be-reached)).
 
 Every list of connections shows it with an **Unavailable** marker whose tooltip gives the reason, such as `No provider for the connection type "acmefoo" is installed in this LibreDB Studio.`
 It cannot be opened, edited or duplicated; a pick of it, a `?connection=` link to it, or a last-open connection naming it is refused with a **Connection unavailable** notice, and Studio never opens it by itself.
@@ -1052,6 +1061,7 @@ On PostgreSQL the re-seal blocks writes, not reads; for a very large store, run 
 ### Changes do not reach the server
 
 Check that `curl http://localhost:3000/api/storage/config` answers `"serverMode": true`, then look for `StorageSync` warnings in the browser console and for errors in the server log.
+A row above the editor that names a connection means that only that one was not stored.
 
 ### 503 `ACCOUNT_STORE_UNAVAILABLE`
 

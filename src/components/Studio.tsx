@@ -18,6 +18,7 @@ import {
 } from "@/components/studio/index";
 import { cancelControlMode } from "@/components/studio/QueryToolbar";
 import { StudioModals } from "@/components/studio/StudioModals";
+import { RefusedConnectionsNotice } from "@/components/studio/RefusedConnectionsNotice";
 import { StorageOwnerNotice } from "@/components/studio/StorageOwnerNotice";
 import { StudioOverlays } from "@/components/studio/StudioOverlays";
 import { AgentNotSetUp, AgentPanel } from "@/components/agent/AgentPanel";
@@ -168,6 +169,7 @@ export default function Studio() {
     syncError: storageSyncError,
     hold: storageHold,
     refusedKeys,
+    refusedConnections,
     checkHold,
     flush: flushStorage,
   } = useStorageSync();
@@ -1767,6 +1769,8 @@ export default function Studio() {
             )}
 
             <StorageOwnerNotice hold={storageHold} refusedKeys={refusedKeys} onCheck={checkHold} />
+
+            <RefusedConnectionsNotice refused={refusedConnections} />
 
             {storageSyncError !== null && (
               <div

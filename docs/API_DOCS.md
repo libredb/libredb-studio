@@ -159,7 +159,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/mcp/token` | GET, POST | session | Whether MCP is ready for this user; mints a token. |
 | `/api/storage/config` | GET | public | Which storage mode the server runs ([STORAGE.md](STORAGE.md)). |
 | `/api/storage` | GET | session | All of the user's stored collections. |
-| `/api/storage/[collection]` | PUT | session | Replaces one stored collection. |
+| `/api/storage/[collection]` | PUT | session | Replaces one stored collection. For `connections`, 422 `CONNECTIONS_PARTLY_STORED` means that the list is stored without the connections `refused` names, each with its `id`, `reason`, `message` and `stored`, whether an earlier version of it is kept; do not send it again unchanged. |
 | `/api/storage/owner` | GET | session | Whether the user's earlier rows wait for an administrator ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 
 ## What a script answers

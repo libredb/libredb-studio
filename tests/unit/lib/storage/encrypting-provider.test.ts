@@ -320,9 +320,7 @@ describe("control 3.1: the classes of each connection's engine", () => {
     }));
 
     expect(new ConnectionsPartlyStored(refused.slice(0, 1), "").message).toBe("One.");
-    expect(new ConnectionsPartlyStored(refused.slice(0, 2), "").message).toBe(
-      "One. 1 more connection was not stored.",
-    );
+    expect(new ConnectionsPartlyStored(refused.slice(0, 2), "").message).toBe("One. 1 more connection was not stored.");
     expect(new ConnectionsPartlyStored(refused, "").message).toBe("One. 2 more connections were not stored.");
   });
 

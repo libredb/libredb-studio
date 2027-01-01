@@ -260,9 +260,13 @@ describe("withRecordedConnections", () => {
   test("puts the browser's version in the place of the server's, and at the end where the server holds none", () => {
     const stored = [{ id: "a", from: "server" }, { id: "b", from: "server" }, { id: "elsewhere" }];
 
-    expect(
-      withRecordedConnections(stored, [{ id: "new" }, { id: "b", from: "browser" }, { name: "no id" }]),
-    ).toEqual([{ id: "a", from: "server" }, { id: "b", from: "browser" }, { id: "elsewhere" }, { id: "new" }, { name: "no id" }]);
+    expect(withRecordedConnections(stored, [{ id: "new" }, { id: "b", from: "browser" }, { name: "no id" }])).toEqual([
+      { id: "a", from: "server" },
+      { id: "b", from: "browser" },
+      { id: "elsewhere" },
+      { id: "new" },
+      { name: "no id" },
+    ]);
   });
 
   test("leaves the server's list as it is with nothing recorded, and keeps an entry that is no connection", () => {
@@ -276,10 +280,13 @@ describe("withRecordedConnections", () => {
 
   test("keeps each connection of the browser once when two share an id", () => {
     expect(
-      withRecordedConnections([{ id: "a", from: "server" }], [
-        { id: "a", from: "first" },
-        { id: "a", from: "second" },
-      ]),
+      withRecordedConnections(
+        [{ id: "a", from: "server" }],
+        [
+          { id: "a", from: "first" },
+          { id: "a", from: "second" },
+        ],
+      ),
     ).toEqual([
       { id: "a", from: "first" },
       { id: "a", from: "second" },

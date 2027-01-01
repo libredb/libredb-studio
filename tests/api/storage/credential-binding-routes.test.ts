@@ -35,7 +35,13 @@ const { closeStorageProvider } = await import("@/lib/storage/factory");
 const { resetStorageEncryptionKey } = await import("@/lib/storage/encryption");
 const { CREDENTIAL_ENVELOPE_KEY, STORED_CONNECTIONS_UNREADABLE_SENTENCE } = await import("@/lib/storage/types");
 
-const KEYS = ["STORAGE_PROVIDER", "STORAGE_SQLITE_PATH", "STORAGE_LIBREDB_PATH", "JWT_SECRET", "STORAGE_ENCRYPTION_KEY"] as const;
+const KEYS = [
+  "STORAGE_PROVIDER",
+  "STORAGE_SQLITE_PATH",
+  "STORAGE_LIBREDB_PATH",
+  "JWT_SECRET",
+  "STORAGE_ENCRYPTION_KEY",
+] as const;
 const saved: Record<string, string | undefined> = {};
 const dir = mkdtempSync(join(tmpdir(), "libredb-binding-routes-"));
 const path = join(dir, "store.db");
@@ -442,63 +448,66 @@ describe("a sealed value a client hands back through PUT", () => {
   });
 });
 
-describe.each(["sqlite", "libredb"] as const)("a list with a connection this server cannot store, over the %s store", (kind) => {
-  const storeDir = join(dir, `partly-${kind}`);
+describe.each(["sqlite", "libredb"] as const)(
+  "a list with a connection this server cannot store, over the %s store",
+  (kind) => {
+    const storeDir = join(dir, `partly-${kind}`);
 
-  beforeAll(async () => {
-    await closeStorageProvider();
-    mkdirSync(storeDir);
-    process.env.STORAGE_PROVIDER = kind;
-    process.env.STORAGE_SQLITE_PATH = join(storeDir, "store.db");
-    process.env.STORAGE_LIBREDB_PATH = join(storeDir, "store.libredb");
-  });
-
-  beforeEach(() => {
-    session = { username: "dave@example.com", role: "user" };
-  });
-
-  /** Every byte the store wrote, its journals among them. */
-  const storeText = () =>
-    readdirSync(storeDir, { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile())
-      .map((entry) => readFileSync(join(entry.parentPath, entry.name), "latin1"))
-      .join("");
-
-  test("the others are stored, the answer names it, and no typed value of it reaches the store", async () => {
-    const secret = randomUUID();
-    const typed = randomUUID();
-    const region = `region-${randomUUID()}`;
-
-    const response = await putResponse([
-      connection(secret),
-      connection(typed, { id: "s31", name: "Archive", type: "acmeaway", region }),
-    ]);
-
-    expect(response.status).toBe(422);
-    const message =
-      '"Archive" was not stored on the server: this server does not serve its engine acmeaway. It stays in this browser and is sent again each time Studio opens, so it is stored once the server serves that engine.';
-    expect(await response.json()).toEqual({
-      error: message,
-      code: "CONNECTIONS_PARTLY_STORED",
-      statusCode: 422,
-      refused: [{ id: "s31", reason: "engine-unserved", stored: false, message }],
+    beforeAll(async () => {
+      await closeStorageProvider();
+      mkdirSync(storeDir);
+      process.env.STORAGE_PROVIDER = kind;
+      process.env.STORAGE_SQLITE_PATH = join(storeDir, "store.db");
+      process.env.STORAGE_LIBREDB_PATH = join(storeDir, "store.libredb");
     });
-    expect((await get()).connections).toEqual([connection(secret)]);
-    for (const value of [secret, typed, region]) expect(storeText()).not.toContain(value);
-  });
 
-  test("a refused change keeps the stored record as it is while the rest of the list changes", async () => {
-    // A record of an engine nothing here serves that holds no text only its engine could classify.
-    const stored = { id: "s31", name: "Archive", type: "acmeaway", bucketCount: 3 };
-    expect(await put([connection("first"), stored])).toBe(200);
+    beforeEach(() => {
+      session = { username: "dave@example.com", role: "user" };
+    });
 
-    const response = await putResponse([
-      { ...stored, name: "Renamed", password: randomUUID() },
-      connection("second"),
-    ]);
+    /** Every byte the store wrote, its journals among them. */
+    const storeText = () =>
+      readdirSync(storeDir, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => readFileSync(join(entry.parentPath, entry.name), "latin1"))
+        .join("");
 
-    expect(response.status).toBe(422);
-    expect(await response.json()).toMatchObject({ refused: [{ id: "s31", stored: true }] });
-    expect((await get()).connections).toEqual([stored, connection("second")]);
-  });
-});
+    test("the others are stored, the answer names it, and no typed value of it reaches the store", async () => {
+      const secret = randomUUID();
+      const typed = randomUUID();
+      const region = `region-${randomUUID()}`;
+
+      const response = await putResponse([
+        connection(secret),
+        connection(typed, { id: "s31", name: "Archive", type: "acmeaway", region }),
+      ]);
+
+      expect(response.status).toBe(422);
+      const message =
+        '"Archive" was not stored on the server: this server does not serve its engine acmeaway. It stays in this browser and is sent again each time Studio opens, so it is stored once the server serves that engine.';
+      expect(await response.json()).toEqual({
+        error: message,
+        code: "CONNECTIONS_PARTLY_STORED",
+        statusCode: 422,
+        refused: [{ id: "s31", reason: "engine-unserved", stored: false, message }],
+      });
+      expect((await get()).connections).toEqual([connection(secret)]);
+      for (const value of [secret, typed, region]) expect(storeText()).not.toContain(value);
+    });
+
+    test("a refused change keeps the stored record as it is while the rest of the list changes", async () => {
+      // A record of an engine nothing here serves that holds no text only its engine could classify.
+      const stored = { id: "s31", name: "Archive", type: "acmeaway", bucketCount: 3 };
+      expect(await put([connection("first"), stored])).toBe(200);
+
+      const response = await putResponse([
+        { ...stored, name: "Renamed", password: randomUUID() },
+        connection("second"),
+      ]);
+
+      expect(response.status).toBe(422);
+      expect(await response.json()).toMatchObject({ refused: [{ id: "s31", stored: true }] });
+      expect((await get()).connections).toEqual([stored, connection("second")]);
+    });
+  },
+);

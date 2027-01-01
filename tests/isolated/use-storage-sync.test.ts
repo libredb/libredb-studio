@@ -1655,7 +1655,7 @@ describe("useStorageSync", () => {
 
     const classesOf: StoredFieldClassesOf = (type) =>
       type === ENGINE && served ? [{ field: "region", class: "identity" }] : null;
-    const plain = <T,>(value: T) => JSON.parse(JSON.stringify(value)) as T;
+    const plain = <T>(value: T) => JSON.parse(JSON.stringify(value)) as T;
     /** Saves `list` on the server, as a request of any computer does, and answers what it refused. */
     function save(list: readonly Connection[]): readonly RefusedConnection[] {
       const sealed = encryptConnections(USERNAME, plain(list) as never, "v1-retired", classesOf, row);
