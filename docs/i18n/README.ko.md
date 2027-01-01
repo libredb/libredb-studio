@@ -115,8 +115,8 @@ Kubernetes에서는 [chart README](../../charts/libredb-studio/README.md)부터,
 <table>
 <tr><td>Amazon Athena</td><td>Amazon DynamoDB<br><sub>DynamoDB Local, ScyllaDB Alternator</sub></td><td>Amazon Redshift</td><td>Apache Cassandra<br><sub>ScyllaDB</sub></td></tr>
 <tr><td>Apache CouchDB</td><td>Apache Druid</td><td>Apache HBase</td><td>Apache Hive<br><sub>Apache Kyuubi</sub></td></tr>
-<tr><td>Apache Ignite</td><td>Apache Impala</td><td>Apache IoTDB</td><td>Apache IoTDB (table model)</td></tr>
-<tr><td>Apache Kafka<br><sub>Redpanda</sub></td><td>Apache Pulsar</td><td>Apache Solr</td><td>Apache Spark</td></tr>
+<tr><td>Apache Ignite<br><sub>GridGain</sub></td><td>Apache Impala</td><td>Apache IoTDB</td><td>Apache IoTDB (table model)</td></tr>
+<tr><td>Apache Kafka<br><sub>Redpanda, Confluent Platform</sub></td><td>Apache Pulsar</td><td>Apache Solr</td><td>Apache Spark</td></tr>
 <tr><td>Apache ZooKeeper</td><td>BigQuery</td><td>ChirpStack</td><td>Chroma</td></tr>
 <tr><td>ClickHouse</td><td>Cloudflare D1</td><td>Consul</td><td>Couchbase</td></tr>
 <tr><td>CUBRID</td><td>Databend</td><td>Databricks</td><td>Db2 LUW</td></tr>
@@ -126,11 +126,11 @@ Kubernetes에서는 [chart README](../../charts/libredb-studio/README.md)부터,
 <tr><td>Harper</td><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td><td>InterSystems IRIS</td></tr>
 <tr><td>Kubernetes</td><td>LibreDB</td><td>libSQL</td><td>Manticore Search</td></tr>
 <tr><td>Meilisearch</td><td>Microsoft Access</td><td>Milvus</td><td>Modbus</td></tr>
-<tr><td>MongoDB<br><sub>FerretDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX</sub></td><td>MTConnect</td><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore, Dolt, GreatSQL</sub></td></tr>
+<tr><td>MongoDB<br><sub>FerretDB, Percona Server for MongoDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX, HiveMQ CE, NanoMQ</sub></td><td>MTConnect</td><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore, Dolt, GreatSQL</sub></td></tr>
 <tr><td>NATS</td><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td></tr>
 <tr><td>OpenSearch</td><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), Greenplum, AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL, Neon, Supabase, PostGIS, pgvector, Apache AGE</sub></td></tr>
 <tr><td>Presto</td><td>Prometheus<br><sub>VictoriaMetrics</sub></td><td>Qdrant</td><td>QuestDB</td></tr>
-<tr><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td><td>rqlite</td><td>S3-compatible object storage</td></tr>
+<tr><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td><td>rqlite</td><td>S3-compatible object storage<br><sub>MinIO, Garage, RustFS, Ceph, SeaweedFS</sub></td></tr>
 <tr><td>Salesforce</td><td>SAP HANA</td><td>SNMP</td><td>Snowflake</td></tr>
 <tr><td>Sparkplug B</td><td>SQL Server</td><td>SQLite</td><td>SurrealDB</td></tr>
 <tr><td>TDengine</td><td>The Things Stack</td><td>Timeplus Proton</td><td>Trino</td></tr>

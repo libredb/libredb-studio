@@ -55,6 +55,7 @@ function plantedServices(): Planted[] {
   const mybuilt = secret();
   const mongo = secret();
   const mongobuilt = secret();
+  const perconamongo = { MONGO_INITDB_ROOT_USERNAME: "admin", MONGO_INITDB_ROOT_PASSWORD: secret() };
   const redis = secret();
   const redisbuilt = secret();
   const valkey = secret();
@@ -221,6 +222,16 @@ function plantedServices(): Planted[] {
       label: "MongoDB",
       via: "env",
       forwardedEnv: { MONGO_INITDB_ROOT_PASSWORD: mongobuilt },
+      requirepassEnv: null,
+    },
+    {
+      name: "perconamongo1",
+      image: "percona/percona-server-mongodb:8.0",
+      env: Object.entries(perconamongo).map(([name, value]) => `${name}=${value}`),
+      engine: "mongodb",
+      label: "Percona Server for MongoDB",
+      via: "image",
+      forwardedEnv: perconamongo,
       requirepassEnv: null,
     },
     {

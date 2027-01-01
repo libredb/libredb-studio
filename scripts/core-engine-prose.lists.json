@@ -21,10 +21,6 @@
       "engine": "cassandra"
     },
     {
-      "spelling": "MinIO",
-      "engine": "s3"
-    },
-    {
       "spelling": "Percona",
       "engine": "mysql"
     },
