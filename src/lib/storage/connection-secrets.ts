@@ -50,8 +50,9 @@ import type { DatabaseConnection } from "@/lib/types";
  *
  * Which fields of a record are credentials depends on its engine too, since an engine may declare connection fields of
  * its own (./secret-fields.ts): every function here takes `classesOf`, which answers a record's `type` with the classes
- * Studio grants its engine, or null where the server serves no record of that type (`storedFieldClasses` in
- * src/lib/db/stored-field-classes.ts, which the store passes), and reads each record under `storedRecordClasses`, which
+ * Studio grants its engine, or null where the server does not know them (`storedFieldClasses` in
+ * src/lib/db/stored-field-classes.ts, which the store passes: a served engine, and one whose package is on the server
+ * and was not loaded, answer theirs), and reads each record under `storedRecordClasses`, which
  * also seals any other text key of a stored record as a secret.
  *
  * Five rules hold in every direction, so no value passes a seal or an open unexamined:
@@ -62,7 +63,7 @@ import type { DatabaseConnection } from "@/lib/types";
  * - A record that holds a v2 value which opens was written whole by this version, which seals every secret of a record
  *   on every write. A version 1 or unsealed value beside it was therefore put there outside Studio, and is refused as
  *   `mixed`: omitted on read, left and named by the re-seal, never sealed for the record.
- * - A record whose engine the server does not serve, and that holds a field core does not classify
+ * - A record whose engine's fields the server does not know, and that holds a field core does not classify
  *   (`unclassifiedFields`), is bound to an identity projection only its engine can compute, so nothing here opens or
  *   seals it: read, it is handed back exactly as stored and each such field is named `engine-unserved`; written, it is
  *   kept exactly as given when every core secret path holds nothing, an empty value, a well-formed v2 envelope or the
@@ -72,7 +73,7 @@ import type { DatabaseConnection } from "@/lib/types";
  *   refuses to retire version 1 while it holds a version 1 value, an unsealed core secret or text only its engine
  *   classifies (`unservedValues`). Once its engine is served again, it opens.
  * - A well-formed version 1 or version 2 envelope a write holds in a secret path is never sealed as text: it is a
- *   sealed value a client hands back, which a client holds after a read handed it a record of an unserved engine as
+ *   sealed value a client hands back, which a client holds after a read handed it such a record as
  *   stored. Unless it opens as v2 for the record as written, it is kept only when the store already holds exactly that
  *   value at that path of a record with the same id (`heldRecords`), and then as the credential it seals: opened as a
  *   read of that stored record opens it, in the store's envelope state, and sealed for the record as written, or kept
@@ -82,7 +83,7 @@ import type { DatabaseConnection } from "@/lib/types";
  */
 export { type FieldClass, SECRET_FIELD_MAPS } from "./secret-fields";
 
-/** The classes of a stored record's engine, by its `type`, or null where the server serves no record of it. */
+/** The classes of a stored record's engine, by its `type`, or null where the server does not know them. */
 export type StoredFieldClassesOf = (type: unknown) => DeclaredFieldClasses | null;
 
 /** The connection's id as a report names it: as the store holds it, `null` when absent. */
@@ -303,12 +304,12 @@ export interface SealedConnectionList {
  * owner's own stored list holds at the same connection id and path, so it opens nothing a read does not hand the same
  * owner. Never returns a connection with a plaintext value in a field it classifies as secret.
  *
- * A record of an engine the server does not serve that holds a field core does not classify is kept exactly as given
- * (the rules above), its core secrets each empty, a well-formed v2 envelope or the value the store already holds there,
- * and each of its other fields that holds text empty, a well-formed v2 envelope or the value the store already holds
- * there: which of them its engine declares secret cannot be known while the engine is away, so no new plaintext value
- * is stored in any of them. `stored` is the connection list as the store holds it before this write, read in the same
- * store operation (null when it holds none).
+ * A record whose engine's fields the server does not know that holds a field core does not classify is kept exactly as
+ * given (the rules above), its core secrets each empty, a well-formed v2 envelope or the value the store already holds
+ * there, and each of its other fields that holds text empty, a well-formed v2 envelope or the value the store already
+ * holds there: which of them its engine declares secret cannot be known while the engine is away, so no new plaintext
+ * value is stored in any of them. `stored` is the connection list as the store holds it before this write, read in the
+ * same store operation (null when it holds none).
  *
  * Refused, each by itself while the other records are sealed, are a record with a secret that is not text, a record that
  * has no binding (`connectionBindingProblem`), a record with a sealed value the store does not hold there, an opaque
@@ -436,8 +437,8 @@ export type ConnectionRebindResult =
  * (`connectionBindingProblem`), refuses the whole list, so no credential is lost by a move.
  *
  * With `omitUnreadable`, an administrator's explicit choice, the values a read omits are left out as a read leaves them
- * out, and named. What has no binding still refuses the list: a record that cannot be bound, and one whose engine this
- * server does not serve, which a read hands back as stored instead of omitting anything.
+ * out, and named. What has no binding still refuses the list: a record that cannot be bound, and one whose
+ * engine's fields this server does not know, which a read hands back as stored instead of omitting anything.
  */
 export function rebindConnections(
   from: string,
@@ -478,13 +479,13 @@ export interface UnservedValue {
 }
 
 /**
- * The values of `connection`, a record whose engine the server does not serve and that holds `opaque`, the fields core
- * does not classify, whose reading retiring version 1 would change, read by place and shape alone, with no key and no
- * binding, so nothing of the record is opened or sealed: at a core secret path, a well-formed version 1 envelope
- * (`version-1`) and text that is no envelope claim (`unsealed`); at a field core does not classify, a well-formed
- * version 1 envelope (`version-1`) and text that is no envelope claim (`unclassified-text`), which only its engine can
- * tell apart as text it reads as stored or a credential it seals. An empty value, a value that is not text, a
- * well-formed v2 envelope and any other envelope claim are none: retirement does not change how any of them reads.
+ * The values of `connection`, a record whose engine's fields the server does not know and that holds `opaque`, the
+ * fields core does not classify, whose reading retiring version 1 would change, read by place and shape alone, with no
+ * key and no binding, so nothing of the record is opened or sealed: at a core secret path, a well-formed version 1
+ * envelope (`version-1`) and text that is no envelope claim (`unsealed`); at a field core does not classify, a
+ * well-formed version 1 envelope (`version-1`) and text that is no envelope claim (`unclassified-text`), which only its
+ * engine can tell apart as text it reads as stored or a credential it seals. An empty value, a value that is not text,
+ * a well-formed v2 envelope and any other envelope claim are none: retirement does not change how any of them reads.
  */
 function unservedValues(connection: DatabaseConnection, opaque: readonly string[]): UnservedValue[] {
   const id = idOf(connection);
@@ -521,7 +522,8 @@ export interface ConnectionResealResult {
   unopenedVersionOne: OmittedSecret[];
   /**
    * Values left as they are under the rules above: `not-text`, `mixed` beside a v2 value of their record, or
-   * `engine-unserved`, each field no walk can classify of a record whose engine the server does not serve.
+   * `engine-unserved`, each field no walk can classify of a record whose engine's fields the server does not
+   * know.
    */
   refused: OmittedSecret[];
   /**

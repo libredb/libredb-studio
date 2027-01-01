@@ -57,7 +57,7 @@ import type { DatabaseConnection } from "@/lib/types";
  * No provider knows this exists; each simply receives a connection list whose secret
  * fields are already sealed and JSON.stringify it into their `data` column. The list comes from the callback each
  * calls with the list as stored, inside the transaction that writes it (`SealableStorageProvider`), since a record
- * whose engine is unserved is checked against the values the store already holds.
+ * whose engine's fields are not known is checked against the values the store already holds.
  *
  * Of the collections, only `connections` is touched. No other collection carries a credential
  * field: history and saved_queries hold SQL text (the product's data, not its secrets), audit_log
@@ -130,7 +130,7 @@ const MIXED_ADVICE =
 const NOT_TEXT_ADVICE =
   "A value marked not-text is a number, a boolean, a list or an object where a credential is stored as text: it was put there outside Studio, so re-enter the affected credentials.";
 const ENGINE_UNSERVED_ADVICE =
-  "A value marked engine-unserved is a field of a connection whose engine this server does not serve (its provider package is missing or refused), which only that engine classifies: the connection is kept exactly as stored, and opens once its engine is served again.";
+  "A value marked engine-unserved is a field of a connection whose engine's fields this server does not know (its provider package is missing or could not be read), which only that engine classifies: the connection is kept exactly as stored, and opens once its engine is served again.";
 const UNBINDABLE_ADVICE =
   "A value marked unbindable belongs to a connection whose id or identity fields nest deeper than any connection does, so no sealed value can be bound to it: delete that connection and create it again.";
 

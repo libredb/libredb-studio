@@ -15,12 +15,12 @@
  * being skipped: a requested migration that cannot be read must not pass silently. So does setting it with
  * STORAGE_PROVIDER=local, which has no server store. A re-seal that does not complete refuses the boot with the error,
  * among them a re-seal that refuses to retire version 1 (./reseal.ts, `ResealRefused`): over version 1 values the key
- * in use does not open, unless it is `leave-unopened`, and, whatever it is, over values of connections whose engine
- * this server does not serve. The error's message names stored connections by text a stored record chose (an id, a
- * type, a field name), so the banner writes it as the logger writes a value, in one line (`sanitizeLogValue`).
- * The banner does not claim the store is unchanged: a failure inside the transaction rolls back, but a connection lost
- * at the commit cannot tell this process whether the commit happened, so it says to start again with the variable set,
- * which reports the store's state.
+ * in use does not open, unless it is `leave-unopened`, and, whatever it is, over values of connections whose
+ * engine's fields this server does not know. The error's message names stored connections by text a stored record chose
+ * (an id, a type, a field name), so the banner writes it as the logger writes a value, in one line
+ * (`sanitizeLogValue`). The banner does not claim the store is unchanged: a failure inside the transaction rolls back,
+ * but a connection lost at the commit cannot tell this process whether the commit happened, so it says to start again
+ * with the variable set, which reports the store's state.
  *
  * STORAGE_ENCRYPTION_REQUIRE_V2, read in the same step, refuses version 1 and unsealed values whatever the store
  * records (./encrypting-provider.ts). With it set, the start is refused by name unless the store records version 1 as
@@ -173,7 +173,7 @@ async function resealAtBoot(leaveUnopened: boolean): Promise<boolean> {
     }
     if (report.refused.length > 0) {
       logger.warn(
-        `STORAGE_ENCRYPTION_RESEAL: left ${report.refused.length} value(s) as they were, because they are not text, sit beside a value sealed as v2, or belong to a connection whose engine this server does not serve: ${report.refused.join(", ")}.`,
+        `STORAGE_ENCRYPTION_RESEAL: left ${report.refused.length} value(s) as they were, because they are not text, sit beside a value sealed as v2, or belong to a connection whose provider package is missing or could not be read: ${report.refused.join(", ")}.`,
         { route: "storage-reseal" },
       );
     }

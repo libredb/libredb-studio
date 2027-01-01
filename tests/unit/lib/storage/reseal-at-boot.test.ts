@@ -211,7 +211,7 @@ describe("control 3.1: resealStoreAtBoot", () => {
     );
     expect(warned.filter((line) => line.includes(UNOPENED_ADVICE))).toEqual([]);
     expect(warned).toContain(
-      "STORAGE_ENCRYPTION_RESEAL: left 1 value(s) as they were, because they are not text, sit beside a value sealed as v2, or belong to a connection whose engine this server does not serve: carol c9 privateKeyPassphrase (not-text).",
+      "STORAGE_ENCRYPTION_RESEAL: left 1 value(s) as they were, because they are not text, sit beside a value sealed as v2, or belong to a connection whose provider package is missing or could not be read: carol c9 privateKeyPassphrase (not-text).",
     );
     expect(warned).toContain(
       "STORAGE_ENCRYPTION_RESEAL: left 1 row(s) or element(s) unread, because they are not connections or nest too deep to bind: bob connections.",
@@ -260,7 +260,7 @@ describe("control 3.1: resealStoreAtBoot", () => {
     }
   }
 
-  test("refuses the boot naming the connections of an engine this server does not serve, and leaves the stored credentials and the envelope row as they were, with no backup", async () => {
+  test("refuses the boot naming the connections of an engine whose provider package is missing, and leaves the stored credentials and the envelope row as they were, with no backup", async () => {
     previousVersionStore();
     unservedEngineRow();
     const before = userStorageRows();
@@ -272,7 +272,7 @@ describe("control 3.1: resealStoreAtBoot", () => {
     expect(exits).toEqual([1]);
     expect(banner).toContain("the credential re-seal did not complete");
     expect(banner).toContain(
-      "1 connection(s) of an engine this server does not serve hold values the re-seal cannot seal as version 2: bob u1 (acmeunserved): password (version 1).",
+      "1 connection(s) of an engine whose provider package is missing or could not be read hold values the re-seal cannot seal as version 2: bob u1 (acmeunserved): password (version 1).",
     );
     expect(banner).toContain("does not retire version 1 over them");
     expect(banner).toContain("remove STORAGE_ENCRYPTION_RESEAL");

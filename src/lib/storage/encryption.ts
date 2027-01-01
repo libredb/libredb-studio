@@ -246,8 +246,8 @@ export function isVersionOneEnvelope(stored: string): boolean {
 
 /**
  * Whether `stored` is a well-formed version 2 envelope, in the shape `isVersionOneEnvelope` reads, whether or not it
- * opens anywhere: what the store keeps as given in a record of an engine it does not serve, whose values it cannot bind
- * (./connection-secrets.ts).
+ * opens anywhere: what the store keeps as given in a record whose engine's fields the server does not know, whose
+ * values it cannot bind (./connection-secrets.ts).
  */
 export function isVersionTwoEnvelope(stored: string): boolean {
   return isWellFormedEnvelope(stored, ENVELOPE_VERSION);
