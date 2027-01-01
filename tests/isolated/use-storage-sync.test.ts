@@ -1750,6 +1750,16 @@ describe("useStorageSync", () => {
       };
     }
 
+    /** Refuses a write of the list that holds `PG2`, as a browser with no room for it does. */
+    function refuseOtherComputers() {
+      localStorage.setItem = (name: string, value: string) => {
+        if (name === "libredb_connections" && value.includes("pg2")) {
+          throw new DOMException("quota exceeded", "QuotaExceededError");
+        }
+        originalSetItem.call(localStorage, name, value);
+      };
+    }
+
     beforeEach(() => {
       process.env.JWT_SECRET = crypto.randomUUID();
       resetStorageEncryptionKey();
@@ -1823,6 +1833,43 @@ describe("useStorageSync", () => {
       expect(names(opened())).toEqual(["Orders", "From another computer"]);
       expect(result.current.refusedConnections.map(({ id }) => id)).toEqual(["s31"]);
       expect(record()).toEqual(["connections", "connections:s31"]);
+    });
+
+    test("holds a load that cannot write the server's list into a full browser, and is sent once there is room", async () => {
+      heldCopy();
+      await load();
+      await change([PG, S3]);
+      save([PG, PG2]);
+      refuseOtherComputers();
+
+      const held = await load();
+
+      expect(held.current.hold).toEqual({ reason: "failed", error: "quota exceeded", storageFull: true });
+      expect(order).toEqual(["pull"]);
+      expect(browser()).toEqual([PG, S3]);
+      expect(record()).toEqual(["connections", "connections:s31"]);
+
+      localStorage.setItem = originalSetItem;
+      const next = await load();
+      expect(next.current.hold).toBeNull();
+      expect(sent).toEqual([[PG, PG2, S3]]);
+      expect(browser()).toEqual([PG, PG2, S3]);
+      expect(record()).toEqual(["connections", "connections:s31"]);
+    });
+
+    test("is what a full browser holds a load for: a page with none recorded stays open and saves", async () => {
+      heldCopy();
+      keepInBrowser([PG]);
+      save([PG, PG2]);
+      refuseOtherComputers();
+
+      const result = await load();
+
+      expect(order).toEqual(["pull"]);
+      expect(result.current.hold).toBeNull();
+      expect(result.current.lastSyncedAt).toBeNull();
+      await changeHistory();
+      expect(result.current.lastSyncedAt).toBeInstanceOf(Date);
     });
 
     test("is stored at the load after its engine is served, and nothing says it was refused", async () => {

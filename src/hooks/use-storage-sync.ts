@@ -525,7 +525,9 @@ export function useStorageSync(): StorageSyncState {
    * value: one this tab had waiting or out when the pull was sent, and one changed since, in any tab. A change another
    * tab had not sent yet at that moment is not known here, and is replaced. A connections list that is recorded
    * unsent is kept too, as a push the browser could not record leaves it, and of one that is not, each connection
-   * recorded by itself. Answers whether the server's rows were read and the copy is still the account's.
+   * recorded by itself. Answers whether the server's rows were read and the copy is still the account's. Throws the
+   * browser's error when its storage is full for a row while a connection is recorded by itself, so a start ends in
+   * `failStart`.
    */
   const pullFromServer = useCallback(async (owner: string): Promise<boolean> => {
     setIsSyncing(true);
@@ -551,6 +553,9 @@ export function useStorageSync(): StorageSyncState {
       setSyncError(firstBlockedMessage(blockedCollectionsRef.current) ?? notRecordedRef.current);
       return true;
     } catch (err) {
+      // Only then: such a page is held until a load has read the list, so without it each load would be held again and
+      // the notice would name the server. A page with none recorded stays open on the copy it has.
+      if (isStorageFull(err) && recordedConnections() !== null) throw err;
       logger.warn("StorageSync pull failed", { error: err instanceof Error ? err.message : String(err) });
       setSyncError(notRecordedRef.current ?? UNREACHABLE_MESSAGE);
       return false;
