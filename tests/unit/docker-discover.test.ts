@@ -8,7 +8,7 @@
  *
  * WHY each group is worth locking:
  *  - The forwarded keys are the only thing between every app's secrets and the shared volume. They are the
- *    keys the bundled provider packages declare, which the committed packages hold to the ten reviewed ones;
+ *    keys the bundled provider packages declare, which the committed packages hold to the twelve reviewed ones;
  *    the mixed-case DFLY_requirepass and the split on the FIRST "=" (a password may contain "=" or spaces)
  *    are each a way to leak or to lose a credential.
  *  - Network and service selection: Docker's name filter matches substrings, CapRover's own services share
@@ -120,7 +120,7 @@ function dockerService(shape: ServiceShape) {
 }
 
 describe("the reviewed constants", () => {
-  test("the committed bundled packages forward exactly the ten reviewed keys, sorted, which cannot be changed at run time", () => {
+  test("the committed bundled packages forward exactly the twelve reviewed keys, sorted, which cannot be changed at run time", () => {
     expect([...FORWARDING.envKeys]).toEqual(
       [
         "POSTGRES_USER",
@@ -133,6 +133,8 @@ describe("the reviewed constants", () => {
         "VALKEY_EXTRA_FLAGS",
         "KEYDB_PASSWORD",
         "DFLY_requirepass",
+        "VALKEY_ARGS",
+        "REDIS_ARGS",
       ].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
     );
     expect(Object.isFrozen(FORWARDING)).toBe(true);

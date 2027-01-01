@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -1611,11 +1611,13 @@ describe("checkDeclarations", () => {
       ).toContain(`${POSTURE}: control 0.1 claims 'Implemented' but no executed test declares it`);
     });
 
-    test("the shipped SDK_EVIDENCE names only pinned SDK tests", () => {
+    test("the shipped SDK_EVIDENCE names only SDK tests at the version package.json pins", () => {
       const urls = Object.values(SDK_EVIDENCE).flat();
+      const pin: string = JSON.parse(readFileSync(path.resolve(import.meta.dir, "../../package.json"), "utf8"))
+        .dependencies["@libredb/provider-sdk"];
 
       expect(urls.length).toBeGreaterThan(0);
-      for (const url of urls) expect(url).toMatch(/\/blob\/@libredb\/provider-sdk@[0-9.]+\/sdk\/tests\//);
+      for (const url of urls) expect(url).toContain(`/blob/@libredb/provider-sdk@${pin}/sdk/tests/`);
     });
   });
 });
@@ -1631,8 +1633,8 @@ describe("formatListing", () => {
       { file: "tests/unit/b.test.ts", line: 9, ids: ["1.2", "1.10"], title: "control 1.2, 1.10: both" },
       { file: "tests/unit/a.test.ts", line: 4, ids: ["1.10"], title: "control 1.10: one" },
     ];
-    const sdk =
-      "https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.2.0/sdk/tests/a.test.ts";
+    const tag = "@libredb/provider-sdk@0.2.0";
+    const sdk = `https://github.com/libredb/libredb-studio-plugins/blob/${tag}/sdk/tests/a.test.ts`;
 
     expect(formatListing({ posture, declarations, sdkEvidence: { "1.2": [sdk] } })).toEqual(
       [
