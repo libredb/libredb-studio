@@ -52,7 +52,7 @@ describe("the committed reserved engine ids", () => {
     expect(catalog).toBe(devDependencies["@libredb/provider-catalog"]);
   });
 
-  test("list each engine of each bundled package under that package", () => {
+  test("list each engine of each bundled package under that package: for a new one, first raise @libredb/provider-catalog in the root package.json to the version that lists it, then run bun run engines:reserved", () => {
     const { packages } = JSON.parse(readFileSync(path.join(ROOT, RESERVED_ENGINES), "utf8")) as {
       packages: Record<string, string[]>;
     };
