@@ -25,6 +25,7 @@ describe("ProviderCatalogTable", () => {
     const { container } = render(
       <ProviderCatalogTable
         bundledVersions={{}}
+        bundledInSet={[]}
         state={{ kind: "loading" }}
         busy={false}
         onPlan={noop}
@@ -39,6 +40,7 @@ describe("ProviderCatalogTable", () => {
     const { getByRole } = render(
       <ProviderCatalogTable
         bundledVersions={{}}
+        bundledInSet={[]}
         state={{
           kind: "failed",
           failure: {
@@ -79,6 +81,7 @@ describe("ProviderCatalogTable", () => {
     const { getAllByTestId, getByRole, container } = render(
       <ProviderCatalogTable
         bundledVersions={{}}
+        bundledInSet={[]}
         state={{ kind: "ready", answer }}
         busy={false}
         onPlan={onPlan}
@@ -122,6 +125,7 @@ describe("ProviderCatalogTable", () => {
     const { getByRole, getByText } = render(
       <ProviderCatalogTable
         bundledVersions={{}}
+        bundledInSet={[]}
         state={{ kind: "ready", answer }}
         busy={false}
         onPlan={onPlan}
@@ -149,6 +153,7 @@ describe("ProviderCatalogTable", () => {
     const { getByText, getByRole } = render(
       <ProviderCatalogTable
         bundledVersions={{}}
+        bundledInSet={[]}
         state={{ kind: "ready", answer }}
         busy={false}
         onPlan={noop}
@@ -171,6 +176,7 @@ describe("ProviderCatalogTable", () => {
     const { getByRole, getByText, queryByRole } = render(
       <ProviderCatalogTable
         bundledVersions={{}}
+        bundledInSet={[]}
         state={{ kind: "ready", answer }}
         busy={false}
         onPlan={noop}
@@ -197,6 +203,7 @@ describe("ProviderCatalogTable", () => {
     const { getByRole, queryByRole } = render(
       <ProviderCatalogTable
         bundledVersions={{}}
+        bundledInSet={[]}
         state={{ kind: "ready", answer }}
         busy={false}
         onPlan={noop}
@@ -220,6 +227,7 @@ describe("ProviderCatalogTable", () => {
     const { getAllByTestId } = render(
       <ProviderCatalogTable
         bundledVersions={{}}
+        bundledInSet={[]}
         state={{ kind: "ready", answer }}
         busy={false}
         onPlan={noop}
@@ -249,6 +257,7 @@ describe("ProviderCatalogTable", () => {
     const { getAllByTestId, getByRole } = render(
       <ProviderCatalogTable
         bundledVersions={{}}
+        bundledInSet={[]}
         state={{ kind: "ready", answer }}
         busy={false}
         onPlan={onPlan}
@@ -278,11 +287,57 @@ describe("ProviderCatalogTable", () => {
     );
   });
 
+  test("a package of the set that Studio ships is listed with Remove, whether or not the catalog lists it", () => {
+    const onPlan = mock(() => {});
+    const name = "@libredb/provider-acme";
+    const bundledInSet = [{ name, setVersion: "0.1.7", bundledVersion: "0.1.6", bundledIsOlder: true }];
+    const redis = catalogRow({ inSet: "same" });
+    const installable = catalogRow({ name: "@libredb/provider-zeta" });
+    for (const answer of [
+      catalogAnswer([
+        redis,
+        installable,
+        catalogRow({ name, version: "0.1.7", installable: false, reasons: [BUNDLED], inSet: "same" }),
+      ]),
+      // An older replica of a rolling upgrade does not ship the package, so its catalog answer offers it.
+      catalogAnswer([redis, installable, catalogRow({ name, version: "0.1.7", inSet: "same" })]),
+      catalogAnswer([redis, installable], [{ name, version: "0.1.7", missing: "name" }]),
+      catalogAnswer([redis, installable]),
+    ]) {
+      const { getAllByTestId } = render(
+        <ProviderCatalogTable
+          bundledVersions={{ [name]: "0.1.6" }}
+          bundledInSet={bundledInSet}
+          state={{ kind: "ready", answer }}
+          busy={false}
+          onPlan={onPlan}
+          onRefresh={noop}
+        />,
+      );
+      const rows = getAllByTestId("provider-catalog-row");
+      // One row, among the packages the set holds.
+      expect(rows.map((row) => row.querySelector("td")?.textContent)).toEqual([
+        "@libredb/provider-zeta",
+        name,
+        "@libredb/provider-redis",
+      ]);
+      const row = within(rows[1]!);
+      expect(rows[1]!.textContent).toContain("0.1.7");
+      expect(row.getByText("Ships with Studio")).not.toBeNull();
+      expect(row.getByText("The set asks for 0.1.7. Studio ships 0.1.6 and uses that one.")).not.toBeNull();
+      fireEvent.click(row.getByRole("button", { name: `Remove ${name}` }));
+      expect(onPlan).toHaveBeenLastCalledWith({ action: "remove", name }, `${name}@0.1.7`);
+      cleanup();
+    }
+    expect(onPlan).toHaveBeenCalledTimes(4);
+  });
+
   test("a catalog of bundled packages alone says it holds nothing beyond them", () => {
     const answer = catalogAnswer([catalogRow({ installable: false, reasons: [BUNDLED] })]);
     const { getByRole } = render(
       <ProviderCatalogTable
         bundledVersions={{}}
+        bundledInSet={[]}
         state={{ kind: "ready", answer }}
         busy={false}
         onPlan={noop}
@@ -322,6 +377,7 @@ describe("ProviderCatalogTable", () => {
     const { getByText, getAllByTestId, queryByText } = render(
       <ProviderCatalogTable
         bundledVersions={{ "@libredb/provider-kafka": "0.1.3" }}
+        bundledInSet={[]}
         state={{ kind: "ready", answer }}
         busy={false}
         onPlan={noop}
@@ -353,6 +409,7 @@ describe("ProviderCatalogTable", () => {
     const { getByRole, getByText, rerender } = render(
       <ProviderCatalogTable
         bundledVersions={{}}
+        bundledInSet={[]}
         state={{ kind: "ready", answer: refused }}
         busy={false}
         onPlan={noop}
@@ -366,6 +423,7 @@ describe("ProviderCatalogTable", () => {
     rerender(
       <ProviderCatalogTable
         bundledVersions={{}}
+        bundledInSet={[]}
         state={{ kind: "ready", answer: catalogAnswer() }}
         busy
         onPlan={noop}
@@ -380,6 +438,7 @@ describe("ProviderCatalogTable", () => {
     const { getByRole } = render(
       <ProviderCatalogTable
         bundledVersions={{}}
+        bundledInSet={[]}
         state={{ kind: "ready", answer: catalogAnswer([]) }}
         busy={false}
         onPlan={noop}

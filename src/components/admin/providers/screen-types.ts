@@ -93,6 +93,7 @@ export interface PlanAnswer {
   readonly report: PlanReport;
   readonly claims: readonly PackageClaims[];
   readonly restartCost: RestartCost;
+  /** Null for any action but a removal, and for the removal of a package Studio ships, whose engines stay. */
   readonly removal: (RemovalWarning & { readonly enginesKnown: boolean }) | null;
 }
 
