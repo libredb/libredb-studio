@@ -1358,7 +1358,7 @@ describe("a provider package's engine", () => {
   function catalogWithCopy(engineId: string, edit: (record: EngineRecord) => EngineRecord): ServerCatalog {
     const engines = new Map(servedEngines());
     engines.set(engineId, Object.freeze(edit(servedEngineRecord(engineId))));
-    return Object.freeze({ engines, unavailable: unavailableEngines() });
+    return Object.freeze({ engines, unavailable: unavailableEngines(), unloadedFieldClasses: new Map() });
   }
 
   /**
@@ -1371,7 +1371,11 @@ describe("a provider package's engine", () => {
     edit: (record: EngineRecord) => EngineRecord,
     body: () => Promise<T>,
   ): Promise<T> {
-    const served = Object.freeze({ engines: servedEngines(), unavailable: unavailableEngines() });
+    const served = Object.freeze({
+      engines: servedEngines(),
+      unavailable: unavailableEngines(),
+      unloadedFieldClasses: new Map(),
+    });
     const copied = catalogWithCopy(engineId, edit);
     forgetServerCatalog();
     installServerCatalog(copied);
@@ -1387,7 +1391,11 @@ describe("a provider package's engine", () => {
   function servesRecord(engineId: string, edit: (record: EngineRecord) => EngineRecord): void {
     let served: ServerCatalog | undefined;
     beforeEach(() => {
-      served = Object.freeze({ engines: servedEngines(), unavailable: unavailableEngines() });
+      served = Object.freeze({
+        engines: servedEngines(),
+        unavailable: unavailableEngines(),
+        unloadedFieldClasses: new Map(),
+      });
       const copied = catalogWithCopy(engineId, edit);
       forgetServerCatalog();
       installServerCatalog(copied);
@@ -1782,7 +1790,11 @@ describe("a provider package's engine", () => {
     // A read-only connection opens only on an engine whose record holds the mode enforced: the record of the scoping
     // engine is a frozen copy granting it, installed over the admitted catalog as the masking case installs its copy,
     // and the admitted catalog is put back after.
-    const admitted = Object.freeze({ engines: servedEngines(), unavailable: unavailableEngines() });
+    const admitted = Object.freeze({
+      engines: servedEngines(),
+      unavailable: unavailableEngines(),
+      unloadedFieldClasses: new Map(),
+    });
     const engines = new Map(admitted.engines);
     const record = servedEngineRecord(scoping.engine);
     engines.set(
@@ -1790,7 +1802,9 @@ describe("a provider package's engine", () => {
       Object.freeze({ ...record, grants: Object.freeze({ ...record.grants, readOnlyEnforced: true }) }),
     );
     forgetServerCatalog();
-    installServerCatalog(Object.freeze({ engines, unavailable: admitted.unavailable }));
+    installServerCatalog(
+      Object.freeze({ engines, unavailable: admitted.unavailable, unloadedFieldClasses: new Map() }),
+    );
     try {
       const handlers = realHandlers();
       const marker = crypto.randomUUID();
