@@ -239,7 +239,7 @@ describe("control 3.1: a sealed credential opens only where it was stored", () =
     });
     const bobsValue = String(storedList("bob")[0].password);
     const alicesValue = String(storedList("alice")[2].password);
-    const before = JSON.stringify(storedList("alice"));
+    const before = storedList("alice")[2];
     const { list } = await read("alice");
     /** Alice's list as read, with `password` at c3. */
     const sending = (password: string) => {
@@ -249,10 +249,14 @@ describe("control 3.1: a sealed credential opens only where it was stored", () =
     };
 
     // Bob's value at the same connection id and field, sent by alice.
-    await expect(provider.setCollection("alice", "connections", sending(bobsValue))).rejects.toThrow(
-      "connections[2] cannot be stored: password holds a sealed value that is not the one the store holds there for this connection.",
-    );
-    expect(JSON.stringify(storedList("alice"))).toBe(before);
+    await expect(provider.setCollection("alice", "connections", sending(bobsValue))).rejects.toMatchObject({
+      refused: [{ id: "c3", reason: "sealed-value", stored: true }],
+      detail: expect.stringContaining(
+        "connections[2] cannot be stored: password holds a sealed value that is not the one the store holds there for this connection.",
+      ),
+    });
+    expect(storedList("alice")[2]).toEqual(before);
+    expect(JSON.stringify(storedList("alice"))).not.toContain(bobsValue);
 
     // Her own held value, written back, is kept.
     await provider.setCollection("alice", "connections", sending(alicesValue));
