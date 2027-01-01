@@ -72,26 +72,12 @@ describe("the lock command's module", () => {
     expect(text.startsWith("#!")).toBe(false);
     expect(ENGINE_IDS.length).toBeGreaterThan(0);
 
-    // The module carries the reserved engine ids as data, so what its code names is read from the same build with that
-    // one file answered without a package.
-    expect(built.inputs).toContain(RESERVED_ENGINES);
-    expect(namedEngineIds(text).length).toBeGreaterThan(0);
-    const code = await buildLockModule({
-      root: REPOSITORY_ROOT,
-      outfile: path.join(scratch, "code", "providers-lock.mjs"),
-      plugins: [
-        {
-          name: "no-reserved-engines",
-          setup: (build) =>
-            build.onLoad({ filter: /[\\/]distribution[\\/]reserved-engines\.json$/ }, () => ({
-              contents: '{ "packages": {} }',
-              loader: "json",
-            })),
-        },
-      ],
-    });
-    expect(code.inputs).toEqual(built.inputs);
-    expect(namedEngineIds(fs.readFileSync(code.outfile, "utf8"))).toEqual([]);
+    // The module carries the reserved engine ids as data, in the section esbuild writes for that one file under a comment
+    // line with its path; what the code names is read from the rest.
+    const [before, after] = text.split(`// ${RESERVED_ENGINES}\n`) as [string, string];
+    const end = after.search(/^\/\/ \S+$/m);
+    expect(namedEngineIds(after.slice(0, end)).length).toBeGreaterThan(0);
+    expect(namedEngineIds(before + after.slice(end))).toEqual([]);
 
     // Control: the same build of a planted module that names a shipped engine's id names it. The type-id module, which
     // imports the engine catalog, was the control until LibreDB, the last bundled engine, moved into its provider package

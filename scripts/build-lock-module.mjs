@@ -69,9 +69,7 @@ export function acornNotice(root) {
 /**
  * Builds the module from `entry` into `outfile` and checks what it bundles and imports; throws, naming each, on an
  * input from a package other than acorn or an import that is not a `node:` built-in.
- * `plugins` are esbuild's: the build names none, and its test builds once without the reserved engine ids, so it can
- * read what the code itself names.
- * @param {{ root?: string, outfile?: string, entry?: string, plugins?: import("esbuild").Plugin[] }} [options]
+ * @param {{ root?: string, outfile?: string, entry?: string }} [options]
  * @returns {Promise<{ outfile: string, inputs: string[], imports: string[] }>} the metafile's inputs and the module's
  *   imports
  */
@@ -79,7 +77,6 @@ export async function buildLockModule({
   root = REPOSITORY_ROOT,
   outfile = path.join(root, "dist", "providers-lock.mjs"),
   entry = LOCK_MODULE_ENTRY,
-  plugins = [],
 } = {}) {
   const notice = acornNotice(root);
   const result = await build({
@@ -92,7 +89,6 @@ export async function buildLockModule({
     outfile,
     banner: { js: notice },
     metafile: true,
-    plugins,
     logLevel: "warning",
   });
   const inputs = Object.keys(result.metafile.inputs).sort();
