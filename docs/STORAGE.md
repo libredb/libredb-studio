@@ -912,7 +912,7 @@ The re-seal refuses, rolls back and stops the start with a banner in these cases
 - A version 1 value does not open under the key in use, most likely because another key sealed it: the banner names each one as `<owner> <connection id> <field>` or `<email> <field>`.
   Start again with the key that sealed them.
   To retire version 1 anyway, start with `STORAGE_ENCRYPTION_RESEAL=leave-unopened`: those values are left as they are, named, and stay unreadable even once their key is back.
-- A connection of an engine whose provider package this server could not read holds a version 1 or unsealed value, since only its engine says which fields are credentials.
+- A connection of an engine this server does not serve holds a version 1 or unsealed value, since only its engine says which fields are credentials.
   Start again once every engine named is served, or those connections are deleted; `leave-unopened` does not lift this.
 - An element of a `connections` row cannot be re-sealed or written back; the banner names the owner and the element.
 - The value of `STORAGE_ENCRYPTION_RESEAL` is not one of `true`, `1`, `on`, `leave-unopened`, `false`, `0`, `off` or empty, `STORAGE_PROVIDER` is `local`, `STORAGE_ENCRYPTION_REQUIRE_V2` is set on a store with no `credential_envelope` row, the server has no usable key, the store cannot be opened, or the backup cannot be written.
@@ -1127,7 +1127,7 @@ Stored connection secrets could not be decrypted: 3 field(s) were omitted: c1 pa
 - `unopenable`: the key changed ([Rotating a key invalidates stored credentials](#rotating-a-key-invalidates-stored-credentials)), or the value is not where it was sealed ([Where a sealed value opens](#where-a-sealed-value-opens)).
 - `retired`: see the next entry.
 - `mixed`, `not-text`, `unbindable`: the record was changed outside Studio; re-enter the credential, or for `unbindable` delete the connection and create it again.
-- `engine-unserved`: the connection's provider package is missing or could not be read; the value comes back when it is served.
+- `engine-unserved`: the connection's provider package is not served; the value comes back when it is.
 
 ### Values refused as retired after the re-seal
 

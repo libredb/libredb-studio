@@ -303,9 +303,9 @@ export class ConnectionWriteRefused extends Error {
 }
 
 /**
- * Why a write did not take one connection of a saved list: the server does not know its engine's fields and it holds a
- * value the store cannot keep as given, a secret of it is not text, it has no binding, or it holds a sealed value the
- * store does not hold at that connection and field.
+ * Why a write did not take one connection of a saved list: its engine is not served here and it holds a value the store
+ * cannot keep as given, a secret of it is not text, it has no binding, or it holds a sealed value the store does not
+ * hold at that connection and field.
  */
 export type ConnectionRefusalReason = "engine-unserved" | "not-text" | "unbindable" | "sealed-value";
 

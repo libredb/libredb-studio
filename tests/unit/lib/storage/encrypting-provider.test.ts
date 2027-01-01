@@ -229,7 +229,7 @@ describe("control 3.1: the classes of each connection's engine", () => {
       expect(calls).toHaveLength(1);
       expect(calls[0]).toContain("d1 plannedRoute (engine-unserved), d1 strayText (engine-unserved)");
       expect(calls[0]).toContain(
-        "A value marked engine-unserved is a field of a connection whose engine's fields this server does not know (its provider package is missing or could not be read), which only that engine classifies",
+        "A value marked engine-unserved is a field of a connection whose engine this server does not serve",
       );
     } finally {
       warn.mockRestore();

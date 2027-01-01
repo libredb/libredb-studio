@@ -16,7 +16,7 @@ import type { DatabaseConnection, SSHTunnelConfig, SSLConfig } from "@/lib/types
  * A record may also hold connection fields its engine declares for itself (`connection.declaredFields` of its
  * declaration or manifest), which core's maps below do not name. Every walk here therefore takes the classes Studio
  * grants the record's engine (`DeclaredFieldClasses`, resolved by the caller through `storedFieldClasses` in
- * src/lib/db/stored-field-classes.ts), or null where the server serves no record of the record's type. A root key is
+ * src/lib/db/stored-field-classes.ts), or null where it has none (an engine the server does not serve). A root key is
  * read as core's maps classify it, a key the engine declares at its granted class, and any other key is not walked,
  * as before declared fields existed: a connection in memory carries members no store holds (a governed connection's
  * `access`), which are no credential. The store reads a stored record more strictly (`storedRecordClasses`): there, any
@@ -247,8 +247,8 @@ function rootSecretKeys(record: Record<string, unknown>, classes: DeclaredFieldC
 /**
  * The classes a stored record is sealed, opened and re-sealed under (./connection-secrets.ts, ./envelope-binding.ts):
  * its engine's `classes`, and each other root key of the record core's maps do not name that holds text, as `secret`,
- * after them in the record's own key order. Null stays null: a record whose engine's fields the server does not know
- * is read by `unclassifiedFields`.
+ * after them in the record's own key order. Null stays null: a record of an engine the server does not serve is read
+ * by `unclassifiedFields`.
  */
 export function storedRecordClasses<T extends SecretFieldRecord>(
   connection: T,

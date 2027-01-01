@@ -74,9 +74,8 @@ import type { DatabaseConnection } from "@/lib/types";
  * - A record that holds a v2 value which opens was written whole by this version, which seals every secret of a record
  *   on every write. A version 1 or unsealed value beside it was therefore put there outside Studio, and is refused as
  *   `mixed`: omitted on read, left and named by the re-seal, never sealed for the record.
- * - A record that has no classes, and that holds a field core does not classify
- *   (`unclassifiedFields`), is bound to an identity projection only its engine can compute, so nothing here opens or
- *   seals it: read, it is handed back exactly as stored and each such field is named `engine-unserved`; written, it is
+ * - A record that has no classes, and that holds a field core does not classify (`unclassifiedFields`), is bound to an
+ *   identity projection only its engine can compute, so nothing here opens or seals it: read, it is handed back exactly as stored and each such field is named `engine-unserved`; written, it is
  *   kept exactly as given when every core secret path holds nothing, an empty value, a well-formed v2 envelope or the
  *   value the store already holds at that path of a record with the same id, and every such field holding text holds
  *   an empty value, a well-formed v2 envelope or the value the store already holds at that field of a record with the
@@ -84,8 +83,7 @@ import type { DatabaseConnection } from "@/lib/types";
  *   refuses to retire version 1 while it holds a version 1 value, an unsealed core secret or text only its engine
  *   classifies (`unservedValues`). Once its engine is served again, it opens.
  * - A well-formed version 1 or version 2 envelope a write holds in a secret path is never sealed as text: it is a
- *   sealed value a client hands back, which a client holds after a read handed it a record of an unserved engine as
- *   stored. Unless it opens as v2 for the record as written, it is kept only when the store already holds exactly that
+ *   sealed value a client hands back, which a client holds after a read handed it such a record as stored. Unless it opens as v2 for the record as written, it is kept only when the store already holds exactly that
  *   value at that path of a record with the same id (`heldRecords`), and then as the credential it seals: opened as a
  *   read of that stored record opens it, in the store's envelope state, and sealed for the record as written, or kept
  *   exactly as stored when that read does not open it. Any other such value is refused by its list index and path, so
@@ -144,7 +142,7 @@ function heldRecords(connection: DatabaseConnection, stored: unknown): DatabaseC
   );
 }
 
-/** Whether `record`, as `owner`'s row holds it, was stored under `declared`, its engine's classes (the module's docblock). */
+/** Whether `record`, as `owner`'s row holds it, was stored under `declared`, its engine's classes (see the docblock). */
 function storedUnder(owner: string, record: DatabaseConnection, declared: DeclaredFieldClasses): boolean {
   const classes = storedRecordClasses(record, declared);
   if (nonTextSecretPaths(record, classes).length > 0) return false;
@@ -222,9 +220,10 @@ function unheldTextFields(connection: DatabaseConnection, fields: string[], held
 
 /**
  * The credential a read of one of `held`, the stored records with the written record's id, hands back at `path` where it
- * holds the written `value` there: each is read exactly as `decryptConnections` reads it for `owner` in the store's envelope `state`, so the value opens
- * under its stored record's own classes and binding, version 1 only while the state is `v1-accepted`, and never from a
- * record the read keeps opaque, omits as `mixed` or cannot bind. Null when no such read opens it.
+ * holds the written `value` there: each is read exactly as `decryptConnections` reads it for `owner` in the store's
+ * envelope `state`, so the value opens under its stored record's own classes and binding, version 1 only while the state
+ * is `v1-accepted`, and never from a record the read keeps opaque, omits as `mixed` or cannot bind. Null when no such
+ * read opens it.
  */
 function heldCredential(
   owner: string,
@@ -359,8 +358,7 @@ export interface SealedConnectionList {
  * owner's own stored list holds at the same connection id and path, so it opens nothing a read does not hand the same
  * owner. Never returns a connection with a plaintext value in a field it classifies as secret.
  *
- * A record that has no classes and holds a field core does not classify is kept exactly as given
- * (the rules above), its core secrets each empty, a well-formed v2 envelope or the value the store already holds there,
+ * A record that has no classes and holds a field core does not classify is kept exactly as given (the rules above), its core secrets each empty, a well-formed v2 envelope or the value the store already holds there,
  * and each of its other fields that holds text empty, a well-formed v2 envelope or the value the store already holds
  * there: which of them its engine declares secret cannot be known while the engine is away, so no new plaintext value
  * is stored in any of them. `stored` is the connection list as the store holds it before this write, read in the same
@@ -555,8 +553,7 @@ export interface UnservedValue {
 }
 
 /**
- * The values of `connection`, a record that has no classes and holds `opaque`, the fields core
- * does not classify, whose reading retiring version 1 would change, read by place and shape alone, with no key and no
+ * The values of `connection`, a record that has no classes and holds `opaque`, the fields core does not classify, whose reading retiring version 1 would change, read by place and shape alone, with no key and no
  * binding, so nothing of the record is opened or sealed: at a core secret path, a well-formed version 1 envelope
  * (`version-1`) and text that is no envelope claim (`unsealed`); at a field core does not classify, a well-formed
  * version 1 envelope (`version-1`) and text that is no envelope claim (`unclassified-text`), which only its engine can
