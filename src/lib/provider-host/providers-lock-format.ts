@@ -3,7 +3,8 @@
  * capped, and read without walking any value it does not name.
  *
  *     { "lockVersion": 2,
- *       "entries": [ { "name", "version", "engines", "entry", "digest", "source", "integrity"?, "imports", "grants"? } ] }
+ *       "entries": [ { "name", "version", "engines", "entry", "digest", "source", "integrity"?, "imports", "grants"?,
+ *                      "reservedEngines"? } ] }
  *
  * - `name`: an npm package name, `version`: an exact version, `engines`: 1 to 64 distinct engine ids, `entry`: the
  *   package-relative path of its ES module entry, each the form the SDK's manifest schema gives it, so a lock entry
@@ -22,9 +23,13 @@
  *   register's rows), so it cannot name another package, and the first refusal of that read refuses the lock under the
  *   register's rule at the pointer of the value in the lock. The entry's digest does not cover it: the grant is keyed
  *   by the digest, not part of the artifact.
+ * - `reservedEngines`, optional: the reserved engine ids (./reserved-engines) the operator handed to the package, a list
+ *   of 1 to `LOCK_ENGINE_CAP` distinct ids of the entry's own engines. The lock command writes it only where its file of
+ *   such rows names the package, so every other lock stays readable to a reader older than the member, which refuses one
+ *   that holds it as `unknown-key`. The digest does not cover it, and in the bundled directory's lock it has no effect.
  * - `lockVersion`: 2 is the version written; a version-1 lock, written before grants were, is read as well, and an
- *   entry of it holding `grants` or `integrity` is refused as `unknown-key`, and one whose source is `registry` as
- *   `value-not-allowed`. A reader older than the registry source refuses a lock holding one the same way, and only the
+ *   entry of it holding `grants`, `integrity` or `reservedEngines` is refused as `unknown-key`, and one whose source is
+ *   `registry` as `value-not-allowed`. A reader older than the registry source refuses a lock holding one the same way, and only the
  *   provider installer writes one: the lock command writes `local` entries alone.
  * - Caps, checked before any value is walked: `LOCK_BYTE_CAP` bytes (the reader's, `./providers-lock`),
  *   `LOCK_ENTRY_CAP` entries, `LOCK_ENGINE_CAP` engine ids and `LOCK_IMPORT_CAP` imports an entry, and each string's
@@ -172,6 +177,11 @@ interface LockEntryMembers {
   readonly imports: readonly ModuleImport[];
   /** Its grants, in any order, absent when it holds none: the serializer sorts them by engine id. */
   readonly grants?: readonly LockGrant[];
+  /**
+   * The reserved engine ids the operator handed to it, in any order, absent when there is none: the serializer sorts
+   * them.
+   */
+  readonly reservedEngines?: readonly string[];
 }
 
 /** The lock's checked entries, or its refusal. */
@@ -230,6 +240,14 @@ function checkEngines(value: unknown, pointer: string): string[] {
     engines.push(id);
   });
   return engines;
+}
+
+/** An entry's handed over engine ids, in the lock's order: a list as `checkEngines` reads one, each of `engines`. */
+function checkReservedEngines(value: unknown, pointer: string, engines: readonly string[]): string[] {
+  const reserved = checkEngines(value, pointer);
+  const foreign = reserved.findIndex((id) => !engines.includes(id));
+  if (foreign !== -1) throw new ShapeViolation("value-not-allowed", `${pointer}/${foreign}`);
+  return reserved;
 }
 
 /** An entry's import record, in the lock's order: at most `LOCK_IMPORT_CAP` distinct imports, the count checked first. */
@@ -333,7 +351,7 @@ function checkSource(value: Record<string, unknown>, pointer: string, lockVersio
 /** One entry of a lock of `lockVersion`, built from its checked values. */
 function checkEntry(value: unknown, pointer: string, lockVersion: number): LockEntry {
   if (!isObject(value)) throw new ShapeViolation("wrong-type", pointer);
-  checkKeys(value, ENTRY_KEYS, pointer, lockVersion === LOCK_VERSION ? ["grants", "integrity"] : []);
+  checkKeys(value, ENTRY_KEYS, pointer, lockVersion === LOCK_VERSION ? ["grants", "integrity", "reservedEngines"] : []);
   const name = checkString(value.name, PACKAGE_NAME_FORM, `${pointer}/name`);
   const version = checkString(value.version, PACKAGE_VERSION_FORM, `${pointer}/version`);
   const engines = checkEngines(value.engines, `${pointer}/engines`);
@@ -344,6 +362,10 @@ function checkEntry(value: unknown, pointer: string, lockVersion: number): LockE
   const grants = Object.hasOwn(value, "grants")
     ? { grants: Object.freeze(checkGrants(value.grants, `${pointer}/grants`, { name, version, digest }, engines)) }
     : {};
+  const at = `${pointer}/reservedEngines`;
+  const reserved = Object.hasOwn(value, "reservedEngines")
+    ? { reservedEngines: Object.freeze(checkReservedEngines(value.reservedEngines, at, engines)) }
+    : {};
   return Object.freeze({
     name,
     version,
@@ -353,6 +375,7 @@ function checkEntry(value: unknown, pointer: string, lockVersion: number): LockE
     ...source,
     imports: Object.freeze(imports),
     ...grants,
+    ...reserved,
   });
 }
 
@@ -451,9 +474,9 @@ function serializedGrant(grant: LockGrant): Record<string, unknown> {
 
 /**
  * The lock's text for `entries`: entries by name, a registry entry's integrity after its source, each entry's engine
- * ids in ascending order, its imports by `sortImports` and its grants, when it holds any, by engine id with their
- * members in the grant register schema's order, version 2, two-space JSON and one final newline, so the same entries in
- * any order give the same bytes.
+ * ids in ascending order, its imports by `sortImports`, its grants, when it holds any, by engine id with their members in
+ * the grant register schema's order, and the reserved engine ids handed to it, when there are any, in ascending order,
+ * version 2, two-space JSON and one final newline, so the same entries in any order give the same bytes.
  */
 export function serializeProvidersLock(entries: readonly LockEntry[]): string {
   const sorted = [...entries]
@@ -478,6 +501,7 @@ export function serializeProvidersLock(entries: readonly LockEntry[]): string {
           .sort((a, b) => byCodeUnits(a.engine, b.engine))
           .map((grant) => serializedGrant(grant));
       }
+      if (entry.reservedEngines !== undefined) written.reservedEngines = [...entry.reservedEngines].sort(byCodeUnits);
       return written;
     });
   return `${JSON.stringify({ lockVersion: LOCK_VERSION, entries: sorted }, null, 2)}\n`;
