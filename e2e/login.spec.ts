@@ -282,7 +282,7 @@ test.describe("Login showcase", () => {
   // More engines and relatives than Studio serves, cloned from the page's own, so that the next engines have their room
   // before they come.
   const GROWN_ENGINES = 100;
-  const GROWN_RELATIVES = 60;
+  const GROWN_RELATIVES = 90;
 
   async function growShowcase(page: Page) {
     await page.evaluate(
@@ -308,7 +308,7 @@ test.describe("Login showcase", () => {
     );
   }
 
-  test("hero still fits at those sizes with 100 engines and 60 relatives", async ({ page }) => {
+  test("hero still fits at those sizes with 100 engines and 90 relatives", async ({ page }) => {
     await growShowcase(page);
     for (const viewport of NO_SCROLL_DESKTOP_VIEWPORTS) {
       await page.setViewportSize(viewport);
