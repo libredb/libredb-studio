@@ -905,6 +905,72 @@ channels:
         step to 2.9.0 is yusuf-gundogdu/aapanel-appstore#1, which has to merge before we ask again. On merge, flip to live and add a remote_file pin on the
         app's .env in that repository.
 
+  - id: arcane
+    name: Arcane template registry (getarcaneapp/templates)
+    short_name: Arcane templates
+    status: pending
+    category: paas-catalogs
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 3
+    kind: one-click-template
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/issues/4108
+      first_pr: https://github.com/getarcaneapp/templates/pull/224
+      upstream_repo: https://github.com/getarcaneapp/templates
+    pin:
+      strategy: none
+      note: getarcaneapp/templates#224 is open since 1 Jan 2027. Their linter wants the `latest` tag, so the template
+        needs no bump after the merge and the pin stays `none`. On merge, flip to live and add the page on
+        registry.getarcane.app as the catalog link.
+
+  - id: servera
+    name: Servera templates (servera-build/servera)
+    short_name: Servera templates
+    status: pending
+    category: paas-catalogs
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 3
+    kind: paas-template
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/issues/4109
+      first_pr: https://github.com/servera-build/servera/pull/294
+      upstream_repo: https://github.com/servera-build/servera
+    pin:
+      strategy: none
+      note: servera-build/servera#294 is open since 1 Jan 2027. The template pins a release, because we publish no
+        major tag. On merge, flip to live and add a remote_file pin on templates/libredb-studio/compose.yaml in
+        that repository.
+
+  - id: self-hosted-cookbook
+    name: Self-hosted cookbook (tborychowski/self-hosted-cookbook)
+    short_name: Self-hosted cookbook
+    status: pending
+    category: deploy-recipes
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 3
+    kind: curated-catalog
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/issues/4119
+      first_pr: https://github.com/tborychowski/self-hosted-cookbook/pull/46
+      upstream_repo: https://github.com/tborychowski/self-hosted-cookbook
+    pin:
+      strategy: none
+      note: tborychowski/self-hosted-cookbook#46 is open since 1 Jan 2027. The recipe uses the `latest` tag as the
+        others there do, so it needs no bump and the pin stays `none`. On merge, flip to live and add the recipe's
+        address as the catalog link.
+
   - id: umbrel
     name: Umbrel App Store
     status: live
