@@ -53,11 +53,11 @@ export interface Candidate {
 
 export interface CandidateInput {
   readonly request: PlanRequest;
-  readonly desired: { readonly version: number; readonly set: ProviderSet } | null;
+  readonly desired: { readonly version: number; readonly set: Omit<ProviderSet, "catalog"> } | null;
   readonly catalog: CatalogReport & { readonly catalog: CatalogPin };
   readonly bundledNames: ReadonlySet<string>;
   /** The older set a revert takes its packages from. */
-  readonly revertTo?: ProviderSet;
+  readonly revertTo?: Omit<ProviderSet, "catalog">;
 }
 
 const SET_SCHEMA = "libredb.provider-set/1";
@@ -137,7 +137,7 @@ function changed(
     };
   }
   return {
-    packages: [...(input.revertTo as ProviderSet).packages],
+    packages: [...(input.revertTo as Omit<ProviderSet, "catalog">).packages],
     action: "revert",
     subject: `version ${request.toVersion}`,
   };

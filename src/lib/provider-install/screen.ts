@@ -55,7 +55,7 @@ import { RECENT_REPLICA_MS, type RestartFacts, restartCost } from "./restart-cos
 import { installUnavailable } from "./screen-guard";
 import { type CatalogRead, readCatalog, runTrial } from "./screen-runs";
 import { INSTALL_UNAVAILABLE_SENTENCES, type InstallUnavailableReason } from "./screen-sentences";
-import type { ProviderSet } from "./set";
+import type { SetVersionContent } from "./set";
 import { readStoredSet } from "./stored-set";
 
 /** How long a plan may be applied after it is made. */
@@ -124,7 +124,7 @@ function audit({ action, target, user, details, reason }: AuditFacts): void {
 }
 
 /** A stored set version's set, or the 409 answer naming the rule the strict reader refused it under. */
-function storedSet(row: Pick<ProviderSetVersion, "document" | "digest" | "version">): ProviderSet | ScreenAnswer {
+function storedSet(row: Pick<ProviderSetVersion, "document" | "digest" | "version">): SetVersionContent | ScreenAnswer {
   const read = readStoredSet(row);
   if (!Array.isArray(read)) return read.set;
   const [first] = read as [(typeof read)[number]];
@@ -136,7 +136,7 @@ function storedSet(row: Pick<ProviderSetVersion, "document" | "digest" | "versio
 /** The desired version and its set, null when the store holds none, or the answer refusing it. */
 async function desiredSet(
   store: ProviderSetStore,
-): Promise<{ version: number; set: ProviderSet } | null | ScreenAnswer> {
+): Promise<{ version: number; set: SetVersionContent } | null | ScreenAnswer> {
   const row = await store.readDesiredProviderSet();
   if (row === null) return null;
   const set = storedSet(row);
@@ -349,7 +349,10 @@ function summaryOf(row: ProviderSetVersion): ProviderSetVersionSummary {
 }
 
 /** The older set a revert takes, null for another action, or the answer refusing it. */
-async function revertSet(request: PlanRequest, store: ProviderSetStore): Promise<ProviderSet | null | ScreenAnswer> {
+async function revertSet(
+  request: PlanRequest,
+  store: ProviderSetStore,
+): Promise<SetVersionContent | null | ScreenAnswer> {
   if (request.action !== "revert") return null;
   const row = await store.readProviderSetVersion(request.toVersion);
   if (row === null) {
@@ -377,6 +380,10 @@ export async function planAnswer(
   const store = await deps.store();
   const desired = await desiredSet(store);
   if (desired !== null && "status" in desired) return desired;
+  if (desired !== null && desired.set.choice !== null) {
+    const sentence = `Set version ${desired.version} chooses which engines are in use, and a plan over it would drop that choice.`;
+    return refusal(409, "set-choice", sentence);
+  }
   const revertTo = await revertSet(request, store);
   if (revertTo !== null && "status" in revertTo) return revertTo;
   const unrunnable = installerRefusal(mode.config, deps);

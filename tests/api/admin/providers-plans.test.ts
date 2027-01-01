@@ -11,7 +11,7 @@ import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { logger } from "@/lib/logger";
 import { forgetProviderInstallConfig, recordProviderInstallConfig } from "@/lib/provider-install/install-outcome";
 import { forgetScreenRuns } from "@/lib/provider-install/screen-runs";
-import { readProviderSet } from "@/lib/provider-install/set";
+import { choiceDocument, readProviderSet } from "@/lib/provider-install/set";
 import {
   ACME,
   auditLines,
@@ -450,6 +450,19 @@ describe("an install plan", () => {
     store.versions.push(setVersion(2, [REDIS_011]));
     const res = await POST(post({ action: "revert", toVersion: 1 }));
     expect([res.status, (await res.json()).reason]).toEqual([409, "set-digest"]);
+  });
+
+  test("over a version that holds a choice no plan is made, since the planned set would drop the choice", async () => {
+    const choice = choiceDocument({ catalog: null, packages: [], choice: [{ package: REDIS, inUse: true }] });
+    store.versions.push({ ...setVersion(1, [], "choose"), ...choice });
+    const res = await POST(post({ action: "install", name: ACME, version: "2.0.0" }));
+    const body = await res.json();
+    expect([res.status, body.reason]).toEqual([409, "set-choice"]);
+    expect(body.error).toBe(
+      "Set version 1 chooses which engines are in use, and a plan over it would drop that choice.",
+    );
+    expect(fake.requests).toEqual([]);
+    expect(store.plans.size).toBe(0);
   });
 
   test("a catalog the installer could not read is answered as the catalog route answers it", async () => {
