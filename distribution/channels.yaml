@@ -329,6 +329,37 @@ channels:
         channel); the GUI .deb (libredb-studio-desktop_<version>_<arch>.deb, distinct from the
         headless server package) is what FlatPark pins as extra-data.
 
+  - id: macos-dmg
+    name: "Desktop app (release asset: macOS .dmg, x64 + arm64)"
+    short_name: Desktop app (macOS)
+    status: pending
+    category: os-desktop
+    platforms: [macos]
+    # The .dmg carries the pinned Node runtime as the shell's sidecar, as the
+    # AppImage and the GUI .deb do, so the user supplies nothing.
+    runtime: channel_supplied
+    tier: 1
+    kind: release-assets
+    update:
+      # The desktop-macos job of release-artifacts.yml, per architecture, on
+      # every tag - the same trigger as the Linux desktop artifacts.
+      method: ci_publish
+      sla: every_release
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/issues/1008
+      get: https://github.com/libredb/libredb-studio/releases/latest
+      docs: desktop/README.md
+    pin:
+      strategy: none
+      # Quoted: an unquoted scalar containing ": " is a YAML mapping, not a string.
+      note: 'Pending until the first release carries it. The artifact comes out of the same tag as its
+        payload, so it cannot drift - hence no pin. Unlike the Linux desktop job this one is NOT a hard
+        release gate and carries continue-on-error, because nothing resolves the .dmg by name yet; the
+        Homebrew Cask submission is a separate follow-up and the gate should be flipped in the commit
+        that opens it. Signing is environment-driven: without the APPLE_* secrets the job still builds,
+        unsigned, so a fork''s pull request is not a failure - and an unsigned bundle is a build check
+        only, since Gatekeeper refuses it on any other Mac.'
+
   - id: vscode-marketplace
     name: VS Code extension (Visual Studio Marketplace)
     short_name: VS Code extension

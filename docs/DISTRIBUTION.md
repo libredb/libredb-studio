@@ -293,10 +293,10 @@ tar -xf .\libredb-studio-standalone-<version>-win32-x64.zip -C libredb-studio
 .\libredb-studio\libredb-studio.exe
 ```
 
-## Desktop app (AppImage, Debian package, FlatPark)
+## Desktop app (AppImage, Debian package, FlatPark, macOS .dmg)
 
 The desktop app is a window, not a server you open in a browser: a Tauri shell starts the payload on a random loopback port, signs you in and shows the workspace.
-It is built for Linux x64 and arm64; [desktop/README.md](../desktop/README.md) describes the shell.
+It is built for Linux x64 and arm64 and for macOS x64 and arm64; [desktop/README.md](../desktop/README.md) describes the shell.
 State lives in `~/.local/share/org.libredb.Studio`, or `~/.var/app/org.libredb.Studio/data/org.libredb.Studio` under Flatpak; deleting it resets the app.
 
 ```bash
@@ -311,6 +311,9 @@ sudo apt install ./libredb-studio-desktop_<version>_amd64.deb
 flatpak --user remote-add --if-not-exists flatpark https://dl.flatpark.org/flatpark.flatpakrepo
 flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 flatpak --user install flatpark org.libredb.Studio
+
+# macOS: open the .dmg and drag the app onto Applications
+curl -fLO https://github.com/libredb/libredb-studio/releases/download/<version>/libredb-studio-desktop-<version>-macos-arm64.dmg
 ```
 
 Each release asset has a `.sha256` sidecar to check with `sha256sum -c`.
@@ -687,9 +690,10 @@ Each product release attaches, at `https://github.com/libredb/libredb-studio/rel
 | Snap | `libredb-studio_<version>_<arch>.snap` | `amd64`, `arm64` |
 | Desktop AppImage | `libredb-studio-desktop-<version>-linux-<arch>.AppImage` | `x64`, `arm64` |
 | Desktop Debian package | `libredb-studio-desktop_<version>_<arch>.deb` | `amd64`, `arm64` |
+| Desktop macOS disk image | `libredb-studio-desktop-<version>-macos-<arch>.dmg` | `x64`, `arm64` |
 | SBOM | `libredb-studio-<version>.cdx.json` | [Software bill of materials](#software-bill-of-materials) |
 
-Each `.deb`, `.rpm` and `.AppImage` has its own `<artifact>.sha256`.
+Each `.deb`, `.rpm`, `.AppImage` and `.dmg` has its own `<artifact>.sha256`.
 A tarball's entries sit under one `libredb-studio-<version>/` directory, so extract it with `tar xzf <artifact> --strip-components=1`; the Windows zip is flat.
 The payload holds only `server.js`, `package.json`, `.next`, `node_modules`, `public`, `providers`, an empty `data/`, `LICENSE`, `README.md` and `THIRD_PARTY_NOTICES.txt`, and run by hand it needs `LIBREDB_BUNDLED_PROVIDERS_DIR` ([Bundled providers directory](#bundled-providers-directory)).
 

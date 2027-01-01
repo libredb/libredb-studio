@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Hardened runtime entitlements for the macOS desktop bundle (issue #1008).
+
+  Notarization requires the hardened runtime, and the hardened runtime blocks
+  three things this bundle genuinely needs. Each entry below is here for a named
+  reason; none is a precaution. They are all permitted for Developer ID
+  distribution outside the App Store, which is what this bundle is.
+
+  NOT an App Store bundle: there is no com.apple.security.app-sandbox here. A
+  sandboxed build would need a different certificate and would have to justify
+  spawning a server and opening a local port, which is a separate decision.
+-->
+<plist version="1.0">
+<dict>
+  <!--
+    The sidecar is Node.js, and V8 compiles JavaScript to machine code at run
+    time. Without this the hardened runtime kills the process the moment V8 maps
+    an executable page, before the server ever answers.
+  -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+
+  <!--
+    V8 also writes into already-mapped executable memory rather than going
+    through the MAP_JIT path for every tier. allow-jit alone is not enough for a
+    Node binary; this is the pair Node's own macOS guidance names.
+  -->
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+
+  <!--
+    The payload carries native addons from npm (better-sqlite3, the provider
+    packages' .node files). Library validation refuses a dynamic library whose
+    signature is not the app's own team or Apple's, which is exactly what a
+    prebuilt addon is. The alternative - signing every nested .node with our
+    identity during the bundle step - is worth revisiting once the build is
+    green; this entitlement is what makes the first signed bundle load at all.
+  -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+</dict>
+</plist>
