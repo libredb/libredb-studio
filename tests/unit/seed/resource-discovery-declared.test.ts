@@ -174,7 +174,14 @@ const REVIEWED_CONTAINER_READS: Record<string, { envKeys: readonly string[]; com
   mysql: { envKeys: ["MYSQL_ROOT_PASSWORD"] },
   postgres: { envKeys: ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"] },
   redis: {
-    envKeys: ["REDIS_PASSWORD", "VALKEY_EXTRA_FLAGS", "KEYDB_PASSWORD", "DFLY_requirepass"],
+    envKeys: [
+      "REDIS_PASSWORD",
+      "VALKEY_EXTRA_FLAGS",
+      "KEYDB_PASSWORD",
+      "DFLY_requirepass",
+      "VALKEY_ARGS",
+      "REDIS_ARGS",
+    ],
     commandPasswordFlag: "--requirepass",
   },
 };

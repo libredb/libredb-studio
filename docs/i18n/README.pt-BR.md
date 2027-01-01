@@ -129,7 +129,7 @@ Abaixo do nome de um motor, uma linha menor lista os produtos compatíveis aos q
 <tr><td>NATS</td><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td></tr>
 <tr><td>OpenSearch</td><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), Greenplum, AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL, Neon, Supabase, PostGIS, pgvector, Apache AGE</sub></td></tr>
 <tr><td>Presto</td><td>Prometheus<br><sub>VictoriaMetrics</sub></td><td>Qdrant</td><td>QuestDB</td></tr>
-<tr><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet</sub></td><td>rqlite</td><td>S3-compatible object storage<br><sub>MinIO, Garage, RustFS, Ceph, SeaweedFS</sub></td></tr>
+<tr><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet, FalkorDB, Redict, Kvrocks</sub></td><td>rqlite</td><td>S3-compatible object storage<br><sub>MinIO, Garage, RustFS, Ceph, SeaweedFS</sub></td></tr>
 <tr><td>Salesforce</td><td>SAP HANA</td><td>SNMP</td><td>Snowflake</td></tr>
 <tr><td>Sparkplug B</td><td>SQL Server</td><td>SQLite</td><td>SurrealDB</td></tr>
 <tr><td>TDengine</td><td>The Things Stack</td><td>Timeplus Proton</td><td>Trino</td></tr>

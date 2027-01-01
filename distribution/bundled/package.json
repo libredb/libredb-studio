@@ -60,7 +60,7 @@
     "@libredb/provider-qdrant": "0.1.23",
     "@libredb/provider-questdb": "0.1.6",
     "@libredb/provider-rabbitmq": "0.3.15",
-    "@libredb/provider-redis": "0.2.5",
+    "@libredb/provider-redis": "0.2.7",
     "@libredb/provider-redshift": "0.1.6",
     "@libredb/provider-rqlite": "0.1.4",
     "@libredb/provider-s3": "0.4.16",

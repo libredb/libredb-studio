@@ -63,7 +63,7 @@
         "@libredb/provider-qdrant": "0.1.23",
         "@libredb/provider-questdb": "0.1.6",
         "@libredb/provider-rabbitmq": "0.3.15",
-        "@libredb/provider-redis": "0.2.5",
+        "@libredb/provider-redis": "0.2.7",
         "@libredb/provider-redshift": "0.1.6",
         "@libredb/provider-rqlite": "0.1.4",
         "@libredb/provider-s3": "0.4.16",
@@ -221,7 +221,7 @@
 
     "@libredb/provider-rabbitmq": ["@libredb/provider-rabbitmq@0.3.15", "", {}, "sha512-z/7r0dzXPLI8CJhLxShhoCwH2sLQHh3mfJDSxVy58xNhjGgnUHeADB5LxEQC47CZxkxnrUaXy0pDrr8mvSUY5A=="],
 
-    "@libredb/provider-redis": ["@libredb/provider-redis@0.2.5", "", {}, "sha512-JX/8gu9ztdCR9ItlRCFo1tTdRaIud1dvKyW+HMTNqULDzBOtAnki/6TzR5NpJOEeay8d+MlhVN6qjA2awY4/2Q=="],
+    "@libredb/provider-redis": ["@libredb/provider-redis@0.2.7", "", {}, "sha512-8kpvq6HgWtbtE2hLCO4Rd6EBUpD8q4N28Et6x+WPEMvvXYCNCHRFOMZY/tCtiSnaEbw8+B48ehgHrXHPzmdSGw=="],
 
     "@libredb/provider-redshift": ["@libredb/provider-redshift@0.1.6", "", {}, "sha512-p9SuF8T02GvIXBZynlSyNKL2YSr8SEhg5ZJIDsHUfkYGoBw42Vu6djWZ3pWAuKV9MSh8iECO496VuzyOGdP9vw=="],
 

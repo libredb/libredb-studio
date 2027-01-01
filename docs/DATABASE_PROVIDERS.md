@@ -2106,7 +2106,7 @@ Notes on RabbitMQ:
 | :--- | :--- |
 | Type id | `redis` |
 | Package | [`@libredb/provider-redis`](https://www.npmjs.com/package/@libredb/provider-redis) |
-| Document | [`providers/redis/docs/redis.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-redis@0.2.5/providers/redis/docs/redis.md) |
+| Document | [`providers/redis/docs/redis.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-redis@0.2.7/providers/redis/docs/redis.md) |
 | Location | `external` |
 | Connection fields | `topology`, `host`, `port`, `masterName`, `sentinelNodes`, `sentinelUser`, `sentinelPassword`, `user`, `password`, `database` |
 | Default host | none |
@@ -2125,6 +2125,9 @@ Notes on RabbitMQ:
 | DragonflyDB | df-v1.40.1 | df-v1.40.1 |
 | KeyDB | 6.3.4 | 6.3.4 |
 | Garnet | 2.1.5 | 2.1.5 |
+| FalkorDB | 6.4.2 | 6.4.2 (`falkordb/falkordb`) |
+| Redict | 7.3.6 | 7.3.6 (`registry.redict.io/redict`) |
+| Kvrocks | 2.17.0 | 2.17.0 (`apache/kvrocks`) |
 
 Notes on DragonflyDB:
 
@@ -2144,6 +2147,30 @@ Notes on Garnet:
 - Max connections reads 0: Garnet's INFO publishes no client-limit field at all, unlike Dragonfly, which publishes one under the underscored max_clients.
 - Connected clients reads 0 even with a client attached, because Garnet's connected_clients stays 0; the session list itself is correct and shows the connection.
 - Key prefixes group as expected: 71 keys across user:*, session:* and queue:* were read back as three patterns.
+
+Notes on FalkorDB:
+
+- The overview shows the server below FalkorDB and not FalkorDB's own version: Valkey 9.2.2 (Redis 7.2.4) on this image, and 8.10.5, the version of Redis, on the tag 6.4.2-redis.
+- A graph is a key of the type graphdata in the tree. GRAPH.RO_QUERY reads it on the console, and the answer is shown as rows of JSON.
+- The editor asks for no confirmation before a GRAPH. command, also where it writes or deletes a graph.
+- An agent's commands need an ACL user of its own that may only read, as on Redis. For a graph they answer the type and the time to live, never what it holds, and a size of a few bytes however large the graph is.
+- Without that user, agent mode and MCP still read the key patterns, the names of graphs among them, with their counts and types, and agent mode the health, the sessions, the slow queries and the storage.
+
+Notes on Redict:
+
+- The overview shows 7.2.4, the version of Redis that Redict states, and not Redict's own version.
+- An agent's commands are refused, whatever user they sign in as: HELLO names the server redict, and the proof that a user may only read is measured on Redis and Valkey alone.
+- Agent mode and MCP still read the key patterns with their counts and types, and agent mode the health, the sessions, the slow queries and the storage.
+
+Notes on Kvrocks:
+
+- The port is 6666, so enter it in Port, where Studio fills in 6379.
+- Kvrocks has no ACL users: leave User empty, and give as Password the server's requirepass or the token of a namespace, which Kvrocks has only while redis-databases is 0.
+- The setting redis-databases is 0 as Kvrocks comes: every number in Database then names the same keys, and the tree shows the connection's own database alone.
+- The number of keys reads 0 until DBSIZE SCAN has run on the console, and stays at the count of that scan until the next one. The key patterns of the tree are counted without it.
+- Every size reads 0B: the INFO of Kvrocks has no used_memory.
+- The overview shows 7.0.0, the version of Redis that Kvrocks states, and not Kvrocks's own version.
+- An agent's commands are refused: they need an ACL user of the agent's own, and Kvrocks has none. Agent mode and MCP still read the key patterns with their counts and types, and agent mode the health, the sessions, the slow queries and the storage.
 
 ## rqlite
 
