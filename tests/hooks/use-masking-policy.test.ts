@@ -97,16 +97,34 @@ describe("masking-policy-client and useMaskingPolicy", () => {
     await waitFor(() => expect(result.current.policy.enabled).toBe(false));
   });
 
-  test("useMaskingPolicy stays fail-closed (ready=false) when fetch fails", async () => {
+  test("useMaskingPolicy reports failed=true on failed first read and clears it after the next good read", async () => {
+    let ok = false;
     mockGlobalFetch({
-      "/api/masking-policy": { ok: false, status: 503, json: { error: "unavailable" } },
+      "/api/masking-policy": () =>
+        ok
+          ? { ok: true, json: { policy: DISABLED_POLICY, writable: true, source: "server" } }
+          : { ok: false, status: 500, json: { error: "corrupt policy" } },
     });
 
     const { result } = renderHook(() => useMaskingPolicy());
+    await waitFor(() => expect(result.current.failed).toBe(true));
+    expect(result.current.ready).toBe(false);
+    expect(result.current.policy.enabled).toBe(DEFAULT_MASKING_CONFIG.enabled);
+
+    // Still failed on another failed refresh
     await act(async () => {
       await result.current.refresh();
     });
+    expect(result.current.failed).toBe(true);
     expect(result.current.ready).toBe(false);
-    expect(result.current.policy.enabled).toBe(DEFAULT_MASKING_CONFIG.enabled);
+
+    // Next good read clears failed and sets ready
+    ok = true;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.failed).toBe(false);
+    expect(result.current.ready).toBe(true);
+    expect(result.current.policy.enabled).toBe(false);
   });
 });

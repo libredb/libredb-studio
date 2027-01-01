@@ -562,7 +562,12 @@ export default function Studio() {
   });
 
   // Deployment-wide display masking policy (served by GET /api/masking-policy).
-  const { policy: maskingConfig, ready: maskingPolicyReady, refresh: refreshMaskingPolicy } = useMaskingPolicy();
+  const {
+    policy: maskingConfig,
+    ready: maskingPolicyReady,
+    failed: maskingPolicyFailed,
+    refresh: refreshMaskingPolicy,
+  } = useMaskingPolicy();
   const markConnectionActiveUsed = conn.markActiveUsed;
   const handleStatementSent = useCallback(() => {
     markConnectionActiveUsed();
@@ -1784,6 +1789,19 @@ export default function Studio() {
                 <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
                 <span className="min-w-0 text-xs break-words">
                   <span className="font-medium">Changes could not be saved.</span> {storageSyncError}
+                </span>
+              </div>
+            )}
+
+            {maskingPolicyFailed && (
+              <div
+                data-testid="masking-policy-error"
+                role="alert"
+                className="flex items-start gap-2 border-b border-hairline bg-warning-tint/10 px-3 py-1.5 text-warning"
+              >
+                <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                <span className="min-w-0 text-xs break-words">
+                  The masking rules of this server could not be read. Results are masked by the built-in rules only.
                 </span>
               </div>
             )}

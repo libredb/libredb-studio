@@ -120,6 +120,7 @@ const mockStorageSetConnectionGroups = mock((_groups: unknown[]) => {});
 const mockSaveMaskingConfig = mock(() => {});
 const mockRefreshMaskingPolicy = mock(async () => {});
 let maskingPolicyReady = true;
+let maskingPolicyFailed = false;
 // URL (for export tests)
 const mockCreateObjectURL = mock(() => "blob:mock-url");
 const mockRevokeObjectURL = mock(() => {});
@@ -335,6 +336,7 @@ mock.module("@/hooks/use-masking-policy", () => ({
   useMaskingPolicy: () => ({
     policy: mockLoadMaskingConfig(),
     ready: maskingPolicyReady,
+    failed: maskingPolicyFailed,
     refresh: mockRefreshMaskingPolicy,
   }),
 }));
@@ -704,6 +706,7 @@ describe("Studio", () => {
     mockSaveMaskingConfig.mockClear();
     mockRefreshMaskingPolicy.mockClear();
     maskingPolicyReady = true;
+    maskingPolicyFailed = false;
     // Set rather than restored: one test turns masking on, and `mockRestore` in bun
     // drops the implementation entirely instead of returning it to this default.
     mockShouldMask.mockImplementation(() => false);
@@ -773,6 +776,19 @@ describe("Studio", () => {
   test("shows no storage sync error without one", () => {
     const { queryByTestId } = render(<Studio />);
     expect(queryByTestId("storage-sync-error")).toBeNull();
+  });
+
+  test("shows the masking policy error when the server rules could not be read", () => {
+    maskingPolicyFailed = true;
+    const { getByTestId } = render(<Studio />);
+    expect(getByTestId("masking-policy-error").textContent).toBe(
+      "The masking rules of this server could not be read. Results are masked by the built-in rules only.",
+    );
+  });
+
+  test("shows no masking policy error when the server rules loaded", () => {
+    const { queryByTestId } = render(<Studio />);
+    expect(queryByTestId("masking-policy-error")).toBeNull();
   });
 
   test("shows why the saved work is held, above the editor, and asks again on request", async () => {
