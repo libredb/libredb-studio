@@ -141,20 +141,32 @@ describe("the unknown-provider seed spec runs against a server of its own with i
   const projects = config.projects ?? [];
   const servers = Array.isArray(config.webServer) ? config.webServer : [];
 
-  test("it is left out of the shared chromium project and runs only on its server", () => {
-    const shared = projects.find((project) => project.name === "chromium");
-    expect(matches(shared?.testIgnore, "unknown-provider-seed.spec.ts")).toBe(true);
-    const owners = projects.filter((project) => matches(project.testMatch, "unknown-provider-seed.spec.ts"));
-    expect(owners.map((project) => [project.name, project.use?.baseURL])).toEqual([
-      ["chromium-unknown-provider-seed", SEED_SERVER],
-    ]);
-  });
+  // The engines in use are a server's own too, and the seed spec opens the one engine its file and the list share.
+  test.each(["unknown-provider-seed.spec.ts", "engines-in-use.spec.ts"])(
+    "%s is left out of the shared chromium project and runs only on its server",
+    (file) => {
+      const shared = projects.find((project) => project.name === "chromium");
+      expect(matches(shared?.testIgnore, file)).toBe(true);
+      const owners = projects.filter((project) => matches(project.testMatch, file));
+      expect(owners.map((project) => [project.name, project.use?.baseURL])).toEqual([
+        ["chromium-unknown-provider-seed", SEED_SERVER],
+      ]);
+    },
+  );
 
-  test("no other spec runs on that server", () => {
+  test("no other project runs on that server", () => {
     const others = projects.filter(
       (project) => project.use?.baseURL === SEED_SERVER && project.name !== "chromium-unknown-provider-seed",
     );
     expect(others).toEqual([]);
+  });
+
+  test("that server alone sets LIBREDB_ENABLED_PROVIDERS, to two shipped engines, the seed file's among them", () => {
+    const setting = servers
+      .filter((server) => server.env?.LIBREDB_ENABLED_PROVIDERS !== undefined)
+      .map((server) => [server.url, server.env?.LIBREDB_ENABLED_PROVIDERS]);
+    expect(setting).toEqual([[SEED_SERVER, "sqlite,postgres"]]);
+    expect(shippedEngineIds()).toEqual(expect.arrayContaining(["sqlite", "postgres"]));
   });
 
   test("its SEED_CONFIG_PATH names the fixture, which holds one entry no shipped engine serves and one a shipped engine serves", () => {
