@@ -226,12 +226,14 @@ describe("the agent panel's module boundary", () => {
   const PANEL_MODULES = [
     // The connection dialog's AI access panel (#3632): no part of the conversation, but in this tree, so scanned with it.
     "ConnectionAiAccess.tsx",
+    "AgentColumn.tsx",
     "AgentPanel.tsx",
     "Composer.tsx",
     "Conversation.tsx",
     "ConversationList.tsx",
     "FirstOpen.tsx",
     "PanelFrame.tsx",
+    "PanelStrip.tsx",
     "PermissionMenu.tsx",
     "Turn.tsx",
     "WindowNotice.tsx",
@@ -253,6 +255,7 @@ describe("the agent panel's module boundary", () => {
     "result-rows.ts",
     "use-agent-entries.ts",
     "use-agent-shell.ts",
+    "use-agent-side.ts",
     "use-conversation.ts",
     "use-follow-end.ts",
     "use-now.ts",

@@ -177,14 +177,31 @@ function missingPart({ provider, name, missing, withoutPage, reason }: MissingPa
   return new LLMConfigError(`${missing} Set ${name} in the environment of the server.`, provider, reason);
 }
 
-const missingKey = (provider: LLMProviderType, label: string, config: LLMConfig): LLMConfigError =>
-  missingPart({
+const NAMED_IN_ENVIRONMENT = "and LLM_API_KEY where it needs a key, in the environment of the server.";
+const CHOSEN_ON_PAGE = `An administrator chooses one on Admin, Settings, or with LLM_PROVIDER, ${NAMED_IN_ENVIRONMENT}`;
+const CHOSEN_IN_ENVIRONMENT = `Set LLM_PROVIDER to ${PROVIDERS.slice(0, -1).join(", ")} or ${PROVIDERS.at(-1)}, ${NAMED_IN_ENVIRONMENT}`;
+
+/**
+ * The refusal where nobody named a provider. It does not name the default one, which reads as a choice somebody made;
+ * the page shows that default in its own field, so it alone is told what the default lacks.
+ */
+function noProvider(missing: string): LLMConfigError {
+  const hasPage = lockOnThePage("LLM_PROVIDER") !== undefined;
+  const sentence = `No AI provider is chosen. ${hasPage ? CHOSEN_ON_PAGE : CHOSEN_IN_ENVIRONMENT}`;
+  return new LLMConfigError(sentence, DEFAULT_PROVIDER, "missing_credentials", hasPage ? missing : undefined);
+}
+
+const missingKey = (provider: LLMProviderType, label: string, config: LLMConfig): LLMConfigError => {
+  const missing = `${label} API key is required.`;
+  if (!config.providerExplicit && provider === DEFAULT_PROVIDER) return noProvider(missing);
+  return missingPart({
     provider,
     name: "LLM_API_KEY",
-    missing: `${label} API key is required.`,
-    withoutPage: `${label} API key is required. Set LLM_API_KEY environment variable.`,
+    missing,
+    withoutPage: `${missing} Set LLM_API_KEY environment variable.`,
     reason: unconfiguredReason(config),
   });
+};
 
 /** The refusal of a custom provider without an address, which has none of its own. */
 export const missingAddress = (): LLMConfigError =>

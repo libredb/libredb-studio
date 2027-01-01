@@ -61,6 +61,9 @@ export const BUTTONS = Object.freeze({
   latest: "Latest",
   startNew: "Start new",
   closePanel: "Close the agent",
+  hidePanel: "Hide the agent",
+  showPanel: "Show the agent",
+  setUpModel: "Set up a model",
   showOlder: "Show older",
   readAgain: "Read the rows again",
   done: "Done",
@@ -86,6 +89,8 @@ export const FIRST_OPEN = "Ask for data, or for help with a query.";
 export const WAITING_TO_SEND = "Send when this answer is done, or stop it.";
 export const CORRECT_PLACEHOLDER = "Say what is wrong, for example: only this year";
 export const WORKING = "Working";
+/** In the strip of a hidden panel, which has no room for the reason. */
+export const NO_ANSWER = "No answer";
 
 export const boxPlaceholder = (connection: string, hasTurns: boolean): string =>
   hasTurns ? "Ask a follow-up" : `Ask about ${connection}`;

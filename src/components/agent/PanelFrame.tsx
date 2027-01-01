@@ -1,8 +1,9 @@
-import { X } from "lucide-react";
+import { PanelRightClose, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { BUTTONS, NAMES } from "./copy";
+import type { AgentSide } from "./use-agent-side";
 
 /** The panel under 768 px: a sheet the shell opens and closes. */
 export interface AgentSheet {
@@ -10,11 +11,29 @@ export interface AgentSheet {
   readonly onOpenChange: (open: boolean) => void;
 }
 
+function HideButton({ onHiddenChange, toggle }: AgentSide) {
+  return (
+    <Button
+      ref={toggle}
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      className="size-7"
+      aria-label={BUTTONS.hidePanel}
+      title={BUTTONS.hidePanel}
+      onClick={() => onHiddenChange(true)}
+    >
+      <PanelRightClose aria-hidden strokeWidth={1.5} className="size-4" />
+    </Button>
+  );
+}
+
 /** The panel's header and what stands under it, beside the editor or, with `sheet`, over the whole height of a phone. */
 export function PanelFrame({
   about,
   buttons,
   sheet,
+  side,
   onEscape,
   children,
 }: {
@@ -22,6 +41,8 @@ export function PanelFrame({
   readonly about: string | null;
   readonly buttons?: ReactNode;
   readonly sheet?: AgentSheet;
+  /** Where the panel can be hidden: beside the editor. A sheet closes instead. */
+  readonly side?: AgentSide;
   /** What Escape closes before it closes the sheet. */
   readonly onEscape?: () => void;
   readonly children: ReactNode;
@@ -53,6 +74,7 @@ export function PanelFrame({
           {about}
         </span>
         {buttons}
+        {side !== undefined && <HideButton {...side} />}
         {sheet !== undefined && (
           <Button
             type="button"
