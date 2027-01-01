@@ -112,6 +112,34 @@ describe("ProviderPackagesTab", () => {
     expect(refused.getByTestId("provider-package-native").textContent).toBe("Not verified");
   });
 
+  test("a package none of whose engines is in use says so, is counted apart, and claims nothing of its grants", async () => {
+    const unused: ProviderPackageState = {
+      ...ADMITTED,
+      name: "@libredb/provider-idle",
+      engines: ["acmeidle"],
+      state: "not-in-use",
+      loosenedClaims: [],
+    };
+    mockGlobalFetch({
+      "/api/admin/providers": {
+        json: {
+          packages: [ADMITTED, unused, REFUSED_AT_LOCK],
+          choice: { source: "variable", types: ["acme"], unknown: [] },
+          install: { mode: "off", unavailable: "install-switch-off" },
+        } satisfies ProviderPackagesResponse,
+      },
+    });
+    const { findAllByTestId, getByTestId } = await renderTab();
+
+    const rows = (await findAllByTestId("provider-package-row")).map((row) => within(row));
+    expect(getByTestId("provider-packages-summary").textContent).toBe("1 admitted, 1 not in use, 1 refused");
+    const badges = ["Admitted", "Not in use", "Refused"].map((label, index) => rows[index]?.getByText(label).className);
+    expect(new Set(badges).size).toBe(3);
+    // Boot compares the grants of a package it imports alone, so nothing is said of what this one's loosen.
+    expect(rows[1]?.getByTestId("provider-package-grants-summary").textContent).toBe("Manifest");
+    expect(rows[1]?.getByTestId("provider-package-refusal").textContent).toBe("");
+  });
+
   test("a package serving an engine id reserved for another one says so under its state, and no other package does", async () => {
     const reserved: ProviderPackageState = {
       ...ADMITTED,
