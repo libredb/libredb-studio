@@ -1076,6 +1076,10 @@ describe("OverviewTab", () => {
       });
       await waitFor(() => {
         expect(queryByText("no open session")).not.toBeNull();
+        // Billed compute is another reason of a row that was not checked, and not this one's.
+        expect(
+          queryByText("Not checked: this connection resumes billed compute, so Studio does not poll it."),
+        ).toBeNull();
       });
 
       await act(async () => {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { DatabaseConnection } from "@/lib/types";
 import { createErrorResponse } from "@/lib/api/errors";
+import { EngineNotInUseError } from "@/lib/db/errors";
 import { connectionTextScrub, type ProviderTextScrub, withheldProviderError } from "@/lib/db/operations/provider-text";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { buildConnectionPayload } from "@/hooks/use-connection-payload";
@@ -38,11 +39,12 @@ export interface FleetHealthItem {
    * `not-checked` is a connection whose provider declares `resumesBilledCompute`, or whose provider package's record
    * states billed compute that names it (`recordResumesBilledCompute`): a check would resume compute the engine bills
    * for, so the route sends it nothing and `latencyMs` is 0. With `reason` `no-open-session`, it is instead a connection
-   * an `open-only` request found no open session for (`FleetMode`).
+   * an `open-only` request found no open session for (`FleetMode`), and with `not-in-use` one whose engine is on this
+   * server and not in use: the deployment left it out, so that it does not open is no fault of the fleet.
    */
   status: "healthy" | "degraded" | "error" | "not-checked";
-  /** Why a `not-checked` row was not checked, where it is not billed compute (`FleetMode`). */
-  reason?: "no-open-session";
+  /** Why a `not-checked` row was not checked, where it is not billed compute. */
+  reason?: "no-open-session" | "not-in-use";
   latencyMs: number;
   activeConnections?: number;
   databaseSize?: string;
@@ -182,6 +184,17 @@ export async function POST(request: Request) {
             databaseSizeBytes,
           };
         } catch (err) {
+          if (err instanceof EngineNotInUseError) {
+            return {
+              connectionId: conn.id,
+              connectionName: conn.name,
+              type: conn.type,
+              environment: conn.environment,
+              status: "not-checked",
+              reason: "not-in-use",
+              latencyMs: 0,
+            };
+          }
           return {
             connectionId: conn.id,
             connectionName: conn.name,

@@ -14,7 +14,13 @@ import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/i
 import { randomUUID } from "node:crypto";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { admittedFor, admittedManifest, withBilledCompute, withEngineRecord } from "../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  leavingOut,
+  withBilledCompute,
+  withEngineRecord,
+} from "../../helpers/package-catalog";
 
 // ─── Mock provider ──────────────────────────────────────────────────────────
 const mockProvider = createMockProvider();
@@ -597,6 +603,37 @@ describe("POST /api/admin/fleet-health billed compute", () => {
     expect(mockGetOrCreateMetadataProvider.mock.calls.map((call) => (call[0] as { id: string }).id)).toEqual([
       "conn-own",
     ]);
+  });
+
+  test("a connection of an engine that is on the server and not in use is answered not-checked, not in use, and nothing is opened", async () => {
+    const answered = await withCatalogInPlaceOf(
+      () => fileCatalogValue,
+      leavingOut(fileCatalogValue, "libredb"),
+      async () => {
+        const body = { connections: [{ ...connections[0], environment: "production" }] };
+        const res = await POST(createMockRequest("/api/admin/fleet-health", { method: "POST", body }));
+        return [res.status, await parseResponseJSON<{ results: Record<string, unknown>[] }>(res)] as const;
+      },
+    );
+
+    // An engine somebody left out of use is no fault of the fleet, so the row carries no error.
+    expect(answered).toEqual([
+      200,
+      {
+        results: [
+          {
+            connectionId: "conn-1",
+            connectionName: "Production DB",
+            type: "libredb",
+            environment: "production",
+            status: "not-checked",
+            reason: "not-in-use",
+            latencyMs: 0,
+          },
+        ],
+      },
+    ]);
+    expect(mockGetOrCreateMetadataProvider).not.toHaveBeenCalled();
   });
 
   // The tunnelled connection's case left with PostgreSQL's legacy provider (#3177): no legacy engine left takes a tunnel,

@@ -174,7 +174,7 @@ describe("the admin overview fleet card", () => {
   });
 });
 
-test("a fleet item of an engine not in use says so in place of its latency", async () => {
+test("a fleet item of an engine not in use says so in place of its latency, and is no error of the fleet", async () => {
   storedConnections = [{ ...unknown, id: "i-1", name: "Events", type: IDLE.id }];
   mockGlobalFetch({
     "/api/admin/audit": { json: { events: [] } },
@@ -185,16 +185,16 @@ test("a fleet item of an engine not in use says so in place of its latency", asy
             connectionId: "i-1",
             connectionName: "Events",
             type: IDLE.id,
-            status: "error",
+            status: "not-checked",
+            reason: "not-in-use",
             latencyMs: 0,
-            error: IDLE_SENTENCE,
           },
         ],
       },
     },
   });
 
-  const { container } = render(<OverviewTab user={{ username: "admin", role: "admin" }} />, {
+  const { container, queryByText } = render(<OverviewTab user={{ username: "admin", role: "admin" }} />, {
     catalog: withNotInUse(plantedClientCatalog([]).client),
   });
 
@@ -203,5 +203,13 @@ test("a fleet item of an engine not in use says so in place of its latency", asy
     const marker = Array.from(card?.querySelectorAll("span") ?? []).find((span) => span.textContent === "Not in use");
     expect(marker?.getAttribute("title")).toBe(IDLE_SENTENCE);
     expect(card?.textContent).not.toContain("Unavailable");
+    const line = Array.from(card?.querySelectorAll("div") ?? []).find((div) => div.textContent === IDLE_SENTENCE);
+    expect(line?.className).toContain("text-fg-muted");
+    expect(card?.textContent).not.toContain("billed compute");
+    // Somebody left the engine out of use, so nothing asks for attention.
+    expect(queryByText("Not checked")).not.toBeNull();
+    expect(queryByText("1 not checked")).not.toBeNull();
+    expect(queryByText("Attention Required")).toBeNull();
+    expect(queryByText("1 error")).toBeNull();
   });
 });

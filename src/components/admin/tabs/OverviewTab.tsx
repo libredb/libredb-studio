@@ -302,10 +302,9 @@ export function OverviewTab({ user }: OverviewTabProps) {
     return { total, successful, failed, successRate, avgTime, byDay };
   }, [history, now]);
 
-  // A `not-checked` row was sent nothing (its provider resumes billed compute, or an auto-refresh found no open
-  // session for it), so it is neither
-  // healthy nor unhealthy and stays out of the score's denominator. A fleet of only such rows has
-  // no score: null, read as N/A, since 0% would rate it critical.
+  // A `not-checked` row was sent nothing (its provider resumes billed compute, an auto-refresh found no open session
+  // for it, or its engine is not in use), so it is neither healthy nor unhealthy and stays out of the score's
+  // denominator. A fleet of only such rows has no score: null, read as N/A, since 0% would rate it critical.
   const healthScore = useMemo(() => {
     if (fleetHealth.length === 0) return 0;
     const checked = fleetHealth.filter((h) => h.status !== "not-checked");
@@ -766,8 +765,9 @@ function FleetHealthSection({
             const colors = getStatusColor(item.status);
             // An item whose type no served engine has (FND-1, or an engine only refused packages name) draws the
             // unavailable icon and the refusal's word in the latency slot, since nothing was dialled; its `error` is
-            // the server's refusal, which names the type and no package, and is the marker's tooltip. A served engine,
-            // a provider package's included, draws its presentation's icon and colour.
+            // the server's refusal, which names the type and no package, and is the marker's tooltip. One of an engine
+            // not in use is no error, so its tooltip and its line are the browser's own refusal. A served engine, a
+            // provider package's included, draws its presentation's icon and colour.
             const engine = engineOf(engineCatalog, item.type);
             const refusal = engineRefusal(engineCatalog, item.type);
             const look = engine === null ? null : enginePresentation(engine);
@@ -840,7 +840,7 @@ function FleetHealthSection({
                           : `${item.latencyMs}ms`}
                     </span>
                   ) : (
-                    <span className="font-medium text-fg-muted" title={item.error}>
+                    <span className="font-medium text-fg-muted" title={item.error ?? refusal.sentence}>
                       {refusal.word}
                     </span>
                   )}
@@ -863,10 +863,13 @@ function FleetHealthSection({
                     {item.error}
                   </div>
                 )}
-                {item.status === "not-checked" && (
+                {item.status === "not-checked" && item.reason === undefined && (
                   <div className="text-fg-muted text-xs mt-1.5">
                     Not checked: this connection resumes billed compute, so Studio does not poll it.
                   </div>
+                )}
+                {item.reason === "not-in-use" && refusal !== null && (
+                  <div className="text-fg-muted text-xs mt-1.5">{refusal.sentence}</div>
                 )}
               </motion.a>
             );
