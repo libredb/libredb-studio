@@ -660,7 +660,7 @@ The command writes the lock through a temporary file and a rename, prints `Wrote
 With `--grants <absolute file>`, a JSON list of grant rows keyed by a package's name, version, digest and engine, it writes each row into its package's entry ([PROVIDER_HOST.md](PROVIDER_HOST.md#claims-and-grants)) and refuses a row that matches no package.
 A lock written without it carries no grant.
 With `--reserved-engines <absolute file>`, a JSON list of `{ "package", "engine" }` rows, it hands engine ids reserved for LibreDB packages to the packages the rows name ([PROVIDER_HOST.md](PROVIDER_HOST.md#reserved-engine-ids)) and refuses a row that matches no package or engine.
-The row is for a Studio that does not ship the engine; where Studio ships it, take the package out of the directory.
+The row is for a server without the package the id is reserved for; where Studio ships that package or the directory holds it, take the other one out of the directory.
 
 It writes nothing and exits 1 when it refuses the directory, printing each refusal on stderr, then `providers:lock wrote nothing`:
 

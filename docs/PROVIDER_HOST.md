@@ -41,8 +41,8 @@ The list comes from the published provider catalog and is fixed at each release,
 
 `providers lock` refuses a package under another name that serves such an id, writes nothing, leaves the earlier lock as it is, and prints the row that hands the id over.
 So a build that runs the command over such a package stops with exit 1 until the row is there.
-Where Studio ships the package the id is reserved for, take the other package out of the directory: it is refused at the start with a row too.
-The row is for a Studio without that package.
+Where the package the id is reserved for is there, shipped with Studio or in the same directory, take the other package out of the directory: a row does not make it serve.
+The row is for a server without that package.
 Put it in a JSON list and name the file with `--reserved-engines <absolute file>`:
 
 ```json
@@ -50,6 +50,7 @@ Put it in a JSON list and name the file with `--reserved-engines <absolute file>
 ```
 
 The command writes each row into its package's entry as `reservedEngines`, and refuses a row that matches no package of the directory or no engine of it.
+Hand an id to one package only: two packages of the directory that serve one id are both refused at the start.
 It never reads the lock it replaces, so name the file at every run.
 A row for an id that is not reserved is accepted, so one file serves before and after a release that reserves it.
 

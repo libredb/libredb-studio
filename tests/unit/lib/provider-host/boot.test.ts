@@ -807,6 +807,36 @@ describe("boot admission of the bundled and the operator's providers directories
     }
   });
 
+  test("a row does not displace our own package in the operator's directory: both are refused with it, and ours serves once the other is out", async () => {
+    const ours = unusedReserved();
+    const operator = freshProviders();
+    const [own, taker] = writePackages(operator, [ours, { id: ours.id, reservedEngines: [ours.id] }]) as [
+      Written,
+      Written,
+    ];
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      const refusals = providerPackageStates().map(({ name, refusal }) => [name, refusal?.code, refusal?.rule]);
+      expect(new Map(refusals.map(([name, ...why]) => [name, why]))).toEqual(
+        new Map([own, taker].map(({ name }) => [name, ["PROVIDER_ID_COLLISION", "shared-engine"]])),
+      );
+      expect(servedBy(ours.id)).toBe("unavailable");
+
+      forgetServerCatalog();
+      forgetProvidersDirectory();
+      fs.rmSync(path.join(operator, taker.name), { recursive: true });
+      writePackages(operator, [ours]);
+      process.env.LIBREDB_PROVIDERS_DIR = operator;
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+    } finally {
+      logs.restore();
+    }
+    expect(servedBy(ours.id)).toBe(ours.name);
+    expect(providerPackageStates().map(({ name, state }) => [name, state])).toEqual([[ours.name, "admitted"]]);
+  });
+
   test("each claim an operator grant loosens is named once at boot", async () => {
     const bundled = freshProviders();
     const operator = freshProviders();

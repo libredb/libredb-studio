@@ -1179,7 +1179,7 @@ describe("the lock command", () => {
     const DB: FixturePackage = { name: "@acme/provider-db", version: "1.0.0", engines: [ours.engine, "acmedb"] };
     const rowOf = (engine: string, name = DB.name) => ({ package: name, engine });
     const reserved = (pkg: FixturePackage, engine: string, owner: string) =>
-      `providers:lock: ${pkg.name} ${pkg.version}: the engine id ${engine} is reserved for ${owner}. Where Studio ships that package, this one is refused at the start, with a row too: take it out of the directory. Where it does not, hand the id over: add the row {"package":"${pkg.name}","engine":"${engine}"} to the JSON list of a file and name that file with --reserved-engines <absolute file>`;
+      `providers:lock: ${pkg.name} ${pkg.version}: the engine id ${engine} is reserved for ${owner}. Where that package is there, shipped with Studio or in this directory, a row does not make this one serve: take it out of the directory. Where it is not, hand the id over: add the row {"package":"${pkg.name}","engine":"${engine}"} to the JSON list of a file and name that file with --reserved-engines <absolute file>`;
 
     test("is refused for a package of another name, naming the row, and the earlier lock stays", () => {
       const providers = freshProviders();
@@ -1219,6 +1219,19 @@ describe("the lock command", () => {
         "providers:lock: stray.txt: neither a package nor the lock",
         "providers:lock wrote nothing",
       ]);
+    });
+
+    test("is refused beside our own package in one directory too, by the sentence that says to take the other one out", () => {
+      const providers = freshProviders();
+      writeArtifact(providers, DB);
+      writeArtifact(providers, { name: ours.name, version: "1.0.0", engines: [ours.engine] });
+      const before = fs.readdirSync(providers).sort();
+      expect(captured(() => main(["--dir", providers]))).toEqual({
+        code: 1,
+        out: [],
+        err: [reserved(DB, ours.engine, ours.name), "providers:lock wrote nothing"],
+      });
+      expect(fs.readdirSync(providers).sort()).toEqual(before);
     });
 
     test("is written with the operator's row, beside grants and in any order of the flags, and without one the lock is as before", () => {

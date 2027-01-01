@@ -896,7 +896,7 @@ function handedEntries(
 function reservationRefusals(entry: LockEntry): string[] {
   return reservedWithoutLine(entry).map(
     ({ engine, reservedFor }) =>
-      `${PREFIX}: ${entry.name} ${entry.version}: the engine id ${engine} is reserved for ${reservedFor.join(" and ")}. Where Studio ships that package, this one is refused at the start, with a row too: take it out of the directory. Where it does not, hand the id over: add the row ${JSON.stringify({ package: entry.name, engine })} to the JSON list of a file and name that file with --reserved-engines <absolute file>`,
+      `${PREFIX}: ${entry.name} ${entry.version}: the engine id ${engine} is reserved for ${reservedFor.join(" and ")}. Where that package is there, shipped with Studio or in this directory, a row does not make this one serve: take it out of the directory. Where it is not, hand the id over: add the row ${JSON.stringify({ package: entry.name, engine })} to the JSON list of a file and name that file with --reserved-engines <absolute file>`,
   );
 }
 
