@@ -2144,6 +2144,34 @@ describe("useStorageSync", () => {
       expect(record()).toBeNull();
     });
 
+    test("that the browser could not record and another tab deleted is not recorded by a later save, and the other one is", async () => {
+      heldCopy();
+      const result = await load();
+      refuseRecord((value) => value.includes("connections:s31") || value.includes("connections:s32"));
+      await change([PG, S3, { ...S3, id: "s32" }]);
+      expect(result.current.syncError).toBe(NOT_RECORDED);
+      // Another tab deleted one of the two, and its push dispatched no event here.
+      keepInBrowser([PG, { ...S3, id: "s32" }]);
+      localStorage.setItem = originalSetItem;
+
+      await changeHistory();
+
+      expect(result.current.syncError).toBeNull();
+      expect(record()).toEqual(["connections", "connections:s32"]);
+    });
+
+    test("that the browser could not record and another tab deleted does not keep the copy at a sign-out", async () => {
+      heldCopy();
+      await load();
+      refuseRecord((value) => value.includes("connections:s31"));
+      await change([PG, S3]);
+      keepInBrowser([PG]);
+
+      expect((await signOut(200)).changesKept).toBe(false);
+      expect(localStorage.getItem("libredb_connections")).toBeNull();
+      expect(record()).toBeNull();
+    });
+
     test("that the browser could not record is told no more once it was deleted", async () => {
       heldCopy();
       const result = await load();

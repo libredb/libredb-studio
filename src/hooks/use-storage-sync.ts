@@ -177,7 +177,7 @@ export function useStorageSync(): StorageSyncState {
   const notRecordedRef = useRef<string | null>(null);
   /**
    * The connections the server holds no version of and the browser could not record either: the next load would not know
-   * of them. Every later write of the record takes them along, until one succeeds.
+   * of them. Every later write of the record takes those the copy still holds along, until one succeeds.
    */
   const unrecordedRef = useRef<readonly string[]>([]);
   /**
@@ -244,6 +244,11 @@ export function useStorageSync(): StorageSyncState {
   // ── Record a push: what landed leaves the record, and the connections the server did not store enter it ──
   /** Answers whether the browser could write it. `notRecordedRef` says so until a write succeeds. */
   const recordPush = useCallback((landed: readonly string[]): boolean => {
+    if (unrecordedRef.current.length > 0) {
+      // Another tab may have deleted one since: nothing of it is left to send.
+      const listed = new Set(storage.getConnections().map((connection) => connection?.id));
+      unrecordedRef.current = unrecordedRef.current.filter((id) => listed.has(id));
+    }
     try {
       // Whichever tab recorded it: the copy is shared, and the server now holds what it holds.
       removeUnsavedCollections(landed, unrecordedRef.current);
