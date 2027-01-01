@@ -96,9 +96,11 @@ A package that states an engine id, a fence alias, a query dialect, a tab type, 
 A bundled package keeps its name, and only the other one is refused; two bundled packages, and two that are not bundled, are both refused.
 Where a bundled package states a query dialect, a tab type or an editor language, only a package that states it otherwise is refused.
 The packages the rules keep are registered, and the server's engine catalog is composed from them and installed before any request is served.
-A connection's `type` then names an engine that is served, one that is unavailable because only refused packages name it (its connections fail naming the refusal codes), or one Studio does not know.
+A connection's `type` then names an engine that is served, one that is on the server and not in use, one that is unavailable because only refused packages name it (its connections fail naming the refusal codes), or one Studio does not know.
 Of a package that passed its lock entry, has a manifest this Studio accepts and was then refused, the catalog keeps one thing: how each connection field it declares is stored, so its connections can be saved ([Where a sealed value opens](STORAGE.md#where-a-sealed-value-opens)).
-`LIBREDB_ENABLED_PROVIDERS` narrows which served engines this server may open ([`.env.example`](../.env.example)).
+`LIBREDB_ENABLED_PROVIDERS` names the engines in use ([`.env.example`](../.env.example)).
+An engine it leaves out keeps its names and its state directory, and its connections answer 400 `ENGINE_NOT_IN_USE`.
+An entry no package names is skipped and named in the log and on the admin page; when no entry is known, every connection is refused.
 
 A lock refused as a whole, the bundled one or the operator's, a directory that is set but missing among them, stops the boot with exit 1 and a line naming the lock and the rule, and no catalog is installed.
 

@@ -8,7 +8,8 @@
  * grant source boot's one grant rule decides by the directory, the names of the grant members a package engine's
  * grants loosen, never a value, the packages Studio's own file reserves one of its engine ids for (./reserved-engines),
  * and whether the package's verified listing holds a native addon, never a path. So no value read from a package's files
- * is in a state.
+ * is in a state. Nor is whether an engine of it is in use, which is the deployment's choice and not the package's:
+ * ./engine-choice holds that.
  *
  * The record lives in a global under a registered symbol, as ./package-directories keeps its own, so every bundled
  * copy of this module in one process, the instrumentation's and a route's, reads the one record. The module imports

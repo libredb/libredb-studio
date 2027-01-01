@@ -4,29 +4,30 @@
  * sample, which is neither seeded nor listed when the factory could never open it.
  *
  * It has three sources, asked in this order. A process that sets its enabled set in process (`setEnabledProviders`)
- * reads that list: the VS
- * Code backend child sets it once at its start, after its admission installed its catalog, from the engines that
- * catalog serves less the channel's held-back ones (`admitChannelEngines` in vscode-extension/src/backend/channel.ts).
- * A server reads the choice its boot recorded (src/lib/provider-host/engine-choice.ts), which parted the entries of
- * `LIBREDB_ENABLED_PROVIDERS` once into the engines its packages name and the entries none names: an entry none names
- * refuses nothing while another is known, and the boot's log and the admin page name it; with none known every open is
- * refused. Every other process, the published library's, reads the variable itself on each call, as the rest of this
- * docblock says. The in-process list and the variable never meet: a set variable refuses the in-process
- * set by name, and the VS Code host forks its backend without the variable.
+ * reads that list: the VS Code backend child sets it once at its start, after its admission installed its catalog, from
+ * the engines that catalog serves less the channel's held-back ones (`admitChannelEngines` in
+ * vscode-extension/src/backend/channel.ts). A server reads the choice its boot recorded
+ * (src/lib/provider-host/engine-choice.ts), which parted the entries of `LIBREDB_ENABLED_PROVIDERS` once into the
+ * engines its packages name and the entries none names: an entry none names refuses nothing while another is known, and
+ * the boot's log and the admin page name it; with none known every open is refused. Every other process, the published
+ * library's, reads the variable itself on each call, as the rest of this docblock says. The in-process list and the
+ * variable never meet: a set variable refuses the in-process set by name, and the VS Code host forks its backend
+ * without the variable.
  *
- * Without a recorded choice each entry of a set variable is checked against the engines the installed catalog knows, so an operator
- * names an engine the catalog serves, from an admitted provider package, or one it knows only as unavailable, an id only refused packages name. Such an id is a known name, not a typo, so it
- * stays in the list and its connections answer `PROVIDER_UNAVAILABLE` naming the codes, as with no list; one refused
- * package never refuses every other engine's open. An entry naming nothing the catalog knows refuses the whole list by
- * name. With nothing installed and no boot begun (a unit test, the library) no engine is served and none is unavailable,
- * as `servedEngines` in ./server-catalog answers then, so every entry names nothing and the list is refused; the
- * published library's open guard therefore admits its provider packages before an open when the variable is set
- * (`enabledProvidersListed`), and the list is then read against the catalog they compose. The catalog is
- * read from the process's slot (./server-catalog-slot), which loads no engine code, since the built-in samples read this list at boot. The check
- * reads the boot's state first, as every composition from the catalog does: a read while boot has begun and not
- * installed the catalog is a defect of Studio's own composition order (`EnabledProvidersOrderError`), and a read after
- * a boot that ended unfinished is that boot's failure (`EnabledProvidersBootUnfinishedError`), never an answer read without
- * a catalog.
+ * Without a recorded choice each entry of a set variable is checked against the engines the installed catalog knows, so
+ * an operator names an engine the catalog serves, from an admitted provider package, or one it knows only as
+ * unavailable, an id only refused packages name. Such an id is a known name, not a typo, so it stays in the list and
+ * its connections answer `PROVIDER_UNAVAILABLE` naming the codes, as with no list; one refused package never refuses
+ * every other engine's open. An entry naming nothing the catalog knows refuses the whole list by name. With nothing
+ * installed and no boot begun (a unit test, the library) no engine is served and none is unavailable, as
+ * `servedEngines` in ./server-catalog answers then, so every entry names nothing and the list is refused; the published
+ * library's open guard therefore admits its provider packages before an open when the variable is set
+ * (`enabledProvidersListed`), and the list is then read against the catalog they compose. The catalog is read from the
+ * process's slot (./server-catalog-slot), which loads no engine code, since the built-in samples read this list at
+ * boot. The check reads the boot's state first, as every composition from the catalog does: a read while boot has begun
+ * and not installed the catalog is a defect of Studio's own composition order (`EnabledProvidersOrderError`), and a
+ * read after a boot that ended unfinished is that boot's failure (`EnabledProvidersBootUnfinishedError`), never an
+ * answer read without a catalog.
  *
  * The in-process list lives in a global under a registered symbol, as the host core does
  * (src/lib/provider-host/instance.ts), so every module instance of one process reads one slot.
@@ -38,11 +39,11 @@ import { installedServerCatalog, serverCatalogBooting, serverCatalogBootUnfinish
 
 /**
  * The enabled set as it stands: `listed` with the in-process list where one is set, its engine ids as set. Otherwise
- * what the boot's recorded choice says, or with none what `LIBREDB_ENABLED_PROVIDERS` says: `every` when it is unset or blank, which enables every provider; `listed` with
- * the engine ids it names, served or unavailable, trimmed, with empty entries dropped and each id kept once in
- * first-seen order; or `refused` with the `DatabaseConfigError` that names why the value cannot be read, an entry that
- * names no engine the server's catalog knows (under a recorded choice, only when no entry names one) or a set value
- * that lists none.
+ * what the boot's recorded choice says, or with none what `LIBREDB_ENABLED_PROVIDERS` says: `every` when it is unset or
+ * blank, which enables every provider; `listed` with the engine ids it names, served or unavailable, trimmed, with
+ * empty entries dropped and each id kept once in first-seen order; or `refused` with the `DatabaseConfigError` that
+ * names why the value cannot be read, an entry that names no engine the server's catalog knows (under a recorded
+ * choice, only when no entry names one) or a set value that lists none.
  */
 export type EnabledProviders =
   | { readonly kind: "every" }

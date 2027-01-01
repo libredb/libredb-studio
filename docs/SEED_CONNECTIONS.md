@@ -168,6 +168,9 @@ It is listed for the roles it names, after the file's other connections, managed
 Every request that names it is answered, after the role check, `400 PROVIDER_UNKNOWN` with a sentence such as `No provider for the connection type "acmefoo" is installed in this LibreDB Studio.`, and with `mcp: true` every MCP tool refuses it with that sentence.
 Each read of the file logs it once at warn, and the Seed sources card lists it.
 
+An entry of an engine that is on the server and not in use is listed the same way, with the reason that it is not in use, and every request that names it is answered `400 ENGINE_NOT_IN_USE`.
+It is checked whole once the engine is in use.
+
 ### MCP opt-in
 
 An MCP client reaches a seed only when its entry says `mcp: true` and its `roles` admit the role the client's token carries.
@@ -496,6 +499,7 @@ Each bundled provider package declares in its manifest the image repositories of
 Studio matches a service's image repository, without registry, tag, digest or a leading `library/`, against those declarations.
 An image CapRover built (`img-captain-*`) is matched by its environment instead, and listed only once a TCP connection to its port opens within 1 second, because many apps carry such keys without being a database.
 A service two engines both claim is skipped with a reason naming both, and an image no engine declares is ignored.
+A service of an engine that is on the server and not in use is skipped with that reason.
 The matched package builds the connection from the service's environment; a value it needs that is missing skips the service with a reason naming the key.
 Credentials are a snapshot: a password changed later inside the database makes the connection fail to authenticate.
 
@@ -787,7 +791,7 @@ While a copy runs, `GET /api/connections/managed` lists the seed id in `pendingS
 A sample is an unmanaged seed, listed once its file exists, which is checked on every request: editable, dismissed for good when deleted, and never visible to an MCP client.
 
 - In [governance mode](#governance-mode) no sample is created or listed, and the boot check refuses an `<ENGINE>_EMBEDDED_SAMPLE` set to anything but `false`.
-- With `LIBREDB_ENABLED_PROVIDERS` set to a list that does not name its engine, or to a value the provider factory refuses, it is neither created nor listed.
+- With `LIBREDB_ENABLED_PROVIDERS` set to a list that does not name its engine, it is neither created nor listed.
 - Otherwise only the exact value `false` turns it off.
 - With the [Kubernetes access review](#kubernetes-access-review) on, a sample offered to any role but admin is off unless its switch is exactly `true`.
 
@@ -847,6 +851,7 @@ Two problems skip a single connection instead, and discovered connections are al
 
 Its type names no provider this Studio has: the engine of a newer Studio, one not installed here, or a typo.
 Hover the marker, or read the Seed sources card, for the type; correct it, or run a Studio with that provider.
+A connection marked Not in use is of an engine this server has and `LIBREDB_ENABLED_PROVIDERS` leaves out; add its id to the list and restart Studio.
 A built-in sample shows Unavailable for the reasons [above](#a-sample-that-could-not-be-created).
 
 ### Credentials not updating after config change
@@ -883,4 +888,4 @@ With server storage the next load restores that list from the server too, so rep
 3. `waiting`: check that Studio mounts the export Secret where `SEED_KUBERNETES_DISCOVERY_PATH` points, and that the exporter logs `scan ok`.
 4. `stale`: the exporter stopped, or logs `write failed`, such as for an export Secret that does not exist or a Role without `update` on it.
 5. A namespace with `forbidden` lacks the exporter's `list` right, with `crd_missing` lacks the kind's operator, and with `limit_exceeded` holds too many or too large resources; `service_forbidden` on every row means the Role lacks `get` on Services.
-6. A skipped database carries its reason: a Secret that does not exist, cannot be read or does not belong to its resource, a missing key, or an id the seed file already uses.
+6. A skipped database carries its reason: a Secret that does not exist, cannot be read or does not belong to its resource, a missing key, an id the seed file already uses, or an engine that is on the server and not in use.

@@ -803,6 +803,7 @@ It cannot be opened, edited or duplicated; a pick of it, a `?connection=` link t
 It can be deleted, favourited, grouped and reordered.
 The API answers a request that sends it with 400 `PROVIDER_UNKNOWN`, before any provider is built or tunnel opened.
 A Studio that has the provider lists and opens the same record as usual.
+A connection of an engine that is on the server and not in use is shown as **Not in use** and answered with 400 `ENGINE_NOT_IN_USE`, and opens again when the engine is back in use.
 
 A seed entry whose type names no provider is shown the same way ([SEED_CONNECTIONS.md](SEED_CONNECTIONS.md#a-connection-whose-type-this-studio-has-no-provider-for)).
 The embedded `StudioWorkspace` and the published components refuse such a connection the same way.

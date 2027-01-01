@@ -27,8 +27,8 @@ export function UnavailableTypeMarker({ type, className }: { type: unknown; clas
 /**
  * A picker entry's type: the engine's icon and declared display name for a served engine, otherwise the
  * refusal's marker. The raw value of a type no served engine has is never rendered, so one that is not text cannot
- * throw in render. `className` styles the icon and label only: the marker is drawn at every width, since it is the one sign
- * that the entry cannot be opened.
+ * throw in render. `className` styles the icon and label only: the marker is drawn at every width, since it is the one
+ * sign that the entry cannot be opened.
  */
 export function ConnectionTypeLabel({ type, className }: { type: unknown; className?: string }) {
   const engine = engineOf(useEngineCatalog(), type);

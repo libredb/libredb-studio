@@ -289,8 +289,8 @@ export interface LoginCatalogFacts {
 }
 
 /**
- * Why `engineRefusal` refuses a value, with the `word` a list shows beside a connection of it: one of the three FND-1 reasons, an engine only
- * refused packages name, or an engine that is on the server and not in use.
+ * Why `engineRefusal` refuses a value, with the `word` a list shows beside a connection of it: one of the three FND-1
+ * reasons, an engine only refused packages name, or an engine that is on the server and not in use.
  */
 export type EngineRefusal =
   | (TypeIdRefusal & { readonly word: "Unavailable" })

@@ -212,8 +212,8 @@ export function verifyGovernanceEnvAtBoot(): boolean {
 }
 
 /**
- * An allowed engine the installed catalog neither serves nor knows as unavailable or not in use is a typo or another Studio's
- * engine, and every row of the engine it meant would be skipped: the problem names each in the sentence
+ * An allowed engine the installed catalog neither serves nor knows as unavailable or not in use is a typo or another
+ * Studio's engine, and every row of the engine it meant would be skipped: the problem names each in the sentence
  * `unknownTypeSentence` gives it, the one every Studio surface refuses such a type with. An engine only a refused
  * package names passes, as `LIBREDB_ENABLED_PROVIDERS` keeps such an id: its rows are skipped as PROVIDER_UNKNOWN
  * while the package stays refused, and the server's log names the package and why. An engine on this server that is not
