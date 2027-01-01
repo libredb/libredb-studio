@@ -687,6 +687,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${agent("model-adapter.ts")}: untakenEffortError: error.message`]: "the model SDK's request preparation failing",
   [`${agent("provider-registry.ts")}: openAIResponsesRequestWarnings: prepared.warnings`]: "the model SDK's warnings",
   [`${agent("provider-registry.ts")}: openAIResponsesReasoningWarnings: prepared.warnings`]: "the model SDK's warnings",
+  [`${providerHost("admission-log.ts")}: logEngineChoice: logger.error(undefined)`]:
+    "no error: the line says what a list holds",
   [`${agent("run-service.ts")}: releaseDrive: logger.error(error)`]: "the run ledger's own failure",
   [`${agent("run-service.ts")}: end: logger.error(error)`]: "the run ledger's own failure",
   [`${agent("investigation.ts")}: describeSettled: refusal.detail`]: "Studio's own not-sent and unavailable sentences",
@@ -752,7 +754,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${objectProfile}: packageRequest: error.message`]:
     "Studio's own sentence: a package's declined request (PACKAGE_REQUEST_DECLINED_SENTENCE) or PackageFunctionError's, which quotes nothing the package's function wrote",
   [`${dbRoute("disconnect")}: POST: createErrorResponse(error)`]:
-    "a seed resolution or unknown-provider refusal, Studio's own; removeProvider logs a provider's disconnect failure itself and never throws it",
+    "a refusal of the connection the request names or of its engine, Studio's own; removeProvider logs a provider's disconnect failure itself and never throws it",
   [`${dbRoute("disconnect")}: POST: logger.error(error)`]:
     "the provider cache's own failure; removeProvider logs a provider's disconnect failure itself and never throws it",
   [`${fleetHealth}: POST: createErrorResponse(error)`]:
