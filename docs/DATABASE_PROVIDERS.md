@@ -524,7 +524,7 @@ Notes on BigQuery:
 | :--- | :--- |
 | Type id | `clickhouse` |
 | Package | [`@libredb/provider-clickhouse`](https://www.npmjs.com/package/@libredb/provider-clickhouse) |
-| Document | [`providers/clickhouse/docs/clickhouse.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-clickhouse@0.3.5/providers/clickhouse/docs/clickhouse.md) |
+| Document | [`providers/clickhouse/docs/clickhouse.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-clickhouse@0.4.0/providers/clickhouse/docs/clickhouse.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
 | Default host | none |
