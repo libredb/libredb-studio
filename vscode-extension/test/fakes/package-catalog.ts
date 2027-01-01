@@ -328,16 +328,21 @@ export function publishedPackageKeys(root: string): string[] {
   return keys;
 }
 
+/** The catalog {@link publishedPackageCatalog} built, for the process: composing every package takes about a second. */
+let published: ServerCatalog | undefined;
+
 /**
  * The published catalog: {@link committedPackageCatalog} over every bundled package ({@link publishedPackageKeys}), in
  * the list's order, the packages every channel bundles. Every engine is served by a provider package, so this is the
- * served engine set a case reads in place of a bundled list.
+ * served engine set a case reads in place of a bundled list. It is built once for the process and shared, since a
+ * catalog is read-only.
  *
  * @throws {Error} With the bundled set's refusal, naming the list, where it lists no package, or naming the package,
  *   for a manifest the validator refuses.
  */
 export function publishedPackageCatalog(): ServerCatalog {
-  return committedPackageCatalog(...publishedPackageKeys(REPOSITORY_ROOT));
+  published ??= committedPackageCatalog(...publishedPackageKeys(REPOSITORY_ROOT));
+  return published;
 }
 
 /**
