@@ -291,16 +291,33 @@ export class AccountWriteConflict extends Error {
 }
 
 /**
- * A connections list a write refused, because one of its connections cannot be sealed for its place: a secret that is
- * not text, a connection that has no binding, a sealed value the store does not hold at that connection and field, or a
- * record of an engine the server does not serve with a value it cannot keep as given. The message names the list index
- * and never a value; the API answers it as a 400, since the request, not the server, is at fault. Nothing was written.
+ * A connections list a write refused whole, because one of its connections cannot be sealed for its place
+ * (`ConnectionRefusalReason`) and has no text id, or shares its id with another connection of the list: no answer could
+ * name it, and the store could not tell which record to keep. The message names the list index and never a value; the
+ * API answers it as a 400, since the request, not the server, is at fault. Nothing was written.
  */
 export class ConnectionWriteRefused extends Error {
   constructor(message: string) {
     super(message);
     this.name = "ConnectionWriteRefused";
   }
+}
+
+/**
+ * Why a write did not take one connection of a saved list: its engine is not served here and it holds a value the store
+ * cannot keep as given, a secret of it is not text, it has no binding, or it holds a sealed value the store does not
+ * hold at that connection and field.
+ */
+export type ConnectionRefusalReason = "engine-unserved" | "not-text" | "unbindable" | "sealed-value";
+
+/** A connection of a saved list the store did not take, as the API names it. */
+export interface RefusedConnection {
+  readonly id: string;
+  readonly reason: ConnectionRefusalReason;
+  /** Whether the store keeps an earlier version of it. */
+  readonly stored: boolean;
+  /** The sentence a person reads; it holds no value but the connection's name and engine. */
+  readonly message: string;
 }
 
 /**

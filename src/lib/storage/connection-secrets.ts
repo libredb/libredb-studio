@@ -6,8 +6,14 @@ import {
   type StoredSecret,
   storedSecretRead,
 } from "./encryption";
-import { connectionBinding, connectionBindingProblem, type EnvelopeBinding } from "./envelope-binding";
+import {
+  connectionBinding,
+  connectionBindingProblem,
+  type EnvelopeBinding,
+  fieldsNestedTooDeep,
+} from "./envelope-binding";
 import { isEnvelopeClaim } from "./envelope-claim";
+import { refusedConnectionSentence } from "./refused-connection-sentence";
 import {
   type DeclaredFieldClasses,
   nonTextSecretPaths,
@@ -19,10 +25,12 @@ import {
 } from "./secret-fields";
 import {
   type ConnectionReadResult,
+  type ConnectionRefusalReason,
   ConnectionWriteRefused,
   type CredentialEnvelopeState,
   type OmissionReason,
   type OmittedSecret,
+  type RefusedConnection,
 } from "./types";
 import type { DatabaseConnection } from "@/lib/types";
 
@@ -179,6 +187,103 @@ function heldCredential(
   return null;
 }
 
+/** A record as the store keeps it, or why the store does not take it, and the paths of the values that stand in the way. */
+type SealOutcome =
+  | { kind: "sealed"; connection: DatabaseConnection }
+  | { kind: "refused"; reason: ConnectionRefusalReason; paths: string[]; problem: string };
+
+/**
+ * One record of a written list, sealed for its place under the rules of `encryptConnections`. `held` are the stored
+ * records with its id. A refusal's `problem` is its technical sentence after the record's list index.
+ */
+function sealConnection(
+  owner: string,
+  connection: DatabaseConnection,
+  state: CredentialEnvelopeState,
+  classesOf: StoredFieldClassesOf,
+  held: DatabaseConnection[],
+): SealOutcome {
+  const classes = storedRecordClasses(connection, classesOf(connection.type));
+  const nonText = nonTextSecretPaths(connection, classes);
+  if (nonText.length > 0) {
+    return {
+      kind: "refused",
+      reason: "not-text",
+      paths: nonText,
+      problem: `holds a value that is not text at ${nonText.join(", ")}; a credential is text.`,
+    };
+  }
+  const unclassified = unclassifiedFields(connection, classes);
+  if (unclassified.length > 0) {
+    const unsealed = unsealedCorePaths(connection, held);
+    if (unsealed.length > 0) {
+      return {
+        kind: "refused",
+        reason: "engine-unserved",
+        paths: unsealed,
+        problem: `cannot be stored: its engine ${String(connection.type)} is not served here, so its fields cannot be bound, and ${unsealed.join(", ")} ${unsealed.length === 1 ? "holds a value that is" : "hold values that are"} neither sealed nor the value the store holds there.`,
+      };
+    }
+    const unheld = unheldTextFields(connection, unclassified, held);
+    if (unheld.length > 0) {
+      return {
+        kind: "refused",
+        reason: "engine-unserved",
+        paths: unheld,
+        problem: `cannot be stored: its engine ${String(connection.type)} is not served here, so which of its fields are secret cannot be known, and ${unheld.join(", ")} ${unheld.length === 1 ? "holds" : "hold"} text that is neither sealed nor the value the store holds there.`,
+      };
+    }
+    return { kind: "sealed", connection };
+  }
+  const problem = connectionBindingProblem(connection, classes);
+  if (problem !== null) {
+    return {
+      kind: "refused",
+      reason: "unbindable",
+      paths: fieldsNestedTooDeep(connection, classes),
+      problem: `cannot be stored: ${problem}`,
+    };
+  }
+  const binding = connectionBinding(owner, connection, classes);
+  const unheld: string[] = [];
+  const written = walkSecretFields(
+    connection,
+    (value, path) => {
+      const here = binding.field(path);
+      if (openSecret(value, here).kind === "v2") return value;
+      if (!isVersionOneEnvelope(value) && !isVersionTwoEnvelope(value)) return sealSecret(value, here);
+      const holding = held.filter((record) => secretPathValue(record, path) === value);
+      if (holding.length === 0) {
+        unheld.push(path);
+        return value;
+      }
+      const opened = heldCredential(owner, holding, path, state, classesOf);
+      return opened === null ? value : sealSecret(opened, here);
+    },
+    classes,
+  ).connection;
+  if (unheld.length > 0) {
+    return {
+      kind: "refused",
+      reason: "sealed-value",
+      paths: unheld,
+      problem:
+        unheld.length === 1
+          ? `cannot be stored: ${unheld[0]} holds a sealed value that is not the one the store holds there for this connection. Read the connection list again, or enter it again.`
+          : `cannot be stored: ${unheld.join(", ")} hold sealed values that are not the ones the store holds there for this connection. Read the connection list again, or enter them again.`,
+    };
+  }
+  return { kind: "sealed", connection: written };
+}
+
+/** A written list as the store keeps it, and the connections of it the store does not take. */
+export interface SealedConnectionList {
+  readonly connections: DatabaseConnection[];
+  readonly refused: readonly RefusedConnection[];
+  /** The technical sentences of `refused`, for the log, joined by a space; empty when nothing was refused. */
+  readonly detail: string;
+}
+
 /**
  * Every write goes through this, and seals each secret under the binding of the record as written,
  * for `owner`. A value is left as it is only when it is a v2 envelope that opens under that binding,
@@ -198,10 +303,13 @@ function heldCredential(
  * is stored in any of them. `stored` is the connection list as the store holds it before this write, read in the same
  * store operation (null when it holds none).
  *
- * Throws `ConnectionWriteRefused`, naming the list index, for a record with a secret that is not text, a record that has
- * no binding (`connectionBindingProblem`), a record with a sealed value the store does not hold there, an opaque record
- * with a core secret that is neither sealed nor held, and an opaque record with another field holding text the store
- * does not already hold there: none can be sealed for its place.
+ * Refused, each by itself while the other records are sealed, are a record with a secret that is not text, a record that
+ * has no binding (`connectionBindingProblem`), a record with a sealed value the store does not hold there, an opaque
+ * record with a core secret that is neither sealed nor held, and an opaque record with another field holding text the
+ * store does not already hold there: none can be sealed for its place. Where a refused one stood, the list keeps what
+ * the store holds under its id, exactly as stored, so a refusal never deletes. Throws `ConnectionWriteRefused`, naming
+ * the list index, when a refused record has no text id or shares its id with another record of the list: no answer could
+ * name it, and which stored record to keep could not be told.
  */
 export function encryptConnections(
   owner: string,
@@ -209,62 +317,34 @@ export function encryptConnections(
   state: CredentialEnvelopeState,
   classesOf: StoredFieldClassesOf,
   stored: unknown,
-): DatabaseConnection[] {
-  return connections.map((connection, index) => {
-    if (!isConnectionRecord(connection)) return connection;
-    const classes = storedRecordClasses(connection, classesOf(connection.type));
-    const nonText = nonTextSecretPaths(connection, classes);
-    if (nonText.length > 0) {
-      throw new ConnectionWriteRefused(
-        `connections[${index}] holds a value that is not text at ${nonText.join(", ")}; a credential is text.`,
-      );
+): SealedConnectionList {
+  const written: DatabaseConnection[] = [];
+  const refused: RefusedConnection[] = [];
+  const sentences: string[] = [];
+  for (const [index, connection] of connections.entries()) {
+    if (!isConnectionRecord(connection)) {
+      written.push(connection);
+      continue;
     }
     const held = heldRecords(connection, stored);
-    const unclassified = unclassifiedFields(connection, classes);
-    if (unclassified.length > 0) {
-      const unsealed = unsealedCorePaths(connection, held);
-      if (unsealed.length > 0) {
-        throw new ConnectionWriteRefused(
-          `connections[${index}] cannot be stored: its engine ${String(connection.type)} is not served here, so its fields cannot be bound, and ${unsealed.join(", ")} ${unsealed.length === 1 ? "holds a value that is" : "hold values that are"} neither sealed nor the value the store holds there.`,
-        );
-      }
-      const unheld = unheldTextFields(connection, unclassified, held);
-      if (unheld.length > 0) {
-        throw new ConnectionWriteRefused(
-          `connections[${index}] cannot be stored: its engine ${String(connection.type)} is not served here, so which of its fields are secret cannot be known, and ${unheld.join(", ")} ${unheld.length === 1 ? "holds" : "hold"} text that is neither sealed nor the value the store holds there.`,
-        );
-      }
-      return connection;
+    const outcome = sealConnection(owner, connection, state, classesOf, held);
+    if (outcome.kind === "sealed") {
+      written.push(outcome.connection);
+      continue;
     }
-    const problem = connectionBindingProblem(connection, classes);
-    if (problem !== null) throw new ConnectionWriteRefused(`connections[${index}] cannot be stored: ${problem}`);
-    const binding = connectionBinding(owner, connection, classes);
-    const unheld: string[] = [];
-    const written = walkSecretFields(
-      connection,
-      (value, path) => {
-        const here = binding.field(path);
-        if (openSecret(value, here).kind === "v2") return value;
-        if (!isVersionOneEnvelope(value) && !isVersionTwoEnvelope(value)) return sealSecret(value, here);
-        const holding = held.filter((record) => secretPathValue(record, path) === value);
-        if (holding.length === 0) {
-          unheld.push(path);
-          return value;
-        }
-        const opened = heldCredential(owner, holding, path, state, classesOf);
-        return opened === null ? value : sealSecret(opened, here);
-      },
-      classes,
-    ).connection;
-    if (unheld.length > 0) {
-      throw new ConnectionWriteRefused(
-        unheld.length === 1
-          ? `connections[${index}] cannot be stored: ${unheld[0]} holds a sealed value that is not the one the store holds there for this connection. Read the connection list again, or enter it again.`
-          : `connections[${index}] cannot be stored: ${unheld.join(", ")} hold sealed values that are not the ones the store holds there for this connection. Read the connection list again, or enter them again.`,
-      );
-    }
-    return written;
-  });
+    const sentence = `connections[${index}] ${outcome.problem}`;
+    const id = idOf(connection);
+    const sharesId = connections.some(
+      (other, at) => at !== index && isConnectionRecord(other) && idOf(other) === id,
+    );
+    if (typeof id !== "string" || id.trim() === "" || sharesId) throw new ConnectionWriteRefused(sentence);
+    const keeps = held.length > 0;
+    const message = refusedConnectionSentence(connection, outcome.reason, outcome.paths, keeps);
+    written.push(...held);
+    refused.push({ id, reason: outcome.reason, stored: keeps, message });
+    sentences.push(sentence);
+  }
+  return { connections: written, refused, detail: sentences.join(" ") };
 }
 
 /**

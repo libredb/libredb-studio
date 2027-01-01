@@ -5,7 +5,7 @@ import { readStoredSecret, requireStorageEncryptionKey, sealSecret } from "./enc
 import { type AccountFactorField, accountBinding } from "./envelope-binding";
 import { requiresVersionTwo, VERSION_TWO_NOT_RECORDED } from "./envelope-settings";
 import { subjectOwnerKey } from "./owner-key";
-import { StoredConnectionsUnreadable } from "./types";
+import { ConnectionWriteRefused, StoredConnectionsUnreadable } from "./types";
 import type {
   AccountUpdateOptions,
   ConnectionReadResult,
@@ -368,9 +368,17 @@ class CredentialEncryptingProvider implements SealedStorageProvider {
    */
   private async writeConnections(userId: string, connections: DatabaseConnection[]): Promise<void> {
     const state = this.envelopeState();
-    return this.inner.mergeOverStoredConnections(userId, (stored) =>
-      encryptConnections(userId, connections, state, storedFieldClasses, storedConnectionList(userId, stored)),
-    );
+    return this.inner.mergeOverStoredConnections(userId, (stored) => {
+      const sealed = encryptConnections(
+        userId,
+        connections,
+        state,
+        storedFieldClasses,
+        storedConnectionList(userId, stored),
+      );
+      if (sealed.refused.length > 0) throw new ConnectionWriteRefused(sealed.detail);
+      return sealed.connections;
+    });
   }
 
   // Account rows: the password hash is already a KDF output and passes through. The TOTP secret
