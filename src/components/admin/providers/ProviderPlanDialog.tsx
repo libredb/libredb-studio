@@ -19,7 +19,7 @@ import { PlanRemovalWarning, removalNeedsTypedName } from "./PlanRemovalWarning"
 import { RestartCostList } from "./RestartCostList";
 import type { ScreenFailure } from "./screen-answer";
 import { FailureNotice, ShortHash, Time } from "./screen-parts";
-import type { PlanAnswer, PlanReport } from "./screen-types";
+import type { PlanAnswer, PlanReportPackage } from "./screen-types";
 
 /**
  * A plan before it is applied: what the installer's trial found, the claims the set leaves restrictive, what the
@@ -40,7 +40,7 @@ const TITLES = {
 const OUTCOMES = { passed: "Passed", refused: "Refused", "not-judged": "Not judged" } as const;
 
 /** What the trial did with `pkg`, in words. */
-function outcomeText({ outcome, bundledVersion }: PlanReport["packages"][number]): string {
+function outcomeText({ outcome, bundledVersion }: PlanReportPackage): string {
   return outcome === "bundled" ? `Not installed: Studio ships ${bundledVersion}` : OUTCOMES[outcome];
 }
 

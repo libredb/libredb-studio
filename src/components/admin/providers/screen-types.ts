@@ -73,9 +73,12 @@ export type PlanRequestBody =
   | { readonly action: "remove"; readonly name: string }
   | { readonly action: "revert"; readonly toVersion: number; readonly confirmDowngrade?: true };
 
+/** One package of the trial's report as the plans route answers it. */
+export type PlanReportPackage = Omit<InstallReportPackage, "manifest">;
+
 /** The trial's report as the plans route answers it. */
 export type PlanReport = Pick<InstallReport, "mode" | "outcome" | "setDigest" | "catalog" | "timing"> & {
-  readonly packages: readonly Omit<InstallReportPackage, "manifest">[];
+  readonly packages: readonly PlanReportPackage[];
   readonly refusals: readonly RunRefusal[];
 };
 
