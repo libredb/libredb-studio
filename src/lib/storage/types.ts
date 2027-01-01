@@ -321,6 +321,25 @@ export interface RefusedConnection {
 }
 
 /**
+ * A connections list stored without the ones `refused` names. It is thrown after the write is committed, so a caller
+ * that does not know of it cannot take the whole list for stored: every other connection of the list is, and of a
+ * refused one the store keeps what it held. `message` is for a person, `detail` the technical sentences for the log,
+ * and neither holds a value of a connection but its name and engine.
+ */
+export class ConnectionsPartlyStored extends Error {
+  constructor(
+    readonly refused: readonly RefusedConnection[],
+    readonly detail: string,
+  ) {
+    const others = refused.length - 1;
+    super(
+      `${refused[0].message}${others === 0 ? "" : others === 1 ? " 1 more connection was not stored." : ` ${others} more connections were not stored.`}`,
+    );
+    this.name = "ConnectionsPartlyStored";
+  }
+}
+
+/**
  * What a write over stored connections that do not parse is refused with: the row, why the save was refused and how
  * an operator repairs it. It names no user and holds nothing of the row, so the API answers it to the user as it is,
  * and it is short enough for the browser to show whole (the sync hook cuts a refusal past 300 characters).
