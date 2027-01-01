@@ -85,6 +85,7 @@ const ENV_KEYS = [
   "GOVERNANCE_SOURCE",
   "KUBERNETES_ACCESS_REVIEW",
   "NODE_EXTRA_CA_CERTS",
+  "MASKING_POLICY_PATH",
   "DB_HTTP_BLOCK_PRIVATE_HOSTS",
   "LIBREDB_RUN_CONFIRMATION",
   "LIBREDB_ADMIN_FILE_ACCESS",
@@ -1770,4 +1771,30 @@ describe("control 0.6: instrumentation register()", () => {
       }
     },
   );
+
+  test("hard-exits before host core and seeding when MASKING_POLICY_PATH names an invalid file (#2573)", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    const badFile = path.join(tmpDir, "bad-masking.yaml");
+    fs.writeFileSync(badFile, "enabled: not-a-boolean\n", "utf8");
+    process.env.MASKING_POLICY_PATH = badFile;
+
+    const originalExit = process.exit;
+    const exits: Array<number | undefined> = [];
+    process.exit = ((code?: number) => {
+      exits.push(code);
+    }) as unknown as typeof process.exit;
+    const errorSpy = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await register();
+    } finally {
+      process.exit = originalExit;
+      errorSpy.mockRestore();
+    }
+
+    expect(exits).toEqual([1]);
+    expect(hostInstalled()).toBe(false);
+    expect(noSampleStarted()).toBe(true);
+  });
 });

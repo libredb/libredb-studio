@@ -11,6 +11,9 @@ import type {
   ConnectionReadResult,
   AccountWriteOptions,
   CredentialEnvelopeState,
+  LegacyMaskingConfigRow,
+  MaskingPolicyInitDecision,
+  MaskingPolicyInitResult,
   OwnerClaimOffer,
   OwnerClaimRefusal,
   OwnerRowsMove,
@@ -41,6 +44,7 @@ import type {
   StoredReplica,
   StoredSettings,
 } from "./types";
+import type { MaskingConfig } from "@/lib/data-masking";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
@@ -524,6 +528,20 @@ class CredentialEncryptingProvider implements SealedStorageProvider {
 
   deleteOwnerRows(legacyKey: string): Promise<number> {
     return this.inner.deleteOwnerRows(legacyKey);
+  }
+
+  getMaskingPolicy(): Promise<MaskingConfig | null> {
+    return this.inner.getMaskingPolicy();
+  }
+
+  setMaskingPolicy(policy: MaskingConfig): Promise<void> {
+    return this.inner.setMaskingPolicy(policy);
+  }
+
+  initializeMaskingPolicy(
+    decide: (legacyRows: readonly LegacyMaskingConfigRow[]) => MaskingPolicyInitDecision,
+  ): Promise<MaskingPolicyInitResult> {
+    return this.inner.initializeMaskingPolicy(decide);
   }
 
   /**

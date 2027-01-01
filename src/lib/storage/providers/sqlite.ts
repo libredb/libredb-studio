@@ -49,6 +49,9 @@ import {
 import type {
   AccountUpdateOptions,
   AccountWriteOptions,
+  LegacyMaskingConfigRow,
+  MaskingPolicyInitDecision,
+  MaskingPolicyInitResult,
   OwnerClaimOffer,
   OwnerClaimRefusal,
   OwnerConnectionsReseal,
@@ -83,6 +86,8 @@ import {
   AccountWriteConflict,
   CREDENTIAL_ENVELOPE_KEY,
   envelopeStateOf,
+  LEGACY_MASKING_CONFIG_COLLECTION,
+  MASKING_POLICY_META_KEY,
   RETIRED_ENVELOPE_MARKER,
   LastAdminError,
   OwnerClaimConflict,
@@ -93,6 +98,8 @@ import {
   SettingsConflict,
 } from "../types";
 import type { DatabaseConnection } from "@/lib/types";
+import type { MaskingConfig } from "@/lib/data-masking";
+import { legacyRowIsAdmin, parseMaskingPolicyJson } from "@/lib/masking-policy-config";
 import type BetterSqlite3 from "better-sqlite3";
 import { logger } from "@/lib/logger";
 import { getStorageSqlitePath } from "@/lib/data-dir";
@@ -321,6 +328,7 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
 
     const result: Partial<StorageData> = {};
     for (const row of rows) {
+      if (row.collection === LEGACY_MASKING_CONFIG_COLLECTION) continue;
       try {
         (result as Record<string, unknown>)[row.collection] = JSON.parse(row.data);
       } catch {
@@ -1025,6 +1033,58 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
       n: number;
     };
     if (row.n === 0) throw new LastAdminError();
+  }
+
+  async getMaskingPolicy(): Promise<MaskingConfig | null> {
+    this.ensureDb();
+    const row = this.db!.prepare("SELECT value FROM storage_meta WHERE key = ?").get(MASKING_POLICY_META_KEY) as
+      { value: string } | undefined;
+    if (!row) return null;
+    return parseMaskingPolicyJson(row.value);
+  }
+
+  async setMaskingPolicy(policy: MaskingConfig): Promise<void> {
+    this.ensureDb();
+    this.db!.prepare(
+      `INSERT INTO storage_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
+    ).run(MASKING_POLICY_META_KEY, JSON.stringify(policy));
+  }
+
+  async initializeMaskingPolicy(
+    decide: (legacyRows: readonly LegacyMaskingConfigRow[]) => MaskingPolicyInitDecision,
+  ): Promise<MaskingPolicyInitResult> {
+    this.ensureDb();
+    const run = this.db!.transaction((): MaskingPolicyInitResult => {
+      const existing = this.db!.prepare("SELECT value FROM storage_meta WHERE key = ?").get(MASKING_POLICY_META_KEY) as
+        { value: string } | undefined;
+      if (existing) {
+        const parsed = parseMaskingPolicyJson(existing.value);
+        if (parsed) return { outcome: "existing", policy: parsed };
+      }
+
+      const rows = this.db!.prepare(
+        `SELECT u.user_id, u.data, a.role
+         FROM user_storage u
+         LEFT JOIN accounts a ON a.email = u.user_id
+         WHERE u.collection = ?
+         ORDER BY u.user_id`,
+      ).all(LEGACY_MASKING_CONFIG_COLLECTION) as { user_id: string; data: string; role: string | null }[];
+
+      const legacyRows: LegacyMaskingConfigRow[] = rows.map((row) => ({
+        userId: row.user_id,
+        data: row.data,
+        isAdmin: legacyRowIsAdmin(row.role),
+      }));
+
+      const decision = decide(legacyRows);
+      this.db!.prepare(
+        `INSERT INTO storage_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
+      ).run(MASKING_POLICY_META_KEY, JSON.stringify(decision.policy));
+      return { outcome: "initialized", decision };
+    });
+    return run.immediate();
   }
 
   async isHealthy(): Promise<boolean> {

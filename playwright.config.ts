@@ -91,7 +91,7 @@ export default defineConfig({
       // launch.spec.ts against the fourth, the firestore browse spec against the fifth and the unknown-provider seed spec
       // against the sixth, the agent's specs against the seventh, and admin-settings.spec.ts against the eighth.
       testIgnore:
-        /(?:offline-editor|base-path|kafka-provider|etcd-provider|neo4j-provider|milvus-provider|qdrant-provider|weaviate-provider|influxdb-providers|mtconnect-provider|modbus-provider|oxia-provider|databend-provider|snowflake-provider|spark-provider|s3-provider|kubernetes-provider|firestore-connection|firestore-provider|rabbitmq-provider|mqtt-provider|unknown-provider-connection|unknown-provider-seed|agent-(?:answer|ask|box|history|last-answer|new-tab|window)|passkey|totp-enrolment-qr|storage-mode-read|launch|admin-settings)\.spec\.ts/,
+        /(?:offline-editor|base-path|kafka-provider|etcd-provider|neo4j-provider|milvus-provider|qdrant-provider|weaviate-provider|influxdb-providers|mtconnect-provider|modbus-provider|oxia-provider|databend-provider|snowflake-provider|spark-provider|s3-provider|kubernetes-provider|firestore-connection|firestore-provider|rabbitmq-provider|mqtt-provider|unknown-provider-connection|unknown-provider-seed|agent-(?:answer|ask|box|history|last-answer|new-tab|window)|passkey|totp-enrolment-qr|storage-mode-read|masking-policy|launch|admin-settings)\.spec\.ts/,
     },
     {
       // Every other spec in this suite signs in as the same shared user@libredb.org account
@@ -291,7 +291,7 @@ export default defineConfig({
       // mode itself, since it reads what the editor pushes to the server's storage.
       name: "chromium-passkey",
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${passkeyPort}` },
-      testMatch: /(^|\/)(passkey|totp-enrolment-qr|storage-mode-read)\.spec\.ts$/,
+      testMatch: /(^|\/)(passkey|totp-enrolment-qr|storage-mode-read|masking-policy)\.spec\.ts$/,
     },
     {
       // Launch sign-in needs the LAUNCH_TOKEN_* variables, an account registry for the launched person, and

@@ -80,6 +80,11 @@ export async function register(): Promise<void> {
   const { verifyExtraCaCertsAtBoot } = await import("@/lib/config/ca-bundle-preflight");
   if (!verifyExtraCaCertsAtBoot()) return;
 
+  // Masking policy preflight (#2573): when MASKING_POLICY_PATH is set, refuse to boot
+  // on a missing, unreadable or invalid policy file instead of silently falling back to defaults.
+  const { verifyMaskingPolicyAtBoot } = await import("@/lib/config/masking-policy-preflight");
+  if (!verifyMaskingPolicyAtBoot()) return;
+
   // Egress preflight: DB_HTTP_BLOCK_PRIVATE_HOSTS is read once per process, and
   // this is the first read, so the decision is taken and logged at boot, and a
   // value outside the accepted spellings refuses the boot by name instead of
@@ -227,6 +232,13 @@ export async function register(): Promise<void> {
   const { startAgentResumeSweep } = await import("@/lib/agent/resume-sweep");
   if (settingsRead === null) startAgentResumeSweep();
   else void settingsRead.then(() => startAgentResumeSweep());
+
+  // Deployment-wide masking policy (#2573): in server storage mode, adopt a single legacy
+  // admin masking_config row or seed from MASKING_POLICY_PATH on first boot. Runs after
+  // stored settings' first read when enabled, never blocking boot.
+  const { startMaskingPolicyInit } = await import("@/lib/masking-policy-service");
+  if (settingsRead === null) void startMaskingPolicyInit();
+  else void settingsRead.then(() => startMaskingPolicyInit());
 
   // Built-in samples: which samples are enabled and admitted is decided here,
   // once, for the life of the process, and every enabled sample is marked

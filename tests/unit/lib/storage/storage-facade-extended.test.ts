@@ -356,16 +356,6 @@ describe("storage facade: event dispatch completeness", () => {
     },
     { name: "deleteChart", fn: () => storage.deleteChart("ch1"), expectedCollection: "saved_charts" },
     { name: "saveAuditLog", fn: () => storage.saveAuditLog([]), expectedCollection: "audit_log" },
-    {
-      name: "saveMaskingConfig",
-      fn: () =>
-        storage.saveMaskingConfig({
-          enabled: true,
-          patterns: [],
-          roleSettings: { admin: { canToggle: true, canReveal: true }, user: { canToggle: false, canReveal: false } },
-        }),
-      expectedCollection: "masking_config",
-    },
     { name: "saveThresholdConfig", fn: () => storage.saveThresholdConfig([]), expectedCollection: "threshold_config" },
   ];
 

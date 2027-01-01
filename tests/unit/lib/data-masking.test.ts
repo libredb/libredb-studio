@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach } from "bun:test";
+import { describe, test, expect, beforeEach, spyOn } from "bun:test";
 
 // Ensure `typeof window !== 'undefined'` passes in data-masking.ts SSR guards
 if (typeof globalThis.window === "undefined") {
@@ -15,11 +15,15 @@ import {
   canReveal,
   maskingInForce,
   loadMaskingConfig,
-  saveMaskingConfig,
+  setCachedMaskingPolicy,
+  resetCachedMaskingPolicy,
+  loadUserMaskingPreference,
+  saveUserMaskingPreference,
+  clearUserMaskingPreference,
   getPreviewMasked,
   DEFAULT_MASKING_CONFIG,
+  USER_MASKING_TOGGLE_KEY,
 } from "@/lib/data-masking";
-import { getKey } from "@/lib/storage/local-storage";
 import { uniqueFieldNames } from "@/lib/db/utils/result-fields";
 import type { MaskingPattern, MaskingConfig, MaskType } from "@/lib/data-masking";
 import {
@@ -31,9 +35,6 @@ import {
 } from "../../fixtures/masking-configs";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-
-/** The localStorage key the storage facade keeps the masking config under. */
-const MASKING_CONFIG_KEY = getKey("masking_config");
 
 function makePattern(maskType: MaskType, customMask?: string): MaskingPattern {
   return {
@@ -355,8 +356,9 @@ describe("shouldMask", () => {
     expect(shouldMask("admin", mockMaskingConfigDisabled)).toBe(false);
   });
 
-  test("user role with canToggle=false always returns true", () => {
+  test("user role respects deployment-wide enabled flag", () => {
     expect(shouldMask("user", mockMaskingConfigEnabled)).toBe(true);
+    expect(shouldMask("user", mockMaskingConfigDisabled)).toBe(false);
   });
 
   test("user role with canToggle=true respects config.enabled", () => {
@@ -368,27 +370,34 @@ describe("shouldMask", () => {
     expect(shouldMask("user", disabledTogglable)).toBe(false);
   });
 
-  test("undefined role is treated as user", () => {
+  test("undefined role respects config.enabled", () => {
     expect(shouldMask(undefined, mockMaskingConfigEnabled)).toBe(true);
+    expect(shouldMask(undefined, mockMaskingConfigDisabled)).toBe(false);
   });
 });
 
 // ─── maskingInForce ─────────────────────────────────────────────────────────
 
 describe("maskingInForce", () => {
-  test("is off whenever the role and config say no masking, whatever the shell's switch says", () => {
+  test("is off whenever the deployment policy is disabled, for every role and switch value", () => {
     expect(maskingInForce("admin", mockMaskingConfigDisabled, true)).toBe(false);
     expect(maskingInForce("admin", mockMaskingConfigDisabled, undefined)).toBe(false);
+    expect(maskingInForce("user", mockMaskingConfigDisabled, true)).toBe(false);
+    expect(maskingInForce("user", mockMaskingConfigDisabled, false)).toBe(false);
   });
 
-  test("follows the shell's switch when the role and config allow masking", () => {
+  test("enforces masking when the role lacks canToggle, even if a stale local preference is false", () => {
+    expect(maskingInForce("user", mockMaskingConfigEnabled, false)).toBe(true);
+    expect(maskingInForce("user", mockMaskingConfigEnabled, undefined)).toBe(true);
+    expect(maskingInForce(undefined, mockMaskingConfigEnabled, false)).toBe(true);
+  });
+
+  test("follows the user's local switch when the policy is enabled and the role can toggle", () => {
     expect(maskingInForce("admin", mockMaskingConfigEnabled, true)).toBe(true);
     expect(maskingInForce("admin", mockMaskingConfigEnabled, false)).toBe(false);
-  });
-
-  test("falls back to the config's own flag when the shell passes no switch", () => {
-    expect(maskingInForce("user", mockMaskingConfigEnabled, undefined)).toBe(true);
-    expect(maskingInForce("user", { ...mockMaskingConfigUserCanToggle, enabled: false }, undefined)).toBe(false);
+    expect(maskingInForce("admin", mockMaskingConfigEnabled, undefined)).toBe(true);
+    expect(maskingInForce("user", mockMaskingConfigUserCanToggle, false)).toBe(false);
+    expect(maskingInForce("user", mockMaskingConfigUserCanToggle, true)).toBe(true);
   });
 });
 
@@ -473,90 +482,65 @@ describe("applyMaskingToRows", () => {
   });
 });
 
-// ─── loadMaskingConfig / saveMaskingConfig ────────────────────────────────
-// `globalThis.window` is set at the top of this file so the localStorage
-// code path inside loadMaskingConfig / saveMaskingConfig is exercised.
+// ─── Deployment Policy Cache & User Toggle Preference ───────────────────────
 
-describe("loadMaskingConfig", () => {
+describe("loadMaskingConfig / cached deployment policy", () => {
   beforeEach(() => {
-    localStorage.clear();
+    resetCachedMaskingPolicy();
   });
 
-  test("returns DEFAULT_MASKING_CONFIG when no stored config", () => {
+  test("returns DEFAULT_MASKING_CONFIG before any server policy is cached", () => {
     const result = loadMaskingConfig();
     expect(result.enabled).toBe(DEFAULT_MASKING_CONFIG.enabled);
     expect(result.patterns.length).toBe(DEFAULT_MASKING_CONFIG.patterns.length);
   });
 
-  test("loads stored config from localStorage", () => {
-    const customConfig: MaskingConfig = {
-      ...mockMaskingConfigDisabled,
-      patterns: mockMaskingConfigDisabled.patterns,
-    };
-    localStorage.setItem(MASKING_CONFIG_KEY, JSON.stringify(customConfig));
-    const result = loadMaskingConfig();
-    expect(result.enabled).toBe(false);
-  });
-
-  test("returns default config for broken JSON", () => {
-    localStorage.setItem(MASKING_CONFIG_KEY, "{broken json!!!");
-    const result = loadMaskingConfig();
-    expect(result.enabled).toBe(DEFAULT_MASKING_CONFIG.enabled);
-  });
-
-  test("merges new builtin patterns into stored config", () => {
-    // Store a config with only 1 pattern
-    const partial: MaskingConfig = {
-      enabled: true,
-      patterns: [
-        {
-          id: "builtin-email",
-          name: "Email",
-          columnPatterns: ["email"],
-          maskType: "email",
-          enabled: true,
-          isBuiltin: true,
-        },
-      ],
-      roleSettings: DEFAULT_MASKING_CONFIG.roleSettings,
-    };
-    localStorage.setItem(MASKING_CONFIG_KEY, JSON.stringify(partial));
-    const result = loadMaskingConfig();
-    // Should have added the other missing builtins
-    expect(result.patterns.length).toBeGreaterThan(1);
-    expect(result.patterns.some((p) => p.id === "builtin-ssn")).toBe(true);
-  });
-
-  test("adds default roleSettings if missing from stored config", () => {
-    const noRoles = {
-      enabled: true,
-      patterns: DEFAULT_MASKING_CONFIG.patterns,
-    };
-    localStorage.setItem(MASKING_CONFIG_KEY, JSON.stringify(noRoles));
-    const result = loadMaskingConfig();
-    expect(result.roleSettings).toBeDefined();
-    expect(result.roleSettings.admin.canToggle).toBe(true);
+  test("returns cached deployment policy after setCachedMaskingPolicy", () => {
+    setCachedMaskingPolicy(mockMaskingConfigDisabled);
+    expect(loadMaskingConfig()).toEqual(mockMaskingConfigDisabled);
+    resetCachedMaskingPolicy();
+    expect(loadMaskingConfig().enabled).toBe(DEFAULT_MASKING_CONFIG.enabled);
   });
 });
 
-describe("saveMaskingConfig", () => {
+describe("per-user masking toggle preference", () => {
   beforeEach(() => {
     localStorage.clear();
   });
 
-  test("saves config to localStorage", () => {
-    saveMaskingConfig(mockMaskingConfigDisabled);
-    const stored = localStorage.getItem(MASKING_CONFIG_KEY);
-    expect(stored).not.toBeNull();
-    const parsed = JSON.parse(stored!);
-    expect(parsed.enabled).toBe(false);
+  test("round-trips true, false, and clear in localStorage", () => {
+    expect(loadUserMaskingPreference()).toBeNull();
+    saveUserMaskingPreference(false);
+    expect(localStorage.getItem(USER_MASKING_TOGGLE_KEY)).toBe("false");
+    expect(loadUserMaskingPreference()).toBe(false);
+    saveUserMaskingPreference(true);
+    expect(loadUserMaskingPreference()).toBe(true);
+    clearUserMaskingPreference();
+    expect(loadUserMaskingPreference()).toBeNull();
   });
 
-  test("overwrites existing config", () => {
-    saveMaskingConfig(mockMaskingConfigEnabled);
-    saveMaskingConfig(mockMaskingConfigDisabled);
-    const stored = JSON.parse(localStorage.getItem(MASKING_CONFIG_KEY)!);
-    expect(stored.enabled).toBe(false);
+  test("ignores unexpected stored values and storage errors", () => {
+    localStorage.setItem(USER_MASKING_TOGGLE_KEY, "maybe");
+    expect(loadUserMaskingPreference()).toBeNull();
+
+    const getSpy = spyOn(localStorage, "getItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    const setSpy = spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new Error("quota");
+    });
+    const removeSpy = spyOn(localStorage, "removeItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    try {
+      expect(loadUserMaskingPreference()).toBeNull();
+      expect(() => saveUserMaskingPreference(true)).not.toThrow();
+      expect(() => clearUserMaskingPreference()).not.toThrow();
+    } finally {
+      getSpy.mockRestore();
+      setSpy.mockRestore();
+      removeSpy.mockRestore();
+    }
   });
 });
 

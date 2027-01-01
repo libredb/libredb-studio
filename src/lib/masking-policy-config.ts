@@ -1,0 +1,273 @@
+/**
+ * Validation, normalization, and file loading for the deployment-wide display masking policy (#2573).
+ *
+ * Used by:
+ * - Boot preflight (`src/lib/config/masking-policy-preflight.ts`) to fail fast on an invalid `MASKING_POLICY_PATH`
+ * - Server policy service (`src/lib/masking-policy-service.ts`) for local mode, initial seeding, and PUT validation
+ * - First-boot migration of legacy per-admin `masking_config` rows
+ */
+
+import { readFileSync, statSync } from "node:fs";
+import { parse as parseYaml } from "yaml";
+import {
+  ALL_MASK_TYPES,
+  DEFAULT_MASKING_CONFIG,
+  type MaskingConfig,
+  type MaskingPattern,
+  type MaskType,
+} from "@/lib/data-masking";
+
+const VALID_MASK_TYPES = new Set<string>(ALL_MASK_TYPES);
+
+/** Maximum byte size accepted for a masking policy file or PUT payload (256 KiB). */
+export const MASKING_POLICY_MAX_BYTES = 256 * 1024;
+
+export type MaskingPolicyValidation =
+  { readonly ok: true; readonly config: MaskingConfig } | { readonly ok: false; readonly error: string };
+
+export type MaskingPolicyFileResult =
+  | { readonly kind: "absent" }
+  | { readonly kind: "loaded"; readonly path: string; readonly config: MaskingConfig }
+  | { readonly kind: "invalid"; readonly path: string; readonly reason: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validateRoleEntry(
+  raw: unknown,
+  roleName: "admin" | "user",
+): { ok: true; value: { canToggle: boolean; canReveal: boolean } } | { ok: false; error: string } {
+  if (!isRecord(raw)) {
+    return { ok: false, error: `roleSettings.${roleName} must be an object` };
+  }
+  if (typeof raw.canToggle !== "boolean") {
+    return { ok: false, error: `roleSettings.${roleName}.canToggle must be a boolean` };
+  }
+  if (typeof raw.canReveal !== "boolean") {
+    return { ok: false, error: `roleSettings.${roleName}.canReveal must be a boolean` };
+  }
+  return { ok: true, value: { canToggle: raw.canToggle, canReveal: raw.canReveal } };
+}
+
+function validatePattern(
+  raw: unknown,
+  index: number,
+  seenIds: Set<string>,
+): { ok: true; value: MaskingPattern } | { ok: false; error: string } {
+  const prefix = `patterns[${index}]`;
+  if (!isRecord(raw)) {
+    return { ok: false, error: `${prefix} must be an object` };
+  }
+  if (typeof raw.id !== "string" || raw.id.trim() === "") {
+    return { ok: false, error: `${prefix}.id must be a non-empty string` };
+  }
+  const id = raw.id.trim();
+  if (seenIds.has(id)) {
+    return { ok: false, error: `${prefix}.id duplicates "${id}"` };
+  }
+  seenIds.add(id);
+
+  if (typeof raw.name !== "string" || raw.name.trim() === "") {
+    return { ok: false, error: `${prefix}.name must be a non-empty string` };
+  }
+  if (!Array.isArray(raw.columnPatterns) || raw.columnPatterns.length === 0) {
+    return { ok: false, error: `${prefix}.columnPatterns must be a non-empty array of strings` };
+  }
+  const columnPatterns: string[] = [];
+  for (let i = 0; i < raw.columnPatterns.length; i++) {
+    const entry = raw.columnPatterns[i];
+    if (typeof entry !== "string" || entry.trim() === "") {
+      return { ok: false, error: `${prefix}.columnPatterns[${i}] must be a non-empty string` };
+    }
+    columnPatterns.push(entry.trim());
+  }
+  if (typeof raw.maskType !== "string" || !VALID_MASK_TYPES.has(raw.maskType)) {
+    return { ok: false, error: `${prefix}.maskType must be one of: ${ALL_MASK_TYPES.join(", ")}` };
+  }
+  if (typeof raw.enabled !== "boolean") {
+    return { ok: false, error: `${prefix}.enabled must be a boolean` };
+  }
+  const isBuiltin = raw.isBuiltin === undefined ? false : raw.isBuiltin;
+  if (typeof isBuiltin !== "boolean") {
+    return { ok: false, error: `${prefix}.isBuiltin must be a boolean` };
+  }
+  if (raw.customMask !== undefined && typeof raw.customMask !== "string") {
+    return { ok: false, error: `${prefix}.customMask must be a string` };
+  }
+
+  const pattern: MaskingPattern = {
+    id,
+    name: raw.name.trim(),
+    columnPatterns,
+    maskType: raw.maskType as MaskType,
+    enabled: raw.enabled,
+    isBuiltin,
+    ...(raw.customMask !== undefined ? { customMask: raw.customMask } : {}),
+  };
+  return { ok: true, value: pattern };
+}
+
+/**
+ * Merge stored or loaded masking config with current built-in patterns so newly added
+ * built-ins appear without overwriting existing pattern toggles or custom patterns.
+ */
+export function normalizeMaskingConfig(config: MaskingConfig): MaskingConfig {
+  const builtinIds = new Set(DEFAULT_MASKING_CONFIG.patterns.filter((p) => p.isBuiltin).map((p) => p.id));
+  const patterns: MaskingPattern[] = [];
+  for (const p of config.patterns) {
+    if (!p.isBuiltin || builtinIds.has(p.id) || !p.id.startsWith("builtin-")) {
+      patterns.push({
+        ...p,
+        columnPatterns: [...p.columnPatterns],
+      });
+    }
+  }
+
+  const storedIds = new Set(patterns.map((p) => p.id));
+  for (const defaultPattern of DEFAULT_MASKING_CONFIG.patterns) {
+    if (defaultPattern.isBuiltin && !storedIds.has(defaultPattern.id)) {
+      patterns.push({
+        ...defaultPattern,
+        columnPatterns: [...defaultPattern.columnPatterns],
+      });
+    }
+  }
+
+  return {
+    enabled: config.enabled,
+    patterns,
+    roleSettings: {
+      admin: { ...config.roleSettings.admin },
+      user: { ...config.roleSettings.user },
+    },
+  };
+}
+
+/**
+ * Validate an untrusted masking policy object (from YAML/JSON file, API payload, or legacy storage).
+ * Optional `patterns` and `roleSettings` default to `DEFAULT_MASKING_CONFIG` when omitted.
+ */
+export function validateMaskingConfig(raw: unknown): MaskingPolicyValidation {
+  if (!isRecord(raw)) {
+    return { ok: false, error: "Masking policy must be an object" };
+  }
+  if (typeof raw.enabled !== "boolean") {
+    return { ok: false, error: "enabled must be a boolean" };
+  }
+
+  let patterns: MaskingPattern[];
+  if (raw.patterns === undefined) {
+    patterns = DEFAULT_MASKING_CONFIG.patterns.map((p) => ({ ...p, columnPatterns: [...p.columnPatterns] }));
+  } else {
+    if (!Array.isArray(raw.patterns)) {
+      return { ok: false, error: "patterns must be an array" };
+    }
+    const seenIds = new Set<string>();
+    patterns = [];
+    for (let i = 0; i < raw.patterns.length; i++) {
+      const checked = validatePattern(raw.patterns[i], i, seenIds);
+      if (!checked.ok) return checked;
+      patterns.push(checked.value);
+    }
+  }
+
+  let roleSettings = {
+    admin: { ...DEFAULT_MASKING_CONFIG.roleSettings.admin },
+    user: { ...DEFAULT_MASKING_CONFIG.roleSettings.user },
+  };
+  if (raw.roleSettings !== undefined) {
+    if (!isRecord(raw.roleSettings)) {
+      return { ok: false, error: "roleSettings must be an object" };
+    }
+    const admin =
+      raw.roleSettings.admin === undefined
+        ? { ok: true as const, value: roleSettings.admin }
+        : validateRoleEntry(raw.roleSettings.admin, "admin");
+    if (!admin.ok) return admin;
+
+    const user =
+      raw.roleSettings.user === undefined
+        ? { ok: true as const, value: roleSettings.user }
+        : validateRoleEntry(raw.roleSettings.user, "user");
+    if (!user.ok) return user;
+
+    roleSettings = { admin: admin.value, user: user.value };
+  }
+
+  return {
+    ok: true,
+    config: normalizeMaskingConfig({
+      enabled: raw.enabled,
+      patterns,
+      roleSettings,
+    }),
+  };
+}
+
+/**
+ * Parse and validate a JSON masking policy string from `storage_meta` or legacy `user_storage`.
+ * Returns null if the JSON is malformed or does not match the policy schema.
+ */
+export function parseMaskingPolicyJson(raw: string): MaskingConfig | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const result = validateMaskingConfig(parsed);
+  return result.ok ? result.config : null;
+}
+
+/**
+ * Map a `LEFT JOIN accounts` role value to `LegacyMaskingConfigRow.isAdmin`.
+ */
+export function legacyRowIsAdmin(role: string | null | undefined): boolean | null {
+  if (role === null || role === undefined) return null;
+  return role === "admin";
+}
+
+/**
+ * Load and validate the masking policy file named by `MASKING_POLICY_PATH` (YAML or JSON).
+ */
+export function loadMaskingPolicyFile(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): MaskingPolicyFileResult {
+  const configured = env.MASKING_POLICY_PATH?.trim();
+  if (!configured) return { kind: "absent" };
+
+  let rawText: string;
+  try {
+    const stats = statSync(configured);
+    if (!stats.isFile()) {
+      return { kind: "invalid", path: configured, reason: "path is not a regular file" };
+    }
+    if (stats.size > MASKING_POLICY_MAX_BYTES) {
+      return {
+        kind: "invalid",
+        path: configured,
+        reason: `file exceeds maximum size of ${MASKING_POLICY_MAX_BYTES} bytes`,
+      };
+    }
+    rawText = readFileSync(configured, "utf8");
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return { kind: "invalid", path: configured, reason: `cannot read file (${detail})` };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = parseYaml(rawText);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return { kind: "invalid", path: configured, reason: `invalid YAML/JSON (${detail})` };
+  }
+
+  const validated = validateMaskingConfig(parsed);
+  if (!validated.ok) {
+    return { kind: "invalid", path: configured, reason: validated.error };
+  }
+
+  return { kind: "loaded", path: configured, config: validated.config };
+}

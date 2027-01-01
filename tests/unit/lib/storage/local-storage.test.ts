@@ -44,7 +44,6 @@ describe("local-storage: getKey", () => {
     expect(getKey("history")).toBe("libredb_history");
     expect(getKey("saved_queries")).toBe("libredb_saved_queries");
     expect(getKey("audit_log")).toBe("libredb_audit_log");
-    expect(getKey("masking_config")).toBe("libredb_masking_config");
     expect(getKey("threshold_config")).toBe("libredb_threshold_config");
   });
 

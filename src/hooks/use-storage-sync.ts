@@ -753,8 +753,6 @@ function getCollectionData(collection: string): unknown {
       return storage.getActiveConnectionId();
     case "audit_log":
       return storage.getAuditLog();
-    case "masking_config":
-      return storage.getMaskingConfig();
     case "threshold_config":
       return storage.getThresholdConfig();
     case "dismissed_seeds":
