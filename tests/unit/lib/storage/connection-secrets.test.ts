@@ -1595,10 +1595,22 @@ describe("encryptConnections refuses one connection and seals the others", () =>
     const record = { ...fullConnection(), password: sealed(), [`x\n\u202e${"k".repeat(3000)}`]: sealed() };
     const served = () => [];
 
-    const { refused } = encryptConnections(OWNER, [record], "v1-accepted", served, null);
+    const { refused, detail } = encryptConnections(OWNER, [record], "v1-accepted", served, null);
 
+    const fields = `password, x\\n\\u202e${"k".repeat(54)}...`;
     expect(refused[0]?.message).toBe(
-      `"Prod" was not stored on the server: its saved values cannot be used (password, x\\n\\u202e${"k".repeat(54)}...). Edit the connection and enter them again.`,
+      `"Prod" was not stored on the server: its saved values cannot be used (${fields}). Edit the connection and enter them again.`,
+    );
+    expect(detail).toStartWith(`connections[0] cannot be stored: ${fields} hold sealed values`);
+    // The technical sentence of each other reason that names fields.
+    const field = `x\n${"k".repeat(3000)}`;
+    const shown = `x\\n${"k".repeat(55)}...`;
+    const notText = { ...fullConnection(), [field]: ["listed"] };
+    expect(encryptConnections(OWNER, [notText], "v1-accepted", () => [{ field, class: "secret" }], null).detail).toBe(
+      `connections[0] holds a value that is not text at ${shown}; a credential is text.`,
+    );
+    expect(seal([away({ password: undefined, region: undefined, [field]: "text" })]).detail).toContain(
+      `cannot be known, and ${shown} holds text`,
     );
   });
 

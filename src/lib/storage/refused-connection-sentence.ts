@@ -19,6 +19,11 @@ function shown(value: unknown): string | null {
   return typeof value !== "string" || value.trim() === "" ? null : quoted(value);
 }
 
+/** The field paths `paths` as a sentence lists them, each cut and on one line: one may be a name the client chose. */
+export function shownPaths(paths: readonly string[]): string {
+  return paths.map((path) => quoted(path).slice(1, -1)).join(", ");
+}
+
 /**
  * The sentence of `connection`, refused for `reason` at `paths`. `stored` says whether the store holds an earlier
  * version of it, which the browser then takes at its next load.
@@ -37,7 +42,7 @@ export function refusedConnectionSentence(
       ? `${start}this server ${why}. The server keeps the version it has, and this browser takes that one when the page is loaded again.`
       : `${start}this server ${why}. It stays in this browser and is sent again each time Studio opens, so it is stored once the server serves that engine.`;
   }
-  const values = `its saved values cannot be used (${paths.map((path) => quoted(path).slice(1, -1)).join(", ")}).`;
+  const values = `its saved values cannot be used (${shownPaths(paths)}).`;
   return stored
     ? `${start}${values} The server keeps the version it has. Edit the connection and enter them again, or load the page again to take the server's version.`
     : `${start}${values} Edit the connection and enter them again.`;

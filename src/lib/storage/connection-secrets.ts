@@ -13,7 +13,7 @@ import {
   fieldsNestedTooDeep,
 } from "./envelope-binding";
 import { isEnvelopeClaim } from "./envelope-claim";
-import { refusedConnectionSentence } from "./refused-connection-sentence";
+import { refusedConnectionSentence, shownPaths } from "./refused-connection-sentence";
 import {
   type DeclaredFieldClasses,
   nonTextSecretPaths,
@@ -194,7 +194,8 @@ type SealOutcome =
 
 /**
  * One record of a written list, sealed for its place under the rules of `encryptConnections`. `held` are the stored
- * records with its id. A refusal's `problem` is its technical sentence after the record's list index.
+ * records with its id. A refusal's `problem` is its technical sentence after the record's list index, with each
+ * path as `shownPaths` shows it.
  */
 function sealConnection(
   owner: string,
@@ -210,7 +211,7 @@ function sealConnection(
       kind: "refused",
       reason: "not-text",
       paths: nonText,
-      problem: `holds a value that is not text at ${nonText.join(", ")}; a credential is text.`,
+      problem: `holds a value that is not text at ${shownPaths(nonText)}; a credential is text.`,
     };
   }
   const unclassified = unclassifiedFields(connection, classes);
@@ -221,7 +222,7 @@ function sealConnection(
         kind: "refused",
         reason: "engine-unserved",
         paths: unsealed,
-        problem: `cannot be stored: its engine ${String(connection.type)} is not served here, so its fields cannot be bound, and ${unsealed.join(", ")} ${unsealed.length === 1 ? "holds a value that is" : "hold values that are"} neither sealed nor the value the store holds there.`,
+        problem: `cannot be stored: its engine ${String(connection.type)} is not served here, so its fields cannot be bound, and ${shownPaths(unsealed)} ${unsealed.length === 1 ? "holds a value that is" : "hold values that are"} neither sealed nor the value the store holds there.`,
       };
     }
     const unheld = unheldTextFields(connection, unclassified, held);
@@ -230,7 +231,7 @@ function sealConnection(
         kind: "refused",
         reason: "engine-unserved",
         paths: unheld,
-        problem: `cannot be stored: its engine ${String(connection.type)} is not served here, so which of its fields are secret cannot be known, and ${unheld.join(", ")} ${unheld.length === 1 ? "holds" : "hold"} text that is neither sealed nor the value the store holds there.`,
+        problem: `cannot be stored: its engine ${String(connection.type)} is not served here, so which of its fields are secret cannot be known, and ${shownPaths(unheld)} ${unheld.length === 1 ? "holds" : "hold"} text that is neither sealed nor the value the store holds there.`,
       };
     }
     return { kind: "sealed", connection };
@@ -269,8 +270,8 @@ function sealConnection(
       paths: unheld,
       problem:
         unheld.length === 1
-          ? `cannot be stored: ${unheld[0]} holds a sealed value that is not the one the store holds there for this connection. Read the connection list again, or enter it again.`
-          : `cannot be stored: ${unheld.join(", ")} hold sealed values that are not the ones the store holds there for this connection. Read the connection list again, or enter them again.`,
+          ? `cannot be stored: ${shownPaths(unheld)} holds a sealed value that is not the one the store holds there for this connection. Read the connection list again, or enter it again.`
+          : `cannot be stored: ${shownPaths(unheld)} hold sealed values that are not the ones the store holds there for this connection. Read the connection list again, or enter them again.`,
     };
   }
   return { kind: "sealed", connection: written };
