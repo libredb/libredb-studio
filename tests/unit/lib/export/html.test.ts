@@ -30,6 +30,7 @@ describe("htmlCell", () => {
 
   test("writes a date and a binary value through the shared contract", () => {
     expect(htmlCell(new Date("2026-08-17T06:31:49.000Z"))).toBe("2026-08-17T06:31:49.000Z");
+    expect(htmlCell(new Date("invalid"))).toBe("");
     expect(htmlCell({ type: "Buffer", data: [0xde, 0xad] })).toBe("\\xdead");
     expect(htmlCell(new Uint8Array([0xde, 0xad]))).toBe("\\xdead");
   });
