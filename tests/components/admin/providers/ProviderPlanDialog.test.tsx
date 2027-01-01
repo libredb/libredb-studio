@@ -55,6 +55,54 @@ describe("ProviderPlanDialog", () => {
     await waitFor(() => expect(props.onApply).toHaveBeenCalledTimes(1));
   });
 
+  /** The package of the set Studio ships, as the trial states it. */
+  const SHIPPED = {
+    ...planAnswer().report.packages[0]!,
+    name: "@libredb/provider-acme",
+    version: "0.1.7",
+    outcome: "bundled",
+    bundledVersion: "0.1.6",
+    engines: null,
+    unpackedSize: null,
+    native: null,
+    stateDirectory: null,
+    ungrantedEngines: null,
+    lockDigest: null,
+  } as const;
+
+  test("a package Studio ships is shown as not installed, with Studio's version", () => {
+    const answer = planAnswer();
+    const { getByRole } = renderDialog({
+      ...answer,
+      report: { ...answer.report, packages: [SHIPPED, ...answer.report.packages] },
+    });
+    const [, shipped] = [...getByRole("table", { name: "Packages of the planned set" }).querySelectorAll("tr")];
+    expect(shipped?.textContent).toContain("Not installed: Studio ships 0.1.6");
+    expect(getByRole("dialog").textContent).toContain("it would install it.");
+    expect(getByRole("button", { name: "Apply the plan" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  test("a set with nothing to install says so, and names no catalog the trial did not read", () => {
+    const { report } = planAnswer();
+    const catalog = { pinned: null, newest: null };
+    for (const packages of [[SHIPPED], []]) {
+      const { getByRole } = renderDialog(planAnswer({ report: { ...report, catalog, packages } }));
+      expect(getByRole("dialog").textContent).toContain("This set has nothing to install.");
+      expect(getByRole("dialog").textContent).not.toContain("against catalog");
+      cleanup();
+    }
+  });
+
+  test("the removal of a package Studio ships asks for no typed name and says its engines stay", async () => {
+    const plan = { ...planAnswer().plan, action: "remove", subject: "@libredb/provider-acme@0.1.7" } as const;
+    const { getByRole, props } = renderDialog(planAnswer({ plan, removal: null }));
+    expect(getByRole("dialog").textContent).toContain(
+      "No engine goes away: Studio ships this package, so its connections keep opening before and after the restart.",
+    );
+    fireEvent.click(getByRole("button", { name: "Remove the package" }));
+    await waitFor(() => expect(props.onApply).toHaveBeenCalledTimes(1));
+  });
+
   test("names each action in its title", () => {
     for (const [action, subject, title] of [
       ["upgrade", "@libredb/provider-redis@0.1.4", "Change to @libredb/provider-redis@0.1.4"],

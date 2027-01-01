@@ -31,6 +31,13 @@ const { clearProviderCache } = await import("@/lib/db/factory");
 /** The statements the listener was sent, in order. */
 const sent: string[] = [];
 
+const POSTGRES = "PostgreSQL 16.0 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 13.2.0, 64-bit";
+/** A server of PostgreSQL's protocol that does not undo its DDL. */
+const COCKROACH = "CockroachDB CCL v26.4.1 (x86_64-pc-linux-gnu, built 2026/11/12 19:17:49, go1.26.10)";
+
+/** What the listener answers to `version()`, by which the package knows the server it opened. */
+let serverVersion = POSTGRES;
+
 /** One message of the server: its type, its length, which counts itself, and its body. */
 function message(type: string, body: Buffer = Buffer.alloc(0)): Buffer {
   const head = Buffer.alloc(5);
@@ -58,6 +65,21 @@ function serve(socket: Socket): void {
       return message("E", fields("SERROR", "C42P07", 'Mrelation "refused" already exists', ""));
     }
     const [word] = sql.toUpperCase().split(/\s/);
+    if (sql.includes("version()")) {
+      // One text column and one row.
+      const column = Buffer.alloc(18);
+      column.writeInt32BE(25, 6);
+      column.writeInt16BE(-1, 10);
+      column.writeInt32BE(-1, 12);
+      const one = Buffer.from([0, 1]);
+      const length = Buffer.alloc(4);
+      length.writeInt32BE(Buffer.byteLength(serverVersion));
+      return Buffer.concat([
+        message("T", Buffer.concat([one, fields("version"), column])),
+        message("D", Buffer.concat([one, length, Buffer.from(serverVersion)])),
+        message("C", fields("SELECT 1")),
+      ]);
+    }
     if (word === "BEGIN") status = "T";
     if (word === "COMMIT" || word === "ROLLBACK") status = "I";
     return message("C", fields(word));
@@ -129,12 +151,13 @@ afterAll(async () => {
 
 beforeEach(() => {
   sent.length = 0;
+  serverVersion = POSTGRES;
   clearRateLimitState();
 });
 
 describe("POST /api/db/schema-migration through the PostgreSQL package", () => {
   /** Confirms and applies `sql` on a session of its own, and answers the result with the statements the server got. */
-  async function apply(id: string, sql: string) {
+  async function apply(id: string, sql: string, mode: "apply" | "dry-run" = "apply") {
     const { port } = listener.address() as { port: number };
     const connection = {
       id,
@@ -148,11 +171,12 @@ describe("POST /api/db/schema-migration through the PostgreSQL package", () => {
       createdAt: "2026-12-01T00:00:00.000Z",
     };
     const post = async (confirmation: unknown) => {
-      const body = { connection, sql, confirmation };
+      const body = { connection, mode, sql, confirmation };
       const response = await POST(createMockRequest("/api/db/schema-migration", { method: "POST", body }) as never);
       return response.json();
     };
-    const offer = (await post(ASK_AS_RESULT)) as { confirmation: { token: string } };
+    const offer = (await post(ASK_AS_RESULT)) as { confirmation: { token: string } } | { error: string };
+    if ("error" in offer) throw new Error(offer.error);
     sent.length = 0;
     const result = (await post({ token: offer.confirmation.token })) as MigrationExecutionResult;
     // Before them the package reads what it needs of the server it opened.
@@ -200,5 +224,28 @@ describe("POST /api/db/schema-migration through the PostgreSQL package", () => {
       "ROLLBACK",
     ]);
     expect(transactionOwner(transactionKey("real-package-refused"))).toBeNull();
+  });
+
+  test("a dry run ends in the ROLLBACK the package answers, and not in a COMMIT", async () => {
+    const { result, statements } = await apply(
+      "real-package-dry-run",
+      'BEGIN;\nCREATE TABLE "public"."t1" ("id" INTEGER);\nCOMMIT;',
+      "dry-run",
+    );
+    expect(result).toMatchObject({ status: "dry_run_passed", rollback: { attempted: true, outcome: "confirmed" } });
+    expect(statements).toEqual(["BEGIN", 'CREATE TABLE "public"."t1" ("id" INTEGER)', "ROLLBACK"]);
+  });
+
+  test("a server the package does not know to undo DDL gets its statements one by one, and no dry run", async () => {
+    serverVersion = COCKROACH;
+    const sql =
+      'BEGIN;\nCREATE TABLE "public"."t1" ("id" INTEGER);\nCREATE TABLE "public"."t2" ("id" INTEGER);\nCOMMIT;';
+    await expect(apply("real-package-other-dry-run", sql, "dry-run")).rejects.toThrow(
+      "The connected server may keep DDL that a ROLLBACK was to undo.",
+    );
+    expect(sent.filter((statement) => statement.startsWith("CREATE"))).toEqual([]);
+    const { result } = await apply("real-package-other", sql);
+    expect(result).toMatchObject({ status: "applied", strategy: "sequential", appliedStatements: [0, 1] });
+    expect(sent).not.toContain("BEGIN");
   });
 });

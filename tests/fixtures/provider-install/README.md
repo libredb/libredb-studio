@@ -15,7 +15,7 @@ The packuments are recorded the same way, then cut down to what the verifier rea
 | `tampered-attestations-provider-redis-0.1.4.json` | The redis 0.1.4 attestations document with byte 10 of the SLSA statement's decoded payload flipped by XOR 1 |
 | `catalog-1.3.0.json`, `catalog-1.3.1.json` | Two versions of a provider catalog, `catalog.json` of `@libredb/provider-catalog`, written by hand, not recorded: the catalog package is not published yet |
 
-A served packument also holds each package's readme, with links into the plugins repository at `main` that `tests/unit/plugins-repository-links.test.ts` refuses in a tracked file, and each publisher's email; neither is read by the verifier, so neither is kept.
+A served packument also holds each package's readme and each publisher's email; neither is read by the verifier, so neither is kept.
 
 ## How they were fetched
 

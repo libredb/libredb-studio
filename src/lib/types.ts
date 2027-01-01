@@ -52,7 +52,7 @@ export const ENVIRONMENT_LABELS: Record<ConnectionEnvironment, string> = {
  * `verify-full` exist to pin a chain against a `caCert` PEM the user supplies, which is the
  * only way to reach a server whose certificate no public root signs, and a form that asks
  * for a file the user does not have is a connection they cannot complete. `verify-system` is
- * what a managed endpoint (Neon, Supabase, Atlas, RDS, Capella) can satisfy as pasted, which
+ * what a managed endpoint with a publicly signed certificate can satisfy as pasted, which
  * is why it is the mode a boolean `?ssl=true` / `?tls=true` in a connection string maps onto.
  *
  * `verify-ca` checks the chain and `verify-full` also the server name. That split is honoured

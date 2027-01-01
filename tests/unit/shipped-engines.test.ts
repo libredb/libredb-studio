@@ -36,10 +36,10 @@ function installedManifestIds(): string[] {
 }
 
 describe("the shipped engines", () => {
-  test("the shipped engines are the bundled packages' engines, 85 in all, each id once", () => {
+  test("the shipped engines are the bundled packages' engines, 95 in all, each id once", () => {
     const engines = shippedEngines();
-    expect(engines).toHaveLength(85);
-    expect(new Set(shippedEngineIds()).size).toBe(85);
+    expect(engines).toHaveLength(95);
+    expect(new Set(shippedEngineIds()).size).toBe(95);
     expect(shippedEngineIds()).toEqual(installedManifestIds());
     expect(publishedPackageEngineDeclarations().map(({ id }) => id)).toEqual(installedManifestIds());
     for (const engine of engines) {
@@ -52,8 +52,8 @@ describe("the shipped engines", () => {
     // The one place these numerals live. An engine added to or removed from the repository moves them here and
     // nowhere else.
     const external = shippedEngines().filter(({ declaration }) => declaration.location === "external");
-    expect([shippedEngines().length, external.length, publishedWireCompatibleNames().length]).toEqual([85, 84, 35]);
-    expect(publishedConnectableProductCount()).toBe(119);
+    expect([shippedEngines().length, external.length, publishedWireCompatibleNames().length]).toEqual([95, 94, 71]);
+    expect(publishedConnectableProductCount()).toBe(165);
   });
 });
 

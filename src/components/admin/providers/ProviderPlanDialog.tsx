@@ -19,11 +19,12 @@ import { PlanRemovalWarning, removalNeedsTypedName } from "./PlanRemovalWarning"
 import { RestartCostList } from "./RestartCostList";
 import type { ScreenFailure } from "./screen-answer";
 import { FailureNotice, ShortHash, Time } from "./screen-parts";
-import type { PlanAnswer } from "./screen-types";
+import type { PlanAnswer, PlanReportPackage } from "./screen-types";
 
 /**
  * A plan before it is applied: what the installer's trial found, the claims the set leaves restrictive, what the
- * restart that installs it costs and, for a removal, the connections it leaves without an engine. The dialog is the
+ * restart that installs it costs and, for a removal, the connections it leaves without an engine, or that none goes away
+ * since Studio ships the package. A package of the set that Studio ships is shown as not installed. The dialog is the
  * confirmation: Apply writes the next set version, disabled for a trial that refused the set and for a plan past its
  * expiry, and a removal that names any connection, or cannot tell, asks for the package's short name typed first. A
  * refused apply stays here, next to the button, with "Plan again" where planning again is what fixes it.
@@ -37,6 +38,11 @@ const TITLES = {
 } as const;
 
 const OUTCOMES = { passed: "Passed", refused: "Refused", "not-judged": "Not judged" } as const;
+
+/** What the trial did with `pkg`, in words. */
+function outcomeText({ outcome, bundledVersion }: PlanReportPackage): string {
+  return outcome === "bundled" ? `Not installed: Studio ships ${bundledVersion}` : OUTCOMES[outcome];
+}
 
 /** The refusals of an apply that planning again resolves. */
 const REPLAN_REASONS = new Set(["base-moved", "plan-expired", "plan-missing"]);
@@ -111,6 +117,11 @@ export function ProviderPlanDialog({
   );
   const seconds = (report.timing.durationMs / 1000).toFixed(1);
   const catalog = report.catalog.newest?.version ?? "unknown";
+  const tried = `The installer tried the set against catalog ${catalog} in ${seconds} s`;
+  const nothingToInstall = report.packages.every(({ outcome }) => outcome === "bundled");
+  let trial = `${tried}: it would install it.`;
+  if (trialRefused) trial = `${tried}.`;
+  else if (nothingToInstall) trial = "This set has nothing to install.";
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -141,11 +152,7 @@ export function ProviderPlanDialog({
             </p>
           )}
           <Section title="Trial">
-            <p className="text-sm text-fg-secondary">
-              {trialRefused
-                ? `The installer tried the set against catalog ${catalog} in ${seconds} s.`
-                : `The installer tried the set against catalog ${catalog} in ${seconds} s: it would install it.`}
-            </p>
+            <p className="text-sm text-fg-secondary">{trial}</p>
             {trialRefused && (
               <FailureNotice
                 failure={{
@@ -178,7 +185,7 @@ export function ProviderPlanDialog({
                       <TableRow key={pkg.name}>
                         <TableCell className="font-mono text-xs">{pkg.name}</TableCell>
                         <TableCell className="font-mono text-xs">{pkg.version}</TableCell>
-                        <TableCell className="text-xs">{OUTCOMES[pkg.outcome]}</TableCell>
+                        <TableCell className="text-xs">{outcomeText(pkg)}</TableCell>
                         <TableCell className="font-mono text-xs">{pkg.engines?.join(", ") ?? ""}</TableCell>
                         <TableCell className="text-xs">{megabytes(pkg.unpackedSize)}</TableCell>
                         <TableCell className="text-xs">{yesNo(pkg.native)}</TableCell>
@@ -192,9 +199,16 @@ export function ProviderPlanDialog({
               </div>
             )}
           </Section>
-          {removing && removal !== null && (
+          {removing && (
             <Section title="Connections">
-              <PlanRemovalWarning removal={removal} />
+              {removal === null ? (
+                <p className="text-sm text-fg-secondary">
+                  No engine goes away: Studio ships this package, so its connections keep opening before and after the
+                  restart.
+                </p>
+              ) : (
+                <PlanRemovalWarning removal={removal} />
+              )}
             </Section>
           )}
           <Section title="Claims left restrictive">
@@ -202,7 +216,7 @@ export function ProviderPlanDialog({
           </Section>
           <Section title="Restart cost">
             <p className="text-sm text-fg-muted">
-              Studio never restarts itself: the plan is installed when the deployment restarts.
+              Studio never restarts itself: the plan takes effect when the deployment restarts.
             </p>
             <RestartCostList cost={restartCost} />
           </Section>

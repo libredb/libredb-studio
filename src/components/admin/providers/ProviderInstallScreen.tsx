@@ -109,6 +109,7 @@ export function ProviderInstallScreen({
       <Section title="Catalog">
         <ProviderCatalogTable
           bundledVersions={bundledVersions}
+          bundledInSet={install.bundledInSet}
           state={controller.catalog}
           busy={busy}
           onPlan={plan}

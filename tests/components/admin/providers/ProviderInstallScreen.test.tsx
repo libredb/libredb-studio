@@ -42,6 +42,8 @@ const SERVING: StoreStatus = {
   desired: version(2),
   served: { version: 2, digest: DIGEST_TWO },
   failure: null,
+  desiredIsEmpty: false,
+  bundledInSet: [],
 };
 
 function posts() {
@@ -63,6 +65,27 @@ describe("ProviderInstallScreen", () => {
     for (const name of ["Catalog", "Rollout", "History"]) expect(getByRole("heading", { name })).not.toBeNull();
     expect(getByRole("table", { name: "Replicas" })).not.toBeNull();
     expect(getByRole("table", { name: "Provider set versions" })).not.toBeNull();
+  });
+
+  test("a package of the set that Studio ships is named above the catalog and removed from it", async () => {
+    const name = "@libredb/provider-acme";
+    fetchStub.route("POST /api/admin/providers/plans", () =>
+      jsonResponse(
+        201,
+        planAnswer({ plan: { ...planAnswer().plan, action: "remove", subject: `${name}@0.1.7` }, removal: null }),
+      ),
+    );
+    let view!: ReturnType<typeof render>;
+    const bundledInSet = [{ name, setVersion: "0.1.7", bundledVersion: "0.1.6", bundledIsOlder: true }];
+    await act(async () => {
+      view = render(
+        <ProviderInstallScreen bundledVersions={{}} install={{ ...SERVING, bundledInSet }} onApplied={() => {}} />,
+      );
+    });
+    expect(view.getByRole("region", { name: "Studio ships these packages now" })).not.toBeNull();
+    fireEvent.click(await view.findByRole("button", { name: `Remove ${name}` }));
+    await waitFor(() => expect(view.getByRole("dialog", { name: `Remove ${name}@0.1.7` })).not.toBeNull());
+    expect(posts().map((call) => call.body)).toEqual([{ action: "remove", name }]);
   });
 
   test("installs a version: the trial's wait, the plan, Apply, and the screen told the set changed", async () => {
@@ -179,7 +202,7 @@ describe("ProviderInstallScreen", () => {
       jsonResponse(201, planAnswer({ plan: { ...planAnswer().plan, action: "revert", subject: "version 1" } })),
     );
     const failed: StoreStatus = {
-      mode: "store",
+      ...SERVING,
       desired: version(2),
       served: null,
       failure: { failedDigest: DIGEST_TWO, refusals: [{ rule: "install-timeout", sentence: "It timed out." }] },
@@ -220,7 +243,7 @@ describe("ProviderInstallScreen", () => {
     );
     // Version 2 failed at boot on this replica; the admin has since applied version 3, which is not yet installed.
     const failed: StoreStatus = {
-      mode: "store",
+      ...SERVING,
       desired: version(3, { digest: DIGEST_THREE }),
       served: null,
       failure: { failedDigest: DIGEST_TWO, refusals: [{ rule: "install-timeout", sentence: "It timed out." }] },
@@ -237,7 +260,7 @@ describe("ProviderInstallScreen", () => {
 
   test("a failed digest no stored version has, or no failed digest at all, offers no revert", async () => {
     const failed: StoreStatus = {
-      mode: "store",
+      ...SERVING,
       desired: version(2),
       served: null,
       failure: { failedDigest: "9".repeat(64), refusals: [] },

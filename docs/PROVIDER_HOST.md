@@ -1,7 +1,7 @@
 # Provider host
 
 Studio serves every database engine through a provider package.
-The provider SDK, `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/@libredb/provider-sdk@0.22.0/sdk)), states what a package is and what it must do; this page is Studio's side: where Studio reads packages from, what it checks before it runs one, and what a package's code is handed once it runs.
+The provider SDK, `@libredb/provider-sdk` ([its source](https://github.com/libredb/libredb-studio-plugins/tree/main/sdk)), states what a package is and what it must do; this page is Studio's side: where Studio reads packages from, what it checks before it runs one, and what a package's code is handed once it runs.
 The code is [`src/lib/provider-host/`](../src/lib/provider-host/) and the loader [`src/lib/provider-loader/`](../src/lib/provider-loader/).
 The SDK and the packages are released from [libredb/libredb-studio-plugins](https://github.com/libredb/libredb-studio-plugins), and Studio takes a release by bumping its exact pin ([TOOLCHAIN.md](TOOLCHAIN.md#the-provider-sdk-and-the-bundled-set)).
 
@@ -126,13 +126,19 @@ It reads only `@libredb/provider-*` packages from `https://registry.npmjs.org`, 
 The catalog package, `@libredb/provider-catalog`, is checked the same way at the version the set pins and at the registry's newest, and every set package must have a row in the pinned catalog with the same integrity that neither catalog withdraws.
 A pinned catalog older than the registry's newest is accepted; one whose sequence is above the newest is refused as a rollback.
 
-Each package is then refused, by a named rule, when its own files state dependencies or lifecycle scripts, another contract than `0.1`, a native addon or a state directory, when the bundled directory holds its name or one of its engine ids, when its tarball is over 8 MiB or unpacks past 32 MiB or holds anything but plain files and directories under `package/`, and when its version is below the one `--previous` holds without `"downgrade": true` ([`package-rules.ts`](../src/lib/provider-install/package-rules.ts)).
+Each package is then refused, by a named rule, when its own files state dependencies or lifecycle scripts, another contract than `0.1`, a native addon or a state directory, when a bundled package of another name serves one of its engine ids, when its tarball is over 8 MiB or unpacks past 32 MiB or holds anything but plain files and directories under `package/`, and when its version is below the one `--previous` holds without `"downgrade": true` ([`package-rules.ts`](../src/lib/provider-install/package-rules.ts)).
+A package of the set whose name the bundled directory holds is part of this Studio, so Studio's own copy is used, at the version and with the grants it ships with.
+The installer neither fetches nor judges the set's copy, prints one line naming the package, the version the set pins and the version Studio ships, which can be lower, and installs the other packages.
+The set's digest still covers the whole set.
+A row of the grants file for a package the bundled directory holds is not used, whether or not the set names the package, and is printed; a row for a package neither holds is refused (`install-lock`).
+A set with nothing left to install succeeds without reading the registry and writes a directory whose lock holds no entry.
+
 No package code runs until every check passed: the installer extracts the packages into a staging directory beside `--out`, writes its lock with each package as a `registry` entry and the integrity it verified, admits it in a throwaway child process with the server's own boot admission, and only then renames it to `--out`.
 The child is killed after 30 seconds (`install-admission-timeout`), and a staging directory it changed in any way is refused (`install-admission-tampered`).
 Without `--grants` the lock holds no grant, so each package runs with every claim at its restrictive value.
 
-Exit codes: 0 written, printing the set's digest, `--out` and one line per package; 1 refused, every refusal printed as `<rule>: <package or path>: <reason>` and nothing written; 2 a command line it cannot read, a report file that exists, a set or trusted root file it cannot read, a trusted root file that is not a Sigstore trusted root, or no bundled providers directory named; 3 a registry read failed, the URL named, with no retry and nothing written.
-A run needs the registry, so an image that installs at start fails to start while the registry is unreachable; installing at image build time, or once into a volume, needs no registry at start.
+Exit codes: 0 written, printing the set's digest, `--out` and one line per package installed; 1 refused, every refusal printed as `<rule>: <package or path>: <reason>` and nothing written; 2 a command line it cannot read, a report file that exists, a set or trusted root file it cannot read, a trusted root file that is not a Sigstore trusted root, or no bundled providers directory named; 3 a registry read failed, the URL named, with no retry and nothing written.
+A run that has a package to install needs the registry, so an image that installs at start then fails to start while the registry is unreachable; installing at image build time, or once into a volume, needs no registry at start.
 Measured on 2026-12-14 under Node.js 24.24, with a bundled directory holding none of the set, the installer's peak resident memory was 152 MiB for 2 packages, 188 MiB for 10 and 248 MiB for 38, and its child admission's stayed below it in each run.
 
 Set `LIBREDB_PROVIDERS_DIR` to `--out` and restart the server.
@@ -145,6 +151,7 @@ Its exit codes are the install's, 0 meaning the set would be written.
 
 `--report <absolute file>` writes one JSON report of the run, `libredb.provider-install-report/1`, for a trial or an install, written or refused, and for a registry failure or a stop of exit 2 once the command line was read.
 It holds the set's digest, the pinned and newest catalog versions read, each package with its integrity, engines, unpacked size, native and state directory facts, the engines its lock grants nothing (every claim of each at its restrictive value) and its outcome, every refusal as `rule`, `subject` and `sentence`, and the run's start, length and child admission time ([`report.ts`](../src/lib/provider-install/report.ts) is the schema and its strict reader).
+A package Studio ships has the outcome `bundled` and states `bundledVersion`, the version Studio ships, beside the version the set pins; no other outcome states that member.
 The file must not exist and its parent must be a directory, checked before anything is fetched; the report is written whole into a new file or the run raises.
 
 `providers catalog --report <absolute file> [--sigstore-trusted-root <absolute file>]` fetches the registry's newest `@libredb/provider-catalog`, verifies it with the installer's four checks, and writes `libredb.provider-catalog-report/1`: each package version's catalog row, and whether this Studio could install it, and if not the rules that would refuse it (`install-bundled-name`, `install-bundled-engine`, `install-native`, `install-state-directory`, `install-withdrawn`, `install-contract`).
@@ -173,12 +180,20 @@ Store mode stops the boot, naming every problem at once, when the storage provid
 The desktop, Windows and Linux packages ship none, so store mode does not start there.
 On Kubernetes the chart's `providers.screen` writes these variables and refuses the values store mode cannot work with ([HELM_CHART.md](HELM_CHART.md#17-provider-install-screen)).
 
-At boot, after the host core and before admission, the server reads the newest set version from the store and installs it afresh, at every boot, from the registry: every start of a replica in store mode needs the registry, or the mirror its proxy and CA variables lead to.
+At boot, after the host core and before admission, the server reads the newest set version from the store and installs it afresh, at every boot, from the registry: every start of a replica in store mode whose set has a package to install needs the registry, or the mirror its proxy and CA variables lead to.
 Each replica has its own directory, `LIBREDB_PROVIDER_INSTALL_DIR/<host name>/`, so replicas that share a volume never touch each other's, and a boot first removes everything in it, each entry named in the log.
 No set an earlier boot left is adopted, even of the same digest: package code runs as the server's user in the installer's child admission and could have rewritten it, so only the directory this boot's installer wrote is trusted.
 The installer runs as a child process, never imported, into `set-<digest>` with `--owned-out`, `--report` and `--grants` when a grants file is set.
 The child gets its own environment: `PATH`, `NODE_EXTRA_CA_CERTS`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, their lowercase spellings and `NODE_USE_ENV_PROXY` when set, the server's bundled providers directory and a `TMPDIR`; never `JWT_SECRET`, the storage key or a database URL, since its child admission runs package code.
 The set directory is adopted as the operator providers directory, and admission reads it as it reads any operator directory.
+
+A package of the set that Studio itself ships, as after an upgrade to a release that bundles it, is served from the bundled directory, and the boot logs it at warn with the version the set pins and the one Studio ships.
+The other packages are installed as before, and a set of such packages alone is served at its version with nothing installed.
+No boot and no plan for another package takes it out of the stored set, since a replica of the older Studio still needs it during a rolling upgrade.
+The screen names each one with both versions, says when Studio's is the older, and lists it with Remove.
+Removing it takes no engine away, so its plan names no connection; keep it while a replica runs an older Studio, or if the deployment may go back to one.
+The rollout still asks for a restart after that removal, because the page compares the digest of the set each replica booted with, and a removal changes it.
+A desired set that names no package installs nothing, and the screen says so instead of asking for a restart to install it.
 
 The pods of a fresh install can start before the store accepts connections, as they do beside the chart's bundled PostgreSQL, so the boot waits for the store before it gives up on it.
 Each failed read is logged at warn with its attempt and error and tried again after a wait that doubles from 1 second up to 8 seconds, for 30 seconds in all: attempts at 0, 1, 3, 7, 15, 23 and 30 seconds.
@@ -230,7 +245,7 @@ A trial that had already ended has stored its plan, which expires unapplied; the
 Applying a plan writes the next set version only when the desired version is still the plan's base, so two admins never overwrite each other; a removal is applied only by `DELETE` with its plan.
 Studio never restarts itself: the plan answers what the restart costs here, from facts the process holds.
 Those are where `JWT_SECRET` and `ADMIN_PASSWORD` came from, `LIBREDB_DATA_PERSISTENCE` (`persistent`, `ephemeral`, or unset, shown as undeclared), OpenShift sign-in, the storage provider, a local agent ledger, the replicas seen in the last ten minutes and not stopped, the trial's install time, and the boot heap the added packages take against the container's limit from cgroup `memory.max`, shown as unknown where it cannot be read.
-A removal plan also names the stored and seeded connections of the package's engines, by owner, id and name.
+A removal plan also names the stored and seeded connections of the package's engines, by owner, id and name, except for a package Studio ships.
 Each plan and each apply is a `provider_set` audit event naming its subject, never a report, a manifest or a connection.
 
 ### From an artifact you have

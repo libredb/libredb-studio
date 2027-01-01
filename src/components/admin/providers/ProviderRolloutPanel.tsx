@@ -61,7 +61,7 @@ export function ProviderRolloutPanel({ state, onRefresh }: { state: Loadable<Rol
     summary = (
       <p className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
         <strong>Restart required</strong>
-        {`: a replica seen in the last 10 minutes that has not stopped runs another set than version ${desired.version}. Studio never restarts itself: restart the deployment, and each replica installs version ${desired.version} at boot.`}
+        {`: a replica seen in the last 10 minutes that has not stopped runs another set than version ${desired.version}. Studio never restarts itself: restart the deployment, and each replica boots with version ${desired.version}.`}
       </p>
     );
   } else if (desired !== null && replicas.length > 0) {

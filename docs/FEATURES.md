@@ -72,9 +72,13 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 - **Schema diff:** two snapshots, or two connections, compared side by side, with migration DDL where the engine declares it.
   The DDL is a draft to review before it runs: the diff holds no constraint names, so a foreign key is written and dropped as `fk_<table>_<column>` whatever its real name, and a removed table is dropped before any other change.
   In standalone Studio, Apply Migration runs it on the active connection, after a confirmation that names the tables it changes and the databases and schemas they are in, as far as the connection says which it opens.
-  Where the engine can run its DDL in one transaction a failure rolls all of it back; elsewhere it runs statement by statement and stops at the first failure, and the statements before that one stay applied.
-  When a statement succeeds and that transaction is already over, before Studio has sent COMMIT, Studio stops there and says that it does not know whether what it sent was applied.
+  Where the engine and the connected server can run its DDL in one transaction a failure rolls all of it back; elsewhere it runs statement by statement and stops at the first failure, and the statements before that one stay applied.
+  The server is asked first, so the confirmation says which of the two it is.
   The schema is then read again, and the comparison shows what is there.
+  **Dry Run** runs the same migration in one transaction and rolls it back even when every statement succeeds, and lists how each statement went and how long it took.
+  It does not start where the migration cannot run in one transaction.
+  It holds its locks until the rollback, so no statement starts after 60 seconds.
+  A rollback does not set back what the database keeps outside transactions, such as a PostgreSQL sequence that was advanced.
 - **Snapshot timeline:** saved snapshots on a timeline; any two are compared.
 
 ## Administration

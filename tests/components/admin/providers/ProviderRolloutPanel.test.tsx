@@ -53,7 +53,7 @@ describe("ProviderRolloutPanel", () => {
       <ProviderRolloutPanel state={{ kind: "ready", answer }} onRefresh={() => {}} />,
     );
     expect(container.textContent).toContain(
-      "Restart required: a replica seen in the last 10 minutes that has not stopped runs another set than version 2. Studio never restarts itself: restart the deployment, and each replica installs version 2 at boot.",
+      "Restart required: a replica seen in the last 10 minutes that has not stopped runs another set than version 2. Studio never restarts itself: restart the deployment, and each replica boots with version 2.",
     );
     const rows = getAllByTestId("provider-replica-row");
     expect(rows[1]!.textContent).toContain("Install failed");

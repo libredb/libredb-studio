@@ -204,6 +204,12 @@ export interface ConsoleSession {
    * one. Absent, the engine's declared explain format stands.
    */
   readonly explainFormat?: string | null;
+  /**
+   * That a ROLLBACK on this session's server may leave its DDL in place, although the engine's declaration says its DDL
+   * runs in a transaction; stated only by a provider package's session whose open stated it (the refinement's
+   * `transactionalDdl`). Absent, the engine's declaration stands.
+   */
+  readonly transactionalDdlNotGuaranteed?: true;
   execute(request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer>;
   cancel?(request: CancelRequest, ctx: CallContext): Promise<CancelAnswer>;
   endScope?(request: EndScopeRequest, ctx: CallContext): Promise<EndScopeAnswer>;

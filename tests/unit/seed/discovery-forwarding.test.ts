@@ -46,6 +46,7 @@ function plantedServices(): Planted[] {
   const pgha = secret();
   const pgvector = secret();
   const pgvectorcache = secret();
+  const age = secret();
   const pgbuilt = secret();
   const my = secret();
   const maria = secret();
@@ -54,12 +55,16 @@ function plantedServices(): Planted[] {
   const mybuilt = secret();
   const mongo = secret();
   const mongobuilt = secret();
+  const perconamongo = { MONGO_INITDB_ROOT_USERNAME: "admin", MONGO_INITDB_ROOT_PASSWORD: secret() };
   const redis = secret();
   const redisbuilt = secret();
   const valkey = secret();
   const keydb = secret();
   const keydbbuilt = secret();
   const dfly = secret();
+  const falkor = secret();
+  const falkorredis = secret();
+  const redict = secret();
   const unforwarded = secret();
   const literal = secret();
   return [
@@ -124,6 +129,16 @@ function plantedServices(): Planted[] {
       label: "PostgreSQL",
       via: "image",
       forwardedEnv: { POSTGRES_PASSWORD: pgvector, REDIS_PASSWORD: pgvectorcache },
+      requirepassEnv: null,
+    },
+    {
+      name: "age1",
+      image: "apache/age:release_PG18_1.8.0",
+      env: [`POSTGRES_PASSWORD=${age}`],
+      engine: "postgres",
+      label: "PostgreSQL",
+      via: "image",
+      forwardedEnv: { POSTGRES_PASSWORD: age },
       requirepassEnv: null,
     },
     {
@@ -213,6 +228,16 @@ function plantedServices(): Planted[] {
       requirepassEnv: null,
     },
     {
+      name: "perconamongo1",
+      image: "percona/percona-server-mongodb:8.0",
+      env: Object.entries(perconamongo).map(([name, value]) => `${name}=${value}`),
+      engine: "mongodb",
+      label: "Percona Server for MongoDB",
+      via: "image",
+      forwardedEnv: perconamongo,
+      requirepassEnv: null,
+    },
+    {
       name: "redis1",
       image: "redis:7",
       env: [`REDIS_PASSWORD=${redis}`],
@@ -297,6 +322,37 @@ function plantedServices(): Planted[] {
       via: "image",
       forwardedEnv: { DFLY_requirepass: dfly },
       requirepassEnv: null,
+    },
+    {
+      name: "falkordb1",
+      image: "falkordb/falkordb:v6.4.2",
+      env: [`VALKEY_ARGS=--requirepass ${falkor}`, `FALKORDB_ARGS=${secret()}`],
+      engine: "redis",
+      label: "FalkorDB",
+      via: "image",
+      forwardedEnv: { VALKEY_ARGS: `--requirepass ${falkor}` },
+      requirepassEnv: null,
+    },
+    {
+      name: "falkordb2",
+      image: "falkordb/falkordb:v6.4.2",
+      env: [`REDIS_ARGS=--maxmemory 1gb --requirepass ${falkorredis}`],
+      engine: "redis",
+      label: "FalkorDB",
+      via: "image",
+      forwardedEnv: { REDIS_ARGS: `--maxmemory 1gb --requirepass ${falkorredis}` },
+      requirepassEnv: null,
+    },
+    {
+      name: "redict1",
+      image: "registry.redict.io/redict:7",
+      env: [`REDIS_PASSWORD=${redict}`],
+      command: ["redict-server", "--requirepass", "$REDIS_PASSWORD"],
+      engine: "redis",
+      label: "Redict",
+      via: "image",
+      forwardedEnv: { REDIS_PASSWORD: redict },
+      requirepassEnv: "REDIS_PASSWORD",
     },
   ];
 }

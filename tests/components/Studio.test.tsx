@@ -3004,7 +3004,8 @@ describe("Studio", () => {
       globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
         if (!String(url).endsWith("/api/db/schema-migration")) return Response.json({ enabled: false });
         const asks = String(init?.body).includes("ask-as-result");
-        return Response.json(asks ? { outcome: "confirmation-required", confirmation: { token: "t" } } : answer);
+        const question = { outcome: "confirmation-required", confirmation: { token: "t" }, strategy: "transactional" };
+        return Response.json(asks ? question : answer);
       }) as unknown as typeof fetch;
     });
     afterEach(() => {

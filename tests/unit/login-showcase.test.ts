@@ -93,6 +93,8 @@ describe("the login showcase", () => {
       "solr",
       // Behind Solr: the search engine of the group that is not built on Lucene.
       "meilisearch",
+      // Behind Meilisearch: the search server asked the same way, with one JSON search.
+      "typesense",
       // Behind Meilisearch: the search engine of the group that is asked in SQL.
       "manticore",
       "cassandra",
@@ -100,9 +102,11 @@ describe("the login showcase", () => {
       "dynamodb",
       // Behind Cassandra and DynamoDB: the third store of rows found by their key, on a Hadoop cluster.
       "hbase",
-      // Behind Cassandra and ahead of the analytical stores: the best-known graph database, and the
-      // only one on this page.
+      // Behind Cassandra and ahead of the analytical stores: the best-known graph
+      // database.
       "neo4j",
+      // Behind Neo4j: the graph stores that are asked in the W3C's query language, read beside the graph database.
+      "sparql",
       "couchbase",
       // Behind Couchbase: the other store a cluster keeps in memory.
       "ignite",
@@ -126,6 +130,8 @@ describe("the login showcase", () => {
       "impala",
       // Behind the engines of a Hadoop cluster: the query engine over the files of a data lake.
       "dremio",
+      // Behind Dremio: the catalog of the tables such an engine reads.
+      "iceberg",
       // Behind Trino and ahead of libSQL (#1085): a name every cloud-native evaluator knows,
       // met as the metrics store beside their databases rather than as one of them.
       "prometheus",
@@ -141,6 +147,10 @@ describe("the login showcase", () => {
       // models.
       "iotdb",
       "iotdbtable",
+      // Behind the time-series stores: the log stores, the best known of them first.
+      "loki",
+      "graylog",
+      "victorialogs",
       // Behind the time-series stores and ahead of etcd: the event streaming platform a team runs beside its databases.
       // Its place is the one it held before its move into a provider package.
       "kafka",
@@ -152,6 +162,8 @@ describe("the login showcase", () => {
       // Behind etcd: the two other stores a cluster keeps its settings in, the older of them first.
       "zookeeper",
       "consul",
+      // Behind Consul: the directory a company keeps its people and groups in.
+      "ldap",
       // Behind etcd and ahead of libSQL (vector-family spec 10.3): the vector databases a team runs beside its
       // databases, met beside them rather than as one of them, as the three before them are; Milvus first,
       // the one of the two an evaluator is more likely to have met.
@@ -169,6 +181,8 @@ describe("the login showcase", () => {
       // databases, the newest name on this page, so only libSQL and the embedded store move (the Milvus, Qdrant, Oxia
       // and Databend precedent).
       "s3",
+      // Behind S3: the object store of a team on Azure, with its tables and queues.
+      "azurestorage",
       // Behind S3 and ahead of libSQL: the platform a cloud-native team runs its databases on, met beside the
       // databases rather than as one of them, and the newest name on this page.
       "kubernetes",
@@ -190,6 +204,9 @@ describe("the login showcase", () => {
       // Behind Firestore and ahead of libSQL (#1656): the message broker a team runs beside its databases, so only
       // libSQL and the embedded store move, as they did for Firestore.
       "rabbitmq",
+      // Behind RabbitMQ: the two brokers of one project, one connection type for each, the older first.
+      "activemq",
+      "artemis",
       // Behind RabbitMQ: the other message broker of the page, whose streams keep what was published.
       "nats",
       // Behind RabbitMQ and ahead of libSQL: the third cloud data warehouse, so only libSQL and the embedded store
