@@ -34,6 +34,7 @@ const ADMITTED: ProviderPackageState = {
   source: "local",
   grantSource: "manifest",
   loosenedClaims: [{ engine: "acme", claims: ["agentExecution", "sshTunnel"] }],
+  reservedWithoutLine: [],
   nativeAddon: true,
 };
 
@@ -48,6 +49,7 @@ const REFUSED_AT_LOCK: ProviderPackageState = {
   source: "registry",
   grantSource: "lock",
   loosenedClaims: [],
+  reservedWithoutLine: [],
   nativeAddon: null,
 };
 
@@ -106,6 +108,36 @@ describe("ProviderPackagesTab", () => {
     expect(refused.getByTestId("provider-package-grants-summary").textContent).toBe("Lock entry, none loosened");
     expect(refused.queryByTestId("provider-package-grants-detail")).toBeNull();
     expect(refused.getByTestId("provider-package-native").textContent).toBe("Not verified");
+  });
+
+  test("a package serving an engine id reserved for another one says so under its state, and no other package does", async () => {
+    const reserved: ProviderPackageState = {
+      ...ADMITTED,
+      directory: "operator",
+      name: "acme-reserved",
+      grantSource: "lock",
+      reservedWithoutLine: [
+        { engine: "acme", reservedFor: ["@libredb/provider-acme"] },
+        { engine: "acmecloud", reservedFor: ["@libredb/provider-acme", "@libredb/provider-acmecloud"] },
+      ],
+    };
+    const body: ProviderPackagesResponse = {
+      packages: [ADMITTED, reserved],
+      install: { mode: "off", unavailable: "install-switch-off" },
+    };
+    mockGlobalFetch({ "/api/admin/providers": { json: body } });
+    const { findAllByTestId, getAllByTestId } = await renderTab();
+
+    const rows = await findAllByTestId("provider-package-row");
+    expect(getAllByTestId("provider-package-reserved")).toHaveLength(2);
+    expect(
+      within(rows[1] as HTMLElement)
+        .getAllByTestId("provider-package-reserved")
+        .map((line) => line.textContent),
+    ).toEqual([
+      "Serves acme, reserved for @libredb/provider-acme. The next providers lock needs --reserved-engines.",
+      "Serves acmecloud, reserved for @libredb/provider-acme and @libredb/provider-acmecloud. The next providers lock needs --reserved-engines.",
+    ]);
   });
 
   test("a failed read shows its status, never an empty list", async () => {
