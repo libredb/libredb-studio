@@ -41,6 +41,7 @@ import { logger } from "@/lib/logger";
 import { SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { VaultError } from "@/lib/seed/vault-client";
 import {
+  ConnectionsPartlyStored,
   ConnectionWriteRefused,
   STORED_CONNECTIONS_UNREADABLE_SENTENCE,
   StoredConnectionsUnreadable,
@@ -219,6 +220,12 @@ describe("control 3.43: createErrorResponse with the connection's scrub", () => 
       ["SeedConnectionError (404)", (text) => new SeedConnectionError(text, 404), "warn"],
       ["VaultError", (text) => new VaultError(text), "warn"],
       ["ConnectionWriteRefused", (text) => new ConnectionWriteRefused(text), "warn"],
+      [
+        "ConnectionsPartlyStored",
+        (text) =>
+          new ConnectionsPartlyStored([{ id: "s31", reason: "not-text", stored: false, message: text }], text),
+        "warn",
+      ],
       ["LLMConfigError", (text) => new LLMConfigError(text, "openai"), "warn"],
       [
         "LLMConfigError (missing credentials)",
@@ -425,6 +432,36 @@ describe("createErrorResponse: a connections write the store refused", () => {
       expect(warn).toHaveBeenCalledWith("Connection write refused", { route: "/api/storage/connections", message });
     } finally {
       warn.mockRestore();
+    }
+  });
+});
+
+describe("createErrorResponse: a connections list stored without some of its connections", () => {
+  test("answers 422 with each connection that was not stored, and logs the technical sentences once", async () => {
+    const lines = (["error", "warn", "info"] as const).map((level) =>
+      spyOn(logger, level).mockImplementation(() => {}),
+    );
+    try {
+      const route = "PUT /api/storage/[collection]";
+      const refused = [
+        { id: "s31", reason: "engine-unserved", stored: false, message: '"Archive" was not stored.' },
+        { id: "c2", reason: "not-text", stored: true, message: '"Orders" was not changed.' },
+      ] as const;
+      const detail = "connections[1] cannot be stored. connections[2] holds a value that is not text.";
+      const res = createErrorResponse(new ConnectionsPartlyStored(refused, detail), { route });
+      // Not a 2xx, which a browser of an earlier version takes for the whole list, nor a 5xx, which it sends again.
+      expect(res.status).toBe(422);
+      expect(await res.json()).toEqual({
+        error: '"Archive" was not stored. 1 more connection was not stored.',
+        code: "CONNECTIONS_PARTLY_STORED",
+        statusCode: 422,
+        refused,
+      });
+      expect(lines.flatMap((spy) => spy.mock.calls)).toEqual([
+        ["Connection write refused", { route, message: detail }],
+      ]);
+    } finally {
+      for (const spy of lines) spy.mockRestore();
     }
   });
 });

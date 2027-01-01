@@ -21,7 +21,7 @@ import { RateLimitError } from "@/lib/api/rate-limit";
 import { SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { VaultError } from "@/lib/seed/vault-client";
 import { StorageOwnerRefused } from "@/lib/storage/owner-refusal";
-import { ConnectionWriteRefused, StoredConnectionsUnreadable } from "@/lib/storage/types";
+import { ConnectionsPartlyStored, ConnectionWriteRefused, StoredConnectionsUnreadable } from "@/lib/storage/types";
 
 // ============================================================================
 // Types
@@ -91,15 +91,33 @@ export function createErrorResponse(
     );
   }
 
-  // --- Storage: a connections list a write refused ---
+  // --- Storage: a connections list a write refused whole ---
   // The client sent a connection that cannot be sealed for its place (a secret that is not text, a record with no
-  // binding, or a sealed value the store does not hold at that connection and field). The message names the list index
+  // binding, or a sealed value the store does not hold at that connection and field) and has no id of its own. The message names the list index
   // and the field path, never a value, and nothing was written. The log line carries it too: no client renders the
   // refusal of a background save, so the operator reads it here.
   if (error instanceof ConnectionWriteRefused) {
     const message = answered(error.message);
     if (logs) logger.warn("Connection write refused", { route, message });
     return NextResponse.json({ error: message, statusCode: 400 }, { status: 400 });
+  }
+
+  // --- Storage: a connections list stored without some of its connections ---
+  // The rest of the list is written. 422 and not a 2xx: a browser of an earlier version takes any 2xx for the whole
+  // list, and its next load would replace its copy, and with it the only copy of a refused connection. Not a 5xx
+  // either, which the browser's sync sends again. The answer names each refused connection for the person; the log
+  // line carries the technical sentences, by list index and field.
+  if (error instanceof ConnectionsPartlyStored) {
+    if (logs) logger.warn("Connection write refused", { route, message: answered(error.detail) });
+    return NextResponse.json(
+      {
+        error: answered(error.message),
+        code: ApiErrorCode.CONNECTIONS_PARTLY_STORED,
+        statusCode: 422,
+        refused: error.refused.map((connection) => ({ ...connection, message: answered(connection.message) })),
+      },
+      { status: 422 },
+    );
   }
 
   // --- Storage: a write over stored connections that do not parse ---

@@ -276,6 +276,13 @@ export const ApiErrorCode = {
   STORAGE_OWNER_ISSUER: "STORAGE_OWNER_ISSUER",
 
   /**
+   * A saved connections list is stored without the connections `refused` names (422, `ConnectionsPartlyStored`): this
+   * server cannot store them, and of each it keeps the version it had. Sending the list again changes nothing until
+   * such a connection changes or the server serves its engine.
+   */
+  CONNECTIONS_PARTLY_STORED: "CONNECTIONS_PARTLY_STORED",
+
+  /**
    * This server hands over no more of an object's bytes (`POST /api/db/objects/content`): downloads are turned off (403),
    * the object is larger than `OBJECT_DOWNLOAD_MAX_BYTES` (413, with `size` and `limit` beside it), or the account already
    * runs as many downloads as Studio runs at once (429). The engine is not at fault, and only the last passes by itself.
