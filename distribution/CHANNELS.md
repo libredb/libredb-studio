@@ -9,9 +9,9 @@ Platform counts cover live channels only and count a channel once per platform i
 
 ## Coverage snapshot
 
-**75 channels · 64 live · 10 pending · 1 deprecated**
+**77 channels · 66 live · 10 pending · 1 deprecated**
 
-Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 16 · Kubernetes 6 · Cloud 28**
+Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 18 · Kubernetes 6 · Cloud 28**
 
 | Category | Live | Pending | Deprecated |
 | --- | ---: | ---: | ---: |
@@ -20,8 +20,8 @@ Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 16 ·
 | Kubernetes & operators | 5 | 1 | 0 |
 | Package managers | 7 | 2 | 1 |
 | OS / desktop packages | 4 | 0 | 0 |
-| PaaS catalogs (listed) | 35 | 4 | 0 |
-| Deploy recipes | 4 | 1 | 0 |
+| PaaS catalogs (listed) | 36 | 4 | 0 |
+| Deploy recipes | 5 | 1 | 0 |
 | Cloud marketplaces | 4 | 2 | 0 |
 
 <!-- END:CHANNEL-SCORECARD -->
@@ -67,6 +67,7 @@ Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 16 ·
 | [Dokploy template catalog](https://templates.dokploy.com) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [deploy/dokploy/README.md](../deploy/dokploy/README.md) |
 | [Easypanel template catalog](https://easypanel.io/templates/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [FygoOS](https://www.reddit.com/r/FygoOS/comments/1yxwpd4/fygoos_update_notes_20261231) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [Home Assistant](https://github.com/libredb/home-assistant-apps) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [HomelabARR](https://homelabarr.com/apps/libredb-studio) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Hostim](https://hostim.dev/docs/templates/libredb-studio/) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [IceStore (ZimaOS, CasaOS)](https://icestore.app/app/libredb-studio/) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
@@ -97,6 +98,7 @@ Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 16 ·
 | [Portainer app templates](https://github.com/portainer/templates) | PaaS catalogs (listed) | Container | pending | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Servera templates](https://github.com/servera-build/servera) | PaaS catalogs (listed) | Container | pending | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [DDEV add-on](https://addons.ddev.com/addons/libredb/ddev-libredb-studio) | Deploy recipes | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [Dev Container Feature](https://github.com/libredb/devcontainer-features/tree/main/src/libredb-studio) | Deploy recipes | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Fly.io launch config](https://github.com/libredb/libredb-studio/blob/main/fly.toml) | Deploy recipes | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Koyeb deploy button](https://github.com/libredb/libredb-studio/tree/main/deploy/koyeb) | Deploy recipes | Cloud | live | Manual, on demand | [deploy/koyeb/README.md](../deploy/koyeb/README.md) |
 | [Render Blueprint](https://github.com/libredb/libredb-studio/blob/main/render.yaml) | Deploy recipes | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |

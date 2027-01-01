@@ -35,6 +35,8 @@ export const LIVE_CHANNELS: readonly ShowcaseChannel[] = [
   { id: "unraid-ca", label: "Unraid Community Apps", group: "paas" },
   { id: "dokku-plugin", label: "Dokku plugin", group: "paas" },
   { id: "ddev-addon", label: "DDEV add-on", group: "paas" },
+  { id: "devcontainer-feature", label: "Dev Container Feature", group: "paas" },
+  { id: "home-assistant", label: "Home Assistant", group: "paas" },
   { id: "runtipi-store", label: "Runtipi store", group: "paas" },
   { id: "umbrel-community-store", label: "Umbrel community store", group: "paas" },
   { id: "caprover-official", label: "CapRover official", group: "paas" },

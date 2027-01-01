@@ -559,6 +559,55 @@ channels:
         the scheduled `tests` workflow off after 60 days without a commit, as it had by 1 Jan 2027, so check
         that it is active with each bump.
 
+  - id: devcontainer-feature
+    name: Dev Container Feature (libredb/devcontainer-features)
+    short_name: Dev Container Feature
+    status: live
+    category: deploy-recipes
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 2
+    kind: one-click-template
+    update:
+      method: commit
+      sla: on_demand
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/issues/4116
+      first_pr: https://github.com/devcontainers/devcontainers.github.io/pull/783
+      catalog: https://github.com/libredb/devcontainer-features/tree/main/src/libredb-studio
+      upstream_repo: https://github.com/libredb/devcontainer-features
+    pin:
+      strategy: none
+      note: The Feature is LibreDB-owned and installs the newest release unless the user names a version, so a Studio
+        release needs no change there. It installs the .deb or .rpm of the release, so a renamed release file breaks
+        it. A change to the Feature needs a higher `version` in devcontainer-feature.json and the `Release` workflow.
+        devcontainers/devcontainers.github.io#783, which adds it to the list on containers.dev, is open since
+        1 Jan 2027. On merge, make https://containers.dev/features the catalog link.
+
+  - id: home-assistant
+    name: Home Assistant app repository (libredb/home-assistant-apps)
+    short_name: Home Assistant
+    status: live
+    category: paas-catalogs
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 2
+    kind: one-click-template
+    update:
+      method: commit
+      sla: on_demand
+    links:
+      tracking_issue: https://github.com/libredb/libredb-studio/issues/4125
+      catalog: https://github.com/libredb/home-assistant-apps
+      upstream_repo: https://github.com/libredb/home-assistant-apps
+    pin:
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/libredb/home-assistant-apps/main/libredb-studio/config.yaml
+      extract: 'version: "(\d+\.\d+\.\d+)"'
+      note: The repository is LibreDB-owned and a user adds it by address, so there is no application. A bump is one
+        commit there that changes `version` in config.yaml, the `FROM` line of the Dockerfile and CHANGELOG.md. Its
+        test refuses two different versions. Home Assistant builds the small image on the user's machine.
+
   - id: runtipi-store
     name: LibreDB app store for Runtipi (libredb/runtipi-appstore)
     short_name: Runtipi store
@@ -681,7 +730,7 @@ channels:
     links:
       tracking_issue: https://github.com/libredb/libredb-studio/issues/171
       first_pr: https://github.com/Dokploy/templates/pull/931
-      last_bump_pr: https://github.com/Dokploy/templates/pull/1039
+      last_bump_pr: https://github.com/Dokploy/templates/pull/1318
       catalog: https://templates.dokploy.com
       upstream_repo: https://github.com/Dokploy/templates
       docs: deploy/dokploy/README.md
@@ -689,12 +738,11 @@ channels:
       strategy: remote_file
       url: https://raw.githubusercontent.com/Dokploy/templates/canary/blueprints/libredb-studio/docker-compose.yml
       extract: 'libredb-studio:(\d+\.\d+\.\d+)'
-      note: The blueprint serves 0.9.59, bumped there by Dokploy/templates#1039 (merged 2026-08-03).
-        Every bump is an upstream pull request a maintainer has to merge, so this pin drifts behind
-        the release by design and the drift row is the reminder to open the next one. That repo's
-        default branch is `canary`, not main, and both of the pull requests merged there for this
-        app (931 and 1039) targeted it, so the pin URL and any bump PR must use `canary`. This URL
-        read `main` until now, which happened to report the same version and so hid the mistake.
+      note: The blueprint serves 1.3.0, bumped there by Dokploy/templates#1318 (merged 2026-11-13).
+        Dokploy/templates#1805 moves it to 2.9.0 and is open since 1 Jan 2027. Every bump is an upstream
+        pull request a maintainer has to merge, so this pin drifts behind the release by design and the
+        drift row is the reminder to open the next one. That repo's default branch is `canary`, not main,
+        so the pin URL and any bump PR must use `canary`.
 
   - id: pethost
     name: Pethost template catalog
