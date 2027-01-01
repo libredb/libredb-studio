@@ -1803,9 +1803,8 @@ describe("useStorageSync", () => {
       served = true;
       save([S3]);
       served = false;
-      const sealed = opened();
-      expect(sealed[0]?.password).toStartWith("v2:");
-      keepInBrowser(sealed);
+      await load();
+      expect(browser()[0]?.password).toStartWith("v2:");
       localStorage.setItem(RECORD, '["connections","connections:s31"]');
       served = true;
 
