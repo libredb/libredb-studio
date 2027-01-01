@@ -1637,9 +1637,13 @@ describe("useStorageSync", () => {
     /** What was asked of GET /api/storage ("pull") and PUT /api/storage/connections ("push"), in order. */
     let order: string[];
     let sent: Connection[][];
+    /** 200, a status the read fails with, or 0 for no answer. */
     let pullStatus: number;
+    let ownerAnswer: MockFetchResponse;
     /** Answers a save in place of the server, when set. */
     let saveAnswer: (() => MockFetchResponse) | null;
+    /** The answer to a save of any other collection. */
+    let otherAnswer: MockFetchResponse;
     const originalSetItem = localStorage.setItem;
     const originalGetConnections = mockStorage.getConnections.getMockImplementation()!;
     const key = process.env.JWT_SECRET;
@@ -1650,6 +1654,7 @@ describe("useStorageSync", () => {
     const PG: Connection = { id: "pg1", name: "Orders", type: "postgres", password: "pg-secret" };
     const PG2: Connection = { id: "pg2", name: "From another computer", type: "postgres", password: "pg2-secret" };
     const S3: Connection = { id: "s31", name: "Archive", type: ENGINE, region: "eu-1", password: "s3-secret" };
+    const NOT_RECORDED = "This browser could not record it for the next load: keep this page open until it is saved.";
     const UNSERVED =
       '"Archive" was not stored on the server: this server does not serve its engine acmeaway. It stays in this browser and is sent again each time Studio opens, so it is stored once the server serves that engine.';
 
@@ -1674,13 +1679,14 @@ describe("useStorageSync", () => {
       const { pathname } = new URL(req.url);
       if (pathname === "/api/storage/config") return { json: { provider: "sqlite", serverMode: true } };
       if (pathname === "/api/auth/me") return SIGNED_IN["/api/auth/me"];
-      if (pathname === "/api/storage/owner") return SIGNED_IN["/api/storage/owner"];
+      if (pathname === "/api/storage/owner") return ownerAnswer;
       if (pathname === "/api/storage") {
         order.push("pull");
+        if (pullStatus === 0) throw new Error("no answer");
         if (pullStatus !== 200) return { ok: false, status: pullStatus, json: {} };
         return { json: row === null ? {} : { connections: opened() } };
       }
-      if (pathname !== "/api/storage/connections") return { json: { ok: true } };
+      if (pathname !== "/api/storage/connections") return otherAnswer;
       order.push("push");
       const { data } = (await req.json()) as { data: Connection[] };
       sent.push(data);
@@ -1713,6 +1719,16 @@ describe("useStorageSync", () => {
       await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
     }
 
+    /** A change of another collection on the open page, and its push, which the server takes. */
+    async function changeHistory() {
+      act(() => {
+        window.dispatchEvent(new CustomEvent("libredb-storage-change", { detail: { collection: "history" } }));
+      });
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 600)));
+    }
+
+    const signOut = (status: number) => releaseAccountWorkspace(async () => new Response("{}", { status }));
+
     /** Refuses a write of the record `refused` accepts, as a browser whose storage is full does. */
     function refuseRecord(refused: (value: string) => boolean) {
       localStorage.setItem = (name: string, value: string) => {
@@ -1729,7 +1745,9 @@ describe("useStorageSync", () => {
       order = [];
       sent = [];
       pullStatus = 200;
+      ownerAnswer = SIGNED_IN["/api/storage/owner"];
       saveAnswer = null;
+      otherAnswer = { json: { ok: true } };
       mockStorage.getConnections.mockImplementation(() => browser() as { id: string }[]);
       mockGlobalFetch({ "/api/": answer });
     });
@@ -1932,9 +1950,7 @@ describe("useStorageSync", () => {
 
       const result = await load();
 
-      expect(result.current.syncError).toBe(
-        "This browser could not record it for the next load: keep this page open until it is saved.",
-      );
+      expect(result.current.syncError).toBe(NOT_RECORDED);
       expect(result.current.refusedConnections.map(({ id }) => id)).toEqual(["s31"]);
       expect(browser()).toEqual([PG, S3]);
       expect(names(opened())).toEqual(["Orders"]);
@@ -1948,6 +1964,130 @@ describe("useStorageSync", () => {
       const next = await load();
       expect(next.current.syncError).toBeNull();
       expect(record()).toEqual(["connections", "connections:s31"]);
+    });
+
+    test("that the browser could not record stays told until it could, whatever else is saved meanwhile", async () => {
+      heldCopy();
+      const result = await load();
+      refuseRecord((value) => value.includes("connections:s31"));
+      await change([PG, S3]);
+      expect(result.current.syncError).toBe(NOT_RECORDED);
+
+      await changeHistory();
+      expect(result.current.syncError).toBe(NOT_RECORDED);
+      expect(record()).toBeNull();
+
+      localStorage.setItem = originalSetItem;
+      await changeHistory();
+      expect(result.current.syncError).toBeNull();
+      expect(record()).toEqual(["connections", "connections:s31"]);
+    });
+
+    test("that the browser could not record is told no more once it was deleted", async () => {
+      heldCopy();
+      const result = await load();
+      refuseRecord((value) => value.includes("connections:s31"));
+      await change([PG, S3]);
+      expect(result.current.syncError).toBe(NOT_RECORDED);
+
+      await change([PG]);
+
+      expect(result.current.syncError).toBeNull();
+      expect(record()).toBeNull();
+    });
+
+    test("that the browser could not record is told whatever the read after its push answers", async () => {
+      heldCopy();
+      keepInBrowser([PG, S3]);
+      refuseRecord((value) => value.includes("connections:s31"));
+
+      for (const status of [200, 500, 0]) {
+        localStorage.setItem(RECORD, '["connections","connections:"]');
+        pullStatus = status;
+        // oxlint-disable-next-line no-await-in-loop -- one load per answer of the read, in order.
+        const result = await load();
+        expect(order).toEqual(["push", "pull"]);
+        expect(result.current.syncError).toBe(NOT_RECORDED);
+      }
+    });
+
+    test("that the browser could not record is recorded beside what another tab recorded", async () => {
+      heldCopy();
+      const result = await load();
+      refuseRecord((value) => value.includes("connections:s31"));
+      await change([PG, S3]);
+      localStorage.setItem = originalSetItem;
+      localStorage.setItem(RECORD, '["connections","connections:s32"]');
+
+      await changeHistory();
+
+      expect(result.current.syncError).toBeNull();
+      expect(record()).toEqual(["connections", "connections:s32", "connections:s31"]);
+    });
+
+    test("that the browser could not record stays told on a copy that is held, and is recorded with the hold once it can be", async () => {
+      heldCopy();
+      const result = await load();
+      refuseRecord((value) => value.includes("connections:s31"));
+      await change([PG, S3]);
+      otherAnswer = { ok: false, status: 409, json: { error: "x", code: "STORAGE_OWNER_ISSUER" } };
+
+      await changeHistory();
+      expect(result.current.hold?.reason).toBe("issuer");
+      expect(result.current.syncError).toBe(NOT_RECORDED);
+
+      localStorage.setItem = originalSetItem;
+      ownerAnswer = { json: { state: "issuer", claims: [] } };
+      await act(() => result.current.checkHold());
+      expect(result.current.hold?.reason).toBe("issuer");
+      expect(result.current.syncError).toBeNull();
+      expect(record()).toEqual(["history", "connections", "connections:s31"]);
+    });
+
+    test("that the browser could not record stays told when a step of opening the copy throws", async () => {
+      heldCopy();
+      const result = await load();
+      refuseRecord((value) => value.includes("connections:s31"));
+      await change([PG, S3]);
+      otherAnswer = { ok: false, status: 409, json: { error: "x", code: "STORAGE_OWNER_ISSUER" } };
+      await changeHistory();
+      localStorage.setItem = () => {
+        throw new DOMException("quota exceeded", "QuotaExceededError");
+      };
+      ownerAnswer = { json: { state: "issuer", claims: [] } };
+
+      await act(() => result.current.checkHold());
+
+      expect(result.current.hold?.reason).toBe("failed");
+      expect(result.current.syncError).toBe(NOT_RECORDED);
+    });
+
+    test("keeps the copy at a sign-out also when the browser still cannot record it", async () => {
+      heldCopy();
+      await load();
+      refuseRecord((value) => value.includes("connections:s31"));
+      await change([PG, S3]);
+
+      expect((await signOut(200)).changesKept).toBe(true);
+      expect(browser()).toEqual([PG, S3]);
+      expect(record()).toBeNull();
+    });
+
+    test("is recorded by a sign-out once the browser has room, and told no more when that sign-out does not happen", async () => {
+      heldCopy();
+      const result = await load();
+      refuseRecord((value) => value.includes("connections:s31"));
+      await change([PG, S3]);
+      localStorage.setItem = originalSetItem;
+
+      let signedOut: boolean | undefined;
+      await act(async () => {
+        signedOut = (await signOut(500)).signedOut;
+      });
+
+      expect(signedOut).toBe(false);
+      expect(record()).toEqual(["connections", "connections:s31"]);
+      expect(result.current.syncError).toBeNull();
     });
 
     test("leaves the record of a list that changed while its push was out to the push of that change", async () => {

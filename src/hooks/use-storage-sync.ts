@@ -170,6 +170,11 @@ export function useStorageSync(): StorageSyncState {
   /** `NOT_RECORDED_MESSAGE` while the browser could not write what the last push left to send, or null. */
   const notRecordedRef = useRef<string | null>(null);
   /**
+   * The connections the server holds no version of and the browser could not record either: the next load would not know
+   * of them. Every later write of the record takes them along, until one succeeds.
+   */
+  const unrecordedRef = useRef<readonly string[]>([]);
+  /**
    * The collections whose local copy the server has not taken yet and that must survive a reload: each one a push was
    * refused for with no retry, each one changed under a hold or left unsent by a sign-out, and each one a load found
    * recorded. Recorded in the browser copy (`addUnsavedCollections`) so the next mount pushes them before it pulls, and
@@ -230,6 +235,23 @@ export function useStorageSync(): StorageSyncState {
     retryTimerRef.current = setTimeout(retry, delay);
   }, []);
 
+  // ── Record a push: what landed leaves the record, and the connections the server did not store enter it ──
+  /** Answers whether the browser could write it. `notRecordedRef` says so until a write succeeds. */
+  const recordPush = useCallback((landed: readonly string[]): boolean => {
+    try {
+      // Whichever tab recorded it: the copy is shared, and the server now holds what it holds.
+      removeUnsavedCollections(landed, unrecordedRef.current);
+      unrecordedRef.current = [];
+      notRecordedRef.current = null;
+      return true;
+    } catch (err) {
+      // A full browser storage. The record is as it was before.
+      logger.error("StorageSync could not record the changes to send at the next load", err);
+      notRecordedRef.current = NOT_RECORDED_MESSAGE;
+      return false;
+    }
+  }, []);
+
   // ── Hold the copy: nothing is sent until the hold ends, in place for `unread` and by a load for the others ──
   const holdCopy = useCallback(
     (next: OwnerHold) => {
@@ -241,12 +263,13 @@ export function useStorageSync(): StorageSyncState {
       for (const collection of takeUnsavedCollections()) pendingCollectionsRef.current.add(collection);
       for (const collection of pendingCollectionsRef.current) keptCollectionsRef.current.add(collection);
       addUnsavedCollections(Array.from(keptCollectionsRef.current));
+      if (notRecordedRef.current !== null) recordPush([]);
       blockedCollectionsRef.current.clear();
-      setSyncError(null);
+      setSyncError(notRecordedRef.current);
       setHold(next);
       if (next.reason === "unread") armRetry(() => askAgainRef.current());
     },
-    [armRetry, clearTimers],
+    [armRetry, clearTimers, recordPush],
   );
 
   // ── Hold the copy for good: a step of opening it threw, and the same step would throw again ──
@@ -261,7 +284,7 @@ export function useStorageSync(): StorageSyncState {
       holdRef.current = failed.reason;
       shownHoldRef.current = failed;
       clearTimers();
-      setSyncError(null);
+      setSyncError(notRecordedRef.current);
       setHold(failed);
       logger.error("StorageSync could not open this browser's copy", err);
     },
@@ -344,20 +367,10 @@ export function useStorageSync(): StorageSyncState {
         if (list !== undefined) {
           refusedConnectionsRef.current = list.refused ?? [];
           setRefusedConnections(refusedConnectionsRef.current);
+          // Of the others the server keeps the version it has, and the next load takes that one.
+          unrecordedRef.current = refusedConnectionsRef.current.filter(({ stored }) => !stored).map(({ id }) => id);
         }
-        // Of the others the server keeps the version it has, and the next load takes that one.
-        const unstored = (list?.refused ?? []).filter(({ stored }) => !stored).map(({ id }) => id);
-        if (landed.length > 0 || unstored.length > 0) {
-          try {
-            // Whichever tab recorded it: the copy is shared, and the server now holds what it holds.
-            removeUnsavedCollections(landed, unstored);
-            notRecordedRef.current = null;
-          } catch (err) {
-            // A full browser storage. The record is as it was before this push.
-            logger.error("StorageSync could not record the changes to send at the next load", err);
-            notRecordedRef.current = NOT_RECORDED_MESSAGE;
-          }
-        }
+        if (landed.length > 0 || unrecordedRef.current.length > 0) recordPush(landed);
 
         const failed = outcomes.filter(([, outcome]) => !outcome.ok);
         const refusal = failed.find(([, outcome]) => outcome.hold !== undefined)?.[1].hold;
@@ -407,7 +420,7 @@ export function useStorageSync(): StorageSyncState {
         setIsSyncing(false);
       }
     },
-    [armRetry, holdCopy],
+    [armRetry, holdCopy, recordPush],
   );
 
   // ── Flush pending collections, unless a sign-out is under way ──
@@ -530,7 +543,7 @@ export function useStorageSync(): StorageSyncState {
       return true;
     } catch (err) {
       logger.warn("StorageSync pull failed", { error: err instanceof Error ? err.message : String(err) });
-      setSyncError(UNREACHABLE_MESSAGE);
+      setSyncError(notRecordedRef.current ?? UNREACHABLE_MESSAGE);
       return false;
     } finally {
       setIsSyncing(false);
@@ -698,21 +711,24 @@ export function useStorageSync(): StorageSyncState {
         // The server never takes these changes, so they end with the copy, as the notice says.
         const held = holdRef.current;
         if (held === "pending" || held === "issuer" || held === "moved") return;
-        if (pendingCollectionsRef.current.size > 0) {
-          // Kept in the copy for this account's next sign-in here, which pushes them first.
-          for (const collection of pendingCollectionsRef.current) keptCollectionsRef.current.add(collection);
-          addUnsavedCollections(Array.from(pendingCollectionsRef.current));
-          throw new Error("Unsaved changes could not be saved to server storage");
-        }
+        // The browser may have room by now; while it has none, the copy is the only place these connections are in.
+        const recorded = unrecordedRef.current.length === 0 || recordPush([]);
+        if (recorded && pendingCollectionsRef.current.size === 0) return;
+        // Kept in the copy for this account's next sign-in here, which pushes them first.
+        for (const collection of pendingCollectionsRef.current) keptCollectionsRef.current.add(collection);
+        addUnsavedCollections(Array.from(pendingCollectionsRef.current));
+        throw new Error("Unsaved changes could not be saved to server storage");
       },
       resume: () => {
         signingOutRef.current = false;
+        // The sign-out may have recorded what the browser could not before.
+        setSyncError((shown) => (shown === NOT_RECORDED_MESSAGE ? notRecordedRef.current : shown));
         const held = Array.from(pendingCollectionsRef.current);
         for (const collection of held) schedulePush(collection);
         if (holdRef.current === "unread") armRetry(() => askAgainRef.current());
       },
     });
-  }, [armRetry, clearTimers, isServerMode, pushPending, schedulePush]);
+  }, [armRetry, clearTimers, isServerMode, pushPending, recordPush, schedulePush]);
 
   // ── Listen for storage mutations ──
   useEffect(() => {

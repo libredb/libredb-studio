@@ -302,15 +302,18 @@ export function addUnsavedCollections(collections: readonly string[]): void {
 
 /**
  * Take collections the server has taken now out of the record, and leave the others in it. `refusedIds` are the
- * connections it could not store from the list it was sent: in the same write they enter the record, each by itself, in
- * place of the ones recorded there, unless the whole list is still unsent, as after a change made while it was sent.
+ * connections it could not store from the list it was sent: in the same write they enter the record, each by itself,
+ * unless the whole list is still unsent, as after a change made while it was sent. With the list among `collections`
+ * they take the place of the ones recorded there; without it, they are added to them, which another tab may have
+ * recorded.
  */
 export function removeUnsavedCollections(collections: readonly string[], refusedIds: readonly string[] = []): void {
   if (!isClient()) return;
   const record = readUnsaved();
+  const recorded = collections.includes(CONNECTIONS) ? [] : (record.connections ?? []);
   writeUnsaved({
     collections: record.collections.filter((name) => !collections.includes(name)),
-    connections: collections.includes(CONNECTIONS) || refusedIds.length > 0 ? refusedIds : record.connections,
+    connections: recorded === "every" ? recorded : [...new Set([...recorded, ...refusedIds])],
   });
 }
 

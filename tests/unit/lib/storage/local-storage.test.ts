@@ -324,6 +324,19 @@ describe("local-storage: connections the server did not take, each recorded by i
     expect(unsentRecord()).toEqual(["connections", "connections:"]);
   });
 
+  test("a write without a push of the list adds its ids to the ones recorded, and one with it takes their place", () => {
+    removeUnsavedCollections(["connections"], ["s31"]);
+
+    removeUnsavedCollections(["history"], ["s31", "s32"]);
+    expect(unsentRecord()).toEqual(["connections", "connections:s31", "connections:s32"]);
+    removeUnsavedCollections(["connections"], ["s32"]);
+    expect(unsentRecord()).toEqual(["connections", "connections:s32"]);
+
+    localStorage.setItem(UNSAVED_COLLECTIONS_KEY, '["connections"]');
+    removeUnsavedCollections(["history"], ["s31"]);
+    expect(unsentRecord()).toEqual(["connections"]);
+  });
+
   test("the record enters in one write, and one the browser refuses leaves the record as it was", () => {
     addUnsavedCollections(["connections", "history"]);
     const before = unsentRecord();
