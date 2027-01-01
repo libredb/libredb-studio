@@ -156,6 +156,32 @@ channels:
       note: Mirror of GHCR; immutable-tag rules must stay semver-only. The push is secret-gated and skips
         silently, so an absent version tag here is how an expired DOCKER_HUB_TOKEN becomes visible.
 
+  - id: trueforge-containerforge
+    name: TrueForge ContainerForge image (ghcr.io/trueforge-org/libredb-studio)
+    short_name: TrueForge ContainerForge
+    status: live
+    category: containers
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 3
+    kind: container-image
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      first_pr: https://github.com/trueforge-org/containerforge/pull/6394
+      catalog: https://github.com/trueforge-org/containerforge/pkgs/container/libredb-studio
+      upstream_repo: https://github.com/trueforge-org/containerforge
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/trueforge-org/containerforge/main/apps/libredb-studio/docker-bake.hcl
+      extract: 'versioning=semver\s+default = "(\d+\.\d+\.\d+)"'
+      note: An image TrueForge builds itself, not a mirror of ours. It unpacks the Linux standalone tarball of
+        our release on its own base image, checks it against our SHA256SUMS, runs without root and keeps its
+        data under /config. Their bot bumps it after each of our releases. What can break it is a renamed
+        tarball or SHA256SUMS asset.
+
   - id: npm
     name: npm package @libredb/studio (library + npx launcher)
     short_name: npm @libredb/studio
@@ -786,6 +812,28 @@ channels:
         file, because the store publishes one directory per version under apps/libredb-studio and a fixed
         file URL would keep reporting a superseded version forever.
 
+  - id: aapanel
+    name: aaPanel app store (aaPanel/appstore)
+    short_name: aaPanel app store
+    status: pending
+    category: paas-catalogs
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 3
+    kind: one-click-template
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      first_pr: https://github.com/aaPanel/appstore/pull/32
+      upstream_repo: https://github.com/aaPanel/appstore
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: none
+      note: aaPanel/appstore#32 has been open since 7 Sep 2026 without a review, so nothing is listed yet. It pins
+        an old release, so bump it before asking again. On merge, flip to live and add a remote_file pin on the
+        app's .env in that repository.
+
   - id: umbrel
     name: Umbrel App Store
     status: live
@@ -990,8 +1038,8 @@ channels:
         schedule. The pin reads the image tag in values.yaml and stops before the digest that follows it.
 
   - id: proxmox-community-scripts
-    name: Proxmox VE Helper-Scripts (community-scripts/ProxmoxVE)
-    short_name: Proxmox VE Helper-Scripts
+    name: Proxmox VE and Incus Helper-Scripts (community-scripts)
+    short_name: Proxmox VE and Incus Helper-Scripts
     status: live
     category: paas-catalogs
     platforms: [linux]
@@ -1013,6 +1061,8 @@ channels:
         there is no version to pin. The package brings its own Node.js and no container image is pulled,
         which is why platforms is linux. What can break it is a renamed .deb asset, because
         ct/libredbstudio.sh and install/libredbstudio-install.sh match libredb-studio_*_<arch>.deb.
+        community-scripts/Incus mirrors both scripts for Incus hosts since 13 Dec 2026, and the same page
+        gives both commands.
 
   - id: proxmenux
     name: ProxMenux OCI catalog (MacRimi/ProxMenux)
@@ -1121,6 +1171,29 @@ channels:
         the app version each ships is only inside its Chart.yaml, so a directory listing cannot measure it
         - unlike the two operator catalogs, whose directories are named for the app version.
 
+  - id: rancher-extension
+    name: Rancher UI extension (rancher/partner-extensions)
+    short_name: Rancher UI extension
+    status: pending
+    category: kubernetes-operators
+    platforms: [kubernetes]
+    runtime: channel_supplied
+    tier: 4
+    kind: partner-catalog
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      first_pr: https://github.com/rancher/partner-extensions/pull/82
+      upstream_repo: https://github.com/rancher/partner-extensions
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: none
+      note: rancher/partner-extensions#82 is open since 31 Oct 2026, so the extension is not in Rancher's own
+        Partners extension list yet. It lives in libredb/libredb-studio-rancher-extension, installs the
+        libredb-studio chart of the rancher-partner channel, and opens a cluster's databases in Studio. On
+        merge, flip to live. The version is the extension's own, so it has no product version to pin.
+
   - id: koyeb-catalog
     name: Koyeb One-Click Apps catalog (curated by Koyeb)
     short_name: Koyeb One-Click Apps catalog
@@ -1217,6 +1290,231 @@ channels:
         upstream repository or pull request. It says it bumps the template itself after a release. The
         pin reads its public template list; on that pull request Hostim agreed to a weekly read without a
         login and to keep the URL stable.
+
+  - id: levelrail
+    name: Levelrail template catalog (glincker/levelrail)
+    short_name: Levelrail
+    status: live
+    category: paas-catalogs
+    platforms: [cloud]
+    runtime: channel_supplied
+    tier: 3
+    kind: paas-template
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      catalog: https://levelrail.com/templates/libredb-studio/
+      upstream_repo: https://github.com/glincker/levelrail
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/glincker/levelrail/main/internal/catalog/manifests/libredb-studio/compose.yaml
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: Levelrail wrote the template itself (release v1.5.7, 20 Nov 2026) and marks it listed, not verified.
+        The catalog ships inside the product, so a merged bump reaches users with a Levelrail release.
+
+  - id: litepod
+    name: LitePod template catalog (litepodsh/templates)
+    short_name: LitePod
+    status: live
+    category: paas-catalogs
+    platforms: [cloud]
+    runtime: channel_supplied
+    tier: 3
+    kind: paas-template
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      catalog: https://templates.litepod.sh/t/libredb-studio
+      upstream_repo: https://github.com/litepodsh/templates
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/litepodsh/templates/main/templates/libredb-studio/compose.yml
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: Added by LitePod on 6 Nov 2026, with upgrade notes of its own for the 2.0 credential format. It bumps
+        the image itself.
+
+  - id: cloudgate
+    name: Cloudgate Templates (Octabyte)
+    short_name: Cloudgate
+    status: live
+    category: paas-catalogs
+    platforms: [cloud]
+    runtime: channel_supplied
+    tier: 3
+    kind: paas-template
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      first_pr: https://github.com/octabyte-io/cg-templates/pull/160
+      catalog: https://cgt.octabyte.io/templates/libredb-studio
+      upstream_repo: https://github.com/octabyte-io/cg-templates
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/octabyte-io/cg-templates/main/templates/libredb-studio/docker-compose.yml
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: Added by Octabyte in octabyte-io/cg-templates#160 (11 Dec 2026). Cloudgate installs it on a server it
+        provides or on one the user connects.
+
+  - id: icestore
+    name: IceStore for ZimaOS and CasaOS (HSinghHira/IceStore)
+    short_name: IceStore (ZimaOS, CasaOS)
+    status: live
+    category: paas-catalogs
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 3
+    kind: one-click-template
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      first_pr: https://github.com/HSinghHira/IceStore/pull/115
+      catalog: https://icestore.app/app/libredb-studio/
+      upstream_repo: https://github.com/HSinghHira/IceStore
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/HSinghHira/IceStore/main/Apps/libredb-studio/docker-compose.yml
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: A third-party app store for ZimaOS, CasaOS and Homeio, added by its maintainer in
+        HSinghHira/IceStore#115 (23 Dec 2026). It is a template of its own, not a copy of our CasaOS one.
+
+  - id: homelabarr
+    name: HomelabARR CE app store (imogenlabs/eightly-templates)
+    short_name: HomelabARR
+    status: live
+    category: paas-catalogs
+    platforms: [container]
+    runtime: channel_supplied
+    tier: 3
+    kind: one-click-template
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      catalog: https://homelabarr.com/apps/libredb-studio
+      upstream_repo: https://github.com/imogenlabs/eightly-templates
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/imogenlabs/eightly-templates/main/tools/databases/libredb-studio/docker-compose.yml
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: Added by its maintainer on 1 Dec 2026. The same template repository feeds the Eight.ly OS app store.
+
+  - id: noust
+    name: Noust recipe catalog (Perkybeet/noust)
+    short_name: Noust
+    status: live
+    category: paas-catalogs
+    platforms: [cloud]
+    runtime: channel_supplied
+    tier: 3
+    kind: paas-template
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      catalog: https://noust.dev/recipes#libredb-studio
+      upstream_repo: https://github.com/Perkybeet/noust
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/Perkybeet/noust/main/src/noust/recipes/libredb-studio.yaml
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: Added by Noust on 6 Oct 2026. The recipe pins the image by digest and ships inside the product, so a
+        merged bump reaches users with a Noust release.
+
+  - id: xcloud
+    name: xCloud one-click app
+    short_name: xCloud
+    status: live
+    category: paas-catalogs
+    platforms: [cloud]
+    runtime: channel_supplied
+    tier: 4
+    kind: paas-template
+    update:
+      method: manual_ui
+      sla: on_demand
+    links:
+      catalog: https://xcloud.host/libredb-studio-hosting/
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://xcloud.host/libredb-studio-hosting/
+      extract: 'LibreDB Studio (\d+\.\d+\.\d+)'
+      note: xCloud keeps the app on its own side and no contact with them is on record here, so there is no upstream
+        repository or pull request and a bump is a request to them. The pin reads the version their page names.
+
+  - id: nodion
+    name: Nodion application preset
+    short_name: Nodion
+    status: live
+    category: paas-catalogs
+    platforms: [cloud]
+    runtime: channel_supplied
+    tier: 4
+    kind: paas-template
+    update:
+      method: manual_ui
+      sla: on_demand
+    links:
+      catalog: https://www.nodion.com/en/deploy/libredb-studio/
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://www.nodion.com/en/deploy/libredb-studio/
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: Nodion keeps the preset on its own side and no contact with them is on record here, so a bump is a request to
+        them. The pin reads the image tag their page names.
+
+  - id: dawlify
+    name: Dawlify app template
+    short_name: Dawlify
+    status: live
+    category: paas-catalogs
+    platforms: [cloud]
+    runtime: channel_supplied
+    tier: 4
+    kind: paas-template
+    update:
+      method: manual_ui
+      sla: on_demand
+    links:
+      catalog: https://dawlify.com/templates/libredb-studio
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://dawlify.com/templates/libredb-studio
+      extract: 'libredb-studio:(\d+\.\d+\.\d+)'
+      note: Dawlify keeps the template on its own side and no contact with them is on record here, so a bump is a request
+        to them. The pin reads the image tag their page names.
+
+  - id: zenith-hosting
+    name: Zenith Hosting marketplace app
+    short_name: Zenith Hosting
+    status: live
+    category: paas-catalogs
+    platforms: [cloud]
+    runtime: channel_supplied
+    tier: 4
+    kind: paas-template
+    update:
+      method: manual_ui
+      sla: on_demand
+    links:
+      catalog: https://zenith.hosting/apps/libredb-studio
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: none
+      note: Zenith sells it as a managed instance and no contact with them is on record here. Its page says updates roll
+        out daily and names no version, so there is nothing to measure.
 
   - id: fygoos
     name: FygoOS App Center
@@ -1530,7 +1828,32 @@ channels:
         stay out of release gates; a released version reaching the catalog is their CI's job, not
         ours, which is why there is no pin here. Sequencing question settled 2026-07-30 - FlatPark
         asks that an app not already be on Flathub, and the Flathub submission was declined, so
-        this is now the only Flatpak channel and there is nothing to revisit.
+        there is nothing to revisit. Omapak is the other Flatpak channel.
+
+  - id: omapak
+    name: Omapak Flatpak remote (org.libredb.Studio)
+    short_name: Omapak (Flatpak)
+    status: live
+    category: package-managers
+    platforms: [linux]
+    runtime: channel_supplied
+    tier: 3
+    kind: package-manager
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      last_bump_pr: https://github.com/outcrop-labs/omapak/pull/311
+      catalog: https://omapak.org/apps/org.libredb.Studio
+      upstream_repo: https://github.com/outcrop-labs/omapak
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://raw.githubusercontent.com/outcrop-labs/omapak/main/apps/org.libredb.Studio/org.libredb.Studio.yml
+      extract: 'libredb-studio-desktop-(\d+\.\d+\.\d+)-linux'
+      note: Omapak's maintainer added the app on 10 Sep 2026, after the Flathub submission closed, and we send
+        the bumps. It wraps the desktop AppImage of a release. A bump changes both AppImage URLs and their
+        checksums, and adds the release to the metainfo file beside the manifest.
 
   - id: appimagehub
     name: AppImageHub catalog (appimage.github.io)

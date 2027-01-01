@@ -9,18 +9,18 @@ Platform counts cover live channels only and count a channel once per platform i
 
 ## Coverage snapshot
 
-**55 channels · 49 live · 5 pending · 1 deprecated**
+**69 channels · 61 live · 7 pending · 1 deprecated**
 
-Live channels by platform: **Linux 11 · macOS 4 · Windows 6 · Container 10 · Kubernetes 6 · Cloud 20**
+Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 13 · Kubernetes 6 · Cloud 28**
 
 | Category | Live | Pending | Deprecated |
 | --- | ---: | ---: | ---: |
 | Registries & releases | 2 | 0 | 0 |
-| Containers | 2 | 0 | 0 |
-| Kubernetes & operators | 5 | 0 | 0 |
-| Package managers | 6 | 2 | 1 |
+| Containers | 3 | 0 | 0 |
+| Kubernetes & operators | 5 | 1 | 0 |
+| Package managers | 7 | 2 | 1 |
 | OS / desktop packages | 4 | 0 | 0 |
-| PaaS catalogs (listed) | 23 | 1 | 0 |
+| PaaS catalogs (listed) | 33 | 2 | 0 |
 | Deploy recipes | 3 | 0 | 0 |
 | Cloud marketplaces | 4 | 2 | 0 |
 
@@ -36,14 +36,17 @@ Live channels by platform: **Linux 11 · macOS 4 · Windows 6 · Container 10 ·
 | [npm @libredb/studio](https://www.npmjs.com/package/@libredb/studio) | Registries & releases | Linux, macOS, Windows | live | Automated, every release | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Docker image (GHCR)](https://github.com/libredb/libredb-studio/pkgs/container/libredb-studio) | Containers | Container | live | Automated, every release | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Docker Hub mirror](https://hub.docker.com/r/libredb/libredb-studio) | Containers | Container | live | Automated, every release | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [TrueForge ContainerForge](https://github.com/trueforge-org/containerforge/pkgs/container/libredb-studio) | Containers | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Helm chart](https://artifacthub.io/packages/helm/libredb-studio/libredb-studio) | Kubernetes & operators | Kubernetes | live | Automated, every release | [docs/HELM_CHART.md](../docs/HELM_CHART.md) |
 | [OperatorHub / OpenShift](https://operatorhub.io/operator/libredb-studio-operator) | Kubernetes & operators | Kubernetes | live | Automated PR, every release | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Rancher Partner Charts](https://www.suse.com/pcsc/viewVersionPage?versionID=26969) | Kubernetes & operators | Kubernetes | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [TrueCharts](https://truecharts.org/charts/stable/libredb-studio/) | Kubernetes & operators | Kubernetes | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [ZopDev Helm Charts](https://helm.zop.dev) | Kubernetes & operators | Kubernetes | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [Rancher UI extension](https://github.com/rancher/partner-extensions) | Kubernetes & operators | Kubernetes | pending | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Chocolatey](https://community.chocolatey.org/packages/libredb-studio) | Package managers | Windows | live | Automated, every release | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [FlatPark (Flatpak)](https://flatpark.org/) | Package managers | Linux | live | Manual, every release | [packaging/flatpark/README.md](../packaging/flatpark/README.md) |
 | [Homebrew tap](https://github.com/libredb/homebrew-tap) | Package managers | Linux, macOS | live | Automated, every release | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [Omapak (Flatpak)](https://omapak.org/apps/org.libredb.Studio) | Package managers | Linux | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Scoop](https://github.com/ScoopInstaller/Extras/blob/master/bucket/libredb-studio.json) | Package managers | Windows | live | Manual, every release | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Snap Store](https://snapcraft.io/libredb-studio) | Package managers | Linux | live | Automated, every release | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [winget](https://github.com/microsoft/winget-pkgs/tree/master/manifests/l/LibreDB/Studio) | Package managers | Windows | live | Automated, every release | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
@@ -57,18 +60,26 @@ Live channels by platform: **Linux 11 · macOS 4 · Windows 6 · Container 10 ·
 | [CapRover auto-connect](https://github.com/caprover/one-click-apps) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [deploy/caprover/README.md](../deploy/caprover/README.md) |
 | [CapRover official](https://github.com/caprover/one-click-apps) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [deploy/caprover/README.md](../deploy/caprover/README.md) |
 | [CasaOS App Store](https://github.com/IceWhaleTech/CasaOS-AppStore) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [Cloudgate](https://cgt.octabyte.io/templates/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Cosmos servapp marketplace](https://github.com/azukaar/cosmos-servapps-official) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [deploy/cosmos/README.md](../deploy/cosmos/README.md) |
+| [Dawlify](https://dawlify.com/templates/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Dokku plugin](https://dokku.com/docs/community/plugins/) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Dokploy template catalog](https://templates.dokploy.com) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [deploy/dokploy/README.md](../deploy/dokploy/README.md) |
 | [Easypanel template catalog](https://easypanel.io/templates/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [FygoOS](https://www.reddit.com/r/FygoOS/comments/1yxwpd4/fygoos_update_notes_20261231) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [HomelabARR](https://homelabarr.com/apps/libredb-studio) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Hostim](https://hostim.dev/docs/templates/libredb-studio/) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [IceStore (ZimaOS, CasaOS)](https://icestore.app/app/libredb-studio/) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Kubero template catalog](https://www.kubero.dev/templates) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [deploy/kubero/README.md](../deploy/kubero/README.md) |
+| [Levelrail](https://levelrail.com/templates/libredb-studio/) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [LitePod](https://templates.litepod.sh/t/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [Nodion](https://www.nodion.com/en/deploy/libredb-studio/) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [Noust](https://noust.dev/recipes#libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [1Panel community store](https://github.com/okxlin/appstore/tree/localApps/apps/libredb-studio) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Pethost](https://pethost.dev/templates/libredb-studio/) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Portainer templates (as93)](https://portainer-templates.as93.net) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [ProxMenux](https://github.com/MacRimi/ProxMenux/blob/main/oci/catalog/apps/libredb-studio.json) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
-| [Proxmox VE Helper-Scripts](https://community-scripts.org/scripts/libredbstudio) | PaaS catalogs (listed) | Linux | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [Proxmox VE and Incus Helper-Scripts](https://community-scripts.org/scripts/libredbstudio) | PaaS catalogs (listed) | Linux | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Railway one-click template](https://railway.com/deploy/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [deploy/railway/PUBLISH.md](../deploy/railway/PUBLISH.md) |
 | [Railyard template catalog](https://railyard.run/templates/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Sealos App Store template](https://sealos.io/products/app-store/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
@@ -76,7 +87,10 @@ Live channels by platform: **Linux 11 · macOS 4 · Windows 6 · Container 10 ·
 | [Umbrel App Store](https://apps.umbrel.com/app/libredb-studio) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Unraid Community Apps](https://ca.unraid.net/apps/libredb-studio-0a5x41a1cy1kay) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Weeny Cloud](https://weeny.cloud/deploy/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [xCloud](https://xcloud.host/libredb-studio-hosting/) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [YunoHost](https://apps.yunohost.org/app/libredb_studio) | PaaS catalogs (listed) | Linux | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [Zenith Hosting](https://zenith.hosting/apps/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [aaPanel app store](https://github.com/aaPanel/appstore) | PaaS catalogs (listed) | Container | pending | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Portainer app templates](https://github.com/portainer/templates) | PaaS catalogs (listed) | Container | pending | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Fly.io launch config](https://github.com/libredb/libredb-studio/blob/main/fly.toml) | Deploy recipes | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Koyeb deploy button](https://github.com/libredb/libredb-studio/tree/main/deploy/koyeb) | Deploy recipes | Cloud | live | Manual, on demand | [deploy/koyeb/README.md](../deploy/koyeb/README.md) |
