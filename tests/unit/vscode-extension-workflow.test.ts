@@ -26,6 +26,7 @@ interface Job {
   permissions?: unknown;
   environment?: unknown;
   "timeout-minutes"?: number;
+  "continue-on-error"?: boolean;
 }
 interface Workflow {
   on?: Record<string, unknown>;
@@ -238,7 +239,7 @@ describe("vscode-extension-release.yml", () => {
   });
 
   test("publish-open-vsx uploads the same tested VSIX, after the Marketplace, and cannot undo it", () => {
-    const openVsx = release().jobs["publish-open-vsx"] as (Job & { "continue-on-error"?: boolean }) | undefined;
+    const openVsx = release().jobs["publish-open-vsx"];
     // It needs publish, so the Marketplace upload is finished before Open VSX is tried, and
     // continue-on-error keeps a failure here - an unregistered namespace above all - from
     // marking the release that already reached the Marketplace as failed.
