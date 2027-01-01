@@ -298,6 +298,15 @@ describe("control 3.47: the run confirmation token (FND-5)", () => {
     expect(await refusal(token, binding())).toBe("this confirmation has already been used");
   });
 
+  test("a token is good only for the way of running the statement it was issued for", async () => {
+    const told = { ...binding(), strategy: "transactional" };
+    const another = "this confirmation was issued for another way of running the statement";
+    expect(await refusal(await minted(told), { ...told, strategy: "sequential" })).toBe(another);
+    expect(await refusal(await minted(), told)).toBe(another);
+    expect(await refusal(await minted(told), binding())).toBe(another);
+    expect(await refusal(await minted(told), told)).toBeUndefined();
+  });
+
   test("a refused token is not spent: the same token verifies afterwards for the request it was minted for", async () => {
     const token = await minted();
     expect(await refusal(token, { ...binding(), statement: "DELETE FROM u" })).toBe(

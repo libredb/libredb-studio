@@ -23,7 +23,10 @@
  *    replica's directory. Its environment is `installerEnvironment`'s, never the server's. The report decides: `written`
  *    for the stored set's digest is success; a report's refusals, a deadline (`install-timeout`), no readable report
  *    (`install-report-missing`) or a written report of another set (`install-report-mismatch`) is the failure. The
- *    child's output is logged at info on success and at error otherwise. The scratch directory is removed.
+ *    child's output is logged at info on success and at error otherwise. Each package of the set the report states as
+ *    `bundled`, which Studio ships and serves from its own directory, is logged at warn with the version the set pins and
+ *    the one Studio ships; the stored set keeps it, since an older Studio of a rolling upgrade needs it. The scratch
+ *    directory is removed.
  * 6. A failure is the explicit `install-failed` state (./install-outcome.ts), never retried at boot: the replica serves
  *    the bundled packages alone and logs the failed digest and every rule and sentence at error.
  * 7. The set installed is adopted as the operator providers directory (src/lib/provider-host/providers-dir.ts).
@@ -51,7 +54,7 @@ import {
   installerEnvironment,
   runInstallerChild,
 } from "./installer-child";
-import { readInstallReport } from "./report";
+import { type InstallReportPackage, readInstallReport } from "./report";
 import { readStoredSet } from "./stored-set";
 
 /** What the preflight checked in store mode: every path absolute and present. */
@@ -232,7 +235,13 @@ async function install(
       ],
       env: installerEnvironment(config.bundledDirectory, temporary),
     });
-    const refusals = judged(run, reportFile, desired.digest);
+    const { refusals, bundled } = judged(run, reportFile, desired.digest);
+    for (const pkg of bundled) {
+      logger.warn(
+        "Studio ships a package of the desired provider set, so Studio's own package is served and the set's is not installed",
+        { route: ROUTE, package: pkg.name, setVersion: pkg.version, bundledVersion: pkg.bundledVersion },
+      );
+    }
     if (refusals === null) {
       logger.info("The provider installer installed the desired provider set", {
         route: ROUTE,
@@ -256,37 +265,43 @@ async function install(
   }
 }
 
-/** The refusals of `run`, judged by its report, or null when it wrote the set of `digest`. */
-function judged(run: InstallerChildRun, reportFile: string, digest: string): readonly InstallRefusalLine[] | null {
+/** What `judged` finds of a run. */
+interface JudgedRun {
+  /** Why the run did not write the set, or null when it did. */
+  readonly refusals: readonly InstallRefusalLine[] | null;
+  /** The packages of the set its report states as ones Studio ships. */
+  readonly bundled: readonly InstallReportPackage[];
+}
+
+/** `run` judged by its report: whether it wrote the set of `digest`, and the packages of the set Studio ships. */
+function judged(run: InstallerChildRun, reportFile: string, digest: string): JudgedRun {
+  const unreported = (rule: string, sentence: string): JudgedRun => ({ refusals: [{ rule, sentence }], bundled: [] });
   if (run.timedOut) {
-    return [
-      {
-        rule: "install-timeout",
-        sentence: `the installer did not finish within ${INSTALLER_DEADLINE_MS / 1000} s and was killed with its process group`,
-      },
-    ];
+    return unreported(
+      "install-timeout",
+      `the installer did not finish within ${INSTALLER_DEADLINE_MS / 1000} s and was killed with its process group`,
+    );
   }
   const ended = run.signal === null ? `exit code ${run.code}` : `signal ${run.signal}`;
   if (!fs.existsSync(reportFile)) {
-    return [{ rule: "install-report-missing", sentence: `the installer ended with ${ended} and left no report` }];
+    return unreported("install-report-missing", `the installer ended with ${ended} and left no report`);
   }
   const report = readInstallReport(fs.readFileSync(reportFile));
   if (Array.isArray(report)) {
-    return [
-      {
-        rule: "install-report-missing",
-        sentence: `the installer ended with ${ended} and left a report Studio cannot read`,
-      },
-    ];
+    return unreported(
+      "install-report-missing",
+      `the installer ended with ${ended} and left a report Studio cannot read`,
+    );
   }
+  const bundled = report.packages.filter(({ outcome }) => outcome === "bundled");
   if (report.refusals.length > 0) {
-    return report.refusals.map(({ rule, subject, sentence }) => ({ rule, sentence: `${subject}: ${sentence}` }));
+    const refusals = report.refusals.map(({ rule, subject, sentence }) => ({
+      rule,
+      sentence: `${subject}: ${sentence}`,
+    }));
+    return { refusals, bundled };
   }
-  if (report.outcome === "written" && report.setDigest === `sha256:${digest}`) return null;
-  return [
-    {
-      rule: "install-report-mismatch",
-      sentence: `the installer reported ${report.outcome} for set ${report.setDigest}, not the stored set sha256:${digest}`,
-    },
-  ];
+  if (report.outcome === "written" && report.setDigest === `sha256:${digest}`) return { refusals: null, bundled };
+  const sentence = `the installer reported ${report.outcome} for set ${report.setDigest}, not the stored set sha256:${digest}`;
+  return { refusals: [{ rule: "install-report-mismatch", sentence }], bundled };
 }

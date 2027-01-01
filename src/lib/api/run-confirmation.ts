@@ -123,6 +123,7 @@ const ROUTE_LOG_LABELS: Readonly<Record<RunConfirmationRoute, string>> = {
   "multi-query": "api/db/multi-query",
   transaction: "api/db/transaction",
   "vscode/query/run": "vscode/query/run",
+  "schema-migration-dry-run": "api/db/schema-migration",
   "schema-migration": "api/db/schema-migration",
 };
 
@@ -172,6 +173,11 @@ export interface RunGateRequest {
    * statement classifier would normally allow automatic execution (used for applied schema migrations).
    */
   readonly alwaysConfirm?: true;
+  /**
+   * How the route will run the statement, where its answer tells the person so and that can change before they confirm
+   * it: a token confirms the run only as it was told. Absent on a route that says nothing of the kind.
+   */
+  readonly strategy?: string;
 }
 
 /**
@@ -314,6 +320,7 @@ async function gate(request: GateRequest, field: ConfirmationField, clock: () =>
     route: request.route,
     statement: request.sql,
     params: request.params,
+    strategy: request.strategy,
     verdict,
   };
   const typedAsk = verdict.decision === "confirm" ? verdict.typedConfirmation : null;

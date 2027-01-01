@@ -60,9 +60,9 @@ export interface RestartFacts {
   readonly recentReplicas: number;
   /** The trial's measured run time, in milliseconds. */
   readonly installMs: number;
-  /** Packages in the planned set. */
+  /** Packages the planned set installs: every one but those Studio ships. */
   readonly packageCount: number;
-  /** Packages the plan adds that the desired set does not hold. */
+  /** Packages of those that the desired set does not hold. */
   readonly packagesAdded: number;
   readonly memoryLimit: MemoryLimit;
 }

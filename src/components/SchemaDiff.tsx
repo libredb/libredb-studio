@@ -13,6 +13,7 @@ import {
   PenLine,
   Camera,
   FileCode,
+  FlaskConical,
   ChevronRight,
   ChevronDown,
   Clock,
@@ -1114,7 +1115,8 @@ export function SchemaDiffPanel({
               : null;
   /**
    * What the person is asked to confirm, and the database it was asked about. The plan as it was when they pressed
-   * Apply is what the dialog shows and what is sent, whatever a read that lands meanwhile makes of the comparison.
+   * Apply or Dry Run is what the dialog shows and what is sent, whatever a read that lands meanwhile makes of the
+   * comparison.
    */
   const [asked, setAsked] = useState<{
     readonly target: string;
@@ -1125,6 +1127,19 @@ export function SchemaDiffPanel({
     applyRefusal === null && planned?.ok === true && migrationSafetyResult?.status === "summary"
       ? { target: readTarget, plan: planned.plan, summary: migrationSafetyResult.summary }
       : null;
+  /** Why the migration on screen cannot be dry run, as far as its engine declares it. */
+  const dryRunRefusal =
+    applyRefusal ??
+    (toAsk?.plan.transactional === false ? "This migration cannot run in one transaction on this database" : null);
+  /** What the server is asked about before the person is. */
+  const [asking, setAsking] = useState<"apply" | "dry-run" | null>(null);
+  const ask = async (what: NonNullable<typeof asking>) => {
+    if (migration === undefined || toAsk === null || asking !== null) return;
+    setAsking(what);
+    const plan = await migration.ask(what === "dry-run" ? { ...toAsk.plan, dryRun: true } : toAsk.plan);
+    setAsking(null);
+    if (plan !== null) setAsked({ ...toAsk, plan });
+  };
 
   // The connections a comparison can target, as the source lists them.
   const allConnections = source.connections;
@@ -1631,25 +1646,32 @@ export function SchemaDiffPanel({
                 <span>{"Migration safety analysis is unavailable for this engine."}</span>
               </div>
             )}
-            <div className="relative">
-              <pre
-                className={cn(
-                  "text-xs font-mono text-fg-secondary bg-raised border border-hairline-strong rounded-lg p-4 overflow-auto max-h-[50vh] whitespace-pre-wrap",
-                  // Three buttons are wider than a narrow panel leaves beside the first lines.
-                  offersApply && "pt-12",
-                )}
-              >
-                {migrationSQL}
-              </pre>
+            <div className="bg-raised border border-hairline-strong rounded-lg">
               {/*
                 `CopyButton` rather than a local `copied` flag (B43): the flag flipped in the
                 same statement that started the write, which reads "Copied!" over an empty
                 clipboard wherever `navigator.clipboard` is absent — plain HTTP off loopback,
                 which several distribution channels are.
-                Pinned `absolute top-3 right-3` over a `div.relative` with `max-h-[50vh]` on the
-                scrollable `pre` (#1080) so the buttons do not scroll away with long migrations.
+                In a row of their own above the `pre`, which scrolls (#1080), so the buttons do not
+                scroll away with long migrations and wrap where a narrow panel cannot hold them.
               */}
-              <div className="absolute top-3 right-3 flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2 px-3 pt-3">
+                {offersApply && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={toAsk === null || dryRunRefusal !== null}
+                    title={dryRunRefusal ?? "Run this migration on the active connection and roll it back"}
+                    onClick={() => void ask("dry-run")}
+                    data-testid="schema-diff-migration-dry-run"
+                    // Pointer events stay on while disabled, or the title that says why would never show.
+                    className="h-auto gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge dark:hover:bg-edge text-xs disabled:pointer-events-auto"
+                  >
+                    <FlaskConical strokeWidth={1.5} className="w-3.5 h-3.5" />
+                    {asking === "dry-run" ? "Checking..." : "Dry Run"}
+                  </Button>
+                )}
                 {offersApply && (
                   <Button
                     type="button"
@@ -1657,13 +1679,13 @@ export function SchemaDiffPanel({
                     size="sm"
                     disabled={toAsk === null}
                     title={applyRefusal ?? "Apply this migration to the active connection"}
-                    onClick={() => setAsked(toAsk)}
+                    onClick={() => void ask("apply")}
                     data-testid="schema-diff-migration-apply"
                     // Pointer events stay on while disabled, or the title that says why would never show.
                     className="h-auto gap-1.5 px-2.5 py-1 rounded-lg bg-brand-solid hover:bg-brand-solid-hover dark:hover:bg-brand-solid-hover text-white text-xs disabled:pointer-events-auto"
                   >
                     <Play strokeWidth={1.5} className="w-3.5 h-3.5" />
-                    Apply Migration
+                    {asking === "apply" ? "Checking..." : "Apply Migration"}
                   </Button>
                 )}
                 {onOpenInEditor && hasMigrationToOpen && (
@@ -1692,6 +1714,9 @@ export function SchemaDiffPanel({
                   className="gap-1.5 px-2.5 py-1 rounded-lg bg-fill-strong hover:bg-edge text-xs"
                 />
               </div>
+              <pre className="text-xs font-mono text-fg-secondary px-4 pt-2 pb-4 overflow-auto max-h-[50vh] whitespace-pre-wrap">
+                {migrationSQL}
+              </pre>
             </div>
           </div>
         ) : diff && diff.hasChanges ? (

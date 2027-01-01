@@ -4,8 +4,8 @@
  *
  * It is an explicit second step, not an authorization check: whoever holds the session can always ask for a token and
  * send it back. What it binds is that the run it confirms is the one the server classified: the same session, the same
- * server and catalog, the same route, the same statement and bound values, and the same reading of the statement. It
- * lives five minutes and is accepted once per process.
+ * server and catalog, the same route, the same statement and bound values, the same way of running it where the route
+ * says one, and the same reading of the statement. It lives five minutes and is accepted once per process.
  *
  * The secret a token is keyed by and the session it binds come from its issuer (`RunConfirmationIssuer`), so two
  * backends mint and check the same token:
@@ -58,7 +58,8 @@ const CLAIMS_VERSION = 1;
  * The run route a token was minted on, so a token a SANDBOX run earned on `transaction` cannot confirm another.
  * `vscode/query/run` is the VS Code extension's backend child's `query/run` request.
  */
-export type RunConfirmationRoute = "query" | "multi-query" | "transaction" | "vscode/query/run" | "schema-migration";
+export type RunConfirmationRoute =
+  "query" | "multi-query" | "transaction" | "vscode/query/run" | "schema-migration" | "schema-migration-dry-run";
 
 /**
  * Who mints and checks a token: the secret its keys are derived from, the session text it binds, and the user the
@@ -139,6 +140,8 @@ export interface RunConfirmationBinding {
   readonly statement: string;
   /** The bound values the route hands the driver, or undefined where the request carries none. */
   readonly params: readonly unknown[] | undefined;
+  /** How the route said the statement will run (`RunGateRequest.strategy`), absent where it says nothing. */
+  readonly strategy?: string;
   readonly verdict: RunVerdict;
 }
 
@@ -178,6 +181,7 @@ export async function mintRunConfirmation(
     cid: await connectionDigest(binding.issuer, binding.connection, binding.fingerprintFields, binding.catalog),
     rt: binding.route,
     sd: await statementDigest(binding.issuer, binding.statement, binding.params),
+    st: binding.strategy,
     vd: await keyedDigest(binding.issuer, verdictText(binding.verdict)),
   })
     .setProtectedHeader({ alg: "HS256" })
@@ -192,8 +196,8 @@ export async function mintRunConfirmation(
  * Whether `token` confirms this binding. The conditions are checked IN THIS ORDER, each with its own sentence, so a
  * caller can tell what to do next without matching on one shared sentence: not verifiable (a bad signature, another
  * key, another claim version, not a token at all), expired, another route, another session, another connection or
- * catalog, another statement or bound value, another reading of the statement, already used. A token is recorded as
- * used only when every other condition holds, so a refused token is not spent.
+ * catalog, another statement or bound value, another way of running it, another reading of the statement, already used.
+ * A token is recorded as used only when every other condition holds, so a refused token is not spent.
  */
 export async function verifyRunConfirmation(
   token: string,
@@ -225,6 +229,9 @@ export async function verifyRunConfirmation(
   }
   if (claims.sd !== (await statementDigest(binding.issuer, binding.statement, binding.params))) {
     return { valid: false, reason: "this confirmation was issued for another statement" };
+  }
+  if (claims.st !== binding.strategy) {
+    return { valid: false, reason: "this confirmation was issued for another way of running the statement" };
   }
   if (claims.vd !== (await keyedDigest(binding.issuer, verdictText(binding.verdict)))) {
     return { valid: false, reason: "this confirmation was issued for another reading of the statement" };

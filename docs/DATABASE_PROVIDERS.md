@@ -1716,7 +1716,7 @@ Notes on Oracle:
 | :--- | :--- |
 | Type id | `postgres` |
 | Package | [`@libredb/provider-postgres`](https://www.npmjs.com/package/@libredb/provider-postgres) |
-| Document | [`providers/postgres/docs/postgres.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-postgres@0.5.8/providers/postgres/docs/postgres.md) |
+| Document | [`providers/postgres/docs/postgres.md`](https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-postgres@0.5.12/providers/postgres/docs/postgres.md) |
 | Location | `external` |
 | Connection fields | `host`, `port`, `user`, `password`, `database`, `connectionString` |
 | Default host | none |
@@ -1743,6 +1743,11 @@ Notes on Oracle:
 | AlloyDB Omni | 17.9.0 | 17.9.0 |
 | ParadeDB | 0.25.4 | 0.25.4 |
 | Percona Distribution for PostgreSQL | 18.6.1 | 18.6.1 |
+| Neon | 18.6 | 18.6 |
+| Supabase | 17.6.1.136 | 17.6.1.136 |
+| PostGIS | 3.6.4, 3.7.0 | 3.6.4, 3.7.0 |
+| pgvector | 1.0.0 | 1.0.0 |
+| Apache AGE | 1.8.0 | 1.8.0 |
 
 Notes on PostgreSQL:
 
@@ -1857,6 +1862,53 @@ Notes on Percona Distribution for PostgreSQL:
 - Behaves as PostgreSQL throughout: all fifteen surfaces answer, row counts and sizes are correct (2000 rows read as 2000, 131072 bytes as 131072), and a foreign key is read back with its indexes.
 - The version panel names Percona: version() answers PostgreSQL 18.6 - Percona Server for PostgreSQL 18.6.1, so there is nothing to mistake for stock PostgreSQL.
 - Slow queries are empty until pg_stat_statements is enabled, which is stock PostgreSQL behaviour and not a Percona property.
+
+Notes on Neon:
+
+- Probed on a Neon Free project on PostgreSQL 18.6 on 2026-09-11, with LibreDB Studio 0.15.0, before this provider was a package of its own. Neon runs in its owner's cloud only.
+- The pasted connection string filled the form, sslmode=require included, and the connection opened with no workaround. The object browser listed both test tables with correct row counts, a join with GROUP BY answered, and Explain drew the plan.
+- A Neon host's certificate is publicly trusted, so verify-system accepts it, measured with this package on 2026-12-31.
+- The monitoring panels, maintenance, Cancel and an agent session were not probed there.
+
+Notes on Supabase:
+
+- Probed as the supabase/postgres 17.6.1.136 image (PostgreSQL 17.6) in Supabase's self-hosted stack, with Auth, Storage, Realtime and the pooler Supavisor 2.10.6. Of Supabase's cloud, only the certificate of its pooler was probed.
+- Objects, row counts, sizes, keys, slow queries, a transaction, Cancel and maintenance answer as on PostgreSQL, on a direct connection and through the pooler in session and in transaction mode. The pooler's user name is postgres.<tenant>.
+- The object browser lists Supabase's own schemas beside yours, auth, storage and realtime among them, and the overview counts their tables: 55 for 2 user tables.
+- version() names PostgreSQL only, so the version panel cannot tell Supabase apart from a stock PostgreSQL 17.6.
+- The postgres role is no superuser there: a VACUUM of the whole database skips shared catalogs such as pg_authid, and its result says so.
+- An agent session opens as postgres, which reads past row level security, auth.users and vault.decrypted_secrets included. Give the agent a role with SELECT alone on what it needs.
+- A table with row level security and no policy for the agent's role reads as 0 rows, with no error.
+- The cloud pooler's certificate is signed by Supabase's own CA, so verify-system refuses it: put that CA's certificate on the connection and use verify-ca or verify-full.
+
+Notes on PostGIS:
+
+- Probed as PostGIS 3.7.0 on PostgreSQL 18.7, the postgis/postgis:18-3.7 image, and as 3.6.4 on PostgreSQL 18.6, the 18-3.6 image, on 2027-01-01. version() names PostgreSQL only; postgis_full_version() answers the PostGIS release.
+- Geometry, geography and raster values arrive as the server's hexadecimal text: a polygon of 50,001 points is a cell of 1.6 million characters. ST_AsText or ST_AsGeoJSON in the statement gives a readable value.
+- A column shows its declared type whole, such as geometry(Point,4326), and its GiST or SP-GiST index is listed with the table. Explain, Cancel and maintenance answer as on PostgreSQL.
+- The image adds the schema topology, which the object browser lists as empty, since it leaves out what an extension created. The table and index panels show its 2 tables and spatial_ref_sys with 8,500 rows. The 18-3.6 image also has the schema tiger, with 34 tables there.
+- An agent session needs a role that is no superuser and has no right to server files or programs. It reads with PostGIS functions such as ST_AsText, ST_DWithin and ST_Transform; AddGeometryColumn, which is VOLATILE, is refused.
+- An agent's ST_SRID, ST_Simplify and geometry(...), also as ::geometry(Point,4326), are refused while postgis_topology is installed, as in both images: it has VOLATILE functions so named. Plain ::geometry works. If you keep no topology, DROP EXTENSION postgis_topology, without CASCADE, frees them.
+
+Notes on pgvector:
+
+- Probed as pgvector 1.0.0 on PostgreSQL 18.7, the pgvector/pgvector:1.0.0-pg18 image, on 2027-01-01. version() names PostgreSQL only; pg_extension holds the pgvector release.
+- The image does not create the extension: run CREATE EXTENSION vector in your database first.
+- vector, halfvec, sparsevec and bit columns show their type with its dimension and arrive as text, such as [1,2,3] or {1:1,3:2}/5. A vector of 1,536 dimensions is a cell of about 16,000 characters.
+- HNSW and IVFFlat indexes are listed with their table and in the index panel, and Explain names the HNSW index an order by distance uses. Cancel and maintenance answer as on PostgreSQL.
+- An agent session needs a role that is no superuser and has no right to server files or programs. It can order by <->, <#>, <=> and <+> and call the distance functions.
+- Have an agent leave wide vectors out of its answer: 200 rows of 1,536 dimensions are 3.3 MB, and an agent's read past its byte limit is refused, not cut.
+
+Notes on Apache AGE:
+
+- Probed as Apache AGE 1.8.0 on PostgreSQL 18.6, the apache/age:release_PG18_1.8.0 image, on 2027-01-01. version() names PostgreSQL only; pg_extension holds the AGE release.
+- Put ag_catalog in the search path and connect again: ALTER DATABASE mydb SET search_path = "$user", public, ag_catalog. Without it create_graph, CREATE and a MATCH by property or along an edge fail, even as ag_catalog.cypher.
+- Keep ag_catalog last there: where it stands first, a CREATE TABLE that names no schema creates the table in ag_catalog.
+- The image loads the age library at server start. Where a server does not, cypher() fails with "unhandled cypher(cstring) function call" until a superuser runs LOAD 'age' in the session; shared_preload_libraries = 'age' settles it for all.
+- A graph is a schema and each label a table in it, beside _ag_label_vertex and _ag_label_edge, and the object browser lists them. The table panel also shows ag_graph and ag_label of ag_catalog.
+- A vertex, an edge and a path arrive as agtype text, such as {...}::vertex. The AS list names one column for each returned value, and AS (name text, age int) gives plain values.
+- Explain with ANALYZE runs the statement, so a cypher() that creates or changes something does it then too. Cancel and maintenance answer as on PostgreSQL.
+- An agent, whose role must be no superuser, cannot call cypher(), which is VOLATILE. USAGE on the graph's schema and SELECT on its tables let it read labels: properties::text::jsonb ->> 'name'. It needs no right on ag_catalog, so give it none.
 
 ## Presto
 

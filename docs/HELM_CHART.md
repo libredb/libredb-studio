@@ -276,6 +276,10 @@ The digest is the sha256 of `set.json`, the set's JSON with its keys sorted and 
 The init container runs non-root with a read-only root, no privilege escalation, no capabilities and `TMPDIR` on the emptyDir, and takes none of Studio's environment, so the image's own `LIBREDB_BUNDLED_PROVIDERS_DIR` stands.
 A restarted init container finds the emptyDir as the earlier run left it, and `--owned-out` removes that run's leftovers before it installs again.
 
+**A package the image ships.** A set may name a package that the image bundles, as after an upgrade of Studio, and the pod still starts.
+Studio's own copy is used, and the init container installs the other packages and names the package with both versions, and each grants row it does not use, in its log.
+Read it there (`kubectl logs <pod> -c install-providers`): the Provider packages page knows no set that comes from values.
+
 **Render guards.** `providersInstallGuards` in `_helpers.tpl` fails the render, naming the value, for a set that names no package, an `extraEnv` entry `LIBREDB_PROVIDERS_DIR`, and an image tag at or below 2.0.0, the last release whose image has no `providers install`; a tag that is not a semver is accepted.
 
 **Init container memory.** The default request is the 10-package peak and the limit the 38-package peak times 1.5, each rounded up to a multiple of 64 Mi: a request of `320Mi` memory and `100m` CPU, and a limit of `640Mi`.

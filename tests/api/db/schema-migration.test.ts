@@ -23,6 +23,7 @@ import * as realAuth from "@/lib/auth";
 import type { SessionReading, UserPayload } from "@/lib/auth";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { DRY_RUN_LIMIT_MS } from "@/lib/schema-diff/migration-execution-types";
 import { ASK_AS_RESULT } from "@/lib/api/run-confirmation-result";
 import {
   forgetUsedRunConfirmations,
@@ -291,6 +292,7 @@ describe("POST /api/db/schema-migration: refusals before anything is opened", ()
     try {
       const first = await POST(post({ connection: inlineConnection(), sql: SAFE_DDL, confirmation: "ask" }) as never);
       expect(first.status).toBe(428);
+      opens.mockClear();
       const second = await POST(post({ connection: inlineConnection(), sql: SAFE_DDL, confirmation: "ask" }) as never);
       expect(second.status).toBe(429);
       expect(await parseResponseJSON<{ code: string }>(second)).toMatchObject({ code: ApiErrorCode.RATE_LIMITED });
@@ -676,7 +678,7 @@ describe("POST /api/db/schema-migration: seed:<id>, own:<id>, and governance res
         type: "connection-name",
         expected: "Connection orders",
       });
-      expect(opens).not.toHaveBeenCalled();
+      expect(callLog).toEqual([]);
 
       const applied = await POST(
         post({
@@ -701,7 +703,7 @@ describe("POST /api/db/schema-migration: mandatory HMAC confirmation and anti-ta
     expect(await parseResponseJSON<{ code: string }>(res)).toMatchObject({
       code: ApiErrorCode.CONFIRMATION_REQUIRED,
     });
-    expect(opens).not.toHaveBeenCalled();
+    expect(callLog).toEqual([]);
   });
 
   test("rejects token minted on another route, modified SQL, different connection host/database, or different session", async () => {
@@ -771,7 +773,7 @@ describe("POST /api/db/schema-migration: mandatory HMAC confirmation and anti-ta
     expect(await parseResponseJSON<{ code: string }>(wrongRouteRes)).toMatchObject({
       code: ApiErrorCode.CONFIRMATION_INVALID,
     });
-    expect(opens).not.toHaveBeenCalled();
+    expect(callLog).toEqual([]);
 
     // 5. Original valid token works once and cannot be replayed
     const applied = await POST(post({ connection: conn, sql: WRAPPED_DDL, confirmation: { token } }) as never);
@@ -799,7 +801,7 @@ describe("POST /api/db/schema-migration: mandatory HMAC confirmation and anti-ta
         code: ApiErrorCode.CONFIRMATION_INVALID,
       });
     }
-    expect(opens).not.toHaveBeenCalled();
+    expect(callLog).toEqual([]);
     const own = await POST(
       post({ connection: server, catalog: "analytics", sql: WRAPPED_DDL, confirmation: { token } }) as never,
     );
@@ -856,6 +858,7 @@ interface MigrationResponse {
   strategy: string;
   unit: string;
   statementCount: number;
+  statementDurationsMs: number[];
   appliedStatements: number[];
   rolledBackStatements: number[];
   unconfirmedStatements: number[];
@@ -1365,6 +1368,46 @@ describe("POST /api/db/schema-migration: a migration in one transaction", () => 
     }
   });
 
+  test("a session whose server does not guarantee to undo DDL is sent no BEGIN, and the person is told before they confirm", async () => {
+    openRefinement = { transactionalDdl: "not-guaranteed" };
+    executes.mockImplementation(async (req) => {
+      callLog.push(`exec:${req.statement}`);
+      if (req.statement.includes("ALTER TABLE")) throw providerError("query", { message: "duplicate column" });
+      return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false };
+    });
+    const { offerRes, applyRes } = await confirmAndApply({ connection: inlineConnection(), sql: WRAPPED_FOUR_STEP });
+    expect(await offerRes.json()).toMatchObject({ outcome: "confirmation-required", strategy: "sequential" });
+    expect(await parseResponseJSON<MigrationResponse>(applyRes)).toMatchObject({
+      status: "partial_failure",
+      strategy: "sequential",
+      strategyReason: "The connected server may keep DDL that a ROLLBACK was to undo.",
+      appliedStatements: [0, 1],
+      failedStatement: { index: 2 },
+      notExecutedStatements: [3],
+      statementDurationsMs: [expect.any(Number), expect.any(Number), expect.any(Number)],
+    });
+    expect(callLog).not.toContain("tx:begin");
+  });
+
+  test("a confirmation of one transaction does not run statement by statement, should the connection open another server", async () => {
+    const request = { connection: inlineConnection(), sql: WRAPPED_FOUR_STEP };
+    const offer = await POST(post({ ...request, confirmation: "ask" }) as never);
+    expect(offer.status).toBe(428);
+    const asked = await parseResponseJSON<{ strategy: string; confirmation: { token: string } }>(offer);
+    expect(asked.strategy).toBe("transactional");
+
+    await clearProviderCache();
+    openRefinement = { transactionalDdl: "not-guaranteed" };
+    const { token } = asked.confirmation;
+    const run = await POST(post({ ...request, confirmation: { token } }) as never);
+    expect(run.status).toBe(400);
+    expect(await run.json()).toEqual({
+      error: "this confirmation was issued for another way of running the statement",
+      code: ApiErrorCode.CONFIRMATION_INVALID,
+    });
+    expect(callLog).toEqual([]);
+  });
+
   test("downgrades to sequential execution if opened session withdraws transaction capability at runtime", async () => {
     openRefinement = { calls: { console: { transaction: "not-offered" } } };
     const { applyRes } = await confirmAndApply({ connection: inlineConnection(), sql: WRAPPED_FOUR_STEP });
@@ -1761,17 +1804,8 @@ describe("POST /api/db/schema-migration: audit events and query events", () => {
 
     try {
       // 1. Admission refusal blocks decision audit & DB open/execution
-      const offerRes = await POST(
-        post({ connectionId: "seed:orders", sql: WRAPPED_FOUR_STEP, confirmation: ASK_AS_RESULT }) as never,
-      );
-      const { token } = (await parseResponseJSON<{ confirmation: { token: string } }>(offerRes)).confirmation;
-
       const refusedRes = await POST(
-        post({
-          connectionId: "seed:orders",
-          sql: WRAPPED_FOUR_STEP,
-          confirmation: { token, typed: "Connection orders" },
-        }) as never,
+        post({ connectionId: "seed:orders", sql: WRAPPED_FOUR_STEP, confirmation: ASK_AS_RESULT }) as never,
       );
       expect(refusedRes.status).toBe(503);
       expect(opens).not.toHaveBeenCalled();
@@ -1836,7 +1870,7 @@ describe("POST /api/db/schema-migration: outcomes the database left unclear", ()
         throw providerError("connection", { message: "connect ECONNREFUSED" });
       });
       const openFail = await confirmAndApply({ connection: inlineConnection(), sql: WRAPPED_DDL });
-      expect(openFail.applyRes.status).toBe(503);
+      expect(openFail.offerRes.status).toBe(503);
       expect(
         getServerAuditBuffer()
           .getAll()
@@ -2793,21 +2827,20 @@ describe("POST /api/db/schema-migration: one migration at a time, and what an ab
       expect(answer.status).toBe(status);
       expect(await parseResponseJSON<{ outcome?: string }>(answer)).toMatchObject({ outcome: "not-sent" });
     };
+    const ask = () => POST(post({ connection: conn, sql: WRAPPED_DDL, confirmation: ASK_AS_RESULT }) as never);
     try {
       // 1. Admission refusal (503)
       const admitSpy = spyOn(admission, "admitQueryExecution").mockImplementationOnce(() => {
         throw new SeedConnectionError("sink down", 503, ApiErrorCode.AUDIT_UNAVAILABLE);
       });
-      const r1 = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
-      await expectNothingSent(r1.applyRes, 503);
+      await expectNothingSent(await ask(), 503);
       admitSpy.mockRestore();
 
       // 2. Provider open failure
       opens.mockImplementationOnce(() => {
         throw providerError("connection", { message: "open failed" });
       });
-      const r2 = await confirmAndApply({ connection: conn, sql: WRAPPED_DDL });
-      await expectNothingSent(r2.applyRes, 503);
+      await expectNothingSent(await ask(), 503);
 
       // 3. Transaction state probe throws: the outcome of that read is unknown, the migration's is not
       transactions.mockImplementationOnce(async () => {
@@ -3405,5 +3438,182 @@ describe("POST /api/db/schema-migration: reports of failures", () => {
       warn.mockRestore();
       await clearProviderCache();
     }
+  });
+});
+
+describe("POST /api/db/schema-migration: a dry run", () => {
+  const request = { connection: inlineConnection(), mode: "dry-run", sql: WRAPPED_FOUR_STEP };
+  const dryRun = async (body: Record<string, unknown> = request) => {
+    const { applyRes } = await confirmAndApply(body);
+    expect(applyRes.status).toBe(200);
+    return parseResponseJSON<MigrationResponse>(applyRes);
+  };
+  const auditEvents = () =>
+    getServerAuditBuffer()
+      .getAll()
+      .filter((event) => event.type === "schema_migration");
+
+  test("runs every statement in one transaction and rolls it back, and says how long each took", async () => {
+    expect(await dryRun()).toMatchObject({
+      status: "dry_run_passed",
+      strategy: "transactional",
+      statementCount: 4,
+      statementDurationsMs: [0, 1, 2, 3].map(() => expect.any(Number)),
+      appliedStatements: [],
+      rolledBackStatements: [0, 1, 2, 3],
+      notExecutedStatements: [],
+      rollback: { attempted: true, outcome: "confirmed" },
+      schemaRefreshRecommended: false,
+      message: "The migration ran to its end, and its transaction was rolled back.",
+    });
+    const sent = callLog.filter((call) => call.startsWith("exec:"));
+    expect(sent).toHaveLength(4);
+    expect(callLog).toEqual(["tx:state", "tx:begin", ...sent, "tx:rollback"]);
+    expect(transactionOwner(transactionKey("inline-pg"))).toBeNull();
+    const [plan, outcome] = auditEvents();
+    expect(plan).toMatchObject({ action: "PLAN", details: "mode=dry-run;strategy=transactional;statements=4" });
+    expect(outcome).toMatchObject({ action: "dry-run", result: "success" });
+  });
+
+  test("stops at the statement the database refuses, and rolls back the ones before it", async () => {
+    executes.mockImplementation(async (req) => {
+      callLog.push(`exec:${req.statement}`);
+      if (req.statement.includes("ALTER TABLE")) throw providerError("query", { message: "duplicate column" });
+      return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false, sessionState: txSessionState };
+    });
+    const result = await dryRun();
+    expect(result).toMatchObject({
+      status: "rolled_back",
+      rolledBackStatements: [0, 1],
+      failedStatement: { index: 2, error: "duplicate column" },
+      notExecutedStatements: [3],
+      rollback: { attempted: true, outcome: "confirmed" },
+      message: "Migration failed at statement 3, and its transaction was rolled back.",
+    });
+    expect(result.statementDurationsMs).toHaveLength(3);
+    expect(callLog.at(-1)).toBe("tx:rollback");
+    expect(auditEvents()[1]).toMatchObject({ action: "dry-run", reason: "schema_migration_rolled_back" });
+  });
+
+  test("starts no statement after its limit, lets the one that runs go on to its end, and says so", async () => {
+    let clock: ReturnType<typeof spyOn> | undefined;
+    executes.mockImplementationOnce(async (req) => {
+      callLog.push(`exec:${req.statement}`);
+      clock = spyOn(Date, "now").mockReturnValue(Date.now() + DRY_RUN_LIMIT_MS);
+      return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false, sessionState: txSessionState };
+    });
+    try {
+      expect(await dryRun()).toMatchObject({
+        status: "rolled_back",
+        rolledBackStatements: [0],
+        notExecutedStatements: [1, 2, 3],
+        rollback: { attempted: true, outcome: "confirmed" },
+        error: "The limit of 60 seconds was reached before statement 2.",
+        message: "Migration failed, and its transaction was rolled back.",
+      });
+    } finally {
+      clock?.mockRestore();
+    }
+    expect(callLog).toEqual(["tx:state", "tx:begin", expect.stringContaining("exec:"), "tx:rollback"]);
+  });
+
+  test("a ROLLBACK that does not end the transaction is never a dry run that passed", async () => {
+    transactions.mockImplementation(async (req) => {
+      if (req.action === "begin") txSessionState = "in-transaction";
+      return { sessionState: txSessionState };
+    });
+    const key = transactionKey("inline-pg");
+    try {
+      expect(await dryRun()).toMatchObject({
+        status: "rollback_failed",
+        unconfirmedStatements: [0, 1, 2, 3],
+        rollback: { attempted: true, outcome: "failed" },
+        schemaRefreshRecommended: true,
+        message: "The migration ran to its end, and its transaction is still open because the ROLLBACK did not end it.",
+      });
+      expect(transactionOwner(key)).toMatchObject({ principal: "admin", migrating: false });
+    } finally {
+      releaseTransaction(key);
+    }
+  });
+
+  test("a transaction that ends before the ROLLBACK is not a dry run that passed either", async () => {
+    executes.mockImplementationOnce(async (req) => {
+      callLog.push(`exec:${req.statement}`);
+      txSessionState = "not-in-transaction";
+      return { results: [], warnings: [], executionTimeMs: 1, pageApplied: false, sessionState: txSessionState };
+    });
+    expect(await dryRun()).toMatchObject({
+      status: "interrupted",
+      unconfirmedStatements: [0],
+      notExecutedStatements: [1, 2, 3],
+      rollback: { attempted: false, outcome: "unknown" },
+      schemaRefreshRecommended: true,
+      message: expect.stringContaining("The transaction ended at statement 1, before Studio sent ROLLBACK"),
+    });
+    expect(callLog).not.toContain("tx:rollback");
+  });
+
+  test("is refused, and sends nothing, where the migration cannot run in one transaction", async () => {
+    const refused = async (connection: Record<string, unknown>, reason: string) => {
+      const res = await POST(post({ ...request, connection, confirmation: ASK_AS_RESULT }) as never);
+      expect({ status: res.status, body: await res.json() }).toEqual({
+        status: 409,
+        body: { error: `A dry run needs a migration that runs in one transaction. ${reason}` },
+      });
+      await clearProviderCache();
+    };
+    openRefinement = { transactionalDdl: "not-guaranteed" };
+    await refused(inlineConnection(), "The connected server may keep DDL that a ROLLBACK was to undo.");
+    openRefinement = { calls: { console: { transaction: "not-offered" } } };
+    await refused(inlineConnection(), "Connected session does not offer transaction control.");
+    openRefinement = undefined;
+    forgetServerCatalog();
+    installServerCatalog(await servingCommittedPackageOver("provider-mysql", PG_IMPL as ProviderImpl<unknown>));
+    try {
+      const committing = "Migration contains DDL statements that commit implicitly on this engine.";
+      await refused(inlineConnection({ type: "mysql" }), committing);
+    } finally {
+      forgetServerCatalog();
+      installServerCatalog(baseCatalog);
+    }
+    expect(callLog).toEqual([]);
+    expect(auditEvents()).toEqual([]);
+  });
+
+  test("is refused beside an open transaction, and sends nothing into it", async () => {
+    txSessionState = "in-transaction";
+    const { applyRes } = await confirmAndApply(request);
+    expect(applyRes.status).toBe(409);
+    expect(await applyRes.json()).toMatchObject({ code: ApiErrorCode.TRANSACTION_OPEN });
+    expect(callLog).toEqual(["tx:state"]);
+  });
+
+  test("its confirmation does not apply the migration, nor the other way round", async () => {
+    for (const [asked, sent] of [
+      ["dry-run", "apply"],
+      ["apply", "dry-run"],
+    ]) {
+      const offer = await POST(post({ ...request, mode: asked, confirmation: ASK_AS_RESULT }) as never);
+      const { token } = (await parseResponseJSON<{ confirmation: { token: string } }>(offer)).confirmation;
+      const res = await POST(post({ ...request, mode: sent, confirmation: { token } }) as never);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: ApiErrorCode.CONFIRMATION_INVALID });
+    }
+    expect(callLog).toEqual([]);
+  });
+
+  test("a mode Studio does not know, a read-only connection and a text it does not run open nothing", async () => {
+    for (const [fields, status] of [
+      [{ mode: "dryrun" }, 400],
+      [{ mode: null }, 400],
+      [{ connection: inlineConnection({ readOnly: true }) }, 403],
+      [{ sql: "COMMIT;" }, 400],
+      [{ sql: "" }, 400],
+    ] as const) {
+      const res = await POST(post({ ...request, ...fields, confirmation: ASK_AS_RESULT }) as never);
+      expect(res.status).toBe(status);
+    }
+    expect(opens).not.toHaveBeenCalled();
   });
 });
