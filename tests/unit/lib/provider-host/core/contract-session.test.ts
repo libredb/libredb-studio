@@ -1056,6 +1056,31 @@ describe("a session opened on a provider package", () => {
     }
   });
 
+  test("an opened session keeps the DDL guarantee its open withdrew, and a value outside the form is the open's defect", async () => {
+    const refined = (transactionalDdl: unknown) =>
+      openContractSession(
+        implOf(async () => ({ handle: {}, refine: { transactionalDdl } }), []),
+        contextOf(),
+        declared(callsOf(["console.transaction"])),
+        onLate,
+      );
+    const withdrawn = await refined("not-guaranteed");
+    if (withdrawn.kind !== "opened") throw new Error("the session did not open");
+    expect(withdrawn.session.transactionalDdlNotGuaranteed).toBe(true);
+
+    const plain = await sessionOf(
+      implOf(async () => ({ handle: {} }), []),
+      callsOf(["console.transaction"]),
+    );
+    expect(Object.hasOwn(plain, "transactionalDdlNotGuaranteed")).toBe(false);
+
+    expect(await refined("guaranteed")).toEqual({
+      kind: "refused",
+      called: true,
+      refusals: [{ rule: "refinement-unreadable", pointer: "/transactionalDdl" }],
+    });
+  });
+
   test("the host core's execute, cancel, endScope, tree, source, panel, pool statistics and health run on the session unchanged", async () => {
     const core = createHostCore();
     const log: Recorded[] = [];

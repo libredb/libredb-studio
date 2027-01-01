@@ -63,6 +63,7 @@ describe("detection by image repository", () => {
     ["timescale/timescaledb:latest-pg16", "postgres", "PostgreSQL"],
     ["timescale/timescaledb-ha:pg16", "postgres", "PostgreSQL"],
     ["pgvector/pgvector:pg16", "postgres", "PostgreSQL"],
+    ["apache/age:release_PG18_1.8.0", "postgres", "PostgreSQL"],
     ["mysql:8.4", "mysql", "MySQL"],
     ["mariadb:11", "mysql", "MariaDB"],
     ["percona:8.0", "mysql", "Percona"],

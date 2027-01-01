@@ -54,7 +54,7 @@
     "@libredb/provider-opcua": "0.1.24",
     "@libredb/provider-oracle": "0.2.10",
     "@libredb/provider-oxia": "0.1.21",
-    "@libredb/provider-postgres": "0.5.8",
+    "@libredb/provider-postgres": "0.5.12",
     "@libredb/provider-prometheus": "0.1.22",
     "@libredb/provider-pulsar": "0.1.3",
     "@libredb/provider-qdrant": "0.1.22",

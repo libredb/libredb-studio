@@ -263,57 +263,78 @@ describe("validateAndUnwrapMigration", () => {
   });
 });
 
+/** A session that offers a transaction, on a server that undoes DDL with it. */
+const OFFERED = { offersTransaction: true, ddlNotGuaranteed: false };
+
 describe("determineMigrationStrategy", () => {
   test("selects transactional when provider declares DDL wrapper, offers transactions, and sandboxRefusal allows DDL", () => {
     const postgres = servedEngineRecord("postgres");
-    expect(determineMigrationStrategy(postgres, 'CREATE TABLE "t" ("id" INTEGER);', true)).toEqual({
+    expect(determineMigrationStrategy(postgres, 'CREATE TABLE "t" ("id" INTEGER);', OFFERED)).toEqual({
       strategy: "transactional",
     });
 
     const mssql = servedEngineRecord("mssql");
-    expect(determineMigrationStrategy(mssql, "CREATE TABLE [dbo].[t] ([id] INT);", true)).toEqual({
+    expect(determineMigrationStrategy(mssql, "CREATE TABLE [dbo].[t] ([id] INT);", OFFERED)).toEqual({
       strategy: "transactional",
     });
   });
 
   test("falls back to sequential on MySQL because DDL commits implicitly even though wrapper and tx call exist", () => {
     const mysql = servedEngineRecord("mysql");
-    const result = determineMigrationStrategy(mysql, "CREATE TABLE `t` (`id` INT);", true);
+    const result = determineMigrationStrategy(mysql, "CREATE TABLE `t` (`id` INT);", OFFERED);
     expect(result.strategy).toBe("sequential");
     expect(result.reason).toBeDefined();
   });
 
   test("falls back to sequential on DuckDB because console.transaction is not offered", () => {
     const duckdb = servedEngineRecord("duckdb");
-    const result = determineMigrationStrategy(duckdb, 'CREATE TABLE "t" ("id" INTEGER);', false);
+    const result = determineMigrationStrategy(duckdb, 'CREATE TABLE "t" ("id" INTEGER);', {
+      ...OFFERED,
+      offersTransaction: false,
+    });
     expect(result.strategy).toBe("sequential");
     expect(result.reason).toBeDefined();
   });
 
   test("falls back to sequential on DB2 even when sandboxRefusal permits DDL because transactionWrapper is null", () => {
     const db2 = servedEngineRecord("db2");
-    const result = determineMigrationStrategy(db2, 'CREATE TABLE "t" ("id" INTEGER);', true);
+    const result = determineMigrationStrategy(db2, 'CREATE TABLE "t" ("id" INTEGER);', OFFERED);
     expect(result.strategy).toBe("sequential");
     expect(result.reason).toBeDefined();
   });
 
   test("falls back to sequential on SQLite", () => {
     const sqlite = servedEngineRecord("sqlite");
-    const result = determineMigrationStrategy(sqlite, 'CREATE TABLE "t" ("id" INTEGER);', false);
+    const result = determineMigrationStrategy(sqlite, 'CREATE TABLE "t" ("id" INTEGER);', {
+      ...OFFERED,
+      offersTransaction: false,
+    });
     expect(result.strategy).toBe("sequential");
   });
 
   test("downgrades to sequential if runtime session withdraws transaction offer", () => {
     const postgres = servedEngineRecord("postgres");
-    const result = determineMigrationStrategy(postgres, 'CREATE TABLE "t" ("id" INTEGER);', false);
+    const result = determineMigrationStrategy(postgres, 'CREATE TABLE "t" ("id" INTEGER);', {
+      ...OFFERED,
+      offersTransaction: false,
+    });
     expect(result.strategy).toBe("sequential");
     expect(result.reason).toBeDefined();
+  });
+
+  test("a server that does not guarantee to undo DDL gets no transaction, whatever its engine declares", () => {
+    const postgres = servedEngineRecord("postgres");
+    const session = { ...OFFERED, ddlNotGuaranteed: true };
+    expect(determineMigrationStrategy(postgres, 'CREATE TABLE "t" ("id" INTEGER);', session)).toEqual({
+      strategy: "sequential",
+      reason: "The connected server may keep DDL that a ROLLBACK was to undo.",
+    });
   });
 
   test("falls back to sequential on engines where readsSqlText is false", () => {
     const nonSql = [...catalog.engines.values()].find((e) => !e.grants.readsSqlText);
     expect(nonSql).toBeDefined();
-    const result = determineMigrationStrategy(nonSql!, "CREATE TABLE t (id INT);", true);
+    const result = determineMigrationStrategy(nonSql!, "CREATE TABLE t (id INT);", OFFERED);
     expect(result.strategy).toBe("sequential");
     expect(result.reason).toContain("grammar");
   });

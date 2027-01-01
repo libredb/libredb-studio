@@ -24,6 +24,7 @@ export function migrationResult(overrides: Partial<MigrationExecutionResult> = {
     strategy: "transactional",
     unit: "statement",
     statementCount: 2,
+    statementDurationsMs: [1, 2],
     appliedStatements: [0, 1],
     rolledBackStatements: [],
     unconfirmedStatements: [],

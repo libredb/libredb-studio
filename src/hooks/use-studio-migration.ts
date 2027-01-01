@@ -11,7 +11,7 @@ import {
   type MigrationPlan,
   type MigrationRun,
 } from "@/lib/schema-diff/apply-migration";
-import { applySchemaMigrationRequest } from "@/lib/schema-diff/apply-migration-request";
+import { applySchemaMigrationRequest, askSchemaMigration } from "@/lib/schema-diff/apply-migration-request";
 import type { DatabaseConnection } from "@/lib/types";
 
 type ConnectionMigrations = Pick<MigrationControl, "run" | "changes">;
@@ -19,7 +19,7 @@ type ConnectionMigrations = Pick<MigrationControl, "run" | "changes">;
 const NO_MIGRATIONS: ConnectionMigrations = { run: null, changes: 0 };
 
 /**
- * Applies Schema Diff's migrations in standalone Studio.
+ * Applies and dry runs Schema Diff's migrations in standalone Studio.
  *
  * It lives in the shell and not in the panel, which a change of tab unmounts: a migration goes on in the database
  * whatever is on screen, and its end is there to read when the person comes back to the tab or to the connection.
@@ -37,7 +37,7 @@ export function useStudioMigration(params: {
   const engineCatalog = useEngineCatalog();
   const owner = connection === null ? null : readOwner(connection, engineCatalog);
   const [migrations, setMigrations] = useState<Readonly<Record<string, ConnectionMigrations>>>({});
-  /** The connections one is running on, as a ref: a second press comes before the first one's state is drawn. */
+  /** The connections one is asked about or runs on, as a ref: a second press comes before the first one's state is drawn. */
   const running = useRef(new Set<string>());
 
   const keep = useCallback((key: string, run: MigrationRun | null, changed = false) => {
@@ -49,6 +49,16 @@ export function useStudioMigration(params: {
     if (mayHaveChangedSchema(outcome)) onSchemaChanged(on);
     const leftOpen = outcome.kind === "result" && outcome.result.status === "rollback_failed";
     if (leftOpen && connection?.id === on.id && activeCatalog === catalog) onTransactionLeftOpen();
+  });
+
+  const ask = useStableCallback(async (plan: MigrationPlan): Promise<MigrationPlan | null> => {
+    if (connection === null || owner === null || running.current.has(owner)) return null;
+    running.current.add(owner);
+    const answer = await askSchemaMigration(connection, plan);
+    running.current.delete(owner);
+    if (answer.kind === "asks") return answer.plan;
+    keep(owner, { plan, outcome: answer });
+    return null;
   });
 
   const apply = useStableCallback((plan: MigrationPlan, typedConfirmation?: string) => {
@@ -67,5 +77,5 @@ export function useStudioMigration(params: {
   });
 
   const { run, changes } = (owner === null ? undefined : migrations[owner]) ?? NO_MIGRATIONS;
-  return useMemo(() => ({ run, changes, apply, dismiss }), [run, changes, apply, dismiss]);
+  return useMemo(() => ({ run, changes, ask, apply, dismiss }), [run, changes, ask, apply, dismiss]);
 }
