@@ -937,6 +937,7 @@ describe("the lock's format", () => {
     expect(read.digest).toBe(locked.digest);
     delete written.entries[0].reservedEngines;
     expect(serializeProvidersLock([locked])).toBe(`${JSON.stringify(written, null, 2)}\n`);
+    expect(serializeProvidersLock([{ ...locked, reservedEngines: [] }])).toBe(serializeProvidersLock([locked]));
     writeLock(providers, [locked]);
     const [plain] = readPackages(providers);
     expect(plain?.verified && plain.reservedEngines).toEqual([]);

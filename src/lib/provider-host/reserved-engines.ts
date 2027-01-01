@@ -9,10 +9,33 @@
  * generated and a test holds it byte for byte, so nothing here checks its form.
  */
 import reservedFile from "../../../distribution/reserved-engines.json";
+import { LOCAL_SOURCE, type LockEntry } from "./providers-lock-format";
 
 const PACKAGES: readonly (readonly [string, readonly string[]])[] = Object.entries(reservedFile.packages);
 
 /** The packages `engine` is reserved for, by npm name in code-unit order; none for an id no package of ours had. */
 export function reservedFor(engine: string): readonly string[] {
   return PACKAGES.filter(([, engines]) => engines.includes(engine)).map(([name]) => name);
+}
+
+/** A reserved engine id a package serves without the operator's line, and the packages it is reserved for. */
+export interface ReservedEngine {
+  readonly engine: string;
+  readonly reservedFor: readonly string[];
+}
+
+/**
+ * The engine ids of `entry` that are reserved for another package and that its lock entry does not hand to it
+ * (`reservedEngines`), in code-unit order. None for a package the provider installer fetched, since it fetches only
+ * packages the published catalog lists.
+ */
+export function reservedWithoutLine(
+  entry: Pick<LockEntry, "name" | "engines" | "source" | "reservedEngines">,
+): readonly ReservedEngine[] {
+  if (entry.source !== LOCAL_SOURCE) return [];
+  return [...entry.engines].sort().flatMap((engine) => {
+    const owners = reservedFor(engine);
+    const free = owners.length === 0 || owners.includes(entry.name) || entry.reservedEngines?.includes(engine);
+    return free ? [] : [{ engine, reservedFor: owners }];
+  });
 }

@@ -501,7 +501,9 @@ export function serializeProvidersLock(entries: readonly LockEntry[]): string {
           .sort((a, b) => byCodeUnits(a.engine, b.engine))
           .map((grant) => serializedGrant(grant));
       }
-      if (entry.reservedEngines !== undefined) written.reservedEngines = [...entry.reservedEngines].sort(byCodeUnits);
+      if (entry.reservedEngines !== undefined && entry.reservedEngines.length > 0) {
+        written.reservedEngines = [...entry.reservedEngines].sort(byCodeUnits);
+      }
       return written;
     });
   return `${JSON.stringify({ lockVersion: LOCK_VERSION, entries: sorted }, null, 2)}\n`;
