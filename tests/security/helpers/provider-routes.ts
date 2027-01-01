@@ -108,6 +108,8 @@ export const ROUTES_WITHOUT_A_PROVIDER: Record<string, string> = {
     "answers the served catalog's client facts and grants of every served engine, data composed at boot, with no database or LLM provider (GET, no POST export). It requires a session, a bare getSession() answering the session-required 401 like connections/policy, and tests/api/engines.test.ts proves an unauthenticated caller learns nothing of the catalog",
   health:
     "liveness only: returns a fixed body and touches nothing, so there is no provider to require a session for (GET, no POST export). The connection-scoped check is POST /api/db/health, which is not on this list",
+  "masking-policy":
+    "reads and writes the deployment-wide display masking policy in the app's own storage backend (STORAGE_PROVIDER) or from MASKING_POLICY_PATH / built-in defaults, and never opens a user database or LLM provider (GET and PUT, no POST export). Both handlers call guardRoute, GET requires a session, and PUT answers 403 to a non-admin (tests/api/masking-policy.test.ts)",
   mcp: "reaches a provider, but is called by an MCP client of the user's own and verifies a scoped bearer token instead of a session (src/lib/mcp/bearer.ts): its 401 body differs from guardRoute's on purpose, and tests/security/mcp-auth.test.ts proves that no refused identity constructs a provider",
   ready:
     "readiness only, public because an orchestrator's probe carries no session: answers from the in-process governance state and never opens a user database or an LLM provider (GET, no POST export). Under governance a probe that finds no usable snapshot asks the governance source for a single-flight load without waiting for it, which is the refresher's own read and never a user database (tests/api/ready.test.ts)",

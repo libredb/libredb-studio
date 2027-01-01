@@ -513,6 +513,61 @@ describe("the values of columns a question asks for", () => {
     expect(await recordOf(await asked())).not.toHaveProperty("columnValues");
   });
 
+  test("pick up newly added server masking rules even when an open tab sends stale columnValues", async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { resetBootMaskingPolicyFile } = await import("@/lib/masking-policy-config");
+    const saved = process.env.MASKING_POLICY_PATH;
+    const dir = mkdtempSync(join(tmpdir(), "libredb-agent-masking-"));
+    try {
+      const plainFile = join(dir, "plain.yaml");
+      writeFileSync(
+        plainFile,
+        [
+          "enabled: true",
+          "patterns:",
+          "  - id: custom-tax",
+          "    name: Tax ID",
+          "    columnPatterns: [tax_id]",
+          "    maskType: full",
+          "    enabled: true",
+          "    isBuiltin: false",
+        ].join("\n"),
+        "utf8",
+      );
+      process.env.MASKING_POLICY_PATH = plainFile;
+      resetBootMaskingPolicyFile();
+      expect((await recordOf(await asked({ columnValues: { except: ["city"] } }))).columnValues).toEqual({
+        except: ["city", "tax_id"],
+      });
+
+      const regexFile = join(dir, "regex.yaml");
+      writeFileSync(
+        regexFile,
+        [
+          "enabled: true",
+          "patterns:",
+          "  - id: custom-regex",
+          "    name: Secrets",
+          "    columnPatterns: [secret_.*]",
+          "    maskType: full",
+          "    enabled: true",
+          "    isBuiltin: false",
+        ].join("\n"),
+        "utf8",
+      );
+      process.env.MASKING_POLICY_PATH = regexFile;
+      resetBootMaskingPolicyFile();
+      expect(await recordOf(await asked({ columnValues: { except: [] } }))).not.toHaveProperty("columnValues");
+    } finally {
+      resetBootMaskingPolicyFile();
+      if (saved === undefined) delete process.env.MASKING_POLICY_PATH;
+      else process.env.MASKING_POLICY_PATH = saved;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("are refused where they do not fit, and nothing is opened", async () => {
     const malformed = await ask({ permission: "read-data", columnValues: { except: "city" } });
     expect(malformed.status).toBe(400);

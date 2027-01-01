@@ -98,14 +98,12 @@ describe("joinServerRows", () => {
   test("a single setting keeps the server's value, and is the copy's when the server has none", () => {
     localModeCopy({
       active_connection_id: "local",
-      masking_config: { enabled: true },
       threshold_config: [{ metric: "local" }],
     });
 
-    joinServerRows(rows({ active_connection_id: "server", masking_config: { enabled: false } }));
+    joinServerRows(rows({ active_connection_id: "server" }));
 
     expect(localStorage.getItem(getKey("active_connection_id"))).toBe("server");
-    expect(held("masking_config")).toEqual({ enabled: false });
     expect(held("threshold_config")).toEqual([{ metric: "local" }]);
     expect(unsentCollections()).toEqual(["threshold_config"]);
   });

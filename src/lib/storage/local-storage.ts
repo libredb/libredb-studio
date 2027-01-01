@@ -5,6 +5,7 @@
  */
 
 import { heldWorkspaceOwner, holdWorkspaceOwner } from "@/lib/config/base-path";
+import { USER_MASKING_TOGGLE_KEY } from "@/lib/data-masking";
 import { logger } from "@/lib/logger";
 import { STORAGE_COLLECTIONS } from "./types";
 
@@ -19,7 +20,6 @@ const COLLECTION_KEYS: Record<string, string> = {
   saved_charts: `${KEY_PREFIX}saved_charts`,
   active_connection_id: `${KEY_PREFIX}active_connection_id`,
   audit_log: `${KEY_PREFIX}audit_log`,
-  masking_config: `${KEY_PREFIX}masking_config`,
   threshold_config: `${KEY_PREFIX}threshold_config`,
 };
 
@@ -401,6 +401,7 @@ export function holdsAccountWorkspace(storage: Pick<Storage, "getItem"> = localS
  */
 const ACCOUNT_KEYS: readonly string[] = [
   ...STORAGE_COLLECTIONS.map(getKey),
+  USER_MASKING_TOGGLE_KEY,
   SOURCE_DRAFTS_KEY,
   AGENT_THREAD_KEY,
   UNSAVED_COLLECTIONS_KEY,

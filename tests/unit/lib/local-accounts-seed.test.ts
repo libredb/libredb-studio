@@ -70,6 +70,9 @@ function stub(overrides: Partial<ServerStorageProvider>): ServerStorageProvider 
     readOwnerClaims: unmodelled("readOwnerClaims"),
     refuseOwnerClaim: unmodelled("refuseOwnerClaim"),
     deleteOwnerRows: unmodelled("deleteOwnerRows"),
+    getMaskingPolicy: unmodelled("getMaskingPolicy"),
+    setMaskingPolicy: unmodelled("setMaskingPolicy"),
+    initializeMaskingPolicy: unmodelled("initializeMaskingPolicy"),
     ...overrides,
   };
 }

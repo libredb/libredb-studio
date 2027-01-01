@@ -96,15 +96,16 @@ Which engines a feature reaches is the engine's own declaration: the generated [
 
 ## Display masking (preview)
 
+- **Deployment-wide policy:** one masking policy applies to every signed-in user in the deployment, served from `GET /api/masking-policy` rather than per-user storage.
 - **Pattern masking:** values under result columns whose names match a pattern (email, phone, card number and more) are masked in the browser.
 - **Column names:** a pattern matches the name a result column comes back under, so a column renamed by an alias or computed by an aggregate is not masked.
-- **Rules:** an admin adds, edits, enables and disables patterns in the Security tab; the settings are kept like Studio's other settings, in the browser and, with server storage, on the server.
-- **Roles:** by default an admin can turn masking off and reveal a masked cell, and a user can do neither; an admin changes what each role may do in the same settings.
+- **Managing rules:** with server storage (`STORAGE_PROVIDER=sqlite`, `libredb`, or `postgres`), an administrator edits and saves patterns, global state, and role permissions in **Admin > Security > Data Masking** (enforced on the server via `PUT /api/masking-policy`; non-admins receive `403`). In `local` mode the panel is read-only and displays the built-in defaults or the YAML/JSON policy loaded from `MASKING_POLICY_PATH` (validated at boot). With server storage, `MASKING_POLICY_PATH` seeds the initial policy once when none is stored yet.
+- **Roles and personal toggle:** by default an admin can turn masking off and reveal a masked cell, and a user can do neither; an admin changes what each role may do in the same settings. A user's own on/off toggle stays a per-browser preference, works only when the policy enables masking and grants that role `canToggle`, and never widens what the policy allows.
 - **Reveal:** a revealed cell shows its value for ten seconds.
 - **Exports:** files and clipboard copies of the grid carry the masked values while masking is on, and SQL INSERT is not offered then.
 - **Answers of the agent:** their rows are masked, and their text is not, also when it is copied.
 - **Definitions and files:** an object's Source tab, and an object downloaded as a file, hold what the server stores, unmasked.
-- **Not server enforced:** the API still returns full values to a signed-in user.
+- **Not server enforced:** display masking is a browser display feature, not access control — the API still returns full values to a signed-in user.
 
 ## AI
 

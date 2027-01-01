@@ -16,7 +16,6 @@ export interface StorageData {
   saved_charts: SavedChartConfig[];
   active_connection_id: string | null;
   audit_log: AuditEvent[];
-  masking_config: MaskingConfig;
   threshold_config: ThresholdConfig[];
   /** seedIds the user dismissed (deleted a managed:false seed copy) so it is not re-added. */
   dismissed_seeds: string[];
@@ -69,7 +68,6 @@ export const STORAGE_COLLECTIONS: StorageCollection[] = [
   "saved_charts",
   "active_connection_id",
   "audit_log",
-  "masking_config",
   "threshold_config",
   "dismissed_seeds",
   "favorite_connections",
@@ -81,7 +79,8 @@ export const STORAGE_COLLECTIONS: StorageCollection[] = [
  * Server-side storage provider interface.
  * Implements the Strategy Pattern: every store under ./providers implements this.
  */
-export interface ServerStorageProvider extends PasskeyStore, ProviderSetStore, OwnerClaimStore, SettingsStore {
+export interface ServerStorageProvider
+  extends PasskeyStore, ProviderSetStore, OwnerClaimStore, SettingsStore, MaskingPolicyStore {
   /** Create tables if they don't exist */
   initialize(): Promise<void>;
   /** Get all collections for a user */
@@ -835,4 +834,48 @@ export interface OwnerClaimStore {
    * undecided. Throws for a subject's own key. The claims stay, as the record of what was decided.
    */
   deleteOwnerRows(legacyKey: string): Promise<number>;
+}
+
+/** The `storage_meta` key holding the deployment-wide display masking policy JSON (#2573). */
+export const MASKING_POLICY_META_KEY = "masking_policy";
+
+/** The retired per-user `user_storage` collection name consulted once during first-boot migration (#2573). */
+export const LEGACY_MASKING_CONFIG_COLLECTION = "masking_config";
+
+/** One legacy per-user `masking_config` row paired with its account role (if the owner is in `accounts`). */
+export interface LegacyMaskingConfigRow {
+  readonly userId: string;
+  readonly data: string;
+  /** `true` if `userId` is an admin in `accounts`, `false` if a non-admin in `accounts`, `null` if not in `accounts` (e.g. OIDC). */
+  readonly isAdmin: boolean | null;
+}
+
+export interface MaskingPolicyInitDecision {
+  readonly policy: MaskingConfig;
+  readonly adoptedFrom?: string;
+  readonly unmergedAdminCount?: number;
+  readonly seededFromFile?: string;
+}
+
+export type MaskingPolicyInitResult =
+  | { readonly outcome: "existing"; readonly policy: MaskingConfig }
+  | { readonly outcome: "initialized"; readonly decision: MaskingPolicyInitDecision };
+
+/**
+ * Deployment-wide masking policy persistence in `storage_meta` (#2573).
+ * No credentials are stored here, so `CredentialEncryptingProvider` forwards every method unchanged.
+ */
+export interface MaskingPolicyStore {
+  /** Read the deployment-wide masking policy, or null if not yet initialized. */
+  getMaskingPolicy(): Promise<MaskingConfig | null>;
+  /** Save the deployment-wide masking policy. */
+  setMaskingPolicy(policy: MaskingConfig): Promise<void>;
+  /**
+   * Atomically ensure a deployment-wide masking policy exists in `storage_meta`:
+   * returns the existing policy when present, or runs `decide` over any legacy `masking_config` rows
+   * in `user_storage` and persists the chosen policy in the same transaction.
+   */
+  initializeMaskingPolicy(
+    decide: (legacyRows: readonly LegacyMaskingConfigRow[]) => MaskingPolicyInitDecision,
+  ): Promise<MaskingPolicyInitResult>;
 }

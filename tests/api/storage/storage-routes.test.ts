@@ -43,7 +43,6 @@ mock.module("@/lib/storage/types", () => ({
     "saved_charts",
     "active_connection_id",
     "audit_log",
-    "masking_config",
     "threshold_config",
   ],
 }));
@@ -241,7 +240,7 @@ describe("API routes: provider error propagation", () => {
     expect(mockProvider.getAllData).toHaveBeenCalledWith("user@test.com");
   });
 
-  test("PUT validates all 9 valid collection names", async () => {
+  test("PUT validates all 8 valid collection names", async () => {
     const validPayloads: Record<string, unknown> = {
       connections: [],
       history: [],
@@ -250,7 +249,6 @@ describe("API routes: provider error propagation", () => {
       saved_charts: [],
       active_connection_id: "c1",
       audit_log: [],
-      masking_config: {},
       threshold_config: [],
     };
 
@@ -288,8 +286,6 @@ describe("API routes: provider error propagation", () => {
     const invalidCases: Array<[string, unknown]> = [
       ["connections", "not-an-array"],
       ["connections", {}],
-      ["masking_config", []],
-      ["masking_config", "not-an-object"],
       ["active_connection_id", []],
       ["active_connection_id", 123],
     ];
@@ -346,7 +342,7 @@ describe("API routes: provider error propagation", () => {
   });
 
   test("PUT rejects collection names not in whitelist", async () => {
-    const invalidNames = ["settings", "users", "passwords", "../connections", "CONNECTIONS"];
+    const invalidNames = ["settings", "users", "passwords", "masking_config", "../connections", "CONNECTIONS"];
     for (const name of invalidNames) {
       const res = await PUT(
         new NextRequest(`http://localhost/api/storage/${name}`, {

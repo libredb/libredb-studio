@@ -96,6 +96,7 @@ import { useTransactionControl } from "@/hooks/use-transaction-control";
 import { useQueryExecution } from "@/hooks/use-query-execution";
 import { useInlineEditing } from "@/hooks/use-inline-editing";
 import { useStorageSync } from "@/hooks/use-storage-sync";
+import { useMaskingPolicy } from "@/hooks/use-masking-policy";
 import { useFavoriteConnections } from "@/hooks/use-favorite-connections";
 import { sessionPrincipal } from "@/lib/session-principal";
 import { storage } from "@/lib/storage";
@@ -105,11 +106,10 @@ import { declaredFieldNames, engineRefusal, servedEngine } from "@/lib/catalog/c
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { generatorRefusalFor } from "@/lib/query-generators";
 import {
-  type MaskingConfig,
-  loadMaskingConfig,
-  saveMaskingConfig,
-  shouldMask,
+  maskingInForce,
   canToggleMasking,
+  loadUserMaskingPreference,
+  saveUserMaskingPreference,
   applyMaskingToRows,
 } from "@/lib/data-masking";
 import { useRouter } from "next/navigation";
@@ -162,7 +162,6 @@ export default function Studio() {
   // 1.5. Storage sync (write-through cache for server mode)
   const {
     isReady: storageReady,
-    hasServerRows,
     syncError: storageSyncError,
     hold: storageHold,
     refusedKeys,
@@ -560,6 +559,19 @@ export default function Studio() {
     onTransactionLeftOpen: txn.markTransactionOpened,
   });
 
+  // Deployment-wide display masking policy (served by GET /api/masking-policy).
+  const {
+    policy: maskingConfig,
+    ready: maskingPolicyReady,
+    failed: maskingPolicyFailed,
+    refresh: refreshMaskingPolicy,
+  } = useMaskingPolicy();
+  const markConnectionActiveUsed = conn.markActiveUsed;
+  const handleStatementSent = useCallback(() => {
+    markConnectionActiveUsed();
+    void refreshMaskingPolicy();
+  }, [markConnectionActiveUsed, refreshMaskingPolicy]);
+
   // 5. Query Execution
   const queryExec = useQueryExecution({
     activeConnection: conn.activeConnection,
@@ -574,7 +586,7 @@ export default function Studio() {
     fetchSchema: conn.fetchSchema,
     onObjectsChanged: objectsChanged,
     onTransactionEnded: txn.markTransactionEnded,
-    onStatementSent: conn.markActiveUsed,
+    onStatementSent: handleStatementSent,
     readRunControls,
     queryEditorRef,
   });
@@ -886,11 +898,11 @@ export default function Studio() {
     [conn.activeConnection, agentConnectionOf],
   );
 
-  // Read from the storage at each call, because the server's rules arrive there after the first render.
+  // Fail closed for the agent until the deployment masking policy has been read from the server.
   const readMasking = useCallback((): MaskingRules => {
-    if (!storageReady || !hasServerRows || storageHold !== null) return "unread";
-    return loadMaskingConfig();
-  }, [storageReady, hasServerRows, storageHold]);
+    if (!maskingPolicyReady) return "unread";
+    return maskingConfig;
+  }, [maskingPolicyReady, maskingConfig]);
 
   const agent = useAgentShell({
     enabled: agentEnabled,
@@ -931,18 +943,18 @@ export default function Studio() {
   });
   const { askAboutObject, panel: agentPanelRef } = agentEntries;
 
-  // Data Masking
-  const [maskingConfig, setMaskingConfig] = useState<MaskingConfig>(() => loadMaskingConfig());
-  const effectiveMasking = shouldMask(user?.role, maskingConfig);
-  const userCanToggle = canToggleMasking(user?.role, maskingConfig);
+  // Data Masking: deployment policy comes from GET /api/masking-policy; the user's own
+  // on/off preference stays local and applies only when the policy enables masking and
+  // grants this role `canToggle`.
+  const [userMaskingPref, setUserMaskingPref] = useState<boolean | null>(() => loadUserMaskingPreference());
+  const effectiveMasking = maskingInForce(user?.role, maskingConfig, userMaskingPref ?? undefined);
+  const userCanToggle = maskingConfig.enabled && canToggleMasking(user?.role, maskingConfig);
 
-  // Both are stable across keystrokes: `setMaskingConfig` is a state setter and
-  // `saveMaskingConfig` is a module import, so the memoized panel keeps its handlers (X5).
   const handleToggleMasking = useCallback(() => {
-    setMaskingConfig((prev) => {
-      const updated = { ...prev, enabled: !prev.enabled };
-      saveMaskingConfig(updated);
-      return updated;
+    setUserMaskingPref((prev) => {
+      const next = !(prev ?? true);
+      saveUserMaskingPreference(next);
+      return next;
     });
   }, []);
   const toggleMasking = userCanToggle ? handleToggleMasking : undefined;
@@ -1776,6 +1788,19 @@ export default function Studio() {
                 <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
                 <span className="min-w-0 text-xs break-words">
                   <span className="font-medium">Changes could not be saved.</span> {storageSyncError}
+                </span>
+              </div>
+            )}
+
+            {maskingPolicyFailed && (
+              <div
+                data-testid="masking-policy-error"
+                role="alert"
+                className="flex items-start gap-2 border-b border-hairline bg-warning-tint/10 px-3 py-1.5 text-warning"
+              >
+                <TriangleAlert strokeWidth={1.5} className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                <span className="min-w-0 text-xs break-words">
+                  The masking rules of this server could not be read. Results are masked by the built-in rules only.
                 </span>
               </div>
             )}

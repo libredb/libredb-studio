@@ -349,6 +349,12 @@ const DEFINITIONS = {
     help: "How long a sign-in lasts, in seconds.",
     class: "public",
   },
+  MASKING_POLICY_PATH: {
+    group: "policy",
+    label: "Display masking policy file",
+    help: "File with the display masking policy, read at startup.",
+    class: "public",
+  },
   NEXT_PUBLIC_AUTH_PROVIDER: {
     group: "sign-in",
     label: "Sign-in mode",

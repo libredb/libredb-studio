@@ -226,6 +226,18 @@ class CaptureProvider implements SealableStorageProvider {
   moveResealedOwnerRows(): never {
     return this.noOwnerClaims("moveResealedOwnerRows");
   }
+  private noMaskingPolicy(method: string): never {
+    throw new Error(`CaptureProvider does not model masking policy (${method})`);
+  }
+  getMaskingPolicy(): never {
+    return this.noMaskingPolicy("getMaskingPolicy");
+  }
+  setMaskingPolicy(): never {
+    return this.noMaskingPolicy("setMaskingPolicy");
+  }
+  initializeMaskingPolicy(): never {
+    return this.noMaskingPolicy("initializeMaskingPolicy");
+  }
 
   /** Everything this store holds, as the bytes a dump would contain. */
   persisted(): string {
