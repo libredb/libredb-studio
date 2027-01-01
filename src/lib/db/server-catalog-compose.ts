@@ -943,9 +943,11 @@ export function enginesWithLoosenedFieldClasses(pkg: GrantedPackage, register: G
 function claimsOfUnloaded(unloaded: readonly GrantedPackage[], admitted: readonly Claim[]): readonly Claim[] {
   const claims = claimsOf(unloaded);
   const answered = new Set(admitted.map(({ engine }) => engine.id));
-  return claims.filter(
-    ({ engine: { id } }) => !answered.has(id) && claims.filter(({ engine }) => engine.id === id).length === 1,
-  );
+  // Counted rather than searched for: a function that reads `claims` would keep every manifest for as long as another
+  // function of the composition lives, and a minified build writes this one into the composition.
+  const named = new Map<string, number>();
+  for (const { engine } of claims) named.set(engine.id, (named.get(engine.id) ?? 0) + 1);
+  return claims.filter(({ engine }) => !answered.has(engine.id) && named.get(engine.id) === 1);
 }
 
 /**
