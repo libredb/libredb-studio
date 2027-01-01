@@ -372,8 +372,8 @@ export function findControlTable(tables) {
 /**
  * A file of the provider SDK in the plugins repository at a release tag of the SDK, `@libredb/provider-sdk@<version>`,
  * since the SDK's source and tests live there and Studio installs the package it publishes. A branch name, a commit,
- * another package's tag, another repository, another host or another top directory of that repository is refused. That
- * the version is the one Studio pins is held for every tracked file by tests/unit/plugins-repository-links.test.ts.
+ * another package's tag, another repository, another host or another top directory of that repository is refused. The
+ * shipped entries take the version from Studio's pin (`SDK_RELEASE`).
  */
 export const PLUGINS_SDK_EVIDENCE =
   /^https:\/\/github\.com\/libredb\/libredb-studio-plugins\/blob\/@libredb\/provider-sdk@[0-9A-Za-z.+-]+\/sdk\/[^\s#?]+$/;
@@ -531,9 +531,12 @@ export function checkPosture({ posture, engineLayout }) {
  * The provider SDK's tests that verify a row, by row id: the SDK's tests run in the plugins repository, not by
  * Studio's runners, so no describe of this repository declares them, and they do not satisfy RUN. Each is a test under
  * sdk/tests/ at a release tag of the SDK (`PLUGINS_SDK_TEST`), which the SDK check holds, and `--list` prints them
- * under their row. That the version is the one Studio pins is held by tests/unit/plugins-repository-links.test.ts.
+ * under their row. The version is the SDK's pin in the root package.json, read here so that a bump edits no entry.
  */
-const SDK_RELEASE = "https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@0.21.0/sdk/tests";
+const SDK_PIN = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../package.json"), "utf8")).dependencies[
+  "@libredb/provider-sdk"
+];
+const SDK_RELEASE = `https://github.com/libredb/libredb-studio-plugins/blob/@libredb/provider-sdk@${SDK_PIN}/sdk/tests`;
 export const SDK_EVIDENCE = {
   0.6: [
     `${SDK_RELEASE}/net/request.test.ts`,
