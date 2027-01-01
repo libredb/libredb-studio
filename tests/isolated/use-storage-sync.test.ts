@@ -2084,6 +2084,19 @@ describe("useStorageSync", () => {
       expect(record()).toEqual(["connections", "connections:s31"]);
     });
 
+    test("is recorded once, so a later save here brings nothing back that another tab settled", async () => {
+      heldCopy();
+      await load();
+      await change([PG, S3]);
+      expect(record()).toEqual(["connections", "connections:s31"]);
+      // Another tab deleted the connection, and its push emptied the record.
+      localStorage.removeItem(RECORD);
+
+      await changeHistory();
+
+      expect(record()).toBeNull();
+    });
+
     test("that the browser could not record is told no more once it was deleted", async () => {
       heldCopy();
       const result = await load();
