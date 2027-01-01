@@ -97,7 +97,7 @@ A bundled package keeps its name, and only the other one is refused; two bundled
 Where a bundled package states a query dialect, a tab type or an editor language, only a package that states it otherwise is refused.
 The packages the rules keep are registered, and the server's engine catalog is composed from them and installed before any request is served.
 A connection's `type` then names an engine that is served, one that is unavailable because only refused packages name it (its connections fail naming the refusal codes), or one Studio does not know.
-Of a package that passed its lock entry and was then refused, the catalog keeps one thing: how each connection field it declares is stored, so its connections can be saved.
+Of a package that passed its lock entry, has a manifest this Studio accepts and was then refused, the catalog keeps one thing: how each connection field it declares is stored, so its connections can be saved ([Where a sealed value opens](STORAGE.md#where-a-sealed-value-opens)).
 `LIBREDB_ENABLED_PROVIDERS` narrows which served engines this server may open ([`.env.example`](../.env.example)).
 
 A lock refused as a whole, the bundled one or the operator's, a directory that is set but missing among them, stops the boot with exit 1 and a line naming the lock and the rule, and no catalog is installed.
