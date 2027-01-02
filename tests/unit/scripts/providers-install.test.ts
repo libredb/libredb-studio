@@ -6,8 +6,8 @@
  *
  * Every case runs offline: the registry is tests/helpers/provider-install-registry.ts, the recorded responses of redis,
  * opcua and db2 and a catalog package built from the recorded catalog documents. The four checks run for real on every
- * provider package; the catalog package, which is not published yet, is signed by a key the helper generates and its
- * provenance check answers for it alone. The child admission is the real one (scripts/providers-admit.ts, run under
+ * recorded package, the published catalog 1.1.0 among them; a package built here is signed by a key the helper generates
+ * and its provenance check answers for it. The child admission is the real one (scripts/providers-admit.ts, run under
  * this process's runtime) wherever a set reaches it, and a planted program where a case needs its refusal or its
  * failure. The bundled providers directory is a fixture one, locked by Studio's own serializer, so redis is not in it.
  */
@@ -24,6 +24,7 @@ import { admitProvidersAtBoot } from "@/lib/provider-host/boot";
 import { forgetProviderPackageStates, providerPackageStates } from "@/lib/provider-host/package-states";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import { CATALOG_PACKAGE } from "@/lib/provider-install/package-rules";
+import { PACK_FILE_CAP, packText, type ProviderPack, readPack } from "@/lib/provider-install/pack";
 import {
   type CatalogReport,
   type InstallReport,
@@ -40,6 +41,7 @@ import {
   type InstallChannel,
   install,
   installArguments,
+  type RegistryFetch,
   RegistryReadError,
   registryFetch,
   USAGE,
@@ -49,11 +51,15 @@ import { type SessionPackage, sessionPackageFiles } from "../../helpers/package-
 import { platformTimeoutMs } from "../../helpers/platform-timeout";
 import { lockEntryOf, removeScratch, scratchDirectory, writeLock } from "../../helpers/provider-artifacts";
 import {
+  attestationsUrl,
   type CatalogVersion,
   catalogVersion,
   FIXTURES,
   integrityOf,
+  packageVersion,
+  RECORDED_CATALOG,
   registryResponses,
+  serve,
   TEST_REGISTRY_KEY,
   tarballUrl,
 } from "../../helpers/provider-install-registry";
@@ -156,6 +162,8 @@ function channel(
     admissionTimeoutMs?: number;
     failing?: string;
     verifiedCatalogs?: readonly string[];
+    built?: readonly string[];
+    fetch?: RegistryFetch;
   } = {},
 ): InstallChannel & { readonly reads: string[] } {
   const responses = options.responses ?? registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.0");
@@ -167,15 +175,16 @@ function channel(
     admitProgram: options.admitProgram ?? ADMIT_PROGRAM,
     admissionTimeoutMs: options.admissionTimeoutMs ?? ADMISSION_TIMEOUT_MS,
     keys: [...PINNED_NPM_KEYS, TEST_REGISTRY_KEY],
-    // The catalog package is not published yet, so no provenance is recorded for it: its check passes unless the case
-    // names the version in `verifiedCatalogs`, whose provenance is then checked for real and refused.
+    // A package built here has no provenance: its check passes for a catalog unless the case names the version in
+    // `verifiedCatalogs`, whose provenance is then checked for real, and for a provider package named in `built`.
     provenance: (id, integrity, attestations, trust) =>
-      id.name === CATALOG_PACKAGE && !verifiedCatalogs.includes(id.version)
+      options.built?.includes(id.name) || (id.name === CATALOG_PACKAGE && !verifiedCatalogs.includes(id.version))
         ? null
         : verifyProvenance(id, integrity, attestations, trust),
-    fetch: async (url, byteLimit) => {
+    fetch: async (url, byteLimit, signal) => {
       reads.push(url);
       if (url === options.failing) throw new RegistryReadError(url, "the connection was reset");
+      if (options.fetch !== undefined) return options.fetch(url, byteLimit, signal);
       const bytes = responses.get(url);
       if (bytes === undefined) throw new RegistryReadError(url, "the registry answered 404");
       return bytes.subarray(0, byteLimit + 1);
@@ -222,6 +231,10 @@ describe("the command line", () => {
       ownedOut: false,
       trial: false,
       report: null,
+      from: null,
+      offline: false,
+      keep: null,
+      registrySeconds: null,
     });
     expect(
       installArguments([
@@ -237,6 +250,12 @@ describe("the command line", () => {
         "--owned-out",
         "--trial",
         "--report=/r.json",
+        "--offline",
+        "--from=/p.json",
+        "--keep",
+        "/k.json",
+        "--registry-seconds",
+        "600",
       ]),
     ).toEqual({
       set,
@@ -247,7 +266,12 @@ describe("the command line", () => {
       ownedOut: true,
       trial: true,
       report: "/r.json",
+      from: "/p.json",
+      offline: true,
+      keep: "/k.json",
+      registrySeconds: 600,
     });
+    expect(installArguments(["--set", set, "--out", "/o", "--registry-seconds=1"])?.registrySeconds).toBe(1);
     for (const argv of [
       [],
       ["--set", set],
@@ -262,6 +286,20 @@ describe("the command line", () => {
       ["--set", set, "--out", "/o", "--trial=yes"],
       ["--set", set, "--out", "/o", "--report", "r.json"],
       ["--set", set, "--out", "/o", "--report"],
+      ["--set", set, "--out", "/o", "--offline"],
+      ["--set", set, "--out", "/o", "--from", "/p", "--offline", "--offline"],
+      ["--set", set, "--out", "/o", "--from", "p.json"],
+      ["--set", set, "--out", "/o", "--keep", "k.json"],
+      ["--set", set, "--out", "/o", "--keep", "/k", "--keep", "/k"],
+      ...["0", "601", "1000", "01", "1.5", "-1", "1e2", "", "/1", "60s"].map((seconds) => [
+        "--set",
+        set,
+        "--out",
+        "/o",
+        `--registry-seconds=${seconds}`,
+      ]),
+      ["--set", set, "--out", "/o", "--registry-seconds"],
+      ["--set", set, "--out", "/o", "--no-admission"],
     ]) {
       expect([argv, installArguments(argv)]).toEqual([argv, null]);
     }
@@ -283,10 +321,10 @@ describe("the command line", () => {
   test("the usage lists both subcommands of every channel", () => {
     expect(USAGE).toContain("libredb-studio providers lock --dir <absolute directory>");
     expect(USAGE).toContain(
-      "libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out] [--trial] [--report <absolute file>]",
+      "libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out] [--trial] [--report <absolute file>] [--from <absolute file>] [--offline] [--keep <absolute file>] [--registry-seconds <seconds>]",
     );
     expect(USAGE).toContain(
-      "libredb-studio providers catalog --report <absolute file> [--sigstore-trusted-root <absolute file>]",
+      "libredb-studio providers catalog --report <absolute file> [--sigstore-trusted-root <absolute file>] [--from <absolute file>] [--offline] [--keep <absolute file>] [--registry-seconds <seconds>]",
     );
     expect(USAGE).toContain("bun run providers:install --");
     expect(USAGE).toContain("bun run providers:catalog --");
@@ -366,7 +404,7 @@ describe("the command line", () => {
       expect(result).toEqual({
         code: 1,
         out: [],
-        err: [`install-grants: ${grants}: ${sentence}`, "providers:install wrote nothing"],
+        err: [`install-grants: ${grants}: ${sentence}`, "providers:install wrote nothing to --out"],
       });
       expect(over.reads).toEqual([]);
       expect(fs.existsSync(out)).toBe(false);
@@ -401,7 +439,7 @@ describe("the command line", () => {
       `set-shape: ${set}: /packages/0/version is missing-key`,
       `set-shape: ${set}: /packages/0/integrity is missing-key`,
       `install-scope: ${set}: /packages/0/name is outside-scope`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(over.reads).toEqual([]);
   });
@@ -445,7 +483,7 @@ describe("a set that is installed", () => {
     expect(refused.code).toBe(1);
     expect(refused.err).toEqual([
       `install-downgrade: ${REDIS}@0.1.1: the directory it replaces holds 0.1.4; set "downgrade": true on this package to install an older version`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(fs.existsSync(out)).toBe(false);
     const confirmed = await run([
@@ -494,6 +532,20 @@ describe("an owned --out, which only this installer writes", () => {
     expect(fs.readdirSync(parent).sort()).toEqual([...neighbours, "set-a"].sort());
   });
 
+  test("only an --out that is not owned is flushed to its storage", async () => {
+    const flushed = async (flags: readonly string[]) => {
+      const fsync = spyOn(fs, "fsyncSync");
+      try {
+        const argv = ["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", fresh("owned"), ...flags];
+        expect((await run(argv)).code).toBe(0);
+        return fsync.mock.calls.length > 0;
+      } finally {
+        fsync.mockRestore();
+      }
+    };
+    expect([await flushed([]), await flushed(["--owned-out"])]).toEqual([true, false]);
+  });
+
   test("without --owned-out the same --out and leftover are each refused, and both are kept", async () => {
     const parent = fresh("owned");
     const out = path.join(parent, "set-a");
@@ -501,7 +553,7 @@ describe("an owned --out, which only this installer writes", () => {
     const kept = await run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", out]);
     expect(kept.err).toEqual([
       `install-output: ${out}: --out exists, and the installer writes only a directory that does not`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     fs.rmdirSync(out);
     const leftover = path.join(parent, ".providers-install.set-a.4242.tmp");
@@ -509,7 +561,7 @@ describe("an owned --out, which only this installer writes", () => {
     const refused = await run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", out]);
     expect(refused.err).toEqual([
       `install-output: ${leftover}: an earlier run left this staging directory of --out; remove it once no install is writing the parent`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(fs.readdirSync(parent)).toEqual([".providers-install.set-a.4242.tmp"]);
   });
@@ -553,7 +605,7 @@ describe("a set that is refused writes nothing", () => {
       `install-not-in-catalog: ${REDIS}@0.0.0-stage: the catalog @libredb/provider-catalog@1.3.0 holds no row for this version`,
       `install-provenance: ${REDIS}@0.0.0-stage: the registry lists no attestations for this version`,
       `install-trusted-publisher: ${REDIS}@0.0.0-stage: the registry states no GitHub trusted publisher for this version (_npmUser.trustedPublisher.id is undefined)`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(fs.existsSync(out)).toBe(false);
     expect(leftovers(scratch)).toEqual([]);
@@ -571,11 +623,11 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(tampered.code).toBe(1);
     expect(tampered.err[0]).toStartWith(`install-integrity: ${REDIS}@0.1.4: the tarball's sha512 is sha512-`);
-    expect(tampered.err.slice(1)).toEqual(["providers:install wrote nothing"]);
+    expect(tampered.err.slice(1)).toEqual(["providers:install wrote nothing to --out"]);
     const unpublished = await run(["--set", writeSet([{ name: REDIS, version: "0.1.0" }]), "--out", fresh("out")]);
     expect(unpublished.err).toEqual([
       `install-trusted-publisher: ${REDIS}@0.1.0: the registry states no GitHub trusted publisher for this version (_npmUser.trustedPublisher.id is undefined)`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -588,7 +640,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(result.err).toEqual([
       `install-size: ${REDIS}@0.1.4: its tarball is over the ${8 * 1024 * 1024} bytes an installed package may have`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -599,7 +651,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(withdrawn.err).toEqual([
       `install-withdrawn: ${REDIS}@0.1.1: the catalog @libredb/provider-catalog@1.3.1 withdraws this version: superseded by 0.1.4 (advisory none)`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     const rollback = await run(
       ["--set", writeSet([{ name: REDIS, version: "0.1.4" }], CATALOG_1_3_1), "--out", fresh("out")],
@@ -607,7 +659,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(rollback.err).toEqual([
       `install-catalog-rollback: ${CATALOG_PACKAGE}@1.3.1: its sequence 15 is above the sequence 14 of the registry's newest catalog 1.3.0`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -618,7 +670,7 @@ describe("a set that is refused writes nothing", () => {
     expect(pin.err).toHaveLength(3);
     expect(pin.err[0]).toStartWith(`install-integrity: ${CATALOG_PACKAGE}@1.3.0: the tarball's sha512 is`);
     expect(pin.err[1]).toStartWith(`install-registry-signature: ${CATALOG_PACKAGE}@1.3.0: signature 0 by key`);
-    expect(pin.err[2]).toBe("providers:install wrote nothing");
+    expect(pin.err[2]).toBe("providers:install wrote nothing to --out");
     const empty = catalogVersion("1.3.0", "");
     const noFile = await run(
       ["--set", writeSet([{ name: REDIS, version: "0.1.4" }], empty), "--out", fresh("out")],
@@ -626,7 +678,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(noFile.err).toEqual([
       `catalog-shape: ${CATALOG_PACKAGE}@1.3.0: the catalog package holds no catalog.json`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     const shapeless = catalogVersion("1.3.0", '{"schema":"libredb.provider-catalog/1","sequence":0,"packages":{}}');
     const shape = await run(
@@ -635,7 +687,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(shape.err).toEqual([
       `catalog-shape: ${CATALOG_PACKAGE}@1.3.0: /sequence is out-of-range`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -698,7 +750,7 @@ describe("a set that is refused writes nothing", () => {
         1,
         2,
         true,
-        "providers:install wrote nothing",
+        "providers:install wrote nothing to --out",
       ]);
       expect(fs.existsSync(out)).toBe(false);
     }
@@ -723,7 +775,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(latest.err).toEqual([
       `install-catalog-rollback: ${CATALOG_PACKAGE}@1.3.0: the registry names no latest version of the catalog, so its newest withdrawals cannot be read`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -735,7 +787,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(byEngine.err).toEqual([
       `install-bundled-engine: ${REDIS}@0.1.4: the bundled package @libredb/provider-keyvalue serves its engine id redis`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -755,13 +807,13 @@ describe("a set that is refused writes nothing", () => {
     expect(result.err).toEqual([
       `install-downgrade: ${previous}: the lock of the directory it replaces cannot be read: PROVIDER_LOCK_INVALID: ${path.join(previous, "providers.lock.json")}: the lock does not exist`,
       `install-output: ${out}: --out exists, and the installer writes only a directory that does not`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     const orphan = path.join(scratch, "no-parent", "out");
     const parent = await run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", orphan]);
     expect(parent.err).toEqual([
       `install-output: ${path.dirname(orphan)}: the parent of --out does not exist`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -867,6 +919,17 @@ describe("a set that names a package Studio ships", () => {
     }
   });
 
+  test("a set of such packages alone writes no pack to --keep, and says so", async () => {
+    const keep = `${fresh("keep")}.json`;
+    const argv = ["--set", writeSet([SHIPPED_IN_SET]), "--out", fresh("out"), "--keep", keep];
+    const result = await run(argv, channel({ bundled: STUDIO }));
+    expect([result.code, result.out[1], fs.existsSync(keep)]).toEqual([
+      0,
+      `providers:install: the run read no catalog and no package from the registry that it uses, so no pack is written to ${keep}`,
+      false,
+    ]);
+  });
+
   test("a set of such packages alone is still refused for what was found before the registry, and writes nothing", async () => {
     const out = fresh("out");
     const over = channel({ bundled: STUDIO, responses: new Map() });
@@ -874,7 +937,7 @@ describe("a set that names a package Studio ships", () => {
     const result = await run(args, over);
     expect([result.code, over.reads]).toEqual([1, []]);
     expect(result.err[0]).toStartWith("install-downgrade: ");
-    expect(result.err.at(-1)).toBe("providers:install wrote nothing");
+    expect(result.err.at(-1)).toBe("providers:install wrote nothing to --out");
     expect(fs.existsSync(out)).toBe(false);
   });
 
@@ -943,7 +1006,7 @@ describe("a set that names a package Studio ships", () => {
     expect(result.code).toBe(1);
     expect(result.err).toEqual([
       `install-lock: ${stagingDirectory(out)}: providers:lock: ${grants}: row 1 grants nobody of @libredb/provider-nobody 1.0.0, a package the directory does not hold`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(fs.existsSync(out)).toBe(false);
   });
@@ -1025,7 +1088,7 @@ describe("the child admission", () => {
     expect(result.code).toBe(1);
     expect(result.err).toEqual([
       `install-admission: ${REDIS}@0.1.4: the child admission refused it as PROVIDER_ID_COLLISION (shared-engine)`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(fs.existsSync(out)).toBe(false);
     const lock = plantedAdmission(
@@ -1043,7 +1106,7 @@ describe("the child admission", () => {
     );
     expect(whole.err).toEqual([
       `install-admission: ${BUNDLED}: the child admission refused the bundled lock as PROVIDER_LOCK_INVALID (lock-missing)`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -1096,7 +1159,7 @@ describe("the child admission", () => {
           code: 1,
           err: [
             `install-admission-tampered: ${stagingDirectory(out)}: the child admission changed the staging directory, which holds only what the installer wrote before it ran`,
-            "providers:install wrote nothing",
+            "providers:install wrote nothing to --out",
           ],
         },
       ]);
@@ -1121,7 +1184,7 @@ describe("the child admission", () => {
       code: 1,
       err: [
         `install-admission-timeout: ${program}: the child admission did not end within 500 ms, so it was killed`,
-        "providers:install wrote nothing",
+        "providers:install wrote nothing to --out",
       ],
     });
     expect(fs.existsSync(out)).toBe(false);
@@ -1154,7 +1217,7 @@ describe("the registry", () => {
     expect(result).toEqual({
       code: 3,
       out: [],
-      err: [`providers:install: ${url}: the connection was reset`, "providers:install wrote nothing"],
+      err: [`providers:install: ${url}: the connection was reset`, "providers:install wrote nothing to --out"],
     });
     expect(over.reads.at(-1)).toBe(url);
     expect(fs.existsSync(out)).toBe(false);
@@ -1163,7 +1226,10 @@ describe("the registry", () => {
   test("registryFetch answers a 200 body up to one byte past its limit, and names any other answer or a refused connection", async () => {
     const server = http.createServer((request, response) => {
       if (request.url === "/ok") response.end("0123456789");
-      else {
+      else if (request.url === "/cut") {
+        response.writeHead(200, { "content-length": 100 });
+        response.write("0123456789", () => setTimeout(() => response.destroy(), 50));
+      } else {
         response.statusCode = 404;
         response.end("missing");
       }
@@ -1177,6 +1243,13 @@ describe("the registry", () => {
       await expect(registryFetch(`${base}/missing`, 100)).rejects.toThrow(
         new RegistryReadError(`${base}/missing`, "the registry answered HTTP 404"),
       );
+      // A body that ends before its length is a failed read as well, not an error of the program.
+      const cut = await registryFetch(`${base}/cut`, 100).then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+      expect(cut).toBeInstanceOf(RegistryReadError);
+      expect((cut as RegistryReadError).url).toBe(`${base}/cut`);
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
@@ -1187,6 +1260,1015 @@ describe("the registry", () => {
     );
     expect(error).toBeInstanceOf(RegistryReadError);
     expect((error as RegistryReadError).url).toBe(closed);
+  });
+});
+
+describe("a pack", () => {
+  const ACME = "@libredb/provider-acme";
+  const NOTHING_KEPT = (file: string) =>
+    `providers:install: the run read no catalog and no package from the registry that it uses, so no pack is written to ${file}`;
+  const ACME_VERSION = packageVersion("1.0.0", {
+    "package.json": `${JSON.stringify({ name: ACME, version: "1.0.0", type: "module" })}\n`,
+    ...sessionPackageFiles({ name: ACME, engine: "acmepacked" }),
+  });
+
+  /** The recorded catalog document `version` with a row for each of `built`, each named by its package and engine. */
+  function catalogWith(version: string, built: readonly (readonly [string, string, CatalogVersion])[]): CatalogVersion {
+    const document = JSON.parse(fs.readFileSync(path.join(FIXTURES, `catalog-${version}.json`), "utf8"));
+    for (const [name, engine, { version: at, integrity }] of built) {
+      const row = { contract: "0.1", engines: [engine], native: false, stateDirectory: false, unpackedSize: 1 };
+      document.packages[name] = { [at]: { integrity, ...row, withdrawn: null, review: null } };
+    }
+    return catalogVersion(version, JSON.stringify(document));
+  }
+
+  const packed = ({ version, integrity, tarball }: CatalogVersion) => ({
+    version,
+    integrity,
+    archive: Buffer.from(tarball).toString("base64"),
+  });
+  const packedCatalog = (catalogAt: CatalogVersion): ProviderPack["catalog"] => ({
+    ...packed(catalogAt),
+    proof: catalogAt.attestations === undefined ? null : JSON.parse(new TextDecoder().decode(catalogAt.attestations)),
+  });
+  const packedRedis = (version: string) => {
+    const tarball = fs.readFileSync(path.join(FIXTURES, `provider-redis-${version}.tgz`));
+    return { name: REDIS, ...packed({ version, tarball, integrity: integrityOf(tarball) }) };
+  };
+
+  function writePack(pack: unknown): string {
+    const file = `${fresh("pack")}.json`;
+    fs.writeFileSync(file, packText(pack as ProviderPack));
+    return file;
+  }
+
+  /** The pack at `file` as its reader admits it. */
+  function packAt(file: string): ProviderPack {
+    const read = readPack(fs.readFileSync(file));
+    if (Array.isArray(read)) throw new Error(`the reader refused the pack: ${JSON.stringify(read)}`);
+    return read as ProviderPack;
+  }
+
+  const lockOf = (out: string) => fs.readFileSync(path.join(out, "providers.lock.json"), "utf8");
+  const REDIS_SET = [{ name: REDIS, version: "0.1.4" }];
+  const redisReads = (version: string) => [
+    packumentOf(REDIS),
+    tarballUrl(REDIS, version),
+    attestationsUrl(REDIS, version),
+  ];
+
+  test("a whole pack makes no request, and writes what the install from the registry writes, byte for byte", async () => {
+    const set = writeSet(REDIS_SET, RECORDED_CATALOG);
+    const registry = {
+      responses: registryResponses([RECORDED_CATALOG], "1.1.0"),
+      verifiedCatalogs: ["1.1.0"],
+    };
+    const [fetched, kept, keep] = [fresh("out"), fresh("out"), `${fresh("keep")}.json`];
+    const reports = [`${fresh("report")}.json`, `${fresh("report")}.json`] as const;
+    const first = await run(
+      ["--set", set, "--out", fetched, "--keep", keep, "--report", reports[0]],
+      channel(registry),
+    );
+    expect([first.code, first.err]).toEqual([0, []]);
+    expect(first.out[0]).toBe(`providers:install: wrote the pack ${keep}: catalog 1.1.0, packages: 1`);
+    expect(packAt(keep)).toEqual({ catalog: packedCatalog(RECORDED_CATALOG), packages: [packedRedis("0.1.4")] });
+    const again = `${fresh("keep")}.json`;
+    const over = channel(registry);
+    const second = await run(
+      ["--set", set, "--out", kept, "--from", keep, "--keep", again, "--report", reports[1]],
+      over,
+    );
+    expect([second.code, second.err, over.reads]).toEqual([0, [], []]);
+    expect(second.out).toEqual([
+      NOTHING_KEPT(again),
+      ...first.out.slice(1).map((line) => line.replace(path.basename(fetched), path.basename(kept))),
+    ]);
+    expect(fs.existsSync(again)).toBe(false);
+    expect(lockOf(kept)).toBe(lockOf(fetched));
+    const [one, two] = reports.map(installReportAt) as [InstallReport, InstallReport];
+    expect([two.catalog, two.packages, two.setDigest]).toEqual([one.catalog, one.packages, one.setDigest]);
+  });
+
+  describe("any member of it that is changed leads to a refusal or to the registry, and what runs is the same", () => {
+    const flipped = (archive: string, at: number) => {
+      const bytes = Buffer.from(archive, "base64");
+      bytes[at] = (bytes[at] as number) ^ 1;
+      return bytes.toString("base64");
+    };
+    /** The attestation of the proof that the provenance check reads. */
+    // oxlint-disable-next-line typescript/no-explicit-any -- a recorded document is changed at any depth
+    const provenanceIn = (pack: any) =>
+      pack.catalog.proof.attestations.find(
+        (one: { predicateType: string }) => one.predicateType === "https://slsa.dev/provenance/v1",
+      ).bundle;
+    const whole = {
+      catalog: packedCatalog(RECORDED_CATALOG),
+      packages: [packedRedis("0.1.4")],
+    };
+    // A catalog of our own making that allows everything, consistent in itself and unproven.
+    const forged = packed(catalogVersion("1.1.0", fs.readFileSync(path.join(FIXTURES, "catalog-1.3.0.json"), "utf8")));
+    const other = packedRedis("0.1.1");
+    // oxlint-disable-next-line typescript/no-explicit-any -- a pack is changed at any depth
+    const changes: [string, "install-pack" | "install-pack-catalog" | "install-not-kept", (pack: any) => void][] = [
+      ["the catalog's version", "install-pack-catalog", (pack) => (pack.catalog.version = "1.2.0")],
+      ["the catalog's integrity", "install-pack-catalog", (pack) => (pack.catalog.integrity = other.integrity)],
+      [
+        "a byte of the catalog's archive",
+        "install-pack-catalog",
+        (pack) => (pack.catalog.archive = flipped(pack.catalog.archive, 200)),
+      ],
+      [
+        "the catalog's archive and its integrity",
+        "install-pack-catalog",
+        (pack) => Object.assign(pack.catalog, forged),
+      ],
+      ["the catalog's proof, left out", "install-pack-catalog", (pack) => (pack.catalog.proof = null)],
+      [
+        "the proof of another package",
+        "install-pack-catalog",
+        (pack) =>
+          (pack.catalog.proof = JSON.parse(
+            fs.readFileSync(path.join(FIXTURES, "attestations-provider-redis-0.1.4.json"), "utf8"),
+          )),
+      ],
+      [
+        "a byte of the proof's statement",
+        "install-pack-catalog",
+        (pack) => {
+          const envelope = provenanceIn(pack).dsseEnvelope;
+          envelope.payload = flipped(envelope.payload, 10);
+        },
+      ],
+      [
+        "a byte of the proof's signature",
+        "install-pack-catalog",
+        (pack) => {
+          const [signature] = provenanceIn(pack).dsseEnvelope.signatures;
+          signature.sig = flipped(signature.sig, 20);
+        },
+      ],
+      // The provenance check raises on these two: a certificate of a broken length, and no bundle at all.
+      [
+        "a byte of the proof's certificate",
+        "install-pack-catalog",
+        (pack) => {
+          const { certificate } = provenanceIn(pack).verificationMaterial;
+          certificate.rawBytes = flipped(certificate.rawBytes, 2);
+        },
+      ],
+      [
+        "the name of a member of the proof",
+        "install-pack-catalog",
+        (pack) => {
+          pack.catalog.proof = JSON.parse(JSON.stringify(pack.catalog.proof).replaceAll('"bundle"', '"cundle"'));
+        },
+      ],
+      ["the package's name", "install-not-kept", (pack) => (pack.packages[0].name = "@libredb/provider-redi")],
+      ["the package's version", "install-not-kept", (pack) => (pack.packages[0].version = "0.1.3")],
+      ["the package's integrity", "install-not-kept", (pack) => (pack.packages[0].integrity = other.integrity)],
+      [
+        "a byte of the package's archive",
+        "install-not-kept",
+        (pack) => (pack.packages[0].archive = flipped(pack.packages[0].archive, 100)),
+      ],
+      [
+        "the package's archive, a genuine one of another version",
+        "install-not-kept",
+        (pack) => (pack.packages[0].archive = other.archive),
+      ],
+      [
+        "the package's archive and integrity, genuine ones of another version",
+        "install-not-kept",
+        (pack) => (pack.packages[0] = { ...other, version: "0.1.4" }),
+      ],
+      ["the package, left out", "install-not-kept", (pack) => (pack.packages = [])],
+      ["a member nobody knows", "install-pack", (pack) => (pack.catalog.trusted = true)],
+    ];
+
+    test.each(changes)("%s", async (_, rule, change) => {
+      const pack = structuredClone(whole);
+      change(pack);
+      const from = writePack(pack);
+      const set = writeSet(REDIS_SET, RECORDED_CATALOG);
+      // The version a case gives the catalog has its provenance checked for real as well.
+      const verifiedCatalogs = ["1.1.0", "1.2.0"];
+      const registry = { responses: registryResponses([RECORDED_CATALOG], "1.1.0"), verifiedCatalogs };
+      const out = fresh("out");
+      const closed = channel(registry);
+      const offline = await run(["--set", set, "--out", out, "--from", from, "--offline"], closed);
+      expect([offline.code, offline.err.map((line) => line.split(":")[0]), closed.reads]).toEqual([
+        1,
+        [rule, "providers"],
+        [],
+      ]);
+      expect(fs.existsSync(out)).toBe(false);
+      const open = channel(registry);
+      const keep = `${fresh("keep")}.json`;
+      const online = await run(["--set", set, "--out", out, "--from", from, "--keep", keep], open);
+      if (rule === "install-pack") {
+        expect([online.code, online.err[0], open.reads]).toEqual([
+          1,
+          `install-pack: ${from}: /catalog/trusted is unknown-key`,
+          [],
+        ]);
+        expect([fs.existsSync(out), fs.existsSync(keep)]).toEqual([false, false]);
+        return;
+      }
+      expect([online.code, online.err]).toEqual([0, []]);
+      // Only what changed is asked for: the catalog alone, or the newest catalog's version and the package.
+      expect(open.reads).toEqual(
+        rule === "install-pack-catalog"
+          ? [
+              packumentOf(CATALOG_PACKAGE),
+              tarballUrl(CATALOG_PACKAGE, "1.1.0"),
+              attestationsUrl(CATALOG_PACKAGE, "1.1.0"),
+            ]
+          : [packumentOf(CATALOG_PACKAGE), ...redisReads("0.1.4")],
+      );
+      // The pack it writes is whole again, and the package it installs is the one the set pins.
+      expect(packAt(keep)).toEqual(whole);
+      expect(JSON.parse(lockOf(out)).entries[0].integrity).toBe(recordedIntegrity("redis", "0.1.4"));
+    });
+  });
+
+  test("each refusal and each line names what the pack could not give, and why", async () => {
+    const from = writePack({
+      catalog: { ...packedCatalog(RECORDED_CATALOG), integrity: CATALOG_1_3_0.integrity },
+      packages: [],
+    });
+    const set = writeSet(REDIS_SET, RECORDED_CATALOG);
+    const registry = { responses: registryResponses([RECORDED_CATALOG], "1.1.0"), verifiedCatalogs: ["1.1.0"] };
+    const why = `its archive's sha512 is ${RECORDED_CATALOG.integrity}, not the ${CATALOG_1_3_0.integrity} the pack states`;
+    const offline = await run(["--set", set, "--out", fresh("out"), "--from", from, "--offline"], channel(registry));
+    expect(offline).toEqual({
+      code: 1,
+      out: [],
+      err: [
+        `install-pack-catalog: ${CATALOG_PACKAGE}@1.1.0: the pack's catalog is not proven (${why}), and --offline asks no registry`,
+        `install-not-kept: ${REDIS}@0.1.4: the pack does not hold it with the sha512 the set pins, and --offline asks no registry`,
+        "providers:install wrote nothing to --out",
+      ],
+    });
+    const online = await run(["--set", set, "--out", fresh("out"), "--from", from], channel(registry));
+    expect([online.code, online.out.slice(0, 2)]).toEqual([
+      0,
+      [
+        `providers:install: ${CATALOG_PACKAGE}@1.1.0: the pack's catalog is not proven (${why}), so the registry is asked for it`,
+        `providers:install: ${REDIS}@0.1.4: the pack does not hold it with the sha512 the set pins, so the registry is asked for it`,
+      ],
+    ]);
+  });
+
+  test("the newest catalog counts, whichever side it came from, and a withdrawal it holds refuses", async () => {
+    const old = [{ name: REDIS, version: "0.1.1" }];
+    const withdrawn = (code: string) =>
+      `install-withdrawn: ${REDIS}@0.1.1: the catalog ${CATALOG_PACKAGE}@${code} withdraws this version: superseded by 0.1.4 (advisory none)`;
+    const wrote = "providers:install wrote nothing to --out";
+    const both = [CATALOG_1_3_0, CATALOG_1_3_1];
+    const [newer, older] = [CATALOG_1_3_1, CATALOG_1_3_0].map((catalogAt) => packedCatalog(catalogAt)) as [
+      ProviderPack["catalog"],
+      ProviderPack["catalog"],
+    ];
+    const attempt = async (pack: ProviderPack, latest: string, flags: readonly string[] = []) => {
+      const over = channel({ responses: registryResponses(both, latest) });
+      const { code, err } = await run(
+        ["--set", writeSet(old), "--out", fresh("out"), "--from", writePack(pack), ...flags],
+        over,
+      );
+      return { code, err, reads: over.reads };
+    };
+    // The pack's catalog is the newer: the registry's, read for the missing package, does not bring the version back.
+    expect(await attempt({ catalog: newer, packages: [] }, "1.3.0")).toEqual({
+      code: 1,
+      err: [withdrawn("1.3.1"), wrote],
+      reads: [packumentOf(CATALOG_PACKAGE), tarballUrl(CATALOG_PACKAGE, "1.3.0"), ...redisReads("0.1.1")],
+    });
+    // The registry's is the newer: the pack's does not hide what it withdraws, also not from a held package.
+    expect(await attempt({ catalog: older, packages: [] }, "1.3.1")).toEqual({
+      code: 1,
+      err: [withdrawn("1.3.1"), wrote],
+      reads: [packumentOf(CATALOG_PACKAGE), tarballUrl(CATALOG_PACKAGE, "1.3.1"), ...redisReads("0.1.1")],
+    });
+    // A whole pack whose catalog withdraws the package refuses it without a request.
+    for (const flags of [[], ["--offline"]]) {
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      expect(await attempt({ catalog: newer, packages: [packedRedis("0.1.1")] }, "1.3.0", flags)).toEqual({
+        code: 1,
+        err: [withdrawn("1.3.1"), wrote],
+        reads: [],
+      });
+    }
+  });
+
+  test("a held package is judged by the newer catalog the registry gave for another package", async () => {
+    const withAcme = [CATALOG_1_3_0, CATALOG_1_3_1].map(({ version }) =>
+      catalogWith(version, [[ACME, "acmepacked", ACME_VERSION]]),
+    ) as [CatalogVersion, CatalogVersion];
+    const responses = registryResponses(withAcme, "1.3.1");
+    serve(responses, ACME, [ACME_VERSION], "1.0.0");
+    const set = writeSet(
+      [
+        { name: ACME, version: "1.0.0", integrity: ACME_VERSION.integrity },
+        { name: REDIS, version: "0.1.1" },
+      ],
+      withAcme[0],
+    );
+    const from = writePack({ catalog: packedCatalog(withAcme[0]), packages: [packedRedis("0.1.1")] });
+    const keep = `${fresh("keep")}.json`;
+    const over = channel({ responses, built: [ACME] });
+    const result = await run(["--set", set, "--out", fresh("out"), "--from", from, "--keep", keep], over);
+    expect([result.code, result.err]).toEqual([
+      1,
+      [
+        `install-withdrawn: ${REDIS}@0.1.1: the catalog ${CATALOG_PACKAGE}@1.3.1 withdraws this version: superseded by 0.1.4 (advisory none)`,
+        "providers:install wrote nothing to --out",
+      ],
+    ]);
+    expect(over.reads).not.toContain(tarballUrl(REDIS, "0.1.1"));
+    // What passed is kept with the newest catalog; what was refused is not.
+    expect(packAt(keep)).toEqual({
+      catalog: packedCatalog(withAcme[1]),
+      packages: [{ name: ACME, ...packed(ACME_VERSION) }],
+    });
+  });
+
+  test("a pack whose catalog is older than the one the set pins is not whole: the registry's newest is read, and --offline names both", async () => {
+    const set = writeSet(REDIS_SET, CATALOG_1_3_1);
+    const from = writePack({ catalog: packedCatalog(CATALOG_1_3_0), packages: [packedRedis("0.1.4")] });
+    const older = `providers:install: ${CATALOG_PACKAGE}@1.3.0: the pack's catalog is older than ${CATALOG_PACKAGE}@1.3.1, which the set was made with, so a withdrawal in between is not known`;
+    const over = channel({ responses: registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.1") });
+    const closed = await run(["--set", set, "--out", fresh("out"), "--from", from, "--offline"], over);
+    expect([closed.code, closed.err, over.reads]).toEqual([0, [], []]);
+    expect(closed.out.filter((line) => line.startsWith("providers:install:"))).toEqual([older]);
+    const open = await run(["--set", set, "--out", fresh("out"), "--from", from], over);
+    expect([open.code, open.err]).toEqual([0, []]);
+    expect(open.out).not.toContain(older);
+    expect(over.reads).toEqual([packumentOf(CATALOG_PACKAGE), tarballUrl(CATALOG_PACKAGE, "1.3.1")]);
+    // Nothing is said of a catalog as new as the pin.
+    const same = ["--set", writeSet(REDIS_SET, CATALOG_1_3_0), "--out", fresh("out"), "--from", from, "--offline"];
+    expect((await run(same, over)).out).not.toContainEqual(expect.stringContaining("is older than"));
+  });
+
+  test("a held version that the catalog the set pins withdraws is refused when the registry is asked", async () => {
+    const set = writeSet([{ name: REDIS, version: "0.1.1" }], CATALOG_1_3_1);
+    const from = writePack({ catalog: packedCatalog(CATALOG_1_3_0), packages: [packedRedis("0.1.1")] });
+    const over = channel({ responses: registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.1") });
+    expect((await run(["--set", set, "--out", fresh("out"), "--from", from], over)).err).toEqual([
+      `install-withdrawn: ${REDIS}@0.1.1: the catalog ${CATALOG_PACKAGE}@1.3.1 withdraws this version: superseded by 0.1.4 (advisory none)`,
+      "providers:install wrote nothing to --out",
+    ]);
+  });
+
+  test("a pack whose catalog has no row of a package it holds is not whole either", async () => {
+    const set = writeSet(REDIS_SET);
+    const rowless = catalogVersion("1.3.0", '{"schema":"libredb.provider-catalog/1","sequence":3,"packages":{}}');
+    const from = writePack({ catalog: packedCatalog(rowless), packages: [packedRedis("0.1.4")] });
+    const over = channel({ responses: registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.1") });
+    const closed = await run(["--set", set, "--out", fresh("out"), "--from", from, "--offline"], over);
+    expect([closed.code, closed.err, over.reads]).toEqual([
+      1,
+      [
+        `install-not-in-catalog: ${REDIS}@0.1.4: the catalog ${CATALOG_PACKAGE}@1.3.0 holds no row for this version`,
+        "providers:install wrote nothing to --out",
+      ],
+      [],
+    ]);
+    const open = await run(["--set", set, "--out", fresh("out"), "--from", from], over);
+    expect([open.code, open.err]).toEqual([0, []]);
+    expect(over.reads).toEqual([packumentOf(CATALOG_PACKAGE), tarballUrl(CATALOG_PACKAGE, "1.3.1")]);
+  });
+
+  test("a newest catalog below the one the set pins is refused as a rollback when the registry is asked, as without a pack", async () => {
+    const set = writeSet(REDIS_SET, CATALOG_1_3_1);
+    const from = writePack({ catalog: packedCatalog(CATALOG_1_3_0), packages: [] });
+    const over = channel({ responses: registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.0") });
+    const result = await run(["--set", set, "--out", fresh("out"), "--from", from], over);
+    expect([result.code, result.err]).toEqual([
+      1,
+      [
+        `install-catalog-rollback: ${CATALOG_PACKAGE}@1.3.1: the set pins it, and the newest catalog of the registry and the pack is 1.3.0`,
+        "providers:install wrote nothing to --out",
+      ],
+    ]);
+  });
+
+  test("a registry catalog that is refused, or that names no latest version, refuses the run beside a proven pack catalog", async () => {
+    const from = writePack({ catalog: packedCatalog(CATALOG_1_3_0), packages: [] });
+    const argv = () => ["--set", writeSet(REDIS_SET), "--out", fresh("out"), "--from", from];
+    const unproven = { responses: registryResponses([CATALOG_1_3_1], "1.3.1"), verifiedCatalogs: ["1.3.1"] };
+    expect((await run(argv(), channel(unproven))).err).toEqual([
+      `install-provenance: ${CATALOG_PACKAGE}@1.3.1: the registry lists no attestations for this version`,
+      "providers:install wrote nothing to --out",
+    ]);
+    const responses = registryResponses([CATALOG_1_3_0], "1.3.0");
+    const packument = JSON.parse(new TextDecoder().decode(responses.get(packumentOf(CATALOG_PACKAGE))));
+    packument["dist-tags"] = {};
+    responses.set(packumentOf(CATALOG_PACKAGE), new TextEncoder().encode(JSON.stringify(packument)));
+    expect((await run(argv(), channel({ responses }))).err).toEqual([
+      `install-catalog-rollback: ${CATALOG_PACKAGE}@1.3.0: the registry names no latest version of the catalog, so its newest withdrawals cannot be read`,
+      "providers:install wrote nothing to --out",
+    ]);
+  });
+
+  test("a held package is judged by every rule a fetched one is: its files, its row, the bundled engines, the downgrade, the grants file and the admission", async () => {
+    const opcua = fs.readFileSync(path.join(FIXTURES, "provider-opcua-0.1.4.tgz"));
+    const shapeless = packageVersion("1.0.0", { "package.json": "{}\n" });
+    const withShapeless = catalogWith("1.3.0", [[ACME, "acmepacked", shapeless]]);
+    const refusals = async (
+      name: string,
+      archive: CatalogVersion,
+      catalogAt: CatalogVersion = CATALOG_1_3_0,
+      flags: readonly string[] = [],
+      over: Parameters<typeof channel>[0] = {},
+    ) => {
+      const { version, integrity } = archive;
+      const set = writeSet([{ name, version, integrity }], catalogAt);
+      const from = writePack({ catalog: packedCatalog(catalogAt), packages: [{ name, ...packed(archive) }] });
+      const reached = channel(over);
+      const result = await run(["--set", set, "--out", fresh("out"), "--from", from, "--offline", ...flags], reached);
+      expect([result.code, reached.reads]).toEqual([1, []]);
+      return result.err.slice(0, -1).map((line) => line.split(": ").slice(0, 2).join(": "));
+    };
+    const recorded = (version: string): CatalogVersion => {
+      const tarball = fs.readFileSync(path.join(FIXTURES, `provider-redis-${version}.tgz`));
+      return { version, tarball, integrity: integrityOf(tarball) };
+    };
+    expect(
+      await refusals("@libredb/provider-opcua", { version: "0.1.4", tarball: opcua, integrity: integrityOf(opcua) }),
+    ).toEqual([
+      "install-state-directory: @libredb/provider-opcua@0.1.4",
+      "install-state-directory: @libredb/provider-opcua@0.1.4",
+    ]);
+    expect(await refusals(ACME, shapeless, withShapeless)).toEqual([`install-contract: ${ACME}@1.0.0`]);
+    const noTarball = {
+      version: "1.0.0",
+      tarball: Buffer.from("no gzip"),
+      integrity: integrityOf(Buffer.from("no gzip")),
+    };
+    expect(await refusals(ACME, noTarball, catalogWith("1.3.0", [[ACME, "acmepacked", noTarball]]))).toEqual([
+      `install-tarball-shape: ${ACME}@1.0.0`,
+    ]);
+    const shipsRedis = lockedDirectory([{ name: "@libredb/provider-keyvalue", engine: "redis" }]);
+    expect(await refusals(REDIS, recorded("0.1.4"), CATALOG_1_3_0, [], { bundled: shipsRedis })).toEqual([
+      `install-bundled-engine: ${REDIS}@0.1.4`,
+    ]);
+    const previous = fresh("previous");
+    expect((await run(["--set", writeSet(REDIS_SET), "--out", previous])).code).toBe(0);
+    expect(await refusals(REDIS, recorded("0.1.1"), CATALOG_1_3_0, ["--previous", previous])).toEqual([
+      `install-downgrade: ${REDIS}@0.1.1`,
+    ]);
+    const grants = `${fresh("grants")}.json`;
+    fs.writeFileSync(grants, "[");
+    expect(await refusals(REDIS, recorded("0.1.4"), CATALOG_1_3_0, ["--grants", grants])).toEqual([
+      `install-grants: ${grants}`,
+    ]);
+    const claimsNoEngine = packageVersion("1.0.0", {
+      "package.json": `${JSON.stringify({ name: ACME, version: "1.0.0", type: "module" })}\n`,
+      ...sessionPackageFiles({ name: ACME, engine: "acmepacked" }),
+      "dist/types.d.ts": "export {};\n",
+    });
+    expect(await refusals(ACME, claimsNoEngine, catalogWith("1.3.0", [[ACME, "acmepacked", claimsNoEngine]]))).toEqual([
+      `install-admission: ${ACME}@1.0.0`,
+    ]);
+  });
+
+  test("a pack file that is missing stops with exit 2, and one over its cap or that the reader refuses is install-pack, before anything is fetched", async () => {
+    const over = channel();
+    const missing = path.join(scratch, "no-such-pack.json");
+    const argv = (from: string) => ["--set", writeSet(REDIS_SET), "--out", fresh("out"), "--from", from];
+    expect(await run(argv(missing), over)).toEqual({
+      code: 2,
+      out: [],
+      err: [`providers:install: ${missing}: the pack cannot be read (missing)`],
+    });
+    // A sparse file: it has the length and takes no room, and no read of it goes past the cap.
+    const huge = `${fresh("pack")}.json`;
+    fs.writeFileSync(huge, "");
+    fs.truncateSync(huge, PACK_FILE_CAP + 1);
+    expect(await run(argv(huge), over)).toEqual({
+      code: 1,
+      out: [],
+      err: [
+        `install-pack: ${huge}: it is over the 48 MiB a pack file has at most`,
+        "providers:install wrote nothing to --out",
+      ],
+    });
+    const notJson = `${fresh("pack")}.json`;
+    fs.writeFileSync(notJson, "{");
+    expect((await run(argv(notJson), over)).err).toEqual([
+      `install-pack: ${notJson}:  is not-json`,
+      "providers:install wrote nothing to --out",
+    ]);
+    expect(over.reads).toEqual([]);
+  });
+
+  test("a --keep file that exists, or whose parent does not, stops with exit 2 and its report before anything is read or fetched", async () => {
+    const over = channel();
+    const report = `${fresh("report")}.json`;
+    const existing = `${fresh("keep")}.json`;
+    fs.writeFileSync(existing, "kept\n");
+    const argv = (keep: string) => ["--set", writeSet(REDIS_SET), "--out", fresh("out"), "--keep", keep];
+    expect(await run(argv(existing), over)).toEqual({
+      code: 2,
+      out: [],
+      err: [`providers:install: ${existing}: the pack file exists, and the installer writes only a pack that does not`],
+    });
+    expect(fs.readFileSync(existing, "utf8")).toBe("kept\n");
+    const orphan = path.join(scratch, "no-parent", "keep.json");
+    expect(await run([...argv(orphan), "--report", report], over)).toEqual({
+      code: 2,
+      out: [],
+      err: [`providers:install: ${orphan}: the parent of the pack file is not a directory`],
+    });
+    const { outcome, setDigest, refusals } = installReportAt(report);
+    expect([outcome, setDigest, lines(refusals)]).toEqual([
+      "invocation-failed",
+      null,
+      [`install-invocation: ${orphan}: the parent of the pack file is not a directory`],
+    ]);
+    expect(over.reads).toEqual([]);
+  });
+
+  /** The pack that a run which fetches redis and the recorded catalog writes to `keep`, `argv` beside its flags. */
+  const keepRedis = (keep: string, over = channel(), argv: readonly string[] = []) =>
+    run(["--set", writeSet(REDIS_SET), "--out", fresh("out"), "--keep", keep, ...argv], over);
+
+  test("a --keep file that cannot be written is refused with its errno, leaves nothing and has its report; a failed registry read stays exit 3", async () => {
+    const noSpace = () => {
+      throw Object.assign(new Error("planted ENOSPC"), { code: "ENOSPC" });
+    };
+    const kept = () => {
+      const parent = fresh("keep");
+      fs.mkdirSync(parent);
+      return { parent, keep: path.join(parent, "pack.json"), report: `${fresh("report")}.json` };
+    };
+    const refusal = (keep: string) => `install-pack-write: ${keep}: the pack cannot be written (ENOSPC)`;
+    const good = kept();
+    const write = spyOn(fs, "writeSync")
+      .mockImplementationOnce(() => 1)
+      .mockImplementationOnce(noSpace);
+    try {
+      expect(await keepRedis(good.keep, channel(), ["--report", good.report])).toEqual({
+        code: 1,
+        out: [],
+        err: [refusal(good.keep), "providers:install wrote nothing to --out"],
+      });
+    } finally {
+      write.mockRestore();
+    }
+    expect(fs.readdirSync(good.parent)).toEqual([]);
+    expect(installReportAt(good.report).outcome).toBe("refused");
+    expect(lines(installReportAt(good.report).refusals)).toEqual([refusal(good.keep)]);
+
+    const cut = kept();
+    const failing = tarballUrl(REDIS, "0.1.4");
+    // Some file systems take every write and say that the disk is full when the file is synced.
+    const sync = spyOn(fs, "fsyncSync").mockImplementationOnce(noSpace);
+    try {
+      expect(await keepRedis(cut.keep, channel({ failing }), ["--report", cut.report])).toEqual({
+        code: 3,
+        out: [],
+        err: [
+          refusal(cut.keep),
+          `providers:install: ${failing}: the connection was reset`,
+          "providers:install wrote nothing to --out",
+        ],
+      });
+    } finally {
+      sync.mockRestore();
+    }
+    expect(fs.readdirSync(cut.parent)).toEqual([]);
+    expect(installReportAt(cut.report).refusals.map(({ rule }) => rule)).toEqual([
+      "install-pack-write",
+      "install-registry",
+    ]);
+  });
+
+  test("a --keep and a --report file need no hard link, and a pack that appeared during the run is refused and kept", async () => {
+    const keep = `${fresh("keep")}.json`;
+    const report = `${fresh("report")}.json`;
+    const link = spyOn(fs, "linkSync").mockImplementation(() => {
+      throw Object.assign(new Error("planted EPERM"), { code: "EPERM" });
+    });
+    try {
+      expect((await keepRedis(keep, channel(), ["--report", report])).code).toBe(0);
+    } finally {
+      link.mockRestore();
+    }
+    expect(installReportAt(report).outcome).toBe("written");
+    expect(packAt(keep).packages).toEqual([packedRedis("0.1.4")]);
+
+    const taken = `${fresh("keep")}.json`;
+    const over = channel();
+    const fetch: RegistryFetch = (url, byteLimit) => {
+      fs.writeFileSync(taken, "another's\n");
+      return over.fetch(url, byteLimit);
+    };
+    expect((await keepRedis(taken, { ...over, fetch })).err).toEqual([
+      `install-pack-write: ${taken}: the pack cannot be written (EEXIST)`,
+      "providers:install wrote nothing to --out",
+    ]);
+    expect(fs.readFileSync(taken, "utf8")).toBe("another's\n");
+  });
+
+  test("a catalog whose proof is nested too deep to be written is a refusal of --keep", async () => {
+    const depth = 200_000;
+    const attestations = new TextEncoder().encode(`${"[".repeat(depth)}${"]".repeat(depth)}`);
+    const responses = registryResponses([{ ...CATALOG_1_3_0, attestations }], "1.3.0");
+    const keep = `${fresh("keep")}.json`;
+    const result = await keepRedis(keep, channel({ responses }));
+    expect([result.code, result.err]).toEqual([
+      1,
+      [
+        expect.stringMatching(
+          /^install-pack-write: .*: the pack cannot be built \(Maximum call stack size exceeded\.?\)$/,
+        ),
+        "providers:install wrote nothing to --out",
+      ],
+    ]);
+    expect(fs.existsSync(keep)).toBe(false);
+  });
+
+  test("a --keep or --report file below a file is refused as one without a parent, before anything is fetched", async () => {
+    const over = channel();
+    const file = `${fresh("file")}.txt`;
+    fs.writeFileSync(file, "");
+    for (const [flag, what] of [
+      ["--keep", "pack"],
+      ["--report", "report"],
+    ] as const) {
+      const below = path.join(file, "new.json");
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await run(["--set", writeSet(REDIS_SET), "--out", fresh("out"), flag, below], over);
+      expect([result.code, result.err]).toEqual([
+        2,
+        [`providers:install: ${below}: the parent of the ${what} file is not a directory`],
+      ]);
+    }
+    expect(over.reads).toEqual([]);
+  });
+
+  // Windows gives a directory no mode, and root writes any.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "a --keep or --report file this user may not create stops with exit 2 and its errno, before anything is fetched",
+    async () => {
+      const over = channel();
+      const [readOnly, closed] = [fresh("parent"), fresh("parent")];
+      fs.mkdirSync(readOnly, { mode: 0o555 });
+      fs.mkdirSync(closed, { mode: 0o000 });
+      try {
+        for (const [flag, what, parent] of [
+          ["--keep", "pack", readOnly],
+          ["--report", "report", readOnly],
+          ["--keep", "pack", closed],
+        ] as const) {
+          const file = path.join(parent, "new.json");
+          // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+          const result = await run(["--set", writeSet(REDIS_SET), "--out", fresh("out"), flag, file], over);
+          expect([result.code, result.err]).toEqual([
+            2,
+            [`providers:install: ${file}: the ${what} file cannot be written (EACCES)`],
+          ]);
+        }
+      } finally {
+        fs.chmodSync(closed, 0o755);
+        fs.chmodSync(readOnly, 0o755);
+      }
+      expect(over.reads).toEqual([]);
+    },
+  );
+
+  test("a --keep or --report file at the path of the other, of --out or inside --out stops with exit 2, and nothing is removed or fetched", async () => {
+    const over = channel();
+    const out = fresh("out");
+    fs.mkdirSync(out);
+    const [file, other] = [`${fresh("file")}.json`, `${fresh("file")}.json`];
+    const argv = ["--set", writeSet(REDIS_SET), "--out", out, "--owned-out"];
+    const sameFile = `${scratch}//./${path.basename(file)}`;
+    const cases = [
+      [["--keep", other, "--report", other], `${other}: --report names the same file as --keep`],
+      [["--keep", file, "--report", sameFile], `${sameFile}: --report names the same file as --keep`],
+      [["--keep", out], `${out}: the pack file is at --out or inside it`],
+      [["--keep", path.join(out, "p.json")], `${path.join(out, "p.json")}: the pack file is at --out or inside it`],
+      [["--report", out], `${out}: the report file is at --out or inside it`],
+      [["--report", path.join(out, "r.json")], `${path.join(out, "r.json")}: the report file is at --out or inside it`],
+    ] as const;
+    for (const [flags, problem] of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await run([...argv, ...flags], over);
+      expect([result.code, result.err]).toEqual([2, [`providers:install: ${problem}`]]);
+    }
+    expect([over.reads, fs.existsSync(out)]).toEqual([[], true]);
+    // What stands at the one path is the report of that stop.
+    for (const at of [file, other]) expect(installReportAt(at).outcome).toBe("invocation-failed");
+    // A name that only begins as --out's does is beside it.
+    const beside = `${out}-pack.json`;
+    expect((await run([...argv.slice(0, 4), "--keep", beside], over)).err).toEqual([
+      `install-output: ${out}: --out exists, and the installer writes only a directory that does not`,
+      "providers:install wrote nothing to --out",
+    ]);
+  });
+
+  test("the paths of --out, --keep and --report are compared where their links lead, and nothing is removed or fetched", async () => {
+    const over = channel();
+    const parent = fresh("linked");
+    const at = (...names: string[]) => path.join(parent, ...names);
+    fs.mkdirSync(at("real", "out", "in"), { recursive: true });
+    // A junction is the link Windows lets every user make.
+    fs.symlinkSync(at("real"), at("lnk"), "junction");
+    fs.symlinkSync(at("real", "out", "in"), at("deep"), "junction");
+    fs.symlinkSync(at("real", "out"), at("out-link"), "junction");
+    const set = writeSet(REDIS_SET);
+    const pack = "the pack file is at --out or inside it";
+    const report = "the report file is at --out or inside it";
+    const cases = [
+      [at("real", "out"), ["--keep", at("lnk", "out")], `${at("lnk", "out")}: ${pack}`],
+      [at("real", "out"), ["--keep", at("lnk", "out", "p.json")], `${at("lnk", "out", "p.json")}: ${pack}`],
+      [at("real", "out"), ["--keep", at("deep", "p.json")], `${at("deep", "p.json")}: ${pack}`],
+      [at("real", "out"), ["--report", at("lnk", "out", "r.json")], `${at("lnk", "out", "r.json")}: ${report}`],
+      [at("lnk", "out"), ["--report", at("real", "out", "r.json")], `${at("real", "out", "r.json")}: ${report}`],
+      // Nothing is at --out yet: its parent alone is a link.
+      [at("lnk", "new"), ["--keep", at("real", "new")], `${at("real", "new")}: ${pack}`],
+      // --owned-out removes the link, and with it the way to the pack.
+      [at("out-link"), ["--keep", at("out-link", "p.json")], `${at("out-link", "p.json")}: ${pack}`],
+      [
+        at("new"),
+        ["--keep", at("lnk", "x.json"), "--report", at("real", "x.json")],
+        `${at("real", "x.json")}: --report names the same file as --keep`,
+      ],
+    ] as const;
+    for (const [out, flags, problem] of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await run(["--set", set, "--out", out, "--owned-out", ...flags], over);
+      expect([result.code, result.err]).toEqual([2, [`providers:install: ${problem}`]]);
+    }
+    expect(over.reads).toEqual([]);
+    expect(fs.readdirSync(parent).sort()).toEqual(["deep", "lnk", "out-link", "real"]);
+    expect(fs.readdirSync(at("real")).sort()).toEqual(["out", "x.json"]);
+    expect(fs.readdirSync(at("real", "out"))).toEqual(["in"]);
+  });
+
+  test("a registry read that fails leaves what was proven before it in --keep, and the next run asks for the rest alone", async () => {
+    const catalogAt = catalogWith("1.3.0", [[ACME, "acmepacked", ACME_VERSION]]);
+    const responses = registryResponses([catalogAt], "1.3.0");
+    serve(responses, ACME, [ACME_VERSION], "1.0.0");
+    const set = writeSet(
+      [{ name: ACME, version: "1.0.0", integrity: ACME_VERSION.integrity }, ...REDIS_SET],
+      catalogAt,
+    );
+    const keep = `${fresh("keep")}.json`;
+    const out = fresh("out");
+    const failing = tarballUrl(REDIS, "0.1.4");
+    const failed = await run(
+      ["--set", set, "--out", out, "--keep", keep],
+      channel({ responses, built: [ACME], failing }),
+    );
+    expect(failed).toEqual({
+      code: 3,
+      out: [`providers:install: wrote the pack ${keep}: catalog 1.3.0, packages: 1`],
+      err: [`providers:install: ${failing}: the connection was reset`, "providers:install wrote nothing to --out"],
+    });
+    expect(fs.existsSync(out)).toBe(false);
+    expect(packAt(keep).packages.map(({ name }) => name)).toEqual([ACME]);
+    const next = channel({ responses, built: [ACME] });
+    const whole = `${fresh("keep")}.json`;
+    expect((await run(["--set", set, "--out", out, "--from", keep, "--keep", whole], next)).code).toBe(0);
+    expect(next.reads).toEqual([packumentOf(CATALOG_PACKAGE), ...redisReads("0.1.4")]);
+    expect(packAt(whole).packages.map(({ name }) => name)).toEqual([ACME, REDIS]);
+    // A failure before anything was proven writes none.
+    const none = `${fresh("keep")}.json`;
+    const first = await run(
+      ["--set", set, "--out", fresh("out"), "--keep", none],
+      channel({ responses, failing: packumentOf(CATALOG_PACKAGE) }),
+    );
+    expect([first.code, first.out, fs.existsSync(none)]).toEqual([3, [NOTHING_KEPT(none)], false]);
+  });
+
+  test("a pack that is completed is in the order its reader wants, also when the packages it held stand in the middle", async () => {
+    const MIDDLE = "@libredb/provider-middle";
+    const middle = packageVersion("1.0.0", {
+      "package.json": `${JSON.stringify({ name: MIDDLE, version: "1.0.0", type: "module" })}\n`,
+      ...sessionPackageFiles({ name: MIDDLE, engine: "acmemiddle" }),
+    });
+    const catalogAt = catalogWith("1.3.0", [
+      [ACME, "acmepacked", ACME_VERSION],
+      [MIDDLE, "acmemiddle", middle],
+    ]);
+    const responses = registryResponses([catalogAt], "1.3.0");
+    serve(responses, ACME, [ACME_VERSION], "1.0.0");
+    const set = writeSet(
+      [
+        { name: ACME, version: "1.0.0", integrity: ACME_VERSION.integrity },
+        { name: MIDDLE, version: "1.0.0", integrity: middle.integrity },
+        ...REDIS_SET,
+      ],
+      catalogAt,
+    );
+    const from = writePack({ catalog: packedCatalog(catalogAt), packages: [{ name: MIDDLE, ...packed(middle) }] });
+    const keep = `${fresh("keep")}.json`;
+    const over = channel({ responses, built: [ACME] });
+    const result = await run(["--set", set, "--out", fresh("out"), "--from", from, "--keep", keep], over);
+    expect([result.code, result.err]).toEqual([0, []]);
+    expect(packAt(keep).packages.map(({ name }) => name)).toEqual([ACME, MIDDLE, REDIS]);
+  });
+
+  test("a registry catalog of the version the pack holds but with another integrity is read, and judges when it is newer", async () => {
+    const changed = catalogVersion("1.3.0", fs.readFileSync(path.join(FIXTURES, "catalog-1.3.1.json"), "utf8"));
+    const from = writePack({ catalog: packedCatalog(CATALOG_1_3_0), packages: [] });
+    const over = channel({ responses: registryResponses([changed], "1.3.0") });
+    const set = writeSet([{ name: REDIS, version: "0.1.1" }]);
+    expect((await run(["--set", set, "--out", fresh("out"), "--from", from], over)).err).toEqual([
+      `install-withdrawn: ${REDIS}@0.1.1: the catalog ${CATALOG_PACKAGE}@1.3.0 withdraws this version: superseded by 0.1.4 (advisory none)`,
+      "providers:install wrote nothing to --out",
+    ]);
+    expect(over.reads).toContain(tarballUrl(CATALOG_PACKAGE, "1.3.0"));
+  });
+
+  test("a pack whose archives fit and whose file is over its cap is refused, for an install and for the catalog command", async () => {
+    // A document under its own cap: each 1e20 is 4 bytes as the registry sends it and 21 as the pack states it.
+    const attestations = new TextEncoder().encode(`[${"1e20,".repeat(2_400_000)}1]`);
+    const responses = registryResponses([{ ...CATALOG_1_3_0, attestations }], "1.3.0");
+    const SIZE = (keep: string) =>
+      `install-pack-size: ${keep}: the pack of this set is 51 MiB, over the 48 MiB a pack file has at most`;
+    const keep = `${fresh("keep")}.json`;
+    expect(await keepRedis(keep, channel({ responses }))).toEqual({
+      code: 1,
+      out: [],
+      err: [SIZE(keep), "providers:install wrote nothing to --out"],
+    });
+    const report = `${fresh("report")}.json`;
+    const errors: unknown[] = [];
+    const error = spyOn(console, "error").mockImplementation((line: unknown) => {
+      errors.push(line);
+    });
+    try {
+      expect(await catalog(["--report", report, "--keep", keep], channel({ responses }))).toBe(1);
+    } finally {
+      error.mockRestore();
+    }
+    // The catalog was read and proven, so the report states it and its rows.
+    expect(errors).toEqual([
+      SIZE(keep),
+      "providers:catalog read and proved the catalog 1.3.0, and wrote no pack of it",
+    ]);
+    const read = catalogReportAt(report);
+    expect([read.outcome, lines(read.refusals)]).toEqual(["refused", [SIZE(keep)]]);
+    expect(read.catalog).toEqual({ version: "1.3.0", sequence: 14, integrity: CATALOG_1_3_0.integrity });
+    expect(read.rows.length).toBeGreaterThan(0);
+    expect(fs.existsSync(keep)).toBe(false);
+  });
+
+  test("the pack is written before the child admission starts, so a run that is ended there has kept what it fetched", async () => {
+    const keep = `${fresh("keep")}.json`;
+    const program = `${fresh("admit")}.mjs`;
+    const seen = `${fresh("seen")}.txt`;
+    fs.writeFileSync(
+      program,
+      `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(seen)}, String(fs.existsSync(${JSON.stringify(keep)}))); process.exit(1);`,
+    );
+    await expect(
+      run(["--set", writeSet(REDIS_SET), "--out", fresh("out"), "--keep", keep], channel({ admitProgram: program })),
+    ).rejects.toThrow("ended with exit code 1");
+    expect(fs.readFileSync(seen, "utf8")).toBe("true");
+    expect(packAt(keep).packages).toEqual([packedRedis("0.1.4")]);
+  });
+
+  describe("archives that are more than a pack holds", () => {
+    // Stored and not compressed, so 7 MiB of zero bytes are an archive of 7 MiB.
+    const body = new Uint8Array(7 * 1024 * 1024);
+    const large = packageVersion(
+      "1.0.0",
+      {
+        "package.json": "{}\n",
+        "libredb-provider.json": `${JSON.stringify({ contract: "0.1", engines: [{ id: "acmelarge" }] })}\n`,
+        "body.txt": body,
+      },
+      0,
+    );
+    const names = ["a", "b", "c", "d", "e"].map((name) => `@libredb/provider-${name}`);
+    const catalogAt = catalogWith(
+      "1.3.0",
+      names.map((name) => [name, "acmelarge", large] as const),
+    );
+    const set = () =>
+      writeSet(
+        names.map((name) => ({ name, version: "1.0.0", integrity: large.integrity })),
+        catalogAt,
+      );
+    const responses = registryResponses([catalogAt], "1.3.0");
+    for (const name of names) serve(responses, name, [large], "1.0.0");
+    const SIZE = (keep: string) =>
+      `install-pack-size: ${keep}: the archives of this set are 36 MiB together, over the 32 MiB a pack holds`;
+
+    test("refuse the run, and no pack is written", async () => {
+      const keep = `${fresh("keep")}.json`;
+      const result = await run(
+        ["--set", set(), "--out", fresh("out"), "--keep", keep],
+        channel({ responses, built: names }),
+      );
+      expect(result).toEqual({ code: 1, out: [], err: [SIZE(keep), "providers:install wrote nothing to --out"] });
+      expect(fs.existsSync(keep)).toBe(false);
+    });
+
+    test("are named beside a registry read that failed, which stays the exit code", async () => {
+      const keep = `${fresh("keep")}.json`;
+      const report = `${fresh("report")}.json`;
+      const withSixth = writeSet(
+        [...names, "@libredb/provider-f"].map((name) => ({ name, version: "1.0.0", integrity: large.integrity })),
+        catalogAt,
+      );
+      const result = await run(
+        ["--set", withSixth, "--out", fresh("out"), "--keep", keep, "--report", report],
+        channel({ responses, built: names }),
+      );
+      const url = packumentOf("@libredb/provider-f");
+      expect([result.code, result.err]).toEqual([
+        3,
+        [
+          SIZE(keep),
+          `providers:install: ${url}: the registry answered 404`,
+          "providers:install wrote nothing to --out",
+        ],
+      ]);
+      expect(installReportAt(report).refusals.map(({ rule }) => rule)).toEqual([
+        "install-pack-size",
+        "install-registry",
+      ]);
+      expect(fs.existsSync(keep)).toBe(false);
+    });
+  });
+});
+
+describe("the time all registry reads have together, --registry-seconds", () => {
+  /** A server that answers `responses`, and of `stalled` the head and the first bytes of the body and then nothing. */
+  async function stallingRegistry(responses: Map<string, Uint8Array>, stalled: string, connect = true) {
+    const server = http.createServer((request, response) => {
+      const url = decodeURIComponent((request.url as string).slice(1));
+      const body = responses.get(url) as Uint8Array;
+      if (url !== stalled) response.end(body);
+      else if (connect) {
+        response.writeHead(200, { "content-length": body.length });
+        response.write(body.subarray(0, 64));
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as { port: number };
+    return {
+      fetch: ((url, byteLimit, signal) =>
+        registryFetch(`http://127.0.0.1:${port}/${encodeURIComponent(url)}`, byteLimit, signal)) as RegistryFetch,
+      close: () => {
+        server.closeAllConnections();
+        server.close();
+      },
+    };
+  }
+
+  test.each([
+    ["a body that stops in the middle", true],
+    ["a connection that is never answered", false],
+  ])("%s ends the run with exit 3, and --keep holds what was proven before", async (_, connect) => {
+    const responses = registryResponses([RECORDED_CATALOG], "1.1.0");
+    const stalled = tarballUrl(REDIS, "0.1.4");
+    const registry = await stallingRegistry(responses, stalled, connect);
+    const [out, keep, report] = [fresh("out"), `${fresh("keep")}.json`, `${fresh("report")}.json`];
+    try {
+      const set = writeSet([{ name: REDIS, version: "0.1.4" }], RECORDED_CATALOG);
+      const started = performance.now();
+      const result = await run(
+        ["--set", set, "--out", out, "--keep", keep, "--report", report, "--registry-seconds", "2"],
+        channel({ fetch: registry.fetch, verifiedCatalogs: ["1.1.0"] }),
+      );
+      expect(performance.now() - started).toBeLessThan(20_000);
+      expect(result).toEqual({
+        code: 3,
+        out: [`providers:install: wrote the pack ${keep}: catalog 1.1.0, packages: 0`],
+        err: [
+          `providers:install: ${stalled}: the 2 s of --registry-seconds ran out`,
+          "providers:install wrote nothing to --out",
+        ],
+      });
+      expect(installReportAt(report).outcome).toBe("registry-failed");
+      expect(fs.existsSync(out)).toBe(false);
+      const kept = readPack(fs.readFileSync(keep)) as ProviderPack;
+      expect([kept.catalog.integrity, kept.packages]).toEqual([RECORDED_CATALOG.integrity, []]);
+    } finally {
+      registry.close();
+    }
+  });
+
+  test("the seconds are the run's and not each read's, and a run within them is as one without", async () => {
+    const signals = new Set<AbortSignal | undefined>();
+    const responses = registryResponses([CATALOG_1_3_0], "1.3.0");
+    const fetch: RegistryFetch = async (url, _, signal) => {
+      signals.add(signal);
+      return responses.get(url) as Uint8Array;
+    };
+    const argv = () => ["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", fresh("out")];
+    expect((await run([...argv(), "--registry-seconds", "600"], channel({ fetch }))).code).toBe(0);
+    expect([signals.size, [...signals][0]?.aborted]).toEqual([1, false]);
+    signals.clear();
+    expect((await run(argv(), channel({ fetch }))).code).toBe(0);
+    expect([...signals]).toEqual([undefined]);
   });
 });
 
@@ -1295,7 +2377,7 @@ describe("a trial, --trial", () => {
       channel({ bundled: lockedDirectory([holder]) }),
     );
     const refusal = `install-admission: ${REDIS}@0.1.4: the child admission refused it as PROVIDER_CATALOG_CONFLICT (fence-alias)`;
-    expect([result.code, result.err]).toEqual([1, [refusal, "providers:install wrote nothing"]]);
+    expect([result.code, result.err]).toEqual([1, [refusal, "providers:install wrote nothing to --out"]]);
     const read = installReportAt(report);
     expect([read.outcome, lines(read.refusals), read.packages.map((pkg) => [pkg.name, pkg.outcome])]).toEqual([
       "refused",
@@ -1316,7 +2398,7 @@ describe("a trial, --trial", () => {
       out: [],
       err: [
         `install-output: ${out}: --out exists, and the installer writes only a directory that does not`,
-        "providers:install wrote nothing",
+        "providers:install wrote nothing to --out",
       ],
     });
     const owned = await run(["--set", set, "--out", out, "--trial", "--owned-out"]);
@@ -1399,7 +2481,7 @@ describe("the report, --report", () => {
     expect(read.refusals[0]?.sentence).toStartWith(
       `providers:lock: ${grants}: row 0 grants redis of ${REDIS} 0.1.4 under the digest ${digest}`,
     );
-    expect(result.err.at(-1)).toBe("providers:install wrote nothing");
+    expect(result.err.at(-1)).toBe("providers:install wrote nothing to --out");
     expect(fs.existsSync(out)).toBe(false);
   });
 
@@ -1491,7 +2573,9 @@ describe("the report, --report", () => {
     const parent = fresh("report");
     fs.mkdirSync(parent);
     const report = path.join(parent, "report.json");
-    const link = spyOn(fs, "linkSync").mockImplementationOnce(() => {
+    const real = fs.renameSync;
+    const rename = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (to !== report) return real(from, to);
       throw Object.assign(new Error("planted EXDEV"), { code: "EXDEV" });
     });
     try {
@@ -1499,9 +2583,36 @@ describe("the report, --report", () => {
         run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", fresh("out"), "--report", report]),
       ).rejects.toThrow("planted EXDEV");
     } finally {
-      link.mockRestore();
+      rename.mockRestore();
     }
     expect(fs.readdirSync(parent)).toEqual([]);
+  });
+
+  test("the report appears whole in its place, and replaces what came to stand there during the run", async () => {
+    const parent = fresh("report");
+    fs.mkdirSync(parent);
+    const report = path.join(parent, "report.json");
+    const over = channel();
+    const fetch: RegistryFetch = (url, byteLimit) => {
+      fs.writeFileSync(report, "another's\n");
+      return over.fetch(url, byteLimit);
+    };
+    const seen: string[] = [];
+    const real = fs.fsyncSync;
+    const sync = spyOn(fs, "fsyncSync").mockImplementation((descriptor) => {
+      if (fs.readdirSync(parent).length > 1) seen.push(fs.readFileSync(report, "utf8"));
+      real(descriptor);
+    });
+    try {
+      const argv = ["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", fresh("out"), "--report", report];
+      expect((await run(argv, { ...over, fetch })).code).toBe(0);
+    } finally {
+      sync.mockRestore();
+    }
+    // The one sync beside the report is that of its temporary file, and the old file still stood whole.
+    expect(seen).toEqual(["another's\n"]);
+    expect(fs.readdirSync(parent)).toEqual(["report.json"]);
+    expect(installReportAt(report).outcome).toBe("written");
   });
 });
 
@@ -1611,6 +2722,101 @@ describe("the catalog command, providers catalog", () => {
     ]);
   });
 
+  /** A pack file of `catalogAt` alone, which the stand-in provenance check answers for. */
+  function catalogPack({ version, integrity, tarball }: CatalogVersion): string {
+    const file = `${fresh("pack")}.json`;
+    const archive = Buffer.from(tarball).toString("base64");
+    fs.writeFileSync(file, packText({ catalog: { version, integrity, archive, proof: null }, packages: [] }));
+    return file;
+  }
+
+  test("with --from it answers the newer of the pack's catalog and the registry's, and --keep writes the registry's alone", async () => {
+    const both = [CATALOG_1_3_0, CATALOG_1_3_1];
+    const cases = [
+      // The pack's, the registry's newest, the one answered, whether it is kept, what the registry was asked for.
+      [CATALOG_1_3_0, "1.3.1", CATALOG_1_3_1, true, ["packument", "tarball"]],
+      [CATALOG_1_3_1, "1.3.0", CATALOG_1_3_1, false, ["packument", "tarball"]],
+      [CATALOG_1_3_1, "1.3.1", CATALOG_1_3_1, false, ["packument"]],
+    ] as const;
+    for (const [inPack, latest, answered, kept, asked] of cases) {
+      const [report, keep] = [`${fresh("report")}.json`, `${fresh("keep")}.json`];
+      const over = channel({ responses: registryResponses(both, latest) });
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await catalogRun(["--report", report, "--from", catalogPack(inPack), "--keep", keep], over);
+      expect([result.code, result.err]).toEqual([0, []]);
+      const { version, integrity } = answered;
+      expect(catalogReportAt(report).catalog).toEqual({ version, integrity, sequence: 15 });
+      const urls = { packument: packumentOf(CATALOG_PACKAGE), tarball: tarballUrl(CATALOG_PACKAGE, latest) };
+      expect(over.reads).toEqual(asked.map((what) => urls[what]));
+      expect(fs.existsSync(keep)).toBe(kept);
+      expect(result.out[0]).toBe(
+        kept
+          ? `providers:catalog: wrote the pack ${keep}: catalog 1.3.1, packages: 0`
+          : `providers:catalog: the run read no catalog and no package from the registry that it uses, so no pack is written to ${keep}`,
+      );
+      if (kept) expect(fs.readFileSync(keep)).toEqual(fs.readFileSync(catalogPack(CATALOG_1_3_1)));
+    }
+  });
+
+  test("with --offline it answers the pack's catalog without a request, and refuses one it cannot prove", async () => {
+    const over = channel({ verifiedCatalogs: ["1.3.1"] });
+    const report = `${fresh("report")}.json`;
+    expect((await catalogRun(["--report", report, "--from", catalogPack(CATALOG_1_3_0), "--offline"], over)).code).toBe(
+      0,
+    );
+    expect(catalogReportAt(report).catalog?.version).toBe("1.3.0");
+    const refused = `${fresh("report")}.json`;
+    const result = await catalogRun(["--report", refused, "--from", catalogPack(CATALOG_1_3_1), "--offline"], over);
+    expect(result).toEqual({
+      code: 1,
+      out: [],
+      err: [
+        `install-pack-catalog: ${CATALOG_PACKAGE}@1.3.1: the pack's catalog is not proven (the registry lists no attestations for this version), and --offline asks no registry`,
+        "providers:catalog read no catalog",
+      ],
+    });
+    expect(catalogReportAt(refused).outcome).toBe("refused");
+    const notPack = `${fresh("pack")}.json`;
+    fs.writeFileSync(notPack, "[]");
+    const shape = await catalogRun(["--report", `${fresh("report")}.json`, "--from", notPack], over);
+    expect([shape.code, shape.err[0], over.reads]).toEqual([1, `install-pack: ${notPack}:  is wrong-type`, []]);
+  });
+
+  test("with an unproven --from it asks the registry and says why, and a --keep file that exists or a registry out of time stops it", async () => {
+    const report = `${fresh("report")}.json`;
+    const over = channel({ verifiedCatalogs: ["1.3.1"] });
+    const unproven = await catalogRun(["--report", report, "--from", catalogPack(CATALOG_1_3_1)], over);
+    expect([unproven.code, unproven.out[0], catalogReportAt(report).catalog?.version]).toEqual([
+      0,
+      `providers:catalog: ${CATALOG_PACKAGE}@1.3.1: the pack's catalog is not proven (the registry lists no attestations for this version), so the registry is asked for it`,
+      "1.3.0",
+    ]);
+    const stopped = `${fresh("report")}.json`;
+    expect(await catalogRun(["--report", stopped, "--keep", report])).toEqual({
+      code: 2,
+      out: [],
+      err: [`providers:catalog: ${report}: the pack file exists, and the installer writes only a pack that does not`],
+    });
+    expect([catalogReportAt(stopped).outcome, lines(catalogReportAt(stopped).refusals)]).toEqual([
+      "invocation-failed",
+      [`install-invocation: ${report}: the pack file exists, and the installer writes only a pack that does not`],
+    ]);
+    const waiting: RegistryFetch = (url, _, signal) =>
+      new Promise((__, reject) => {
+        signal?.addEventListener("abort", () => reject(new RegistryReadError(url, "aborted")));
+        // The signal's own timer keeps no process alive, and this fetch has no socket that would.
+        setTimeout(() => reject(new Error("the signal never came")), 20_000);
+      });
+    const late = await catalogRun(
+      ["--report", `${fresh("report")}.json`, "--registry-seconds=1"],
+      channel({ fetch: waiting }),
+    );
+    expect([late.code, late.err[0]]).toEqual([
+      3,
+      `providers:catalog: ${packumentOf(CATALOG_PACKAGE)}: the 1 s of --registry-seconds ran out`,
+    ]);
+  });
+
   test("a registry failure exits 3 and a missing bundled directory 2, each with its report; a bad command line is the usage", async () => {
     const failing = `${fresh("report")}.json`;
     const failed = await catalogRun(["--report", failing], channel({ failing: packumentOf(CATALOG_PACKAGE) }));
@@ -1629,6 +2835,8 @@ describe("the catalog command, providers catalog", () => {
       ["--report", "r.json"],
       ["--report", "/r", "--report", "/r"],
       ["--out", "/o"],
+      ["--report", "/r", "--offline"],
+      ["--report", "/r", "--registry-seconds", "0"],
     ]) {
       // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
       expect([argv, await catalogRun(argv)]).toEqual([argv, { code: 2, out: [], err: [USAGE] }]);

@@ -151,6 +151,19 @@ describe("a directory written", () => {
     );
   });
 
+  test("without the sync nothing is flushed, and the directory is written and renamed alike", async () => {
+    const { parent, out } = freshOut();
+    const fsync = spyOn(fs, "fsyncSync");
+    spies.push(fsync);
+    expect(await writeProviderDirectory(out, PACKAGES, commit, false)).toEqual({ outcome: "written" });
+    expect(fsync).not.toHaveBeenCalled();
+    expect(fs.readdirSync(parent)).toEqual(["providers"]);
+    const { out: synced } = freshOut();
+    await writeProviderDirectory(synced, PACKAGES, commit, true);
+    expect(fsync).toHaveBeenCalled();
+    expect(tree(out)).toEqual(tree(synced));
+  });
+
   test("a file is synced through a descriptor opened for writing, which Windows needs to flush it", async () => {
     const { out } = freshOut();
     const syncOpens: string[] = [];

@@ -19,6 +19,8 @@
  *   hold no refusal and a set digest; every other holds at least one refusal.
  * - `setDigest`: the set's digest as the installer prints it, null when the set could not be read.
  * - `catalog`: the version and sequence of the pinned catalog and of the registry's newest, each null when not read.
+ *   With `--from` and a proven catalog in the pack, both name the one catalog that judged the set, the pack's or the
+ *   registry's newest, which need not be the one the set pins.
  * - `packages`: each package of the set, in its order. `outcome` is `bundled` when Studio ships a package of its name,
  *   so Studio's own is used and nothing of this one is read or installed, every member below null, `version` the one the
  *   set pins and `bundledVersion` the one Studio ships; `refused` when a refusal names the package version as its
@@ -43,7 +45,8 @@
  *       "refusals": [ { "rule", "subject", "sentence" } ], "timing": { "startedAt", "durationMs" } }
  *
  * - `catalog`: the newest catalog's version, its sequence and the sha512 integrity the installer verified it under, so a
- *   set can pin it (./set.ts).
+ *   set can pin it (./set.ts); null when none was read and proven. A run that only could not write its pack is
+ *   `refused` and states it, with its rows.
  * - `row` is the catalog's own row, read by the catalog's row reader (`catalogRowRefusals`, ./catalog); `installable` is
  *   true exactly when `reasons` is empty, each reason the installer's rule that would refuse that version here.
  * - `read` holds the catalog read and no refusal; every other outcome holds at least one refusal.

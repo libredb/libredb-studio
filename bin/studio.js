@@ -152,17 +152,29 @@ Commands:
                     [--sigstore-trusted-root <absolute file>] [--owned-out]
                     Fetch the provider set's packages from the npm registry,
                     verify each, and write them with their lock into the new
-                    directory --out, or write nothing. It starts no server.
+                    directory --out, or write nothing to --out. It starts no
+                    server.
                     --owned-out removes an earlier run's --out and staging
                     leftovers first, for a directory no one else writes.
                     [--trial] [--report <absolute file>]: --trial runs every
                     step into a staging directory and removes it, writing
-                    nothing; --report writes a JSON report of the run.
+                    nothing to --out; --report writes a JSON report of the
+                    run.
+                    [--from <absolute file>] [--offline]
+                    [--keep <absolute file>] [--registry-seconds <seconds>]:
+                    --keep writes a pack file of what it read from the
+                    registry, --from takes what such a file holds before it
+                    asks the registry, --offline never asks it, and
+                    --registry-seconds bounds all its reads together: the
+                    run reports when they are over, and the process may end
+                    later while a name lookup or a connection still hangs.
   providers catalog --report <absolute file>
                     [--sigstore-trusted-root <absolute file>]
                     Fetch and verify the registry's newest provider catalog
                     and write a JSON report of its rows, each installable
-                    here or not with the rule that refuses it.
+                    here or not with the rule that refuses it. --from,
+                    --offline, --keep and --registry-seconds as above; the
+                    pack it writes holds the catalog alone.
 
 The server binds to 127.0.0.1 by default; exposing it on the network is an
 explicit opt-in (--host, LIBREDB_BIND, or a HOSTNAME that differs from this

@@ -2,10 +2,14 @@
 /**
  * The provider installer's child admission: runs the server's own boot admission (`bootAdmission`,
  * src/lib/provider-host/boot.ts) over a bundled providers directory and an operator providers directory, against
- * Studio's grant register and the module languages' MCP statement tools, exactly as the server's boot admits them, and
- * writes the outcome to a result file as one JSON document. It runs in a throwaway process of its own: admission imports
- * each verified package's entry, runs its top level and registers it in the process's loader registry, and the
- * installer keeps nothing of this process but the result file and the exit code. The installer runs it under Node.js as
+ * Studio's grant register and the module languages' MCP statement tools, as the server's boot admits them, and writes
+ * the outcome to a result file as one JSON document. The engines in use are those of the operator directory's packages
+ * (`operatorEngines`), so a package Studio ships is verified and read by its manifest, and holds every name it holds on a
+ * server, but is not imported: a set is judged against what Studio ships, not Studio's own packages again. A shipped
+ * package that cannot be imported is therefore not listed here; the server's boot names it, and it never refused a set.
+ *
+ * It runs in a throwaway process of its own: admission imports the entry of each verified package of the operator
+ * directory, runs its top level and registers it in the process's loader registry, and the installer keeps nothing of this process but the result file and the exit code. The installer runs it under Node.js as
  * the module scripts/build-admit-module.mjs builds, `providers-admit.mjs`; a checkout of Studio runs this file under Bun.
  *
  * Arguments, each once, in any order, each as `--flag <value>` or `--flag=<value>`, each an absolute path:
@@ -35,6 +39,7 @@ import path from "node:path";
 import { MODULE_MCP_TOOLS } from "../src/lib/agent/languages/mcp";
 import { STUDIO_GRANT_REGISTER } from "../src/lib/db/claim-grants";
 import { type BootAdmission, bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "../src/lib/provider-host/boot";
+import type { DecideEngines } from "../src/lib/provider-host/engine-choice";
 
 export const USAGE =
   "Usage: providers-admit --bundled <absolute directory> --operator <absolute directory> --result <absolute file>";
@@ -127,6 +132,17 @@ export function admissionResult(admission: BootAdmission): AdmissionResult {
   };
 }
 
+/**
+ * The choice that puts the engines of the operator directory's packages in use, and no other. An engine id a shipped
+ * package serves is left out, so that one is not imported either: the package that takes it is refused by its lock.
+ */
+const operatorEngines: DecideEngines = (packages) => {
+  const enginesOf = (kind: DirectoryKind) =>
+    packages.filter(({ directory }) => directory === kind).flatMap(({ engines }) => engines);
+  const shipped = new Set(enginesOf("bundled"));
+  return { source: "variable", unknown: [], types: enginesOf("operator").filter((id) => !shipped.has(id)) };
+};
+
 /** Admits the two directories the arguments name and writes the result file; the exit code. */
 export async function main(argv: readonly string[]): Promise<number> {
   const parsed = admitArguments(argv);
@@ -142,6 +158,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       PROVIDER_IMPORT_DEADLINE_MS,
       STUDIO_GRANT_REGISTER,
       MODULE_MCP_TOOLS,
+      operatorEngines,
     );
     const result = admissionResult(admission);
     fs.writeFileSync(descriptor, `${JSON.stringify(result, null, 2)}\n`);

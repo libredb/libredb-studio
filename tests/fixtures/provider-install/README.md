@@ -2,7 +2,7 @@
 
 The verifier's unit tests (`tests/unit/lib/provider-install/verify.test.ts`) read these files offline.
 The strict tar reader's tests (`tests/unit/lib/provider-install/tarball.test.ts`) read `provider-redis-0.1.4.tgz` as a real published tarball.
-Every file except the two `tampered-` files, the three packuments and the catalog and set documents is a registry response recorded byte for byte on 2026-12-14 with a read-only GET.
+Every file except the two `tampered-` files, the three packuments and the catalog and set documents is a registry response recorded byte for byte with a read-only GET, on 2026-12-14 where the table names no other day.
 The packuments are recorded the same way, then cut down to what the verifier reads (below).
 
 | File | What it is |
@@ -11,9 +11,10 @@ The packuments are recorded the same way, then cut down to what the verifier rea
 | `provider-<engine>-<version>.tgz` | The tarball of redis 0.1.4, 0.1.1, 0.1.0 and 0.0.0-stage, opcua 0.1.4 and db2 0.1.4 |
 | `attestations-provider-<engine>-<version>.json` | The attestations document of each of those versions but 0.0.0-stage, for which the registry answers 404 |
 | `attestations-sigstore-verify-4.1.5.json` | The attestations document of `@sigstore/verify` 4.1.5: a valid provenance whose signer is another repository's release workflow |
+| `provider-catalog-1.1.0.tgz`, `attestations-provider-catalog-1.1.0.json` | The tarball and the attestations document of `@libredb/provider-catalog` 1.1.0, its first published version, recorded on 2027-01-02: a catalog whose own provenance verifies, with rows for redis 0.1.1 to 0.1.4 |
 | `tampered-provider-redis-0.1.4.tgz` | The redis 0.1.4 tarball with byte 100 flipped by XOR 1 |
 | `tampered-attestations-provider-redis-0.1.4.json` | The redis 0.1.4 attestations document with byte 10 of the SLSA statement's decoded payload flipped by XOR 1 |
-| `catalog-1.3.0.json`, `catalog-1.3.1.json` | Two versions of a provider catalog, `catalog.json` of `@libredb/provider-catalog`, written by hand, not recorded: the catalog package is not published yet |
+| `catalog-1.3.0.json`, `catalog-1.3.1.json` | Two versions of a provider catalog, `catalog.json` of `@libredb/provider-catalog`, written by hand, not recorded: they hold the recorded versions alone |
 
 A served packument also holds each package's readme and each publisher's email; neither is read by the verifier, so neither is kept.
 
@@ -39,6 +40,8 @@ for pv in redis:0.1.4 redis:0.1.1 redis:0.1.0 redis:0.0.0-stage opcua:0.1.4 db2:
   curl -sSf -o provider-$p-$v.tgz "$R/@libredb/provider-$p/-/provider-$p-$v.tgz"
   curl -sS -o attestations-provider-$p-$v.json "$R/-/npm/v1/attestations/@libredb%2fprovider-$p@$v"
 done
+curl -sSf -o provider-catalog-1.1.0.tgz "$R/@libredb/provider-catalog/-/provider-catalog-1.1.0.tgz"
+curl -sSf -o attestations-provider-catalog-1.1.0.json "$R/-/npm/v1/attestations/@libredb%2fprovider-catalog@1.1.0"
 curl -sSf -o attestations-sigstore-verify-4.1.5.json "$R/-/npm/v1/attestations/@sigstore%2fverify@4.1.5"
 ```
 
