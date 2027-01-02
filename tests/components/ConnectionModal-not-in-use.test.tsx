@@ -9,7 +9,7 @@ import { unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import type { DatabaseConnection } from "@/lib/types";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { IDLE, IDLE_SENTENCE, IDLE_TITLE, withNotInUse } from "../helpers/engine-not-in-use";
-import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { plantedClientCatalog, publishedClientCatalog } from "../helpers/planted-client-catalog";
 
 /**
  * New Connection on a server with an engine that is not in use, through the real dialog and the real form hook: the
@@ -52,6 +52,13 @@ describe("the engine picker and an engine not in use", () => {
     expect(picker().queryAllByRole("group")).toEqual([]);
   });
 
+  test("with no engine in use it asks for no choice, and a search still names what an administrator can add", () => {
+    open(withNotInUse({ ...SERVED, engines: [] }));
+    expect(screen.queryByText("Choose the engine this connection is for.")).toBeNull();
+    expect(picker().getByText("No engine is in use on this server.")).toBeTruthy();
+    expect(search("acme idle")).toBe(IDLE_SENTENCE);
+  });
+
   test("a search that finds an engine in use draws its card and says nothing of the others", () => {
     open(withNotInUse(SERVED, [{ ...IDLE, name: "ExampleDB Cloud" }]));
     expect(search("exampledb")).toBe("");
@@ -85,12 +92,25 @@ describe("a pasted address and an engine not in use", () => {
   });
 
   test("one no engine on the server reads is refused as it was, and heard too", () => {
-    open();
-    paste("https://db.example.test");
+    open(withNotInUse(publishedClientCatalog()));
+    paste("acmefoo://db.example.test");
     const refusal = screen.getByTestId("connection-test-message").textContent ?? "";
     expect(refusal).toStartWith("Could not parse connection string. Supported formats: ");
     expect(screen.getByTestId("connection-test-result").getAttribute("data-tone")).toBe("error");
     expect(screen.getByTestId("paste-answer").textContent).toBe(refusal);
+  });
+
+  test("where no engine in use reads an address, the box names no formats, and its refusal says so", () => {
+    open(withNotInUse({ ...SERVED, engines: [] }));
+    fireEvent.click(screen.getByRole("button", { name: /Paste URL/ }));
+    expect(screen.queryByTestId("paste-formats")).toBeNull();
+    cleanup();
+
+    open(withNotInUse({ ...SERVED, engines: [] }));
+    paste("https://db.example.test");
+    expect(screen.getByTestId("connection-test-message").textContent).toBe(
+      "Could not parse connection string. No engine in use reads one.",
+    );
   });
 
   test("the answer is mounted empty with the paste box", () => {

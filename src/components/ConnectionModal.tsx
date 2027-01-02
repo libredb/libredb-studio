@@ -360,9 +360,11 @@ export function ConnectionModal({
                     Parse
                   </Button>
                 </div>
-                <p data-testid="paste-formats" className="text-xs text-fg-muted">
-                  Supports: {pasteFormats}
-                </p>
+                {pasteFormats !== "" && (
+                  <p data-testid="paste-formats" className="text-xs text-fg-muted">
+                    Supports: {pasteFormats}
+                  </p>
+                )}
                 {/*
                   The result box below is no live region, so what a paste answers other than a filled form is heard
                   here. Mounted with the paste box and empty until then, so a screen reader announces the sentence.

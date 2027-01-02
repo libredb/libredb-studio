@@ -99,6 +99,18 @@ const WORKFLOW_TYPES = Object.keys(AGENT_WORKFLOW_BUDGETS) as AgentRunWorkflowTy
 const STATEMENT_BUDGETS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
 
 describe("the sentence a refused start is answered with", () => {
+  test("the no-adapter sentence reads with no engine the agent executes on, with one and with two", () => {
+    const opening = (names: readonly string[]) =>
+      noAdapterSentence("Acme Store", false, names).split(" On Acme Store")[0];
+    expect(opening([])).toBe(
+      "The agent runs queries only where the provider implements a read-only path under a boundary it declares, and no engine in use on this server has one.",
+    );
+    const boundary =
+      "The agent runs queries only where the provider implements a read-only path under a boundary it declares";
+    expect(opening(["Acme One"])).toBe(`${boundary}: Acme One.`);
+    expect(opening(["Acme One", "Acme Two"])).toBe(`${boundary}: Acme One and Acme Two.`);
+  });
+
   test("the start refusal names the engine by its label and the operations workflow only where it opens", () => {
     const closed = { ...closedAgentEngine(), displayName: CLOSED_LABEL };
     const unread = { ...closed, grants: { ...closed.grants, agentReadings: [] } };

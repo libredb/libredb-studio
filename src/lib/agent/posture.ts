@@ -132,7 +132,11 @@ export function noAdapterSentence(
   operationsOpens: boolean,
   executingEngines: readonly string[],
 ): string {
-  const refusal = `The agent runs queries only where the provider implements a read-only path under a boundary it declares: ${namedList(executingEngines)}. On ${engineLabel} a question that reads data is refused before anything is sent.`;
+  const executing =
+    executingEngines.length === 0
+      ? ", and no engine in use on this server has one"
+      : `: ${namedList(executingEngines)}`;
+  const refusal = `The agent runs queries only where the provider implements a read-only path under a boundary it declares${executing}. On ${engineLabel} a question that reads data is refused before anything is sent.`;
   return operationsOpens
     ? `${refusal} "Reads server activity" still works here, because it sends no query: it takes the operational readings this engine offers the agent. "Only suggests queries" works on every engine.`
     : `${refusal} "Only suggests queries" works on every engine.`;

@@ -26,8 +26,9 @@ export interface ConnectionEnginePickerHandle {
 
 /**
  * The connection dialog's engine picker: the engines the page's catalog serves, grouped by location under a search,
- * with a prompt while a new connection names no engine. Once an engine is chosen one row names it in place of the
- * list, so its form starts on screen, and `Change` opens the list again under the row.
+ * with a prompt while a new connection names no engine, or a line saying that there is none to choose. Once an engine is
+ * chosen one row names it in place of the list, so its form starts on screen, and `Change` opens the list again under
+ * the row.
  */
 export function ConnectionEnginePicker({
   ref,
@@ -117,7 +118,7 @@ export function ConnectionEnginePicker({
     <div ref={pickerRef} data-testid="connection-engine-picker" className="space-y-3">
       {type === null && (
         <p id="engine-prompt" className="text-xs text-fg-muted">
-          Choose the engine this connection is for.
+          {engines.length === 0 ? "No engine is in use on this server." : "Choose the engine this connection is for."}
         </p>
       )}
       {chosen !== undefined && (

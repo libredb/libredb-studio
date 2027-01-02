@@ -1594,7 +1594,7 @@ export function useConnectionForm({
         setTestResult({
           tone: "error",
           // The list the box's hint shows, from one module, so the two cannot drift (SF-024).
-          message: `Could not parse connection string. Supported formats: ${pasteFormats}`,
+          message: `Could not parse connection string. ${pasteFormats === "" ? "No engine in use reads one." : `Supported formats: ${pasteFormats}`}`,
         });
         return;
       }
