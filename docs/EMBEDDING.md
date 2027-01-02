@@ -121,7 +121,12 @@ The type declarations of `StudioWorkspaceProps` describe each callback.
 
 The History tab lists each run whose answer the workspace showed, a failed one included, kept in the browser's local storage.
 Each entry holds the statement and a failure's text under the `libredb_history` key of the host's origin, shared by every user of that browser.
-A host that signs users out removes that key.
+The editor's tabs, with the SQL in them, are kept under the `libredb_workspace_tabs_v1` key, and under `libredb_workspace_tabs_v1:` followed by the connection's id for each connection.
+Saved queries are kept under the `libredb_saved_queries` key.
+Object source drafts are kept under the `libredb_source_drafts_v1` key.
+The agent's thread is kept under the `libredb_agent_thread` key, and each agent conversation under a key that begins with `libredb_agent_conversation:`.
+A host that signs users out removes all of these keys, which are `libredb_history`, `libredb_saved_queries`, `libredb_source_drafts_v1`, `libredb_agent_thread`, the `libredb_workspace_tabs_v1` prefix, and the `libredb_agent_conversation:` prefix.
+A host that signs users out and leaves them in place would leave one user's statements for the next user of the same browser.
 The workspace offers no Explain tab, since Studio's server builds and draws a plan and `onQueryExecute` carries no plan request.
 The package depends on `sonner` `^2`, so a host that mounts a sonner `<Toaster />` shows the workspace's toasts, such as a failed run's, when its `sonner` resolves to the same copy as the package's.
 A host that mounts none shows none, and a failed run is stated in the results panel either way.
