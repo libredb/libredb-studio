@@ -1,5 +1,5 @@
 {
-  "catalog": "1.68.0",
+  "catalog": "1.70.0",
   "prefix": "@libredb/provider-",
   "packages": {
     "activemq": [
@@ -72,6 +72,9 @@
     ],
     "exasol": [
       "exasol"
+    ],
+    "fhir": [
+      "fhir"
     ],
     "firebird": [
       "firebird"

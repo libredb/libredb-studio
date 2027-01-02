@@ -94,6 +94,7 @@
     "thethingsstack",
     "chirpstack",
     "salesforce",
-    "googlesheets"
+    "googlesheets",
+    "fhir"
   ]
 }

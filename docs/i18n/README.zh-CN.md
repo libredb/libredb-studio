@@ -37,7 +37,7 @@
 
 LibreDB Studio 是一款面向团队、基于浏览器的数据库 IDE，部署在你的数据库旁边：可以是一个容器、一个 Helm chart、一个 OpenShift operator、你所用 PaaS 上的一键模板，或嵌入你自己产品中的一个库。
 Studio 从每个数据库所在的网络内部访问它，因此不需要把任何数据库端口暴露到互联网上。
-每个引擎都以 provider 包的形式接入，所以同一套对象浏览器、编辑器和结果表格可以用于 SQL 和 NoSQL 数据库、消息代理、对象存储、日志存储、目录服务以及工业协议。
+每个引擎都以 provider 包的形式接入，所以同一套对象浏览器、编辑器和结果表格可以用于 SQL 和 NoSQL 数据库、消息代理、对象存储、日志存储、目录服务、健康档案服务器以及工业协议。
 单点登录、角色、审计日志和 AI 功能全部以 MIT 许可证发布。
 
 LibreDB Studio 已被 PostgreSQL 项目收录，也出现在 Oracle、MySQL、Redis、ClickHouse、MariaDB、DuckDB 以及[许多其他项目](../LISTINGS.md)的文档或生态页面中。
@@ -121,21 +121,21 @@ docker run -p 3000:3000 --memory 1g --restart unless-stopped -v libredb-data:/ap
 <tr><td>ClickHouse</td><td>Cloudflare D1</td><td>Consul</td><td>Couchbase</td></tr>
 <tr><td>CUBRID</td><td>Databend</td><td>Databricks</td><td>Db2 LUW</td></tr>
 <tr><td>Dremio</td><td>DuckDB</td><td>Elasticsearch</td><td>etcd</td></tr>
-<tr><td>Exasol</td><td>Firebird</td><td>Firestore</td><td>gNMI</td></tr>
-<tr><td>Google Cloud Spanner</td><td>Google Cloud Spanner (PostgreSQL)</td><td>Google Sheets</td><td>Grafana Loki</td></tr>
-<tr><td>Graylog</td><td>GreptimeDB</td><td>Harper</td><td>InfluxDB (InfluxQL)</td></tr>
-<tr><td>InfluxDB 3 (SQL)</td><td>InterSystems IRIS</td><td>Kubernetes</td><td>LDAP<br><sub>OpenLDAP, 389 Directory Server, Samba AD</sub></td></tr>
-<tr><td>LibreDB</td><td>libSQL</td><td>Manticore Search</td><td>Meilisearch</td></tr>
-<tr><td>Microsoft Access</td><td>Milvus</td><td>Modbus</td><td>MongoDB<br><sub>FerretDB, Percona Server for MongoDB</sub></td></tr>
-<tr><td>MQTT<br><sub>Eclipse Mosquitto, EMQX, HiveMQ CE, NanoMQ</sub></td><td>MTConnect</td><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore, Dolt, GreatSQL</sub></td><td>NATS</td></tr>
-<tr><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td><td>OpenSearch</td></tr>
-<tr><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), Greenplum, AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL, Neon, Supabase, PostGIS, pgvector, Apache AGE</sub></td><td>Presto</td></tr>
-<tr><td>Prometheus<br><sub>VictoriaMetrics, Thanos, Grafana Mimir, Cortex</sub></td><td>Qdrant</td><td>QuestDB</td><td>RabbitMQ</td></tr>
-<tr><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet, FalkorDB, Redict, Kvrocks</sub></td><td>rqlite</td><td>S3-compatible object storage<br><sub>MinIO, Garage, RustFS, Ceph, SeaweedFS</sub></td><td>Salesforce</td></tr>
-<tr><td>SAP HANA</td><td>SNMP</td><td>Snowflake</td><td>Sparkplug B</td></tr>
-<tr><td>SPARQL<br><sub>Apache Jena Fuseki, Eclipse RDF4J, Oxigraph, Virtuoso Open Source, QLever</sub></td><td>SQL Server</td><td>SQLite</td><td>SurrealDB</td></tr>
-<tr><td>TDengine</td><td>The Things Stack</td><td>Timeplus Proton</td><td>Trino</td></tr>
-<tr><td>Typesense</td><td>VictoriaLogs</td><td>Weaviate</td><td></td></tr>
+<tr><td>Exasol</td><td>FHIR server<br><sub>HAPI FHIR, Blaze, Medplum</sub></td><td>Firebird</td><td>Firestore</td></tr>
+<tr><td>gNMI</td><td>Google Cloud Spanner</td><td>Google Cloud Spanner (PostgreSQL)</td><td>Google Sheets</td></tr>
+<tr><td>Grafana Loki</td><td>Graylog</td><td>GreptimeDB</td><td>Harper</td></tr>
+<tr><td>InfluxDB (InfluxQL)</td><td>InfluxDB 3 (SQL)</td><td>InterSystems IRIS</td><td>Kubernetes</td></tr>
+<tr><td>LDAP<br><sub>OpenLDAP, 389 Directory Server, Samba AD</sub></td><td>LibreDB</td><td>libSQL</td><td>Manticore Search</td></tr>
+<tr><td>Meilisearch</td><td>Microsoft Access</td><td>Milvus</td><td>Modbus</td></tr>
+<tr><td>MongoDB<br><sub>FerretDB, Percona Server for MongoDB</sub></td><td>MQTT<br><sub>Eclipse Mosquitto, EMQX, HiveMQ CE, NanoMQ</sub></td><td>MTConnect</td><td>MySQL<br><sub>MariaDB, Percona Server for MySQL, TiDB, StarRocks, Apache Doris, Vitess, OceanBase, SingleStore, Dolt, GreatSQL</sub></td></tr>
+<tr><td>NATS</td><td>Neo4j</td><td>NETCONF</td><td>OPC UA</td></tr>
+<tr><td>OpenSearch</td><td>Oracle</td><td>Oxia</td><td>PostgreSQL<br><sub>Citus, CockroachDB, Materialize, RisingWave, OrioleDB, TimescaleDB, YugabyteDB, Apache Cloudberry (incubating), Greenplum, AlloyDB Omni, ParadeDB, Percona Distribution for PostgreSQL, Neon, Supabase, PostGIS, pgvector, Apache AGE</sub></td></tr>
+<tr><td>Presto</td><td>Prometheus<br><sub>VictoriaMetrics, Thanos, Grafana Mimir, Cortex</sub></td><td>Qdrant</td><td>QuestDB</td></tr>
+<tr><td>RabbitMQ</td><td>Redis<br><sub>Valkey, DragonflyDB, KeyDB, Garnet, FalkorDB, Redict, Kvrocks</sub></td><td>rqlite</td><td>S3-compatible object storage<br><sub>MinIO, Garage, RustFS, Ceph, SeaweedFS</sub></td></tr>
+<tr><td>Salesforce</td><td>SAP HANA</td><td>SNMP</td><td>Snowflake</td></tr>
+<tr><td>Sparkplug B</td><td>SPARQL<br><sub>Apache Jena Fuseki, Eclipse RDF4J, Oxigraph, Virtuoso Open Source, QLever</sub></td><td>SQL Server</td><td>SQLite</td></tr>
+<tr><td>SurrealDB</td><td>TDengine</td><td>The Things Stack</td><td>Timeplus Proton</td></tr>
+<tr><td>Trino</td><td>Typesense</td><td>VictoriaLogs</td><td>Weaviate</td></tr>
 </table>
 
 Each engine's package, connection fields, TLS modes, SSH tunnel, write reach, MCP exposure and tested versions are in [the provider list](../DATABASE_PROVIDERS.md).
