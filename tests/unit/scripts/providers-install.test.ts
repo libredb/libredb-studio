@@ -1921,6 +1921,35 @@ describe("a pack", () => {
     },
   );
 
+  test("a --keep or --report file at the path of the other, of --out or inside --out stops with exit 2, and nothing is removed or fetched", async () => {
+    const over = channel();
+    const out = fresh("out");
+    fs.mkdirSync(out);
+    const file = `${fresh("file")}.json`;
+    const argv = ["--set", writeSet(REDIS_SET), "--out", out, "--owned-out"];
+    const sameFile = `${scratch}//./${path.basename(file)}`;
+    const cases = [
+      [["--keep", file, "--report", file], `${file}: --report names the same file as --keep`],
+      [["--keep", file, "--report", sameFile], `${sameFile}: --report names the same file as --keep`],
+      [["--keep", out], `${out}: the pack file is at --out or inside it`],
+      [["--keep", path.join(out, "p.json")], `${path.join(out, "p.json")}: the pack file is at --out or inside it`],
+      [["--report", out], `${out}: the report file is at --out or inside it`],
+      [["--report", path.join(out, "r.json")], `${path.join(out, "r.json")}: the report file is at --out or inside it`],
+    ] as const;
+    for (const [flags, problem] of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await run([...argv, ...flags], over);
+      expect([result.code, result.err]).toEqual([2, [`providers:install: ${problem}`]]);
+    }
+    expect([over.reads, fs.existsSync(out), fs.existsSync(file)]).toEqual([[], true, false]);
+    // A name that only begins as --out's does is beside it.
+    const beside = `${out}-pack.json`;
+    expect((await run([...argv.slice(0, 4), "--keep", beside], over)).err).toEqual([
+      `install-output: ${out}: --out exists, and the installer writes only a directory that does not`,
+      "providers:install wrote nothing",
+    ]);
+  });
+
   test("a registry read that fails leaves what was proven before it in --keep, and the next run asks for the rest alone", async () => {
     const catalogAt = catalogWith("1.3.0", [[ACME, "acmepacked", ACME_VERSION]]);
     const responses = registryResponses([catalogAt], "1.3.0");

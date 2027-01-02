@@ -1578,12 +1578,33 @@ function newFileProblem(file: string, what: "report" | "pack"): string | null {
   }
 }
 
-/** Why the files `--report` and `--keep` name cannot be written, as `<path>: <problem>`, or null. */
-function outputFilesProblem({ report, keep }: { readonly report: string | null; readonly keep: string | null }) {
-  const reportProblem = report === null ? null : newFileProblem(report, "report");
-  if (reportProblem !== null) return `${report}: ${reportProblem}`;
-  const keepProblem = keep === null ? null : newFileProblem(keep, "pack");
-  return keepProblem === null ? null : `${keep}: ${keepProblem}`;
+/** Whether `file` is at `directory` or inside it, by the paths as they are given. */
+function isWithin(directory: string, file: string): boolean {
+  const relative = path.relative(directory, file);
+  return relative.split(path.sep)[0] !== ".." && !path.isAbsolute(relative);
+}
+
+/**
+ * Why the files `--report` and `--keep` name cannot be written, as `<path>: <problem>`, or null. Neither may be at
+ * `--out` or inside it, which the run removes or renames into place, and they may not be one file.
+ */
+function outputFilesProblem(files: {
+  readonly report: string | null;
+  readonly keep: string | null;
+  readonly out?: string;
+}): string | null {
+  const { report, keep, out } = files;
+  for (const [file, what] of [
+    [report, "report"],
+    [keep, "pack"],
+  ] as const) {
+    if (file === null) continue;
+    const isInOut = out !== undefined && isWithin(out, file);
+    const problem = isInOut ? `the ${what} file is at --out or inside it` : newFileProblem(file, what);
+    if (problem !== null) return `${file}: ${problem}`;
+  }
+  const isOneFile = report !== null && keep !== null && path.resolve(report) === path.resolve(keep);
+  return isOneFile ? `${report}: --report names the same file as --keep` : null;
 }
 
 /**
