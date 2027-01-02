@@ -32,13 +32,14 @@ const READERS: Readonly<Record<string, { readonly reason: string; readonly files
   },
   H: {
     reason:
-      "the word names something else: the list's own key, the showcase's group of package channels, or the packages key of a provider set or a provider catalog",
+      "the word names something else: the list's own key, the showcase's group of package channels, or the packages key of a provider set, a provider catalog or a pack",
     files: [
       "scripts/generate-channel-showcase.mjs",
       "scripts/isolation-ratchet.ts",
       "src/lib/distribution/channels.generated.ts",
       "src/lib/distribution/deploy-groups.ts",
       "src/lib/provider-install/catalog.ts",
+      "src/lib/provider-install/pack.ts",
       "src/lib/provider-install/set.ts",
       "tests/unit/generate-channel-showcase.test.ts",
     ],

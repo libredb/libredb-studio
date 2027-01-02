@@ -2177,7 +2177,7 @@ describe("the time all registry reads have together, --registry-seconds", () => 
         ["--set", set, "--out", out, "--keep", keep, "--report", report, "--registry-seconds", "2"],
         channel({ fetch: registry.fetch, verifiedCatalogs: ["1.1.0"] }),
       );
-      expect(performance.now() - started).toBeLessThan(platformTimeoutMs(20_000));
+      expect(performance.now() - started).toBeLessThan(20_000);
       expect(result).toEqual({
         code: 3,
         out: [`providers:install: wrote the pack ${keep}: catalog 1.1.0, packages: 0`],
@@ -2710,7 +2710,7 @@ describe("the catalog command, providers catalog", () => {
       new Promise((__, reject) => {
         signal?.addEventListener("abort", () => reject(new RegistryReadError(url, "aborted")));
         // The signal's own timer keeps no process alive, and this fetch has no socket that would.
-        setTimeout(() => reject(new Error("the signal never came")), platformTimeoutMs(20_000));
+        setTimeout(() => reject(new Error("the signal never came")), 20_000);
       });
     const late = await catalogRun(
       ["--report", `${fresh("report")}.json`, "--registry-seconds=1"],
