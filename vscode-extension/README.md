@@ -23,9 +23,9 @@ It requires VS Code 1.123 or later.
 - The results show the numbers inside a PostgreSQL JSON value with every digit, sort text without regard to case and `item2` before `item10`, and keep the cursor in its place while you type a column filter.
 - The download grows from 7.4 MB to 11.4 MB, since the new engines ship inside the extension.
 - Saved connections and stored secrets are kept, with nothing to enter again.
-  Two kinds of connection may need a line in their entry in the `libredb.connections` setting.
-  A SQL Server that offers no encryption is refused now: add `"ssl": { "mode": "disable" }` to connect without TLS.
-  An Oracle connection that names neither a database nor a service now asks for a container before it runs a statement: add `"database": "ORCL"` to keep it as it was.
+  Two kinds of connection may need a change in their entry in the `libredb.connections` setting.
+  A SQL Server that offers no encryption is refused now: set `"ssl": { "mode": "disable" }` to connect without TLS.
+  An Oracle connection that names neither a database nor a service now asks for a container where `ORCL` is the root of a container database: write `"database": "ORCL"` in place of the empty `"database": ""` to keep it as it was.
 
 ## Engines
 
