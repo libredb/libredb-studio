@@ -12,11 +12,12 @@ import { logger } from "@/lib/logger";
 import { admitProvidersAtBoot } from "@/lib/provider-host/boot";
 import { engineChoice, forgetEngineChoice } from "@/lib/provider-host/engine-choice";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
+import type { LockEntry } from "@/lib/provider-host/providers-lock-format";
 import { firstChoice, prepareFirstChoiceAtBoot } from "@/lib/provider-install/first-choice";
 import { newestSetAtBoot } from "@/lib/provider-install/newest-set";
 import * as factory from "@/lib/storage/factory";
 import { firstVersion, recordFirstVersion } from "@/lib/storage/first-version";
-import { rawManifest } from "../helpers/package-catalog";
+import { packageRow, rawManifest } from "../helpers/package-catalog";
 import { lockEntryOf, removeScratch, scratchDirectory, writeArtifact, writeLock } from "../helpers/provider-artifacts";
 import { twoPackages } from "../helpers/two-provider-packages";
 
@@ -62,6 +63,15 @@ function providers(...names: string[]): string {
     return lockEntryOf(directory, pkg);
   });
   writeLock(directory, entries);
+  return directory;
+}
+
+/** Gives the one package of `directory` a grant in its lock entry, which only the operator's lock may hold. */
+function grantInLock(directory: string): string {
+  const file = path.join(directory, "providers.lock.json");
+  const [entry] = JSON.parse(fs.readFileSync(file, "utf8")).entries as LockEntry[];
+  const engine = entry!.engines[0]!;
+  writeLock(directory, [{ ...entry!, grants: [{ engine, grants: packageRow(entry!, engine, {}).grants }] }]);
   return directory;
 }
 
@@ -117,7 +127,7 @@ describe("a new server", () => {
         STORAGE_PROVIDER: provider,
         [key]: path.join(scratch, file),
         LIBREDB_BUNDLED_PROVIDERS_DIR: providers(listed, OTHER),
-        LIBREDB_PROVIDERS_DIR: providers(own),
+        LIBREDB_PROVIDERS_DIR: grantInLock(providers(own)),
       });
       expect(await start(true)).toEqual(FIRST);
       expect([...servedEngines().keys()].sort()).toEqual([ids.get(listed)!, ids.get(own)!].sort());
@@ -142,6 +152,7 @@ describe("a new server", () => {
     ["CapRover discovery", { SEED_DISCOVERY_PATH: "/nowhere/apps.json" }],
     ["Kubernetes discovery", { SEED_KUBERNETES_DISCOVERY_PATH: "/nowhere/k8s.json" }],
     ["the variable", { LIBREDB_ENABLED_PROVIDERS: "postgres" }],
+    ["governance", { GOVERNANCE_SOURCE: "postgres" }],
   ])("with %s gets no list, and none once that is gone", async (_what, env) => {
     Object.assign(process.env, {
       STORAGE_PROVIDER: "sqlite",
