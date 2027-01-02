@@ -572,6 +572,8 @@ function packagePageResult(record: PageRecord, columns: readonly Column[], overP
     ...packageColumnChannels(read),
     rowCount: record.page.end === "done" && record.rowCount !== undefined ? record.rowCount : rows.length,
     executionTime: record.executionTimeMs,
+    // The engine's own figures for the statement, each described by its provider, present only where it reported some.
+    ...(record.stats === undefined ? {} : { stats: record.stats }),
   };
 }
 

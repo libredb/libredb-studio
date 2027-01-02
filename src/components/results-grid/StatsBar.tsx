@@ -21,6 +21,7 @@ import { AskAgentButton } from "@/components/ask-agent-button";
 import { Button } from "@/components/ui/button";
 import type { CellChange } from "@/components/results-grid/ResultsGridView";
 import { describeWarning } from "@/components/results-grid/utils";
+import { queryStatsDetail, queryStatsParts } from "@/lib/results/query-stats";
 
 /** The entry to the agent, drawn here and where a result has no rows and so no strip. */
 export const ASK_ABOUT_RESULT = "Ask about this result";
@@ -208,6 +209,9 @@ export function StatsBar({
   */
   const columnMenuRef = useDismissOnOutsideClick<HTMLSpanElement>(columnMenuOpen, () => setColumnMenuOpen(false));
   const warnings = result.warnings ?? [];
+  /* The provider's inline figures in one block; none drawn when the provider reported none. */
+  const statsParts = queryStatsParts(result.stats);
+  const statsDetail = queryStatsDetail(result.stats);
   const hiddenCount = hiddenColumns?.size ?? 0;
   const columnLabel =
     hiddenCount > 0
@@ -439,6 +443,17 @@ export function StatsBar({
             {wrapText ? "WRAP ON" : "WRAP"}
           </Button>
 
+          {statsParts.length > 0 && (
+            <span
+              data-testid="query-stats"
+              className="hidden sm:flex px-2 py-0.5 rounded bg-fill border border-hairline"
+              title={statsDetail}
+            >
+              {statsParts.join(" · ")}
+              <span className="sr-only"> {statsDetail}</span>
+            </span>
+          )}
+
           {editingEnabled && pendingChanges && pendingChanges.length > 0 && (
             <div className="flex items-center gap-1">
               <span className="text-xs text-warning bg-warning-tint/10 px-1.5 py-0.5 rounded">
@@ -471,8 +486,16 @@ export function StatsBar({
           value is a number and `ms` sat only in the zero fallback, so a two millisecond
           query rendered "EXEC TIME: 2". The full words stay on the `title`.
         */}
-          <span className="hidden sm:flex px-2 py-0.5 rounded bg-fill border border-hairline" title={EXEC_TIME_NOTICE}>
-            {result.executionTime ?? 0}ms<span className="sr-only"> {EXEC_TIME_NOTICE}</span>
+          <span
+            data-testid="query-stats-usage"
+            className="hidden sm:flex px-2 py-0.5 rounded bg-fill border border-hairline"
+            title={statsDetail === "" ? EXEC_TIME_NOTICE : `${statsDetail}\n${EXEC_TIME_NOTICE}`}
+          >
+            {result.executionTime ?? 0}ms
+            <span className="sr-only">
+              {" "}
+              {statsParts.length > 0 || statsDetail === "" ? EXEC_TIME_NOTICE : `${statsDetail} ${EXEC_TIME_NOTICE}`}
+            </span>
           </span>
 
           <div className="flex md:hidden items-center bg-fill rounded-lg p-0.5">

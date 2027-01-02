@@ -733,6 +733,30 @@ describe("POST /api/db/transaction", () => {
       expect("jsonTexts" in first).toBe(false);
     });
 
+    test("carries each statement's figures onto that statement and the main result", async () => {
+      const figures = (rowsRead: number) => [
+        { key: "rowsRead", label: "Rows read", value: rowsRead, unit: "rows", inline: true as const },
+      ];
+      for (const rowsRead of [2, 9]) {
+        mockTxProvider.queryInTransaction.mockImplementationOnce(
+          async () =>
+            ({
+              rows: [{ id: rowsRead }],
+              fields: ["id"],
+              rowCount: 1,
+              executionTime: 1,
+              stats: figures(rowsRead),
+            }) as never,
+        );
+      }
+
+      type Figures = { stats?: unknown; statements: { stats?: unknown }[] };
+      const { data } = await run("SELECT id FROM a; SELECT id FROM b");
+      const script = data as unknown as Figures;
+      expect(script.statements.map((statement) => statement.stats)).toEqual([figures(2), figures(9)]);
+      expect(script.stats).toEqual(figures(9));
+    });
+
     test("a script's result too large to carry its documents' texts says so, and a result beside it says nothing", async () => {
       // Two documents whose rows and texts are each 18 MB, over the 32 MiB a result may take.
       const documents = ["9007199254740993", "9007199254740995"].map((n) => ({ n, s: "x".repeat(9_000_000) }));

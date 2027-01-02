@@ -576,6 +576,11 @@ export interface QueryResult {
   fields: string[];
   rowCount: number;
   executionTime: number;
+  /**
+   * The engine's own figures for the statement, in the provider's order (`QueryStat`). Absent for an engine
+   * that reports none, so the results strip renders nothing from its presence alone.
+   */
+  stats?: readonly QueryStat[];
   explainPlan?: unknown;
   /**
    * Set by the client, only when SANDBOX ran this statement and the server CONFIRMED the
@@ -629,6 +634,25 @@ export interface QueryResult {
    * `POST /api/db/transaction` do not send it.
    */
   resultSets?: QueryResultSet[];
+}
+
+/**
+ * One figure an engine reports about a statement's run, described by its provider. Mirrors `QueryStat` in
+ * `@libredb/provider-sdk/calls`, so the host passes the provider's list through unchanged.
+ */
+export interface QueryStat {
+  /** A short stable name of the figure, unique in its list. */
+  key: string;
+  /** What a person reads: the figure's label. */
+  label: string;
+  /** The figure itself: a number, or text the provider formatted (a byte size, a duration). */
+  value: number | string;
+  /** An optional unit shown after the value (`rows`, `bytes`), where the value is a plain number. */
+  unit?: string;
+  /** An optional sentence shown beside the figure: what it measures, or that it is an estimate. */
+  hint?: string;
+  /** The provider marks the figures drawn in the compact readout instead of only on hover. */
+  inline?: true;
 }
 
 /** One result set of a text that produced several (`QueryResult.resultSets`). */

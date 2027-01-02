@@ -121,6 +121,7 @@ import {
   type Page,
   type PumpLimits,
   pumpRows,
+  type QueryStat,
   type ResultSource,
   type TransactionAnswer,
   type TransactionRequest,
@@ -275,6 +276,11 @@ export interface PageRecord {
    * took after that (`withReadTime`).
    */
   readonly executionTimeMs: number;
+  /**
+   * The engine's figures the answer carried at `/stats` (`QueryStat`), a fresh frozen copy. Absent for an engine
+   * that reports none, an empty list included.
+   */
+  readonly stats?: readonly QueryStat[];
   /** The execute's warnings, then those the first result told as it closed. */
   readonly warnings: readonly Warning[];
   /**
@@ -521,6 +527,25 @@ function checkedWarnings(...lists: readonly (readonly Warning[])[]): readonly Wa
   return Object.freeze(rebuilt);
 }
 
+/**
+ * A fresh frozen copy of `stats`, so a package that changes its list after the check changes nothing the caller
+ * holds. `checkExecuteAnswer` already refused a malformed item.
+ */
+function checkedStats(stats: readonly QueryStat[]): readonly QueryStat[] {
+  return Object.freeze(
+    stats.map((stat) =>
+      Object.freeze({
+        key: stat.key,
+        label: stat.label,
+        value: stat.value,
+        ...(stat.unit === undefined ? {} : { unit: stat.unit }),
+        ...(stat.hint === undefined ? {} : { hint: stat.hint }),
+        ...(stat.inline === true ? { inline: true as const } : {}),
+      }),
+    ),
+  );
+}
+
 /** The refusal of an answer held to a metadata-only operation whose rows brought a column beside that operation's. */
 const OTHER_COLUMNS = Object.freeze({
   kind: "refused",
@@ -667,6 +692,7 @@ async function runExecute(
     pageApplied: answer.pageApplied,
     ...(boundApplied === true ? { boundApplied: true as const } : {}),
     executionTimeMs,
+    ...(answer.stats === undefined || answer.stats.length === 0 ? {} : { stats: checkedStats(answer.stats) }),
     warnings: checkedWarnings(answer.warnings, laterWarnings),
     ...(inTransaction ? { sessionState: sessionState ?? (answer.sessionState as SessionState) } : {}),
     ...(operation === undefined
