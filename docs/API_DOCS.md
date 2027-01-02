@@ -96,7 +96,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/admin/fleet-health` | POST | admin | Checks the health of many connections at once, up to a bound. |
 | `/api/admin/governance` | GET | admin | The governance status. |
 | `/api/admin/providers` | GET | admin | The provider packages the server's boot admitted, left out or refused, named only by their lock entries, each with its `state` (`admitted`, `not-in-use` or `refused`) and with `reservedWithoutLine`, the engine ids it serves that are reserved for another package and not handed to it, and the provider install screen's state ([PROVIDER_HOST.md](PROVIDER_HOST.md)); in store mode `install.desiredIsEmpty` says whether the desired set names no package, and `install.bundledInSet` lists each package of it that Studio ships, as `name`, `setVersion`, `bundledVersion` and `bundledIsOlder`. Where the newest version of the set cannot be read, `install.unreadable` is its number. `choice` says what decided the engines in use at start. Its `source` is `variable`, with the engines in `types` and the entries no package names in `unknown`; `governance`, `browser-storage` or `none`, where every engine is in use; `stored`, a saved choice with its `version`, `digest`, `types`, the `newEngines` that came with Studio after it and the packages it names that are `absent`; `store-unreadable`, with `attempts` and `sentence`; or `choice-unreadable`, with `version`, `digest` and `refusals`. Under the last two every engine is in use. |
-| `/api/admin/engines` | GET, POST | admin | The engines on the server, which are in use, chosen and depended on, and the earlier choices; saves a choice or goes back to one ([Choosing the engines](#choosing-the-engines)). |
+| `/api/admin/engines` | GET, POST | admin | The engines on the server, which are in use, chosen and depended on, and the earlier choices; saves a choice, adds one engine to it or goes back to an earlier one ([Choosing the engines](#choosing-the-engines)). |
 | `/api/admin/providers/catalog` | GET | admin | The newest provider catalog the installer verified, each row with whether this Studio could install it, and each desired set package the catalog no longer lists. |
 | `/api/admin/providers/plans` | POST | admin | Plans one install, upgrade, removal or revert of the provider set and tries it in an installer child; the request waits for a catalog read and the trial, each bounded at 120 s, so a proxy in front must allow up to four minutes; a client that stops waiting ends the trial, since the server aborts the request's signal when its client disconnects (measured on the standalone server, Next.js 16.5.1 on Node.js 24), and a running trial is answered 409 `trial-cancelled` and not stored, while a trial that had already ended has stored its plan, which expires unapplied; a trial that left no report is answered 502 `trial-no-report` with `installerOutput`, the installer's last 20 stderr lines with server paths named and a URL's user and password redacted; an installer whose admission module is gone is answered 500 `installer-incomplete` before any child runs, as is the catalog; a package Studio ships is removed only from a set that holds it, with `removal` null since its engines stay, and is otherwise answered 409 `bundled`; the report states such a package of the set with the outcome `bundled` and `bundledVersion`. |
 | `/api/admin/providers/plans/[id]/apply` | POST | admin | Applies a plan as the next provider set version. |
@@ -241,10 +241,14 @@ When the server fails after the answer began, the answer ends there without an e
 `copies` are the running copies of Studio seen in the last ten minutes, and `history` the newest versions.
 
 `POST /api/admin/engines` saves one choice as a new version and answers as GET does.
-Its body is one of two, and no other member is accepted:
+Its body is one of three, and no other member is accepted:
 
 ```json
 { "from": 4, "inUse": ["@libredb/provider-postgres", "@libredb/provider-sqlite"] }
+```
+
+```json
+{ "from": 4, "add": "@libredb/provider-kafka" }
 ```
 
 ```json
@@ -253,6 +257,8 @@ Its body is one of two, and no other member is accepted:
 
 - `from` is the `newest` the change was made on, 0 for a store without a version.
 - `inUse` lists the packages to have in use; every other package on the server goes out of use.
+- `add` is one package to have in use beside those of the newest version, which keeps every other entry as it is.
+  It is refused where the newest version holds no choice, since every engine is in use then.
 - `restore` is the version to go back to, 0 for every engine.
 
 The choice applies to each copy of Studio when it restarts ([PROVIDER_HOST.md](PROVIDER_HOST.md#choosing-the-engines)).
@@ -261,10 +267,10 @@ A refusal carries `error` and `reason`, and nothing was saved unless its sentenc
 
 | Status | `reason` | When | More |
 |---|---|---|---|
-| 400, 413 | `invalid-body` | The body is not one of the two, or is over 128 KiB | |
-| 400 | `choice-unknown` | A name of `inUse` is neither on this server nor in the newest version | |
+| 400, 413 | `invalid-body` | The body is not one of the three, or is over 128 KiB | |
+| 400 | `choice-unknown` | A name of `inUse` is neither on this server nor in the newest version, or `add` names no package on this server that can be used | |
 | 400 | `choice-empty` | No engine that can be used would be in use | |
-| 400 | `choice-unchanged` | The newest version is the same | |
+| 400 | `choice-unchanged` | The newest version is the same, or `add` finds every engine in use | |
 | 404 | `choice-version` | There is no such version to go back to | |
 | 409 | `choice-read-only` | `LIBREDB_ENABLED_PROVIDERS`, `GOVERNANCE_SOURCE` or browser storage decides, or the version cannot be read | |
 | 409 | `choice-moved` | `from` is not the newest version | `newest`, with `version`, `author` and `createdAt` |
