@@ -1794,18 +1794,19 @@ describe("a pack", () => {
     run(["--set", writeSet(REDIS_SET), "--out", fresh("out"), "--keep", keep, ...argv], over);
 
   test("a --keep file that cannot be written is refused with its errno, leaves nothing and has its report; a failed registry read stays exit 3", async () => {
-    const full = () => {
+    const noSpace = () => {
+      throw Object.assign(new Error("planted ENOSPC"), { code: "ENOSPC" });
+    };
+    const kept = () => {
       const parent = fresh("keep");
       fs.mkdirSync(parent);
-      const write = spyOn(fs, "writeSync")
-        .mockImplementationOnce(() => 1)
-        .mockImplementationOnce(() => {
-          throw Object.assign(new Error("planted ENOSPC"), { code: "ENOSPC" });
-        });
-      return { parent, keep: path.join(parent, "pack.json"), report: `${fresh("report")}.json`, write };
+      return { parent, keep: path.join(parent, "pack.json"), report: `${fresh("report")}.json` };
     };
     const refusal = (keep: string) => `install-pack-write: ${keep}: the pack cannot be written (ENOSPC)`;
-    const good = full();
+    const good = kept();
+    const write = spyOn(fs, "writeSync")
+      .mockImplementationOnce(() => 1)
+      .mockImplementationOnce(noSpace);
     try {
       expect(await keepRedis(good.keep, channel(), ["--report", good.report])).toEqual({
         code: 1,
@@ -1813,14 +1814,16 @@ describe("a pack", () => {
         err: [refusal(good.keep), "providers:install wrote nothing to --out"],
       });
     } finally {
-      good.write.mockRestore();
+      write.mockRestore();
     }
     expect(fs.readdirSync(good.parent)).toEqual([]);
     expect(installReportAt(good.report).outcome).toBe("refused");
     expect(lines(installReportAt(good.report).refusals)).toEqual([refusal(good.keep)]);
 
-    const cut = full();
+    const cut = kept();
     const failing = tarballUrl(REDIS, "0.1.4");
+    // Some file systems take every write and say that the disk is full when the file is synced.
+    const sync = spyOn(fs, "fsyncSync").mockImplementationOnce(noSpace);
     try {
       expect(await keepRedis(cut.keep, channel({ failing }), ["--report", cut.report])).toEqual({
         code: 3,
@@ -1832,7 +1835,7 @@ describe("a pack", () => {
         ],
       });
     } finally {
-      cut.write.mockRestore();
+      sync.mockRestore();
     }
     expect(fs.readdirSync(cut.parent)).toEqual([]);
     expect(installReportAt(cut.report).refusals.map(({ rule }) => rule)).toEqual([
