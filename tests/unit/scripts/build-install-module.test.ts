@@ -6,8 +6,9 @@
  * program runs `install` or `catalog` with the arguments after it.
  *
  * Each case builds into its own temporary directory with the function the build runs, never into the repository's
- * dist/. The Node.js cases spawn the node on PATH synchronously, with a bounded heap and a timeout. No case reaches the
- * registry: a run that would fetch is tests/unit/scripts/providers-install.test.ts's, over recorded responses.
+ * dist/. The Node.js cases spawn the node on PATH, with a bounded heap and a timeout. No case reaches the registry: a run
+ * that would fetch is tests/unit/scripts/providers-install.test.ts's, over recorded responses. One case installs from a
+ * pack of recorded packages without the network, beside the admission module the build puts next to this one.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -15,6 +16,9 @@ import * as fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { moduleSpecifiers } from "../../../scripts/check-lib-load.mjs";
+import { REFUSED_LOOPBACK_PORT } from "@libredb/provider-sdk/testing";
+import { packText } from "@/lib/provider-install/pack";
+import { buildAdmitModule } from "../../../scripts/build-admit-module.mjs";
 import {
   buildInstallModule,
   INSTALL_BUNDLED_PACKAGES,
@@ -22,7 +26,8 @@ import {
   vendoredLicenseFile,
 } from "../../../scripts/build-install-module.mjs";
 import { USAGE } from "../../../scripts/providers-install";
-import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { removeScratch, scratchDirectory, writeLock } from "../../helpers/provider-artifacts";
+import { FIXTURES, integrityOf, RECORDED_CATALOG } from "../../helpers/provider-install-registry";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const scratch = fs.realpathSync.native(scratchDirectory("libredb-build-install-module-"));
@@ -229,6 +234,80 @@ describe("the installer's module", () => {
       err: [
         "providers:install: LIBREDB_BUNDLED_PROVIDERS_DIR does not name an absolute directory; it names Studio's bundled providers directory, which the installed packages are checked against",
       ],
+    });
+  }, 60_000);
+
+  test("run as a program with --from and --offline, the module proves the pack and installs its package", async () => {
+    await buildAdmitModule({
+      root: REPOSITORY_ROOT,
+      outfile: path.join(path.dirname(built.outfile), "providers-admit.mjs"),
+    });
+    const redis = fs.readFileSync(path.join(FIXTURES, "provider-redis-0.1.4.tgz"));
+    const name = "@libredb/provider-redis";
+    const { version, integrity, tarball, attestations } = RECORDED_CATALOG;
+    const archive = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+    const pack = path.join(scratch, "pack.json");
+    const proof = JSON.parse(new TextDecoder().decode(attestations));
+    const packages = [{ name, version: "0.1.4", integrity: integrityOf(redis), archive: archive(redis) }];
+    fs.writeFileSync(pack, packText({ catalog: { version, integrity, archive: archive(tarball), proof }, packages }));
+    const set = path.join(scratch, "pack-set.json");
+    fs.writeFileSync(
+      set,
+      JSON.stringify({
+        schema: "libredb.provider-set/1",
+        catalog: { version, integrity },
+        packages: [{ name, version: "0.1.4", integrity: integrityOf(redis) }],
+      }),
+    );
+    const bundled = path.join(scratch, "bundled");
+    fs.mkdirSync(bundled);
+    writeLock(bundled, []);
+    const out = path.join(scratch, "from-pack");
+    const argv = ["install", "--set", set, "--out", out, "--from", pack, "--offline"];
+    const run = spawnSync("node", ["--max-old-space-size=256", built.outfile, ...argv], {
+      encoding: "utf8",
+      timeout: 60_000,
+      env: {
+        ...process.env,
+        LIBREDB_BUNDLED_PROVIDERS_DIR: bundled,
+        NODE_USE_ENV_PROXY: "1",
+        HTTPS_PROXY: `http://127.0.0.1:${REFUSED_LOOPBACK_PORT}`,
+      },
+    });
+    if (run.error) throw run.error;
+    // The child admission logs on the same standard error, so the run's own lines are read from standard output.
+    expect([run.status, run.stdout]).toEqual([
+      0,
+      expect.stringContaining(`\nWrote ${out}\n${name} 0.1.4 ${integrityOf(redis)}\n`),
+    ]);
+    expect(fs.readdirSync(out).sort()).toEqual(["@libredb", "providers.lock.json"]);
+  }, 90_000);
+
+  test("under Node.js too, a registry body that stops in the middle is a failed read once its signal is aborted", async () => {
+    const source = JSON.stringify(path.join(REPOSITORY_ROOT, "scripts", "providers-install.ts"));
+    const { outfile } = await buildInstallModule({
+      root: REPOSITORY_ROOT,
+      outfile: path.join(scratch, "fetch", "registry-fetch.mjs"),
+      entry: `export { registryFetch } from ${source};\n`,
+    });
+    const run = runNode(`
+      import http from "node:http";
+      const { registryFetch } = await import(${JSON.stringify(pathToFileURL(outfile).href)});
+      const server = http.createServer((request, response) => {
+        response.writeHead(200, { "content-length": "100" });
+        response.write("half");
+      });
+      await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const url = "http://127.0.0.1:" + server.address().port + "/";
+      const error = await registryFetch(url, 100, AbortSignal.timeout(300)).catch((thrown) => thrown);
+      console.log(error.constructor.name, error.message.replace(url, "<url>"));
+      server.closeAllConnections();
+      server.close();
+    `);
+    expect(run).toEqual({
+      status: 0,
+      out: ["RegistryReadError <url>: The operation was aborted due to timeout"],
+      err: [],
     });
   }, 60_000);
 });
