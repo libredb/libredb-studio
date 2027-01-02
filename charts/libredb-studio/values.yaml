@@ -262,6 +262,11 @@ config:
   # default) writes nothing; true writes OIDC_LOGOUT_HINT=true. Turn it on only after
   # verifying it against the identity provider.
   oidcLogoutHint: false
+  # -- Re-check OIDC sessions against the identity provider via a refresh_token grant at
+  # this interval in seconds. null (the default) writes nothing and leaves session checks off.
+  # Refresh tokens live in process memory, so setting this requires replicaCount=1 with
+  # autoscaling.enabled=false. Cannot be combined with offline_access in config.oidcScope.
+  oidcSessionCheckSeconds: null
   # -- Session lifetime in seconds, from 300 to 86400. null (the default) writes nothing and
   # the app keeps 86400, or 28800 with authProvider=openshift; governance installs use 28800.
   sessionTtlSeconds: null

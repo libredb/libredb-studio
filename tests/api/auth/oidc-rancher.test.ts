@@ -170,6 +170,7 @@ const ENV_KEYS = [
   "OIDC_ROLE_PREFIX",
   "OIDC_PROMPT",
   "OIDC_LOGOUT_HINT",
+  "OIDC_SESSION_CHECK_SECONDS",
   "OIDC_PUBLIC_URL",
   "NEXT_PUBLIC_BASE_PATH",
 ] as const;
@@ -241,6 +242,7 @@ function useRancherEnv(overrides: Partial<Record<(typeof ENV_KEYS)[number], stri
     OIDC_ROLE_PREFIX: undefined,
     OIDC_PROMPT: "omit",
     OIDC_LOGOUT_HINT: undefined,
+    OIDC_SESSION_CHECK_SECONDS: undefined,
     OIDC_PUBLIC_URL: undefined,
     NEXT_PUBLIC_BASE_PATH: undefined,
     ...overrides,
@@ -413,6 +415,29 @@ describe("Rancher as the OIDC identity provider", () => {
     expect(cookieWrites[2].value).toBe(next.idToken);
     // Logout warns that Rancher advertises no end-session endpoint, so the log check reads real lines.
     expect(printed.some((line) => line.includes("Failed to build OIDC logout URL"))).toBe(true);
+
+    const everything = JSON.stringify({
+      cookies: cookieWrites,
+      storage: storageCalls,
+      printed,
+      session,
+      idToken: decodeJwt(next.idToken),
+    });
+    for (const secret of [ACCESS_TOKEN, REFRESH_TOKEN, RANCHER_SESSION, CLIENT_SECRET]) {
+      expect(everything).not.toContain(secret);
+    }
+  });
+
+  test("with OIDC_SESSION_CHECK_SECONDS on, the refresh token still reaches no cookie, storage call, log line or session", async () => {
+    useRancherEnv({
+      OIDC_ROLE_CLAIM: "groups",
+      OIDC_LOGOUT_HINT: "true",
+      OIDC_SESSION_CHECK_SECONDS: "60",
+    });
+    jar.set("R_SESS", RANCHER_SESSION);
+    const { session } = await signIn("2.15", ["libredb-admins"]);
+    expect(session?.sessionHandle).toBeDefined();
+    await logout(new NextRequest(`${STUDIO}/api/auth/logout`, { method: "POST" }));
 
     const everything = JSON.stringify({
       cookies: cookieWrites,

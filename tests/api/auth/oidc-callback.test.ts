@@ -95,6 +95,7 @@ mock.module("@/lib/oidc", () => ({
   resetDiscoveryCache: mock(() => {}),
   readOidcPublicOrigin: () => undefined,
   getPublicOrigin: mockGetPublicOrigin,
+  refreshOidcToken: mock(async () => ({ kind: "valid" as const })),
 }));
 
 const mockCookieGet = mock(

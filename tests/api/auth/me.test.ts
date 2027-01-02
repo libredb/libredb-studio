@@ -123,4 +123,17 @@ describe("GET /api/auth/me", () => {
     expect(res.status).toBe(503);
     expect(data.code).toBe(ApiErrorCode.ACCOUNT_STORE_UNAVAILABLE);
   });
+
+  test("returns 503 with IDENTITY_PROVIDER_UNAVAILABLE when readSession reports provider_unavailable", async () => {
+    mockReadSession.mockResolvedValueOnce({
+      kind: "provider_unavailable",
+      error: new Error("idp timeout"),
+    });
+
+    const res = await GET();
+    const data = await parseResponseJSON<{ error: string; code: string }>(res);
+
+    expect(res.status).toBe(503);
+    expect(data.code).toBe(ApiErrorCode.IDENTITY_PROVIDER_UNAVAILABLE);
+  });
 });

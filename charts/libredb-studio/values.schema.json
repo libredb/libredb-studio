@@ -264,6 +264,10 @@
           "type": "boolean",
           "description": "OIDC_LOGOUT_HINT: false (default) writes nothing, true sends id_token_hint with the end-session request"
         },
+        "oidcSessionCheckSeconds": {
+          "anyOf": [{ "type": "null" }, { "type": "string", "maxLength": 0 }, { "type": "integer", "minimum": 1 }],
+          "description": "OIDC_SESSION_CHECK_SECONDS: null (default) writes nothing; otherwise whole seconds (>= 1) to re-check OIDC sessions with the provider (single-replica only)"
+        },
         "sessionTtlSeconds": {
           "anyOf": [{ "type": "null" }, { "type": "string", "maxLength": 0 }, { "type": "integer", "minimum": 300, "maximum": 86400 }],
           "description": "AUTH_SESSION_TTL_SECONDS: null (default) writes nothing and the app keeps 86400, or 28800 with authProvider=openshift, otherwise whole seconds from 300 to 86400"

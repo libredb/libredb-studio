@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { readSession, type UserPayload } from "@/lib/auth";
-import { ACCOUNT_STORE_UNAVAILABLE_BODY } from "@/lib/api/account-store-error";
+import {
+  ACCOUNT_STORE_UNAVAILABLE_BODY,
+  IDENTITY_PROVIDER_SESSION_UNAVAILABLE_BODY,
+} from "@/lib/api/account-store-error";
 import { clientAddress } from "@/lib/api/client-address";
 import { createErrorResponse } from "@/lib/api/errors";
 import { consumeRateLimit, RateLimitError } from "@/lib/api/rate-limit";
@@ -50,6 +53,12 @@ export async function guardRoute(opts: {
   if (reading.kind === "store_unavailable") {
     return {
       response: NextResponse.json(ACCOUNT_STORE_UNAVAILABLE_BODY, { status: 503 }),
+    };
+  }
+
+  if (reading.kind === "provider_unavailable") {
+    return {
+      response: NextResponse.json(IDENTITY_PROVIDER_SESSION_UNAVAILABLE_BODY, { status: 503 }),
     };
   }
 

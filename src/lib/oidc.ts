@@ -5,6 +5,8 @@ import { derivedSigningKey } from "@/lib/config/auth-env";
 import { getBasePath } from "@/lib/config/base-path";
 import { AuthConfigError } from "@/lib/auth-errors";
 import { configuredHosts } from "@/lib/api/origin-check";
+import { readOidcSessionCheckSeconds } from "@/lib/config/oidc-session-check";
+import type { OidcRefreshResult } from "@/lib/oidc-session-store";
 import { readTrustProxyHeaders } from "@/lib/security/config";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -111,6 +113,8 @@ export function getOIDCConfig(): OIDCConfig {
     throw new AuthConfigError(OIDC_ROLE_PREFIX_WITHOUT_CLAIM_MESSAGE);
   }
 
+  readOidcSessionCheckSeconds();
+
   return {
     issuer,
     clientId,
@@ -130,7 +134,9 @@ export function getOIDCConfig(): OIDCConfig {
 // ─── Discovery (cached) ────────────────────────────────────────────────────
 
 let cachedConfig: client.Configuration | null = null;
+let cachedRefreshConfig: client.Configuration | null = null;
 let cacheExpiry = 0;
+let refreshCacheExpiry = 0;
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 /**
@@ -156,10 +162,39 @@ export async function discoverProvider(oidcConfig?: OIDCConfig): Promise<client.
   return discovered;
 }
 
+/**
+ * Separate cached Configuration for refresh-token session checks so the 5-second timeout never leaks
+ * onto the shared login/discovery Configuration singleton.
+ */
+async function discoverRefreshProvider(): Promise<client.Configuration> {
+  const now = Date.now();
+  if (cachedRefreshConfig && now < refreshCacheExpiry) {
+    return cachedRefreshConfig;
+  }
+
+  const config = getOIDCConfig();
+  const discovered = await client.discovery(
+    new URL(config.issuer),
+    config.clientId,
+    config.clientSecret,
+    client.ClientSecretPost(config.clientSecret),
+    { timeout: OIDC_REFRESH_TIMEOUT_SECONDS },
+  );
+  if (typeof discovered === "object" && discovered !== null) {
+    (discovered as { timeout?: number }).timeout = OIDC_REFRESH_TIMEOUT_SECONDS;
+  }
+
+  cachedRefreshConfig = discovered;
+  refreshCacheExpiry = now + CACHE_TTL;
+  return discovered;
+}
+
 /** Reset discovery cache (for testing) */
 export function resetDiscoveryCache(): void {
   cachedConfig = null;
+  cachedRefreshConfig = null;
   cacheExpiry = 0;
+  refreshCacheExpiry = 0;
 }
 
 // ─── Authorization URL ─────────────────────────────────────────────────────
@@ -206,10 +241,11 @@ export interface OIDCClaims {
   [claim: string]: unknown;
 }
 
-/** The ID token's claims and the raw token, which the logout hint cookie carries (OIDC_LOGOUT_HINT). */
+/** The ID token's claims, raw token (OIDC_LOGOUT_HINT), and refresh token when issued. */
 export interface OIDCExchange {
   claims: OIDCClaims;
   idToken: string;
+  refreshToken?: string;
 }
 
 export async function exchangeCode(
@@ -232,7 +268,44 @@ export async function exchangeCode(
     return null;
   }
 
-  return { claims: claims as unknown as OIDCClaims, idToken: tokens.id_token };
+  return {
+    claims: claims as unknown as OIDCClaims,
+    idToken: tokens.id_token,
+    refreshToken: tokens.refresh_token,
+  };
+}
+
+const OIDC_REFRESH_TIMEOUT_SECONDS = 5;
+
+/**
+ * Re-check an active OIDC session by running a refresh_token grant against the discovered token endpoint
+ * with a 5-second timeout bound.
+ *
+ * - `invalid_grant` or an ID token `sub` mismatch ends the session (`revoked`).
+ * - Any transient provider/network/client fault (`invalid_client`, 5xx, timeout) returns `provider_unavailable`
+ *   so the caller keeps the cookie and record and answers 503.
+ */
+export async function refreshOidcToken(refreshToken: string, expectedSubject: string): Promise<OidcRefreshResult> {
+  try {
+    const config = await discoverRefreshProvider();
+    const tokens = await client.refreshTokenGrant(config, refreshToken);
+    const claims = tokens.claims();
+    if (claims && typeof claims.sub === "string" && claims.sub !== expectedSubject) {
+      logger.warn("OIDC session refresh returned a mismatched subject; ending session", { route: "oidc" });
+      return { kind: "revoked" };
+    }
+    return { kind: "valid", refreshToken: tokens.refresh_token };
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "error" in error &&
+      (error as { error?: unknown }).error === "invalid_grant"
+    ) {
+      return { kind: "revoked" };
+    }
+    return { kind: "provider_unavailable", error };
+  }
 }
 
 const OIDC_MAX_CLAIM_ROLES = 20;

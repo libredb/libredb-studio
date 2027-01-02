@@ -12,6 +12,7 @@ import { createErrorResponse } from "@/lib/api/errors";
 import { clientAddress } from "@/lib/api/client-address";
 import { emitAuditEvent } from "@/lib/audit";
 import { logger } from "@/lib/logger";
+import { endOidcSession } from "@/lib/oidc-session-store";
 import { endOpenShiftSession } from "@/lib/openshift-auth/token-store";
 
 const ROUTE = "POST /api/auth/logout";
@@ -85,9 +86,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true });
     }
 
-    // An openshift session's token record ends here, at once, and nothing is sent: the scoped token cannot delete its
-    // own useroauthaccesstoken, and the cluster's OAuth server keeps no session Studio could end.
-    if (session?.sessionHandle !== undefined) endOpenShiftSession(session.sessionHandle);
+    // An openshift or checked OIDC session's token record ends here, at once.
+    if (session?.sessionHandle !== undefined) {
+      endOpenShiftSession(session.sessionHandle);
+      endOidcSession(session.sessionHandle);
+    }
     await logout();
 
     // Read once and deleted with the path it was set with, whatever happens to it below, so a hint never outlives

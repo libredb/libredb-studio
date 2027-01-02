@@ -615,6 +615,12 @@ refuse to start with, naming the value to fix. Included from deployment.yaml.
 {{- fail "accessReview.enabled and discovery.kubernetes.enabled run one replica only: the groups record of each sign-in and the review and export caches live in one process, so set replicaCount=1 and leave autoscaling.enabled false" }}
 {{- end }}
 {{- end }}
+{{- $oidcSessionCheck := get .Values.config "oidcSessionCheckSeconds" }}
+{{- if and (eq (.Values.authProvider | toString) "oidc") (not (kindIs "invalid" $oidcSessionCheck)) (ne (toString $oidcSessionCheck) "") }}
+{{- if or .Values.autoscaling.enabled (gt (int .Values.replicaCount) 1) }}
+{{- fail "config.oidcSessionCheckSeconds runs one replica only: OIDC refresh-token records live in process memory, so set replicaCount=1 and leave autoscaling.enabled false" }}
+{{- end }}
+{{- end }}
 {{- $navLink := get (get (.Values.rancher | default dict) "navLink" | default dict) "enabled" }}
 {{- if $navLink }}
 {{- if not .Values.ingress.enabled }}
