@@ -274,9 +274,11 @@ export type BoundedRead =
 /**
  * The bytes of the regular file at `file`, read on the caller's thread without ever waiting: opened read-only with
  * `O_NONBLOCK`, so a pipe opens at once, then refused unless the descriptor is a regular file, then read to at most
- * `cap` + 1 bytes, so a file over its cap is refused without being read to its end. Nothing at the path is `missing`, a
- * directory is `not-a-file` (Windows refuses to open one with EISDIR), any other filesystem error is `unreadable` with
- * its errno code, and an error without one is raised.
+ * `cap` + 1 bytes, so a file over its cap is refused without being read to its end. The room for the bytes is the
+ * file's size and not its cap, since a start reads such files of every package, each a small part of its cap; only a
+ * file that turns out longer than its size said gets the whole. Nothing at the path is `missing`, a directory is
+ * `not-a-file` (Windows refuses to open one with EISDIR), any other filesystem error is `unreadable` with its errno
+ * code, and an error without one is raised.
  */
 export function readBoundedFile(file: string, cap: number): BoundedRead {
   let fd: number;
@@ -290,11 +292,13 @@ export function readBoundedFile(file: string, cap: number): BoundedRead {
     return { ok: false, failure: "unreadable", errno };
   }
   try {
-    if (!fs.fstatSync(fd).isFile()) return { ok: false, failure: "not-a-file" };
-    const bytes = Buffer.alloc(cap + 1);
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) return { ok: false, failure: "not-a-file" };
+    let bytes = Buffer.alloc(Math.min(stat.size, cap) + 1);
     let length = 0;
     for (let read = -1; read !== 0 && length <= cap; length += read) {
-      read = fs.readSync(fd, bytes, length, cap + 1 - length, null);
+      if (length === bytes.length) bytes = Buffer.concat([bytes], cap + 1);
+      read = fs.readSync(fd, bytes, length, bytes.length - length, null);
     }
     if (length > cap) return { ok: false, failure: "over-cap" };
     return { ok: true, bytes: bytes.subarray(0, length) };
