@@ -120,6 +120,9 @@ data:
   {{- if get .Values.config "seedLiteralValues" }}
   SEED_LITERAL_VALUES: "true"
   {{- end }}
+  {{- with include "libredb-studio.enabledEngines" . }}
+  LIBREDB_ENABLED_PROVIDERS: {{ . | quote }}
+  {{- end }}
   {{- /* Governance (docs/GOVERNANCE.md): nothing by default. Enabled, the non-secret values; the URL
          comes from the Secret and GOVERNANCE_INSTANCE_ID from the pod spec, in deployment.yaml. */}}
   {{- if include "libredb-studio.governanceEnabled" . }}

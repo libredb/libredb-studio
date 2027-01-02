@@ -286,6 +286,11 @@
           "type": "string",
           "pattern": "^$|^[a-z_][a-z0-9_]{0,62}$",
           "description": "STORAGE_POSTGRES_SCHEMA: empty writes nothing, otherwise a lowercase identifier of up to 63 characters; required when governance.enabled=true"
+        },
+        "enabledEngines": {
+          "type": "string",
+          "default": "",
+          "description": "LIBREDB_ENABLED_PROVIDERS (comma-separated connection type ids): the engines this install uses, the only ones Studio loads and offers. Empty (default) writes nothing. Set, Admin, Engines is read-only, and the render fails beside an extraEnv entry of the variable. Needs an application image after 2.9.0; an earlier one still loads and shows the others"
         }
       }
     },

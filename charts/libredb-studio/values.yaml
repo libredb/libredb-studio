@@ -290,6 +290,21 @@ config:
   # nothing and the tables stay unqualified. Studio never creates the schema: create it
   # first, owned by the storage role. Required when governance.enabled=true.
   storagePostgresSchema: ""
+  # -- The engines this install uses, as connection type ids separated by commas, written to
+  # LIBREDB_ENABLED_PROVIDERS. Studio loads and offers these and no others, so it starts faster and
+  # takes less memory. Empty writes nothing: with config.storageProvider local every engine is in
+  # use, and with a server store those of the page Admin, Engines (docs/PROVIDER_HOST.md).
+  # Another list restarts the pod, which applies it. While a list is set, Admin, Engines is
+  # read-only. An id no engine on the server has is skipped and named in the log and on that page;
+  # when no id is known, every connection is refused.
+  # Name the engines of the packages of providers.install and providers.screen here too. A package
+  # none of whose engines is named is not loaded, and the log and Admin, Engines name its engines.
+  # Under governance this does not replace governance.allowedEngines: a governed connection of an
+  # engine not in use is left out. The render fails beside an extraEnv entry LIBREDB_ENABLED_PROVIDERS.
+  # Needs an application image after 2.9.0: an earlier one refuses connections of the other engines
+  # but still loads and shows them, and refuses every connection for an id it does not know.
+  # The ids: docs/DATABASE_PROVIDERS.md.
+  enabledEngines: ""
 
 # =============================================================================
 # Governance (docs/GOVERNANCE.md)
@@ -442,6 +457,8 @@ providers:
     # read-only. Needs an image after 2.0.0 and the registry reachable on TCP 443 at every pod
     # start: with the registry down the init container exits 3 and the pod does not start
     # (docs/HELM_CHART.md, "16. Provider install").
+    # With config.enabledEngines set, name the engines of these packages there too, or they are not
+    # loaded.
     enabled: false
     # -- The provider set, a libredb.provider-set/1 document (docs/PROVIDER_HOST.md,
     # "Installing a package"), written here as YAML. The render fails when it names no package.
@@ -480,6 +497,8 @@ providers:
     # (failureThreshold times periodSeconds) of at least 180 s, and neither providers.install nor
     # governance (docs/HELM_CHART.md, "17. Provider install screen").
     # An applied change takes effect at each pod's next start: the chart restarts nothing.
+    # With config.enabledEngines set, name the engines of these packages there too, or they are not
+    # loaded.
     enabled: false
     directory:
       # -- Size limit of the emptyDir the boot installs into, which also holds a plan's trial

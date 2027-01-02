@@ -2,7 +2,7 @@ apiVersion: v2
 name: libredb-studio
 description: Web-based SQL IDE for cloud-native teams, for PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, Redis, ClickHouse and many more engines, each served by a provider package the image bundles
 type: application
-version: 0.1.156
+version: 0.1.157
 appVersion: "2.9.0"
 kubeVersion: ">=1.26.0-0"
 home: https://github.com/libredb/libredb-studio
@@ -523,7 +523,12 @@ annotations:
   # database as it is asked for and held outside the heap within one budget, for the engines docs name.
   # The server's heap follows the container's memory (docs/MEMORY.md), and no chart template or value
   # moves beyond the default image and the heap defaults already shipped in 0.1.146.
-  artifacthub.io/containsSecurityUpdates: "true"
+  # False: 0.1.157 adds one value, config.enabledEngines, which writes LIBREDB_ENABLED_PROVIDERS only
+  # when it names an engine, so an install that does not set it renders as before. It takes effect with
+  # an application image after 2.9.0: an earlier one refuses connections of the other engines but still
+  # loads and shows them. An install that sets the variable through extraEnv keeps working, and the
+  # render fails only when both set it.
+  artifacthub.io/containsSecurityUpdates: "false"
   artifacthub.io/images: |
     - name: libredb-studio
       image: ghcr.io/libredb/libredb-studio:2.9.0
@@ -543,7 +548,9 @@ annotations:
     - name: Source
       url: https://github.com/libredb/libredb-studio
   artifacthub.io/changes: |
-    - "Dgraph, an engine of the next image, is a search word of the chart; no template, value or default moves, and the default image stays 2.9.0"
+    - "config.enabledEngines names the engines an install uses, as connection type ids separated by commas, and writes LIBREDB_ENABLED_PROVIDERS: with an application image after 2.9.0 Studio loads and offers these and no others, and another list restarts the pod. Empty, the default, writes nothing and the chart renders as before"
+    - "The render fails when config.enabledEngines and an extraEnv entry LIBREDB_ENABLED_PROVIDERS are both set; the entry alone keeps working"
+    - "The install form of questions.yaml asks for the engines in use; the default image stays 2.9.0"
 dependencies:
   - name: postgresql
     version: "16.x.x"

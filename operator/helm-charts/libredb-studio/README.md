@@ -43,7 +43,7 @@ With Terraform, the `helm` provider's `helm_release` resource installs the chart
 
 ```bash
 helm install libredb oci://ghcr.io/libredb/charts/libredb-studio \
-  --version 0.1.156 \
+  --version 0.1.157 \
   --set secrets.jwtSecret=$(openssl rand -base64 32) \
   --set secrets.adminPassword=MyAdmin123
 ```
@@ -248,6 +248,26 @@ The agent's modes, limits and variables: [docs/AGENT.md](https://github.com/libr
 An `extraEnv` entry whose name the chart also writes renders a second entry after the chart's, and Kubernetes uses the last one under Helm 3, Helm 4 with `--server-side=false` and the OLM operator.
 Helm 4 applies server-side by default, and the API server refuses a container `env` with a repeated name, so with Helm 4 pass `--server-side=false`, or set the chart's own value where one exists.
 
+## Engines in use
+
+`config.enabledEngines` names the engines this install uses, as connection type ids separated by commas ([docs/DATABASE_PROVIDERS.md](https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md) lists them):
+
+```yaml
+config:
+  enabledEngines: "<engine>,<engine>"
+```
+
+Studio loads and offers these engines and no others, so it starts faster and takes less memory.
+Changing the list with `helm upgrade` restarts the pod, which applies it.
+The value needs an application image after 2.9.0; an earlier one refuses connections of the other engines but still loads and shows them.
+
+- Empty, the default, writes nothing: with browser storage every engine is in use, and with server storage those of the page **Admin, Engines** ([docs/PROVIDER_HOST.md](https://github.com/libredb/libredb-studio/blob/main/docs/PROVIDER_HOST.md#choosing-the-engines)).
+  A new server store begins with a few widely used engines there, unless the install brings seed connections or discovery.
+  While the value is set, that page is read-only.
+- An id no engine on the server has is skipped and named in the log and on the page; when no id is known, every connection is refused.
+- Saved connections of an engine not in use stay listed as not in use, and under [governance](#governance) a governed connection of one is left out.
+- An `extraEnv` entry `LIBREDB_ENABLED_PROVIDERS` works too, and the render fails when both are set.
+
 ## Provider packages
 
 `providers.install` installs a provider set from the npm registry in an init container at every pod start, for packages the image does not bundle ([docs/PROVIDER_HOST.md](https://github.com/libredb/libredb-studio/blob/main/docs/PROVIDER_HOST.md#installing-a-package)):
@@ -290,6 +310,7 @@ providers:
 ```
 
 An applied change reaches each pod at its next start, so run `kubectl rollout restart deployment/<release>-libredb-studio` when the screen asks for a restart; while the registry is unreachable a pod starts with its bundled packages only.
+With [`config.enabledEngines`](#engines-in-use) set, name the engines of these packages there too: a package none of whose engines is named is not loaded, and the log and **Admin, Engines** name its engines as not in use.
 Limits, floors and outage behaviour: [HELM_CHART.md, 16](https://github.com/libredb/libredb-studio/blob/main/docs/HELM_CHART.md#16-provider-install) and [17](https://github.com/libredb/libredb-studio/blob/main/docs/HELM_CHART.md#17-provider-install-screen).
 
 ## Production Setup (Ingress + HA)
@@ -474,6 +495,7 @@ Volume claims are not deleted; `kubectl delete pvc -l app.kubernetes.io/instance
 | `config.storageProvider` | Storage: local, sqlite, libredb, postgres ([Storage Modes](#storage-modes)); `libredb` needs an application image after 2.7.0 | `local` |
 | `config.storageLibredbPath` | The store file with `config.storageProvider=libredb` (`STORAGE_LIBREDB_PATH`), written only then | `/app/data/libredb-storage.libredb` |
 | `config.storagePostgresSchema` | Schema of the PostgreSQL storage tables (`STORAGE_POSTGRES_SCHEMA`); empty writes nothing. Studio never creates it. Required under governance | `""` |
+| `config.enabledEngines` | `LIBREDB_ENABLED_PROVIDERS`, the comma-separated connection type ids of the engines this install uses, the only ones Studio loads and offers ([Engines in use](#engines-in-use)); empty writes nothing. Needs an application image after 2.9.0 | `""` |
 | `config.aiOnUserConnections` | `true` writes `LIBREDB_AI_ON_USER_CONNECTIONS=true`, so Agent, Plan and MCP may use a connection a user keeps in server storage, each user reaching only their own; needs server storage and custom connections on ([Agent Runtime](#agent-runtime)) | `false` |
 | `config.oidcPublicUrl` | Browser-facing URL with `config.basePath` as its path (`OIDC_PUBLIC_URL`), written only under `authProvider=oidc`; empty writes nothing and the origin comes from the request | `""` |
 | `config.oidcUserRoles` | Role values that make a user (`OIDC_USER_ROLES`); empty writes nothing. Required under governance | `""` |
