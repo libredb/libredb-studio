@@ -566,7 +566,7 @@ export function analyzeUnderGrammar(sql: string, grammar: SqlGrammar): ParsedQue
 
   // OFFSET without LIMIT (rare but possible in some engines). The value may also be one the dialect declares, read as
   // code only, as for LIMIT above.
-  const offsetOnlyMatch = hasLimit ? null : clauseStripped.match(new RegExp(`\\bOFFSET\\s+(${value})\\s*$`, "i"));
+  const offsetOnlyMatch = hasLimit ? null : clauseStripped.match(new RegExp(`\\bOFFSET\\s+(${value})(?:\\s+ROWS?)?\\s*$`, "i"));
   const offsetOnly =
     offsetOnlyMatch !== null &&
     (!declaredValue(offsetOnlyMatch[1]) || isCodeWordAt(clauseStripped, "OFFSET", offsetOnlyMatch.index ?? 0, grammar))

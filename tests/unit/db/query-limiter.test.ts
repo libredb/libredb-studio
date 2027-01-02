@@ -855,11 +855,20 @@ describe("the limiter under the no-connection grammar", () => {
     test.each([
       "SELECT * FROM t ORDER BY id OFFSET 5",
       "select * from t order by id offset 5;",
+      "SELECT * FROM t ORDER BY id OFFSET 5 ROWS",
+      "select * from t order by id offset 5 row;",
     ])("leaves a statement that ends in its own OFFSET alone: %s", (sql) => {
       const result = limitUnderNoGrammar(sql, 100);
       expect(result.sql).toBe(sql);
       expect(result.wasLimited).toBe(false);
       expect(result.appliedOffset).toBe(5);
+    });
+
+    test("forceLimit still writes its bound after a statement's own OFFSET", () => {
+      const sql = "SELECT * FROM t ORDER BY id OFFSET 5";
+      const result = limitUnderNoGrammar(sql, 10, 0, { forceLimit: true });
+      expect(result.sql).toBe("SELECT * FROM t ORDER BY id OFFSET 5 LIMIT 10");
+      expect(result.wasLimited).toBe(true);
     });
 
     test("preserves existing LIMIT OFFSET", () => {
