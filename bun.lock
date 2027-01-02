@@ -67,7 +67,7 @@
         "@ai-sdk/google": "4.0.139",
         "@ai-sdk/openai": "4.0.134",
         "@arethetypeswrong/cli": "^0.18.5",
-        "@libredb/provider-catalog": "1.72.0",
+        "@libredb/provider-catalog": "1.73.0",
         "@libredb/provider-loader": "file:./src/lib/provider-loader",
         "@modelcontextprotocol/client": "2.6.0",
         "@modelcontextprotocol/server": "2.6.0",
@@ -306,7 +306,7 @@
 
     "@libredb/libredb": ["@libredb/libredb@0.3.1", "", { "bin": { "libredb": "dist/cli/main.js" } }, "sha512-SpUBMEU+PYGSGghA4Yk051Fm/2rlVbLV/XLHcnwjyLmE0q1XQPWkKoqae0qfl5gf/r2WkA5dzdUSz/oObCt4nw=="],
 
-    "@libredb/provider-catalog": ["@libredb/provider-catalog@1.72.0", "", {}, "sha512-LoX1ODzeyFCSDIPnnzA4zbRU2wHFgxwodOH0+8vFxTtiQZJBQQ69GJU+TpXHqfJgUBvWT3sqm7vD6cYjeAoDYA=="],
+    "@libredb/provider-catalog": ["@libredb/provider-catalog@1.73.0", "", {}, "sha512-TibmlrgAjuhja1s4OQNHVI//NBMrM/zGv9GpI1+2857UF2Tgn8g78jVWVOFBZEwqN9rGgUGxLuWvmrDz+5JjnA=="],
 
     "@libredb/provider-loader": ["@libredb/provider-loader@file:src/lib/provider-loader", {}],
 

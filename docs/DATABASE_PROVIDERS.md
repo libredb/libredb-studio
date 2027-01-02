@@ -5,7 +5,7 @@
 Every engine of the provider packages Studio bundles, as each package's `libredb-provider.json` declares it.
 The packages are the ones `distribution/bundled/package.json` lists, each at the version written there.
 An engine's document is linked on the `main` branch of the plugins repository, which can be ahead of that version.
-This list holds 97 engines from 90 packages.
+This list holds 98 engines from 91 packages.
 A member a manifest leaves out is shown at the value Studio reads its absence as.
 Write reach, the two MCP rows and the agent credential form are the manifest's claims: Studio grants each only as far as the engine's grant allows.
 Write reach `none` means no code of the provider can send a write, `guarded` that every write path is refused while a connection's read-only mode holds, and `open` that at least one path sends a write no Studio gate refuses.
@@ -842,6 +842,28 @@ Notes on Databricks:
 Notes on Db2 LUW:
 
 - Db2 LUW 12.1, the icr.io/db2_community/db2 image, measured at 12.1.0.0 through db2-node 1.0.25.
+
+## Dgraph
+
+| Fact | Value |
+| :--- | :--- |
+| Type id | `dgraph` |
+| Package | [`@libredb/provider-dgraph`](https://www.npmjs.com/package/@libredb/provider-dgraph) |
+| Document | [`providers/dgraph/docs/dgraph.md`](https://github.com/libredb/libredb-studio-plugins/blob/main/providers/dgraph/docs/dgraph.md) |
+| Location | `external` |
+| Connection fields | `host`, `port`, `user`, `password`, `tenant`, `apiPath`, `allowInsecureAuth` |
+| Default host | none |
+| Default port | 8080 |
+| TLS modes | `disable`, `require`, `verify-system`, `verify-ca`, `verify-full` |
+| SSH tunnel | offered |
+| Write reach | `none` |
+| Exposed to MCP clients | No |
+| Statements run by MCP clients | No |
+| Agent credential form | `pair` |
+
+| Product | Versions | Tested |
+| :--- | :--- | :--- |
+| Dgraph | 24.1.9, 25.5.2 | 24.1.9 (`dgraph/standalone`), 25.5.2 (`dgraph/standalone`) |
 
 ## DICOMweb archive
 
