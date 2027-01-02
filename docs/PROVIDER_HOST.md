@@ -252,7 +252,7 @@ No package code runs until every check passed: the installer extracts the packag
 The child is killed after 30 seconds (`install-admission-timeout`), and a staging directory it changed in any way is refused (`install-admission-tampered`).
 Without `--grants` the lock holds no grant, so each package runs with every claim at its restrictive value.
 
-Exit codes: 0 written, printing the set's digest, `--out` and one line per package installed; 1 refused, every refusal printed as `<rule>: <package or path>: <reason>` and nothing written; 2 a command line it cannot read, a report or `--keep` file that exists, a set, trusted root or `--from` file it cannot read, a trusted root file that is not a Sigstore trusted root, or no bundled providers directory named; 3 a registry read failed, the URL named, with no retry and nothing written to `--out`.
+Exit codes: 0 written, printing the set's digest, `--out` and one line per package installed; 1 refused, every refusal printed as `<rule>: <package or path>: <reason>` and nothing written; 2 a command line it cannot read, a report or `--keep` file that exists or whose parent is not a directory this user may write, a set, trusted root or `--from` file it cannot read, a trusted root file that is not a Sigstore trusted root, or no bundled providers directory named; 3 a registry read failed, the URL named, with no retry and nothing written to `--out`.
 Without a pack (below) a run that has a package to install needs the registry, so an image that installs at start then fails to start while the registry is unreachable; installing at image build time, or once into a volume, needs no registry at start.
 Measured on 2026-12-14 under Node.js 24.24, with a bundled directory holding none of the set, the installer's peak resident memory was 152 MiB for 2 packages, 188 MiB for 10 and 248 MiB for 38, and its child admission's stayed below it in each run.
 
@@ -270,6 +270,7 @@ npx @libredb/studio providers install --set /srv/set.json --out /srv/providers -
 
 A pack is JSON of the schema `libredb.provider-pack/1` ([`pack.ts`](../src/lib/provider-install/pack.ts)): `catalog`, the catalog package with its `version`, `integrity`, `archive` (the npm tarball in Base64) and `proof` (npm's attestations document of that version), and `packages`, each with its `name`, `version`, `integrity` and `archive`, sorted by name.
 Its archives are 32 MiB together at most and the file 48 MiB; a set over that is refused as `install-pack-size`, and a file that is no pack as `install-pack`.
+A pack that cannot be written is refused as `install-pack-write` with the error's code, such as `ENOSPC` for a full disk, and nothing of it is left.
 
 Nothing in a pack is believed.
 Its catalog is proven again, by its sha512 and its provenance, and a package is used only when the sha512 of its archive is the integrity the set pins; every rule above for a package's row, its withdrawal, its files, its contract, its engine ids, its version and its admission is then applied as to a fetched one.
@@ -298,7 +299,7 @@ Its exit codes are the install's, 0 meaning the set would be written.
 `--report <absolute file>` writes one JSON report of the run, `libredb.provider-install-report/1`, for a trial or an install, written or refused, and for a registry failure or a stop of exit 2 once the command line was read.
 It holds the set's digest, the pinned and newest catalog versions read, each package with its integrity, engines, unpacked size, native and state directory facts, the engines its lock grants nothing (every claim of each at its restrictive value) and its outcome, every refusal as `rule`, `subject` and `sentence`, and the run's start, length and child admission time ([`report.ts`](../src/lib/provider-install/report.ts) is the schema and its strict reader).
 A package Studio ships has the outcome `bundled` and states `bundledVersion`, the version Studio ships, beside the version the set pins; no other outcome states that member.
-The file must not exist and its parent must be a directory, checked before anything is fetched; the report is written whole into a new file or the run raises.
+The file must not exist and its parent must be a directory this user may write, checked before anything is fetched; the report is written whole into a new file or the run raises.
 
 The child admission imports the packages of the set alone.
 A package Studio ships is verified and read there by its manifest, so it holds its name, engine ids, aliases, tab types and schemes against the set's packages as on a server, but one that cannot be imported shows only when a server starts.

@@ -52,7 +52,7 @@
  * `--keep <file>` writes the pack of what the run used, the newest proven catalog and each package no rule refused, when
  * something of it came from the registry; otherwise it writes none and says so. It is written also when a registry read
  * failed, with what was proven before, so the next run with it as `--from` goes on from there. A pack over its caps is
- * refused as `install-pack-size`. `--registry-seconds <n>` bounds all registry reads of the run together; once they ran
+ * refused as `install-pack-size`, and one that cannot be built or written as `install-pack-write`. `--registry-seconds <n>` bounds all registry reads of the run together; once they ran
  * out the run ends as on any read that failed.
  *
  * `--trial` runs steps 1 to 7 alike, the child admission and its tamper check included, and then removes the staging
@@ -62,16 +62,16 @@
  * Exit codes: 0 written, or for a trial every step passed, printing the set's digest (`providerSetDigest`: sha256 over
  * the set's JSON, its bundled packages included, with its keys sorted at every level and no whitespace), `--out` and
  * one line per package installed; 1 refused, nothing written; 2 a
- * command line that is not the usage, a report or `--keep` file that exists or whose parent is not a directory, a bundled
+ * command line that is not the usage, a report or `--keep` file that exists or whose parent is not a directory this user may write, a bundled
  * providers directory not named, or a set, trusted root or `--from` file that cannot be read; 3 a registry read failed,
  * naming the URL, with no retry and nothing written to `--out`. Any other error is raised with its stack.
  *
  * `--report <file>` writes the install report, `libredb.provider-install-report/1`
  * (src/lib/provider-install/report.ts), for every run past the command line and the report file's own check, whatever
  * its exit code: the set's digest, the catalog versions read, each package with what its files state and its outcome,
- * every refusal as printed, and the run's timing. The file must not exist and its parent must be a directory, checked
- * before anything else is read; the report is read back by the server's own reader and written whole into a new file
- * (a temporary file linked to it), and a report that cannot be written is raised, never ignored.
+ * every refusal as printed, and the run's timing. The file must not exist and its parent must be a directory this user
+ * may write, checked before anything else is read; the report is read back by the server's own reader and written whole
+ * into a new file (a temporary file linked to it), and a report that cannot be written is raised, never ignored.
  *
  * The catalog command, `catalog`, fetches the registry's newest catalog and verifies it with the install's own
  * functions, then writes the catalog report, `libredb.provider-catalog-report/1`, each row with the install rules that
@@ -825,8 +825,8 @@ class UsedPackages {
 }
 
 /**
- * Writes the pack of `used` to the new file `file`, whole or not at all, and prints one line that says so or that there
- * is nothing to write. Answers the refusal of a pack over its caps, which is not written.
+ * Writes the pack of `used` to the new file `file` and prints one line that says so or that there is nothing to write.
+ * Answers the refusal of a pack that is not written: it is over its caps, or it cannot be built or written.
  */
 function keepPack(prefix: string, file: string, used: UsedPackages): RunRefusal | null {
   const pack = used.pack();
@@ -836,23 +836,62 @@ function keepPack(prefix: string, file: string, used: UsedPackages): RunRefusal 
     );
     return null;
   }
-  const refused = (sentence: string) => ({ rule: "install-pack-size", subject: file, sentence });
+  const refused = (rule: string, sentence: string) => ({ rule, subject: file, sentence });
   const archives = packArchiveBytes(pack);
   if (archives > PACK_ARCHIVES_CAP) {
     return refused(
+      "install-pack-size",
       `the archives of this set are ${mebibytes(archives)} MiB together, over the ${mebibytes(PACK_ARCHIVES_CAP)} MiB a pack holds`,
     );
   }
-  const bytes = Buffer.from(packText(pack));
+  let bytes: Uint8Array;
+  try {
+    bytes = Buffer.from(packText(pack));
+  } catch (error) {
+    // The proof is any JSON value, and one that is nested too deep is read and cannot be written.
+    return refused("install-pack-write", `the pack cannot be built (${(error as Error).message})`);
+  }
   // The archives fit, so this is a catalog's attestations document of some MiB.
   if (bytes.length > PACK_FILE_CAP) {
     return refused(
+      "install-pack-size",
       `the pack of this set is ${mebibytes(bytes.length)} MiB, over the ${mebibytes(PACK_FILE_CAP)} MiB a pack file has at most`,
     );
   }
-  writeWholeFile(file, bytes);
+  try {
+    writePackFile(file, bytes);
+  } catch (error) {
+    return refused("install-pack-write", `the pack cannot be written (${errnoOf(error)})`);
+  }
   console.log(`${prefix}: wrote the pack ${file}: catalog ${pack.catalog.version}, packages: ${pack.packages.length}`);
   return null;
+}
+
+/**
+ * Writes `bytes` to the new file `file`, opened to create it (`wx`) and synced, and removes what it began when that
+ * fails. A report is linked into its place instead (`writeWholeFile`), since whoever waits for one must never read half
+ * of it. A pack needs no link, which not every file system a pack is carried on has: the run alone writes it, and one
+ * cut short because the run was killed is refused by its own reader.
+ */
+function writePackFile(file: string, bytes: Uint8Array): void {
+  const descriptor = fs.openSync(file, "wx", 0o644);
+  try {
+    writeSynced(descriptor, bytes);
+  } catch (error) {
+    fs.rmSync(file, { force: true });
+    throw error;
+  }
+}
+
+/** Writes `bytes` to the open file `descriptor`, syncs it to its storage and closes it, also when that fails. */
+function writeSynced(descriptor: number, bytes: Uint8Array): void {
+  try {
+    let written = 0;
+    while (written < bytes.length) written += fs.writeSync(descriptor, bytes, written);
+    fs.fsyncSync(descriptor);
+  } finally {
+    fs.closeSync(descriptor);
+  }
 }
 
 /** The sentence of a catalog packument that names no latest version. */
@@ -1375,7 +1414,7 @@ async function judgeSet(
       }
     }
   };
-  /** Writes `--keep` when it is asked for; the refusal of a pack that is too large. */
+  /** Writes `--keep` when it is asked for; the refusal of a pack that is not written. */
   const keep = () => {
     const refusal = parsed.keep === null ? null : keepPack(PREFIX, parsed.keep, used);
     if (refusal !== null) record.refusals.push(refusal);
@@ -1495,23 +1534,31 @@ function reportPackages(record: RunRecord): InstallReportPackage[] {
   }));
 }
 
+/** The codes of a path that is not there: no entry of its name, or a parent that is a file. */
+const ABSENT_CODES: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
+
 /**
  * Why `file` cannot take a new `what`, or null: it must not exist (a dangling link exists), and its parent must be a
- * directory. Any error but an absence is raised.
+ * directory this user may write.
  */
 function newFileProblem(file: string, what: "report" | "pack"): string | null {
+  const unwritable = (code: string) => `the ${what} file cannot be written (${code})`;
   try {
     fs.lstatSync(file);
     return `the ${what} file exists, and the installer writes only a ${what} that does not`;
   } catch (error) {
-    if (errnoOf(error) !== "ENOENT") throw error;
+    const code = errnoOf(error);
+    if (!ABSENT_CODES.has(code)) return unwritable(code);
   }
+  const parent = path.dirname(file);
   try {
-    if (fs.statSync(path.dirname(file)).isDirectory()) return null;
+    if (!fs.statSync(parent).isDirectory()) return `the parent of the ${what} file is not a directory`;
+    fs.accessSync(parent, fs.constants.W_OK | fs.constants.X_OK);
+    return null;
   } catch (error) {
-    if (errnoOf(error) !== "ENOENT") throw error;
+    const code = errnoOf(error);
+    return ABSENT_CODES.has(code) ? `the parent of the ${what} file is not a directory` : unwritable(code);
   }
-  return `the parent of the ${what} file is not a directory`;
 }
 
 /** Why the files `--report` and `--keep` name cannot be written, as `<path>: <problem>`, or null. */
@@ -1549,13 +1596,7 @@ function writeWholeFile(file: string, bytes: Uint8Array): void {
   const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
   const descriptor = fs.openSync(temporary, "wx", 0o644);
   try {
-    try {
-      let written = 0;
-      while (written < bytes.length) written += fs.writeSync(descriptor, bytes, written);
-      fs.fsyncSync(descriptor);
-    } finally {
-      fs.closeSync(descriptor);
-    }
+    writeSynced(descriptor, bytes);
     fs.linkSync(temporary, file);
   } finally {
     fs.rmSync(temporary, { force: true });

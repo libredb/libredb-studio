@@ -1758,6 +1758,148 @@ describe("a pack", () => {
     expect(over.reads).toEqual([]);
   });
 
+  /** The pack that a run which fetches redis and the recorded catalog writes to `keep`, `argv` beside its flags. */
+  const keepRedis = (keep: string, over = channel(), argv: readonly string[] = []) =>
+    run(["--set", writeSet(REDIS_SET), "--out", fresh("out"), "--keep", keep, ...argv], over);
+
+  test("a --keep file that cannot be written is refused with its errno, leaves nothing and has its report; a failed registry read stays exit 3", async () => {
+    const full = () => {
+      const parent = fresh("keep");
+      fs.mkdirSync(parent);
+      const write = spyOn(fs, "writeSync")
+        .mockImplementationOnce(() => 1)
+        .mockImplementationOnce(() => {
+          throw Object.assign(new Error("planted ENOSPC"), { code: "ENOSPC" });
+        });
+      return { parent, keep: path.join(parent, "pack.json"), report: `${fresh("report")}.json`, write };
+    };
+    const refusal = (keep: string) => `install-pack-write: ${keep}: the pack cannot be written (ENOSPC)`;
+    const good = full();
+    try {
+      expect(await keepRedis(good.keep, channel(), ["--report", good.report])).toEqual({
+        code: 1,
+        out: [],
+        err: [refusal(good.keep), "providers:install wrote nothing"],
+      });
+    } finally {
+      good.write.mockRestore();
+    }
+    expect(fs.readdirSync(good.parent)).toEqual([]);
+    expect(installReportAt(good.report).outcome).toBe("refused");
+    expect(lines(installReportAt(good.report).refusals)).toEqual([refusal(good.keep)]);
+
+    const cut = full();
+    const failing = tarballUrl(REDIS, "0.1.4");
+    try {
+      expect(await keepRedis(cut.keep, channel({ failing }), ["--report", cut.report])).toEqual({
+        code: 3,
+        out: [],
+        err: [
+          refusal(cut.keep),
+          `providers:install: ${failing}: the connection was reset`,
+          "providers:install wrote nothing",
+        ],
+      });
+    } finally {
+      cut.write.mockRestore();
+    }
+    expect(fs.readdirSync(cut.parent)).toEqual([]);
+    expect(installReportAt(cut.report).refusals.map(({ rule }) => rule)).toEqual([
+      "install-pack-write",
+      "install-registry",
+    ]);
+  });
+
+  test("a --keep file needs no hard link, and one that appeared during the run is refused and kept", async () => {
+    const keep = `${fresh("keep")}.json`;
+    const link = spyOn(fs, "linkSync").mockImplementation(() => {
+      throw Object.assign(new Error("planted EPERM"), { code: "EPERM" });
+    });
+    try {
+      expect((await keepRedis(keep)).code).toBe(0);
+    } finally {
+      link.mockRestore();
+    }
+    expect(packAt(keep).packages).toEqual([packedRedis("0.1.4")]);
+
+    const taken = `${fresh("keep")}.json`;
+    const over = channel();
+    const fetch: RegistryFetch = (url, byteLimit) => {
+      fs.writeFileSync(taken, "another's\n");
+      return over.fetch(url, byteLimit);
+    };
+    expect((await keepRedis(taken, { ...over, fetch })).err).toEqual([
+      `install-pack-write: ${taken}: the pack cannot be written (EEXIST)`,
+      "providers:install wrote nothing",
+    ]);
+    expect(fs.readFileSync(taken, "utf8")).toBe("another's\n");
+  });
+
+  test("a catalog whose proof is nested too deep to be written is a refusal of --keep", async () => {
+    const depth = 200_000;
+    const attestations = new TextEncoder().encode(`${"[".repeat(depth)}${"]".repeat(depth)}`);
+    const responses = registryResponses([{ ...CATALOG_1_3_0, attestations }], "1.3.0");
+    const keep = `${fresh("keep")}.json`;
+    const result = await keepRedis(keep, channel({ responses }));
+    expect([result.code, result.err]).toEqual([
+      1,
+      [
+        expect.stringMatching(/^install-pack-write: .*: the pack cannot be built \(Maximum call stack size exceeded\.?\)$/),
+        "providers:install wrote nothing",
+      ],
+    ]);
+    expect(fs.existsSync(keep)).toBe(false);
+  });
+
+  test("a --keep or --report file below a file is refused as one without a parent, before anything is fetched", async () => {
+    const over = channel();
+    const file = `${fresh("file")}.txt`;
+    fs.writeFileSync(file, "");
+    for (const [flag, what] of [
+      ["--keep", "pack"],
+      ["--report", "report"],
+    ] as const) {
+      const below = path.join(file, "new.json");
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await run(["--set", writeSet(REDIS_SET), "--out", fresh("out"), flag, below], over);
+      expect([result.code, result.err]).toEqual([
+        2,
+        [`providers:install: ${below}: the parent of the ${what} file is not a directory`],
+      ]);
+    }
+    expect(over.reads).toEqual([]);
+  });
+
+  // Windows gives a directory no mode, and root writes any.
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "a --keep or --report file this user may not create stops with exit 2 and its errno, before anything is fetched",
+    async () => {
+      const over = channel();
+      const [readOnly, closed] = [fresh("parent"), fresh("parent")];
+      fs.mkdirSync(readOnly, { mode: 0o555 });
+      fs.mkdirSync(closed, { mode: 0o000 });
+      try {
+        for (const [flag, what, parent] of [
+          ["--keep", "pack", readOnly],
+          ["--report", "report", readOnly],
+          ["--keep", "pack", closed],
+        ] as const) {
+          const file = path.join(parent, "new.json");
+          // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+          const result = await run(["--set", writeSet(REDIS_SET), "--out", fresh("out"), flag, file], over);
+          expect([result.code, result.err]).toEqual([
+            2,
+            [`providers:install: ${file}: the ${what} file cannot be written (EACCES)`],
+          ]);
+        }
+      } finally {
+        fs.chmodSync(closed, 0o755);
+        fs.chmodSync(readOnly, 0o755);
+      }
+      expect(over.reads).toEqual([]);
+    },
+  );
+
   test("a registry read that fails leaves what was proven before it in --keep, and the next run asks for the rest alone", async () => {
     const catalogAt = catalogWith("1.3.0", [[ACME, "acmepacked", ACME_VERSION]]);
     const responses = registryResponses([catalogAt], "1.3.0");
