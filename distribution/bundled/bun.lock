@@ -57,14 +57,14 @@
         "@libredb/provider-msaccess": "0.1.4",
         "@libredb/provider-mssql": "0.4.8",
         "@libredb/provider-mtconnect": "0.1.23",
-        "@libredb/provider-mysql": "0.5.1",
+        "@libredb/provider-mysql": "0.6.0",
         "@libredb/provider-nats": "0.1.5",
         "@libredb/provider-neo4j": "0.3.4",
         "@libredb/provider-netconf": "0.1.24",
         "@libredb/provider-opcua": "0.1.25",
         "@libredb/provider-oracle": "0.2.11",
         "@libredb/provider-oxia": "0.1.22",
-        "@libredb/provider-postgres": "0.5.12",
+        "@libredb/provider-postgres": "0.6.0",
         "@libredb/provider-prometheus": "0.2.1",
         "@libredb/provider-pulsar": "0.1.4",
         "@libredb/provider-qdrant": "0.1.23",
@@ -219,7 +219,7 @@
 
     "@libredb/provider-mtconnect": ["@libredb/provider-mtconnect@0.1.23", "", {}, "sha512-tqEAs9W3qSQ13RucebxoF/gimDLXk6jW78lTLUray11Q7/3uwIXh+nvApgI07Wh9jGr+y9Qul7wKn9gDezvbOw=="],
 
-    "@libredb/provider-mysql": ["@libredb/provider-mysql@0.5.1", "", {}, "sha512-8X50FdppLiSiCmHFS/DpHvMxbU/8XbjHwMCWlNkxzi+QyAufrtKadm0wYxl1U251vDY7JGSxygfA6sJATDl2kQ=="],
+    "@libredb/provider-mysql": ["@libredb/provider-mysql@0.6.0", "", {}, "sha512-M62jJ90P7NRP+WKeMovI+MiWI+rs1NdnprxqCmZ1rnxJoBSFd7PmYcNPvoTOqNOnr/LjysEeWe6I5g2Y2gGz1g=="],
 
     "@libredb/provider-nats": ["@libredb/provider-nats@0.1.5", "", {}, "sha512-N94ZciLVYcuMVqgyTFrm+00TuDQSnrRRi/1NWj32+1r3L/y6qYrHEG2mbt8/mNu1qbS7rRVUBHvBFt6gInckUA=="],
 
@@ -233,7 +233,7 @@
 
     "@libredb/provider-oxia": ["@libredb/provider-oxia@0.1.22", "", {}, "sha512-IlrFmh9ciCkXGHCYVW6E0V2N9OhyKvbUVFgWGp08CjDJAFnwbSOFG1Aj7u5gI0skk+6FeA3fPLXacrYKhr2ofg=="],
 
-    "@libredb/provider-postgres": ["@libredb/provider-postgres@0.5.12", "", {}, "sha512-U1PcPTLJeyaZj0N98tNJNgpPJwOP3bN3E0NqYIzRTic4msm5gMt0QoUcgv6Svt6d17cXiKev5Q6Cxg8s2YNlRA=="],
+    "@libredb/provider-postgres": ["@libredb/provider-postgres@0.6.0", "", {}, "sha512-RnSbebomIqrFekUjPzqw2Lmw/aCAp3D+7dIUDWNIgAMOQLw0tDGN0lPMNx/5kBBQu3GDxZr+c/7eLL4GlpKwtg=="],
 
     "@libredb/provider-prometheus": ["@libredb/provider-prometheus@0.2.1", "", {}, "sha512-q9E4TYj8o+wmsnNKzsgRxpYm0AzxXhSxeAp/R4OA0/ZaUlS1GlNszeCiSnC5mGZtbnZ+2zSgJ3b03UnHLV4aMQ=="],
 
