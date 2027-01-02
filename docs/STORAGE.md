@@ -522,16 +522,15 @@ Timestamps outside `storage_meta` and `user_storage` are ISO-8601 text on both e
 
 ### The provider set tables
 
-The provider set is the list of provider packages the whole deployment installs from the npm registry, chosen on the admin screen ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)).
-Every server store creates the tables; local mode has no server store, so the admin screen cannot install there.
+The provider set is the list of provider packages the whole deployment installs from the npm registry ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)) and which engines are in use ([PROVIDER_HOST.md](PROVIDER_HOST.md#choosing-the-engines)), both decided under Admin, Engines.
+Every server store creates the tables; local mode has no server store, so nothing can be installed or chosen there.
 
 - `provider_set_versions` only grows: each apply and each saved choice writes the version above the highest, and the highest is the one the deployment wants.
 - `provider_set_plans` holds candidate sets not yet applied; expired plans are deleted as new ones are written.
 - `provider_replicas` holds one row per server process whose start asked the store, by host name, with what it runs and its state; rows not seen for a day are deleted.
 
 The boot trusts these rows for nothing beyond the names and versions: it reads each document again, refuses a row whose digest is not its document's, and verifies every package as it verifies a set from Helm values.
-A version can also hold a choice of the engines in use ([PROVIDER_HOST.md](PROVIDER_HOST.md#the-engine-catalog)).
-An older Studio with the installer on refuses such a version and serves the packages it ships; with the installer off it does not read these tables.
+A Studio of 2.9.0 or older with the installer on refuses a version that holds a choice and serves the packages it ships; with the installer off it does not read these tables.
 A downgrade leaves the rows in place, and the next upgrade follows the newest version again.
 
 ### The settings tables

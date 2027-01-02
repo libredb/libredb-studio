@@ -278,7 +278,7 @@ A restarted init container finds the emptyDir as the earlier run left it, and `-
 
 **A package the image ships.** A set may name a package that the image bundles, as after an upgrade of Studio, and the pod still starts.
 Studio's own copy is used, and the init container installs the other packages and names the package with both versions, and each grants row it does not use, in its log.
-Read it there (`kubectl logs <pod> -c install-providers`): the Provider packages page knows no set that comes from values.
+Read it there (`kubectl logs <pod> -c install-providers`): the Provider packages table under Admin, Engines knows no set that comes from values.
 
 **Render guards.** `providersInstallGuards` in `_helpers.tpl` fails the render, naming the value, for a set that names no package, an `extraEnv` entry `LIBREDB_PROVIDERS_DIR`, and an image tag at or below 2.0.0, the last release whose image has no `providers install`; a tag that is not a semver is accepted.
 
