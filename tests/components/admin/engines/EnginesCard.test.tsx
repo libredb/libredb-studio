@@ -442,6 +442,6 @@ test("a start that could not read the store is said in place of what waits", asy
     copies: [copy("studio-0", { waits: true, problem: "store" })],
   });
   const { view } = await page([{ json: silent }]);
-  expect(view.getByText(/its store did not answer for 30 seconds\./)).not.toBeNull();
+  expect(view.getByText(/its store did not answer for 35 seconds\./)).not.toBeNull();
   expect(view.queryByText(/is saved\. Restart/)).toBeNull();
 });

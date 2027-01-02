@@ -197,7 +197,7 @@ describe("what waits for a restart", () => {
       running: { source: "store-unreadable", version: null },
     });
     expect(waitingTexts(silent)[0]).toBe(
-      "The saved choice could not be read when this server started, because its store did not answer for 30 seconds. Every engine is in use until Studio restarts.",
+      "The saved choice could not be read when this server started, because its store did not answer for 35 seconds. Every engine is in use until Studio restarts.",
     );
   });
 

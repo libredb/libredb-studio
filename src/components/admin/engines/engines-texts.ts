@@ -196,7 +196,7 @@ export function waitingTexts(answer: EnginesAnswer): string[] {
   const { running, copies, rows, generatedSecrets } = answer;
   const isUnread = copies.length === 1 && running.source === "store-unreadable";
   const first = isUnread
-    ? "The saved choice could not be read when this server started, because its store did not answer for 30 seconds. Every engine is in use until Studio restarts."
+    ? "The saved choice could not be read when this server started, because its store did not answer for 35 seconds. Every engine is in use until Studio restarts."
     : savedText(answer);
   const change = changeText(changeAtRestart(answer), namesOf(rows));
   return [
