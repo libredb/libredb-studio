@@ -162,6 +162,7 @@ export async function enginesBody(deps: EnginesDependencies): Promise<EnginesAns
   const replicas = isListed ? await ofStore(() => store.listReplicas()) : [];
   const older = isListed ? await ofStore(() => followedVersions(store, replicas, versions)) : [];
   const names = new Map(rows.flatMap(({ engines }) => engines.map(({ id, name }) => [id, name] as const)));
+  const served = deps.served();
   const saved = newest?.content?.choice ? newest.row : null;
   return {
     access,
@@ -171,6 +172,7 @@ export async function enginesBody(deps: EnginesDependencies): Promise<EnginesAns
     rows,
     absent: saved ? enginesOf(newest?.content?.choice ?? null, packages).absent : [],
     unknownNames: choice.source === "variable" ? choice.unknown : [],
+    refusedNames: choice.source === "variable" ? choice.types.filter((id) => !served.has(id)) : [],
     connections,
     copies: isListed
       ? engineCopies({

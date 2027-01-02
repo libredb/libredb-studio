@@ -139,12 +139,14 @@ describe("GET /api/admin/engines: what decides the engines", () => {
       if (source !== undefined) process.env.GOVERNANCE_SOURCE = source;
       store.versions.push(choiceVersion(4, entries("@x/other")));
       harness.deps = enginesDependencies(store, {
-        choice: () => ({ source: "variable", types: ["alone"], unknown: ["typo"] }),
+        choice: () => ({ source: "variable", types: ["alone", "other"], unknown: ["typo"] }),
+        served: () => engineNames(["alone"]),
       });
       expect(await answer()).toMatchObject({
         access: { writable: false, reason: "variable", savesWithout },
         running: { source: "variable", version: null },
         unknownNames: ["typo"],
+        refusedNames: ["other"],
         saved: { version: 4 },
         copies: [],
       });
@@ -240,6 +242,18 @@ describe("GET /api/admin/engines: the running copies", () => {
       { name: "studio-0" },
       { name: "studio-1", version: 1, waits: true },
     ]);
+  });
+
+  test("a store that does not answer with the version a copy runs is a 503", async () => {
+    for (let version = 1; version <= 30; version++) {
+      store.versions.push(choiceVersion(version, entries(version % 2 === 0 ? "@x/alone" : "@x/other")));
+    }
+    await report("studio-1", 1, store.versions[0].digest);
+    store.readProviderSetVersion = async () => {
+      throw new Error("connect ECONNREFUSED db.internal:5432");
+    };
+    const response = await ask();
+    expect(response.status).toBe(503);
   });
 });
 

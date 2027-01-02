@@ -116,6 +116,8 @@ export interface EnginesAnswer {
   readonly absent: readonly string[];
   /** The entries of `LIBREDB_ENABLED_PROVIDERS` no package on this server names. */
   readonly unknownNames: readonly string[];
+  /** The engines that variable names and this process could not load. */
+  readonly refusedNames: readonly string[];
   readonly connections: EngineConnections;
   readonly copies: readonly EngineCopy[];
   readonly history: readonly EngineVersion[];
