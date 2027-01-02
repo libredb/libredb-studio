@@ -114,6 +114,16 @@ export function connectionBindingProblem<T extends SecretFieldRecord>(
   return nestsTooDeep(id) || nestsTooDeep(identityFieldsAsGiven(connection, classes)) ? TOO_DEEP : null;
 }
 
+/** The identity fields of `connection` that nest too deep for a binding (`connectionBindingProblem`), by name. */
+export function fieldsNestedTooDeep<T extends SecretFieldRecord>(
+  connection: T,
+  classes: DeclaredFieldClasses | null,
+): string[] {
+  return Object.entries(identityFieldsAsGiven(connection, classes))
+    .filter(([field, value]) => nestsTooDeep({ [field]: value }))
+    .map(([field]) => field);
+}
+
 /**
  * The bindings of one stored connection: `owner` is the user_storage row's `user_id`, and the record and the identity
  * digest are taken from `connection` as the store holds it, so a value bound for the record as written opens for the

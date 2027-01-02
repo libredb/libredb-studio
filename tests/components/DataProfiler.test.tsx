@@ -10,7 +10,13 @@ import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../
 
 import { DataProfiler } from "@/components/DataProfiler";
 import { DataProfiler as PublishedDataProfiler } from "@/exports/components";
-import { DEFAULT_MASKING_CONFIG, saveMaskingConfig, shouldMask, type MaskingConfig } from "@/lib/data-masking";
+import {
+  DEFAULT_MASKING_CONFIG,
+  resetCachedMaskingPolicy,
+  setCachedMaskingPolicy,
+  shouldMask,
+  type MaskingConfig,
+} from "@/lib/data-masking";
 import type { ProfileData } from "@/lib/export/data-profile";
 import { mockPostgresConnection } from "../fixtures/connections";
 import { mockUsersTable } from "../fixtures/schemas";
@@ -1817,13 +1823,18 @@ describe("DataProfiler masks exactly what the results grid masks", () => {
     cleanup();
     restoreGlobalFetch();
     localStorage.clear();
+    resetCachedMaskingPolicy();
   });
 
   /** Render as the standalone shell would for `role` under `config`, and wait for the summary request. */
-  async function renderAs(role: string | undefined, config: MaskingConfig) {
+  async function renderAs(role: string | undefined, config: MaskingConfig, maskingEnabled?: boolean) {
     const { container } = render(
       <DataProfiler
-        {...createDefaultProps({ maskingConfig: config, userRole: role, maskingEnabled: shouldMask(role, config) })}
+        {...createDefaultProps({
+          maskingConfig: config,
+          userRole: role,
+          maskingEnabled: maskingEnabled ?? shouldMask(role, config),
+        })}
       />,
     );
     await waitFor(() => {
@@ -1863,13 +1874,21 @@ describe("DataProfiler masks exactly what the results grid masks", () => {
     expect(container.querySelector('[title="Sensitive column - values masked"]')).toBeNull();
   });
 
-  test("a user who may not toggle masking still sees it masked when the switch is off", async () => {
-    // `shouldMask` enforces masking for that role whatever `enabled` says, and so does the grid.
-    const { text, summary } = await renderAs("user", nameMasked({ enabled: false }));
+  test("a user who may not toggle masking still sees it masked when their local switch is off", async () => {
+    // When deployment masking is enabled and the role lacks canToggle, a false local switch cannot unmask.
+    const { text, summary } = await renderAs("user", nameMasked({ enabled: true }), false);
 
     expect(text).not.toContain("alice@example.com");
     expect(text).not.toContain("Alice");
     expect(summary).not.toContain("alice@example.com");
+  });
+
+  test("masking switched off globally unmasks for a non-admin user too", async () => {
+    const { text, summary } = await renderAs("user", nameMasked({ enabled: false }));
+
+    expect(text).toContain("alice@example.com");
+    expect(text).toContain("Alice");
+    expect(summary).toContain("min=alice@example.com");
   });
 
   test("a column only the host's onProfile answers, absent from the schema, is masked too", async () => {
@@ -1893,8 +1912,8 @@ describe("DataProfiler masks exactly what the results grid masks", () => {
     expect(sent.schemaContext).toContain("contact_email: 0% null, 100 distinct, min=a****@e**********");
   });
 
-  test("with no masking props it reads the saved configuration, as the grid does", async () => {
-    saveMaskingConfig(nameMasked());
+  test("with no masking props it reads the cached deployment policy, as the grid does", async () => {
+    setCachedMaskingPolicy(nameMasked());
     const { container } = render(
       <DataProfiler {...createDefaultProps({ maskingConfig: undefined, maskingEnabled: undefined })} />,
     );

@@ -49,6 +49,8 @@ mock.module("@/lib/data-masking", () => ({
   shouldMask: mockShouldMask,
   canToggleMasking: mockCanToggleMasking,
   canReveal: mockCanReveal,
+  maskingInForce: (role: string | undefined, config: { enabled?: boolean }, enabled: boolean | undefined) =>
+    mockShouldMask() && (enabled ?? config.enabled ?? false),
   detectSensitiveColumnsFromConfig: mockDetectSensitiveColumnsFromConfig,
   maskValueByPattern: mockMaskValueByPattern,
   loadMaskingConfig: mockLoadMaskingConfig,

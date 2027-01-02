@@ -1,6 +1,7 @@
 /**
  * The value-import closures of the lock command (scripts/providers-lock.ts) and the key command
- * (scripts/providers-key.ts). The lock command ships to operators, so it reaches none of Studio's engine knowledge: no
+ * (scripts/providers-key.ts). The lock command ships to operators, so it reaches none of Studio's engine knowledge but the
+ * generated list of the engine ids reserved for LibreDB's packages (`distribution/reserved-engines.json`): no
  * module of the engine catalog, no compatibility table, no type-id module, no logger, and no
  * package but acorn and Node.js built-ins, so not the SDK's manifest validator. Of the grant register it reaches the
  * reader and schema (`src/lib/grant-register/parse.ts` and its `register.schema.json`), which read a lock entry's
@@ -50,6 +51,7 @@ describe("the lock commands' closures", () => {
     expect(closure.packages).toEqual(["acorn", "node:crypto", "node:fs", "node:path"]);
     expect(closure.modules).toContain("src/lib/grant-register/parse.ts");
     expect(closure.modules).toContain("src/lib/grant-register/register.schema.json");
+    expect(closure.modules).toContain("distribution/reserved-engines.json");
 
     // Controls: the served client catalog imports the type-id module, Studio's held names
     // import the engine catalog's projection, and the providers directory module imports the logger.

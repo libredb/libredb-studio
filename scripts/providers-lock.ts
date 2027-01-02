@@ -42,7 +42,8 @@
  * package is refused at the next read. The sequence over one artifact directory, `artifactEntry`, is also the key
  * command's (scripts/providers-key.ts), so the digest it prints for a register row is the one this command writes. The
  * command never imports the lock reader, and never imports or runs a package's code. It does not judge engine id
- * collisions: Studio's read does, and the command records what the directory holds.
+ * collisions of two packages: Studio's read does, and the command records what the directory holds. It does judge one id
+ * against a package that need not be there, the engine ids reserved for LibreDB's own packages.
  *
  * A `--dir` that names anything but a directory is refused alone. Otherwise it refuses, writing nothing and exiting 1
  * with every refusal on stderr, each naming its entry: an entry of the directory that is neither a package nor the
@@ -80,9 +81,20 @@
  * Each of these is a refusal like the directory's, printed after them, so nothing is written. The command never reads
  * the lock it replaces, so a lock run without `--grants` writes no grant.
  *
- * The directory and the grants file must be absolute on every channel: `bun run` runs the script from the repository
+ * An engine id reserved for a LibreDB package (src/lib/provider-host/reserved-engines.ts) is refused in a package of any
+ * other name, each by one sentence naming the id, the package it is reserved for and the row that hands it over, and only
+ * when nothing else is refused. A package the installer fetched is not judged. `--reserved-engines <file>` hands ids
+ * over: the file is a JSON list of `{ "package", "engine" }` rows, read under the same limits as the grants file, and
+ * each row is written into its package's entry as `reservedEngines`. A row that is not exactly such an object, one that
+ * repeats another, and one for a package the directory does not hold or an engine it does not serve are refused by their
+ * index. A row for an id nobody reserved is written too, so one file serves before and after a release that reserves it.
+ * A lock without a row holds no such member and is the one the command wrote before it knew reserved ids. The server
+ * never refuses a package for a reservation: it admits what the lock names and logs an id served without a row
+ * (src/lib/provider-host/boot.ts), so a package already locked goes on serving.
+ *
+ * The directory and the two files must be absolute on every channel: `bun run` runs the script from the repository
  * root and an image runs it in a container whose working directory is not the operator's, so a relative path would not
- * be the one typed. Each flag is given once, in either order, as `--flag <value>` or `--flag=<value>`. Any other
+ * be the one typed. Each flag is given once, in any order, as `--flag <value>` or `--flag=<value>`. Any other
  * argument prints the usage; exit 2.
  *
  * The command ships on three channels, one source: the npm package's launcher (bin/studio.js) and each image's
@@ -90,9 +102,9 @@
  * stage build from this file (scripts/build-lock-module.mjs) and run it through its exported `main`, never as a program
  * of its own under Node.js; a checkout of Studio runs this file under Bun.
  *
- * Run: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>] (npx @libredb/studio
- * providers lock ... from npm, the `libredb-studio` command in an image), or bun run providers:lock -- --dir <absolute
- * directory> [--grants <absolute file>] in a checkout
+ * Run: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>] [--reserved-engines
+ * <absolute file>] (npx @libredb/studio providers lock ... from npm, the `libredb-studio` command in an image), or bun
+ * run providers:lock -- with the same arguments in a checkout
  */
 import * as fs from "node:fs";
 import path from "node:path";
@@ -109,7 +121,9 @@ import {
 } from "../src/lib/provider-host/provider-artifact";
 import { packageRefusal } from "../src/lib/provider-host/lock-refusals";
 import type { ArtifactFault, PackageName } from "../src/lib/provider-host/provider-refusals";
+import { reservedWithoutLine } from "../src/lib/provider-host/reserved-engines";
 import {
+  ENGINE_ID_FORM,
   IMPORT_FROM_FORM,
   IMPORT_SPECIFIER_FORM,
   INTEGRITY_FORM,
@@ -136,7 +150,7 @@ import {
  * checkout of Studio runs.
  */
 export const USAGE = [
-  "Usage: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>]",
+  "Usage: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>] [--reserved-engines <absolute file>]",
   "       libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out] [--trial] [--report <absolute file>]",
   "       libredb-studio providers catalog --report <absolute file> [--sigstore-trusted-root <absolute file>]",
   "       (in a checkout of Studio: bun run providers:lock -- with the lock's arguments, bun run providers:install -- with the install's, or bun run providers:catalog -- with the catalog's)",
@@ -154,21 +168,24 @@ export function directoryArgument(argv: readonly string[]): string | null {
   return value !== undefined && path.isAbsolute(value) ? value : null;
 }
 
-/** What the lock command's arguments name: the providers directory, and the operator's grants file or null. */
+/** What the lock command's arguments name: the providers directory, and the operator's two files, each or null. */
 export interface LockArguments {
   readonly directory: string;
   readonly grants: string | null;
+  readonly reservedEngines: string | null;
 }
 
 /**
- * The directory and the grants file the arguments name, or null when they are not one absolute `--dir` and at most one
- * absolute `--grants`, in either order, each as `--flag <value>` or `--flag=<value>`.
+ * The directory and the files the arguments name, or null when they are not one absolute `--dir` and at most one
+ * absolute `--grants` and `--reserved-engines`, in any order, each as `--flag <value>` or `--flag=<value>`.
  */
 export function lockArguments(argv: readonly string[]): LockArguments | null {
   const values = new Map<string, string>();
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index] as string;
-    const flag = ["--dir", "--grants"].find((name) => argument === name || argument.startsWith(`${name}=`));
+    const flag = ["--dir", "--grants", "--reserved-engines"].find(
+      (name) => argument === name || argument.startsWith(`${name}=`),
+    );
     if (flag === undefined || values.has(flag)) return null;
     let value: string | undefined;
     if (argument === flag) {
@@ -181,7 +198,12 @@ export function lockArguments(argv: readonly string[]): LockArguments | null {
     values.set(flag, value);
   }
   const directory = values.get("--dir");
-  return directory === undefined ? null : { directory, grants: values.get("--grants") ?? null };
+  if (directory === undefined) return null;
+  return {
+    directory,
+    grants: values.get("--grants") ?? null,
+    reservedEngines: values.get("--reserved-engines") ?? null,
+  };
 }
 
 /** Whether `value` is a string of `form`. */
@@ -687,49 +709,57 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * The JSON value of the operator's file `file`, or the sentence of its refusal, which names it as `what`: one that does
+ * not exist, that cannot be read, with the system's code, that is over the lock's byte cap, is not UTF-8 or is not JSON.
+ * It is read up to one byte past the cap, never whole.
+ */
+function readJsonFile(file: string, what: string): { readonly value: unknown } | { readonly sentence: string } {
+  const buffer = Buffer.alloc(LOCK_BYTE_CAP + 1);
+  let length = 0;
+  try {
+    const descriptor = fs.openSync(file, "r");
+    try {
+      while (length < buffer.length) {
+        const read = fs.readSync(descriptor, buffer, length, buffer.length - length, null);
+        if (read === 0) break;
+        length += read;
+      }
+    } finally {
+      fs.closeSync(descriptor);
+    }
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    return { sentence: code === "ENOENT" ? `${what} does not exist` : `${what} cannot be read (${code})` };
+  }
+  if (length > LOCK_BYTE_CAP) return { sentence: `${what} is over its byte limit of ${LOCK_BYTE_CAP} bytes` };
+  let text: string;
+  try {
+    text = STRICT_UTF8.decode(buffer.subarray(0, length));
+  } catch {
+    return { sentence: `${what} is not UTF-8` };
+  }
+  try {
+    return { value: JSON.parse(text) };
+  } catch {
+    return { sentence: `${what} is not JSON` };
+  }
+}
+
+/**
  * The package rows of the operator's grants file `file`, or the sentences of its refusal, which the caller names the
- * file in: one that does not exist, is over the lock's byte cap, is not UTF-8 or is not JSON; a legacy row, each by its
- * index, before the register's reader runs, so the sentence is about the file rather than about Studio's legacy
- * adapter; then every refusal of the register's reader (`registerRefusals`, with no legacy engine served), by rule and
- * pointer. The file is read up to one byte past the cap, never whole. The provider installer reads the file with it too,
- * before it fetches anything; the lock reads it again when it is written, where its rows are matched against the
+ * file in: one `readJsonFile` refuses; a legacy row, each by its index, before the register's reader runs, so the
+ * sentence is about the file rather than about Studio's legacy adapter; then every refusal of the register's reader
+ * (`registerRefusals`, with no legacy engine served), by rule and pointer. The provider installer reads the file with it
+ * too, before it fetches anything; the lock reads it again when it is written, where its rows are matched against the
  * directory.
  */
 export function readGrantsFile(
   file: string,
 ): { readonly rows: readonly RegisterPackageRow[] } | { readonly sentences: readonly string[] } {
   const refuse = (sentences: readonly string[]) => ({ sentences });
-  let descriptor: number;
-  try {
-    descriptor = fs.openSync(file, "r");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    return refuse(["the grants file does not exist"]);
-  }
-  const buffer = Buffer.alloc(LOCK_BYTE_CAP + 1);
-  let length = 0;
-  try {
-    while (length < buffer.length) {
-      const read = fs.readSync(descriptor, buffer, length, buffer.length - length, null);
-      if (read === 0) break;
-      length += read;
-    }
-  } finally {
-    fs.closeSync(descriptor);
-  }
-  if (length > LOCK_BYTE_CAP) return refuse([`the grants file is over its byte limit of ${LOCK_BYTE_CAP} bytes`]);
-  let text: string;
-  try {
-    text = STRICT_UTF8.decode(buffer.subarray(0, length));
-  } catch {
-    return refuse(["the grants file is not UTF-8"]);
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return refuse(["the grants file is not JSON"]);
-  }
+  const read = readJsonFile(file, "the grants file");
+  if ("sentence" in read) return refuse([read.sentence]);
+  const { value } = read;
   if (Array.isArray(value)) {
     const legacy = value.flatMap((row: unknown, index) =>
       isObject(row) && Object.hasOwn(row, "legacy")
@@ -793,6 +823,82 @@ function grantedEntries(
   };
 }
 
+/** One row of the reserved engines file: the package the operator hands the engine id to. */
+interface ReservedEngineRow {
+  readonly package: string;
+  readonly engine: string;
+}
+
+/** Whether `value` is an object of exactly an npm package name and an engine id. */
+function isReservedEngineRow(value: unknown): value is ReservedEngineRow {
+  return (
+    isObject(value) &&
+    Object.keys(value).length === 2 &&
+    typeof value.package === "string" &&
+    inForm(value.package, PACKAGE_NAME_FORM) &&
+    typeof value.engine === "string" &&
+    inForm(value.engine, ENGINE_ID_FORM)
+  );
+}
+
+/**
+ * The rows of the operator's reserved engines file `file`, or the sentences of its refusal, which the caller names the
+ * file in: one `readJsonFile` refuses or that is not a list; then each row that is not one, by its index; then each row
+ * an earlier one states already.
+ */
+function readReservedEnginesFile(
+  file: string,
+): { readonly rows: readonly ReservedEngineRow[] } | { readonly sentences: readonly string[] } {
+  const read = readJsonFile(file, "the reserved engines file");
+  if ("sentence" in read) return { sentences: [read.sentence] };
+  if (!Array.isArray(read.value)) return { sentences: ["the reserved engines file is not a list"] };
+  const rows: ReservedEngineRow[] = [];
+  const sentences: string[] = [];
+  read.value.forEach((row: unknown, index) => {
+    if (isReservedEngineRow(row)) rows.push(row);
+    else
+      sentences.push(`row ${index} is not an object of exactly package, an npm package name, and engine, an engine id`);
+  });
+  if (sentences.length > 0) return { sentences };
+  rows.forEach((row, index) => {
+    const first = rows.findIndex((earlier) => earlier.package === row.package && earlier.engine === row.engine);
+    if (first !== index) sentences.push(`row ${index} repeats row ${first}`);
+  });
+  return sentences.length > 0 ? { sentences } : { rows };
+}
+
+/**
+ * `entries` with the engine ids `rows`, read from the reserved engines file `file`, hand to each one's package; or a
+ * sentence for each row that names no package of the directory or an engine its entry does not serve, by its index.
+ */
+function handedEntries(
+  file: string,
+  entries: readonly LockEntry[],
+  rows: readonly ReservedEngineRow[],
+): { readonly entries: LockEntry[] } | { readonly refusals: string[] } {
+  const refusals = rows.flatMap((row, index) => {
+    const hands = `${PREFIX}: ${file}: row ${index} hands ${row.engine} to ${row.package}`;
+    const entry = entries.find((candidate) => candidate.name === row.package);
+    if (entry === undefined) return [`${hands}, a package the directory does not hold`];
+    return entry.engines.includes(row.engine) ? [] : [`${hands}, an engine the package does not serve`];
+  });
+  if (refusals.length > 0) return { refusals };
+  return {
+    entries: entries.map((entry) => {
+      const reservedEngines = rows.filter((row) => row.package === entry.name).map((row) => row.engine);
+      return reservedEngines.length === 0 ? entry : { ...entry, reservedEngines };
+    }),
+  };
+}
+
+/** The sentence of each engine id `entry` serves that is reserved for another package and not handed to it. */
+function reservationRefusals(entry: LockEntry): string[] {
+  return reservedWithoutLine(entry).map(
+    ({ engine, reservedFor }) =>
+      `${PREFIX}: ${entry.name} ${entry.version}: the engine id ${engine} is reserved for ${reservedFor.join(" and ")}. Where that package is there, shipped with Studio or in this directory, a row does not make this one serve: take it out of the directory. Where it is not, hand the id to one package of the directory only: add the row ${JSON.stringify({ package: entry.name, engine })} to the JSON list of a file and name that file with --reserved-engines <absolute file>`,
+  );
+}
+
 /** A package of the directory the provider installer fetched from the npm registry, and the integrity it verified. */
 export interface RegistrySource {
   readonly name: string;
@@ -840,11 +946,6 @@ function sourcedEntries(
   };
 }
 
-/** Writes the lock of `directory`, with the grants of the grants file `grantsFile` when it is not null; the exit code. */
-function writeLock(directory: string, grantsFile: string | null): number {
-  return writeLockWithSources(directory, grantsFile, []);
-}
-
 /**
  * Writes the lock of `directory` as the command does, with the grants of the grants file `grantsFile` when it is not
  * null, and each package `sources` names as a `registry` entry with its integrity, every other package `local`; the
@@ -853,7 +954,9 @@ function writeLock(directory: string, grantsFile: string | null): number {
  * any source refused writes nothing. The lines of a refusal go to `refused`, which prints them by default; the
  * installer takes them into its own refusals instead. `grantedElsewhere` names the packages whose grants file rows are
  * left out: for the installer the ones the bundled lock holds, which take their grants from their own manifests; the
- * command names none, so it refuses a row of any package the directory does not hold.
+ * command names none, so it refuses a row of any package the directory does not hold. `reservedEnginesFile` is the
+ * command's reserved engines file, when it is not null; the installer passes none, and its `registry` entries are not
+ * judged for a reserved engine id.
  */
 export function writeLockWithSources(
   directory: string,
@@ -861,6 +964,7 @@ export function writeLockWithSources(
   sources: readonly RegistrySource[],
   refused: (lines: readonly string[]) => void = printRefusal,
   grantedElsewhere: ReadonlySet<string> = new Set(),
+  reservedEnginesFile: string | null = null,
 ): number {
   const refuse = (lines: readonly string[]) => {
     refused(lines);
@@ -899,11 +1003,23 @@ export function writeLockWithSources(
       else entries = granted.entries;
     }
   }
+  if (reservedEnginesFile !== null) {
+    const read = readReservedEnginesFile(reservedEnginesFile);
+    if ("sentences" in read)
+      refusals.push(...read.sentences.map((sentence) => `${PREFIX}: ${reservedEnginesFile}: ${sentence}`));
+    else if (refusals.length === 0) {
+      const handed = handedEntries(reservedEnginesFile, entries, read.rows);
+      if ("refusals" in handed) refusals.push(...handed.refusals);
+      else entries = handed.entries;
+    }
+  }
   if (refusals.length === 0) {
     const sourced = sourcedEntries(entries, sources);
     if ("refusals" in sourced) refusals.push(...sourced.refusals);
     else entries = sourced.entries;
   }
+  // Last, over a directory and files that are right: the one refusal whose repair is a row the sentence states whole.
+  if (refusals.length === 0) refusals.push(...entries.flatMap(reservationRefusals));
   if (refusals.length > 0) return refuse(refusals);
   const text = serializeProvidersLock(entries);
   if (Buffer.byteLength(text) > LOCK_BYTE_CAP) {
@@ -947,7 +1063,7 @@ export function main(argv: readonly string[]): number {
     console.error(USAGE);
     return 2;
   }
-  return writeLock(parsed.directory, parsed.grants);
+  return writeLockWithSources(parsed.directory, parsed.grants, [], printRefusal, new Set(), parsed.reservedEngines);
 }
 
 if (import.meta.main) process.exit(main(process.argv.slice(2)));

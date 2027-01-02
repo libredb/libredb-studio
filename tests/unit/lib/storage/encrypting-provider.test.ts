@@ -13,6 +13,7 @@ import { resetStorageEncryptionKey, sealSecret } from "@/lib/storage/encryption"
 import { accountBinding, connectionBinding } from "@/lib/storage/envelope-binding";
 import {
   type AccountUpdateOptions,
+  ConnectionsPartlyStored,
   ConnectionWriteRefused,
   PasskeySignInConflict,
   type SealableStorageProvider,
@@ -272,17 +273,80 @@ describe("control 3.1: the classes of each connection's engine", () => {
       await provider.setCollection("u", "connections", read);
       expect(store.row("u", "connections")).toBe(before);
 
-      // A new plaintext value in a field its engine declares secret, and a new key holding plaintext: refused, nothing
-      // written.
+      // A new plaintext value in a field its engine declares secret, and a new key holding plaintext: refused, and the
+      // record the store holds stays as it is.
       const changed = [{ ...read[0], tenantToken: randomUUID() }] as unknown as DatabaseConnection[];
-      await expect(provider.setCollection("u", "connections", changed)).rejects.toBeInstanceOf(ConnectionWriteRefused);
+      await expect(provider.setCollection("u", "connections", changed)).rejects.toBeInstanceOf(ConnectionsPartlyStored);
       const added = [{ ...read[0], accessToken: randomUUID() }] as unknown as DatabaseConnection[];
-      await expect(provider.setCollection("u", "connections", added)).rejects.toBeInstanceOf(ConnectionWriteRefused);
+      await expect(provider.setCollection("u", "connections", added)).rejects.toBeInstanceOf(ConnectionsPartlyStored);
       expect(store.row("u", "connections")).toBe(before);
       expect(overStored).toHaveBeenCalledTimes(3);
     } finally {
       warn.mockRestore();
     }
+  });
+
+  /** A list of a connection that can be stored and one whose engine nothing here serves, with a typed password. */
+  const mixedList = () =>
+    [
+      connection,
+      { ...connection, id: "a1", name: "Archive", type: "acmeaway", region: "eu-1", password: randomUUID() },
+    ] as unknown as DatabaseConnection[];
+
+  test("a list with a connection that cannot be stored is written without it, and then the write says which one", async () => {
+    const store = new MemoryStorageProvider();
+    const provider = await ready(store);
+
+    const raised = await provider.setCollection("u", "connections", mixedList()).catch((error: unknown) => error);
+
+    const written = JSON.parse(store.row("u", "connections") ?? "[]") as DatabaseConnection[];
+    expect(written.map(({ id }) => id)).toEqual(["c1"]);
+    expect(written[0]?.password).toStartWith("v2:");
+    expect(raised).toBeInstanceOf(ConnectionsPartlyStored);
+    const { refused, message, detail } = raised as ConnectionsPartlyStored;
+    expect(refused.map(({ id, reason, stored }) => ({ id, reason, stored }))).toEqual([
+      { id: "a1", reason: "engine-unserved", stored: false },
+    ]);
+    expect(message).toBe(refused[0]?.message as string);
+    expect(detail).toStartWith("connections[1] cannot be stored: its engine acmeaway is not served here");
+  });
+
+  test("the message of a partly stored list is the first connection's, with the number of the others", () => {
+    const refused = ["One.", "Two.", "Three."].map((message, index) => ({
+      id: `c${index}`,
+      reason: "not-text" as const,
+      stored: false,
+      message,
+    }));
+
+    expect(new ConnectionsPartlyStored(refused.slice(0, 1), "").message).toBe("One.");
+    expect(new ConnectionsPartlyStored(refused.slice(0, 2), "").message).toBe("One. 1 more connection was not stored.");
+    expect(new ConnectionsPartlyStored(refused, "").message).toBe("One. 2 more connections were not stored.");
+  });
+
+  test("a store that does not commit a partly refused list rejects with its own failure", async () => {
+    const lost = new Error("could not commit");
+    const provider = await ready(
+      stubProvider({
+        mergeOverStoredConnections: async (_userId, connections) => {
+          connections(null);
+          throw lost;
+        },
+      }),
+    );
+
+    await expect(provider.setCollection("u", "connections", mixedList())).rejects.toBe(lost);
+  });
+
+  test("a refused connection no answer could name refuses the list, and nothing is written", async () => {
+    const store = new MemoryStorageProvider();
+    const provider = await ready(store);
+    const [good, away] = mixedList();
+
+    await expect(
+      provider.setCollection("u", "connections", [good, { ...away, id: "" }] as DatabaseConnection[]),
+    ).rejects.toBeInstanceOf(ConnectionWriteRefused);
+    expect(store.row("u", "connections")).toBeUndefined();
   });
 
   test("the write opens a held version 1 value only while the store accepts version 1", async () => {

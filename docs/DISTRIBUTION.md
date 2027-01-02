@@ -669,6 +669,8 @@ The directory holds each package as `<name>/<version>/` or `@<scope>/<name>/<ver
 The command writes the lock through a temporary file and a rename, prints `Wrote <directory>/providers.lock.json` and one line per package with its name, version and digest, and exits 0; the same directory always gives the same bytes.
 With `--grants <absolute file>`, a JSON list of grant rows keyed by a package's name, version, digest and engine, it writes each row into its package's entry ([PROVIDER_HOST.md](PROVIDER_HOST.md#claims-and-grants)) and refuses a row that matches no package.
 A lock written without it carries no grant.
+With `--reserved-engines <absolute file>`, a JSON list of `{ "package", "engine" }` rows, it hands engine ids reserved for LibreDB packages to the packages the rows name ([PROVIDER_HOST.md](PROVIDER_HOST.md#reserved-engine-ids)) and refuses a row that matches no package or engine.
+The row is for a server without the package the id is reserved for; where Studio ships that package or the directory holds it, take the other one out of the directory.
 
 It writes nothing and exits 1 when it refuses the directory, printing each refusal on stderr, then `providers:lock wrote nothing`:
 
@@ -677,6 +679,7 @@ It writes nothing and exits 1 when it refuses the directory, printing each refus
 - more than 256 packages, more than 4,096 imports in a package, or a lock over 1 MiB;
 - a file the lock cannot hold: a link, a special file, a non-portable name, a file over the size limits, an unreadable package.json or manifest, a module that is not UTF-8 or that its parser cannot read;
 - a module that loads at run time what the lock cannot record (`createRequire`, a `require` or `import()` of anything but a string), named by module, line and form;
+- a package that serves an engine id reserved for a LibreDB package, without your row;
 - a directory this user cannot write, or a temporary `.providers.lock.json.<pid>.tmp` another run left, which the command never removes.
 
 Any other argument, a relative `--dir` included, prints the usage and exits 2.

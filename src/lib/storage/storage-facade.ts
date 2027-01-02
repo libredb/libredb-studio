@@ -6,7 +6,6 @@
 
 import { DatabaseConnection, QueryHistoryItem, SavedQuery, SchemaSnapshot, SavedChartConfig } from "../types";
 import { type AuditEvent } from "../audit";
-import { DEFAULT_MASKING_CONFIG, type MaskingConfig } from "../data-masking";
 import { DEFAULT_THRESHOLDS, type ThresholdConfig } from "../monitoring-thresholds";
 import {
   activeCatalogKey,
@@ -336,38 +335,6 @@ export const storage = {
     const trimmed = events.slice(-MAX_AUDIT_EVENTS);
     writeJSON("audit_log", trimmed);
     dispatchChange("audit_log", trimmed);
-  },
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // Masking Config (consolidated from data-masking.ts)
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  getMaskingConfig: (): MaskingConfig => {
-    const data = readJSON<MaskingConfig>("masking_config");
-    if (!data) return DEFAULT_MASKING_CONFIG;
-
-    // Merge with defaults to ensure new builtin patterns are included
-    const builtinIds = new Set(DEFAULT_MASKING_CONFIG.patterns.filter((p) => p.isBuiltin).map((p) => p.id));
-    const storedIds = new Set(data.patterns.map((p) => p.id));
-
-    for (const defaultPattern of DEFAULT_MASKING_CONFIG.patterns) {
-      if (defaultPattern.isBuiltin && !storedIds.has(defaultPattern.id)) {
-        data.patterns.push(defaultPattern);
-      }
-    }
-
-    if (!data.roleSettings) {
-      data.roleSettings = DEFAULT_MASKING_CONFIG.roleSettings;
-    }
-
-    data.patterns = data.patterns.filter((p) => !p.isBuiltin || builtinIds.has(p.id) || !p.id.startsWith("builtin-"));
-
-    return data;
-  },
-
-  saveMaskingConfig: (config: MaskingConfig) => {
-    writeJSON("masking_config", config);
-    dispatchChange("masking_config", config);
   },
 
   // ═══════════════════════════════════════════════════════════════════════════

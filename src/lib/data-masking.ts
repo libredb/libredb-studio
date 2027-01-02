@@ -11,6 +11,19 @@ import { cellOf } from "@/lib/export/csv";
 
 export type MaskType = "email" | "phone" | "card" | "ssn" | "full" | "partial" | "ip" | "date" | "financial" | "custom";
 
+export const ALL_MASK_TYPES: readonly MaskType[] = [
+  "email",
+  "phone",
+  "card",
+  "ssn",
+  "full",
+  "partial",
+  "ip",
+  "date",
+  "financial",
+  "custom",
+];
+
 export interface MaskingPattern {
   id: string;
   name: string;
@@ -273,13 +286,7 @@ export function applyMaskingToRows(
 
 // ─── RBAC Helpers ────────────────────────────────────────────────────────────
 
-export function shouldMask(role: string | undefined, config: MaskingConfig): boolean {
-  if (!role || role === "user") {
-    // User role: if canToggle is false, masking is always enforced
-    if (!config.roleSettings.user.canToggle) return true;
-    return config.enabled;
-  }
-  // Admin: respects config.enabled
+export function shouldMask(_role: string | undefined, config: MaskingConfig): boolean {
   return config.enabled;
 }
 
@@ -294,25 +301,81 @@ export function canReveal(role: string | undefined, config: MaskingConfig): bool
 }
 
 /**
- * Whether a result surface masks right now: the role and config allow it, and the
- * shell's switch (or, with none, the config's own flag) has it on. The grid, the
- * graph and the Data Profiler all read this, so they can never disagree about one
- * column (#1421).
+ * Whether a result surface masks right now:
+ * - When deployment masking is globally off (`!config.enabled`), nothing is masked.
+ * - When deployment masking is on and the role cannot toggle (`!canToggleMasking`), masking
+ *   is always enforced regardless of any local preference.
+ * - When the role can toggle, the user's own preference (`enabled`) controls masking (defaulting
+ *   to on when unset).
+ *
+ * The grid, the graph, charts, pivot table, and the Data Profiler all read this so they can never
+ * disagree about one column (#1421, #2573).
  */
 export function maskingInForce(role: string | undefined, config: MaskingConfig, enabled: boolean | undefined): boolean {
-  return shouldMask(role, config) && (enabled ?? config.enabled);
+  if (!shouldMask(role, config)) return false;
+  if (!canToggleMasking(role, config)) return true;
+  return enabled ?? true;
 }
 
-// ─── Config Persistence ──────────────────────────────────────────────────────
+// ─── Deployment Policy Cache & Per-User Toggle Preference ────────────────────
 
-import { storage } from "@/lib/storage";
+export type MaskingPolicySource = "server" | "file" | "default";
 
+export interface MaskingPolicyResponse {
+  readonly policy: MaskingConfig;
+  readonly writable: boolean;
+  readonly source: MaskingPolicySource;
+  readonly filePath?: string;
+}
+
+export const USER_MASKING_TOGGLE_KEY = "libredb_masking_user_enabled";
+
+let cachedPolicy: MaskingConfig | null = null;
+
+export function setCachedMaskingPolicy(config: MaskingConfig): void {
+  cachedPolicy = config;
+}
+
+export function resetCachedMaskingPolicy(): void {
+  cachedPolicy = null;
+}
+
+/**
+ * Returns the latest deployment-wide masking policy fetched from `/api/masking-policy`,
+ * falling back to `DEFAULT_MASKING_CONFIG` before the first fetch completes.
+ */
 export function loadMaskingConfig(): MaskingConfig {
-  return storage.getMaskingConfig();
+  return cachedPolicy ?? DEFAULT_MASKING_CONFIG;
 }
 
-export function saveMaskingConfig(config: MaskingConfig): void {
-  storage.saveMaskingConfig(config);
+export function loadUserMaskingPreference(): boolean | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(USER_MASKING_TOGGLE_KEY);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveUserMaskingPreference(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(USER_MASKING_TOGGLE_KEY, String(enabled));
+  } catch {
+    // Ignore storage quota/availability errors for this local UI preference
+  }
+}
+
+export function clearUserMaskingPreference(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(USER_MASKING_TOGGLE_KEY);
+  } catch {
+    // Ignore storage availability errors
+  }
 }
 
 // ─── Preview Samples ─────────────────────────────────────────────────────────

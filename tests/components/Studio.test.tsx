@@ -119,6 +119,9 @@ const mockStorageGetConnectionGroups = mock(() => [] as unknown[]);
 const mockStorageSetConnectionGroups = mock((_groups: unknown[]) => {});
 // Data Masking
 const mockSaveMaskingConfig = mock(() => {});
+const mockRefreshMaskingPolicy = mock(async () => {});
+let maskingPolicyReady = true;
+let maskingPolicyFailed = false;
 // URL (for export tests)
 const mockCreateObjectURL = mock(() => "blob:mock-url");
 const mockRevokeObjectURL = mock(() => {});
@@ -305,6 +308,7 @@ mock.module("@/hooks/use-storage-sync", () => ({
     syncError: null,
     hold: null,
     refusedKeys: [],
+    refusedConnections: [],
     checkHold: async () => {},
     flush: mockStorageFlush,
     ...storageSyncOverride,
@@ -330,11 +334,23 @@ mock.module("@/lib/storage", () => ({
   },
 }));
 
+mock.module("@/hooks/use-masking-policy", () => ({
+  useMaskingPolicy: () => ({
+    policy: mockLoadMaskingConfig(),
+    ready: maskingPolicyReady,
+    failed: maskingPolicyFailed,
+    refresh: mockRefreshMaskingPolicy,
+  }),
+}));
+
 mock.module("@/lib/data-masking", () => ({
   DEFAULT_MASKING_CONFIG: NO_MASKING,
   loadMaskingConfig: mockLoadMaskingConfig,
-  saveMaskingConfig: mockSaveMaskingConfig,
+  loadUserMaskingPreference: mock(() => null),
+  saveUserMaskingPreference: mockSaveMaskingConfig,
+  setCachedMaskingPolicy: mock(() => {}),
   shouldMask: mockShouldMask,
+  maskingInForce: mockShouldMask,
   canToggleMasking: mock(() => true),
   detectSensitiveColumnsFromConfig: mockDetectSensitiveColumns,
   applyMaskingToRows: mockApplyMaskingToRows,
@@ -691,6 +707,9 @@ describe("Studio", () => {
     mockStorageGetConnectionGroups.mockReturnValue([]);
     mockStorageSetConnectionGroups.mockClear();
     mockSaveMaskingConfig.mockClear();
+    mockRefreshMaskingPolicy.mockClear();
+    maskingPolicyReady = true;
+    maskingPolicyFailed = false;
     // Set rather than restored: one test turns masking on, and `mockRestore` in bun
     // drops the implementation entirely instead of returning it to this default.
     mockShouldMask.mockImplementation(() => false);
@@ -762,6 +781,19 @@ describe("Studio", () => {
     expect(queryByTestId("storage-sync-error")).toBeNull();
   });
 
+  test("shows the masking policy error when the server rules could not be read", () => {
+    maskingPolicyFailed = true;
+    const { getByTestId } = render(<Studio />);
+    expect(getByTestId("masking-policy-error").textContent).toBe(
+      "The masking rules of this server could not be read. Results are masked by the built-in rules only.",
+    );
+  });
+
+  test("shows no masking policy error when the server rules loaded", () => {
+    const { queryByTestId } = render(<Studio />);
+    expect(queryByTestId("masking-policy-error")).toBeNull();
+  });
+
   test("shows why the saved work is held, above the editor, and asks again on request", async () => {
     const checkHold = mock(async () => {});
     storageSyncOverride = { hold: { reason: "pending", legacyKeys: ["ada@example.com"] }, checkHold };
@@ -778,6 +810,14 @@ describe("Studio", () => {
     storageSyncOverride = { refusedKeys: ["ada@example.com"] };
     const { getByTestId } = render(<Studio />);
     expect(getByTestId("storage-owner-refused").textContent).toContain("belongs to another account");
+  });
+
+  test("names a connection the server did not store, above the editor, and not as an error of the whole list", () => {
+    const message = '"Archive" was not stored on the server: this server does not serve its engine acmeaway.';
+    storageSyncOverride = { refusedConnections: [{ id: "s31", reason: "engine-unserved", stored: false, message }] };
+    const { getByTestId, queryByTestId } = render(<Studio />);
+    expect(getByTestId("storage-refused-connections").textContent).toBe(message);
+    expect(queryByTestId("storage-sync-error")).toBeNull();
   });
 
   test("shows query toolbar", () => {
@@ -1755,11 +1795,13 @@ describe("Studio", () => {
       expect(capturedSidebarProps.deferredForBilledCompute).toBe(false);
     });
 
-    test("a statement the person runs uses the connection", () => {
+    test("a statement the person runs uses the connection and refreshes the masking policy", () => {
       connMgrOverride = { activeConnection: pgConn };
       render(<Studio />);
 
-      expect(capturedQueryExecParams.onStatementSent).toBe(mockMarkActiveUsed);
+      (capturedQueryExecParams.onStatementSent as () => void)();
+      expect(mockMarkActiveUsed).toHaveBeenCalledTimes(1);
+      expect(mockRefreshMaskingPolicy).toHaveBeenCalledTimes(1);
     });
 
     test("a run is handed the metadata hook's controls read", () => {
@@ -2970,12 +3012,14 @@ describe("Studio", () => {
   });
 
   // --- BottomPanel callbacks ---
-  test("BottomPanel onToggleMasking toggles masking config", () => {
+  test("BottomPanel onToggleMasking toggles per-user masking preference when deployment masking is enabled", () => {
+    mockLoadMaskingConfig.mockImplementation(() => ({ ...NO_MASKING, enabled: true }));
     render(<Studio />);
     const fn = capturedBottomPanelProps.onToggleMasking as () => void;
     expect(fn).toBeDefined();
     act(() => fn());
     expect(mockSaveMaskingConfig).toHaveBeenCalledTimes(1);
+    expect(mockSaveMaskingConfig).toHaveBeenCalledWith(false);
   });
 
   test("BottomPanel onLoadQuery updates current tab query", () => {
@@ -3969,23 +4013,21 @@ describe("Studio", () => {
     expect(capturedCommandPaletteProps.onAskAgent).toBeUndefined();
   });
 
-  // The person's rule `nickname`, with masking switched on or off.
+  // The deployment rule `nickname`, with masking switched on or off.
   test.each([
-    ["the name of the person's rule", true, {}, { except: ["nickname"] }],
-    ["the name of the person's rule, also with masking switched off", false, {}, { except: ["nickname"] }],
-    ["no values while the copy is held", true, { hold: { reason: "unread", legacyKeys: [] } }, undefined],
-    ["no values before the browser copy is open", true, { isReady: false }, undefined],
-    ["no values after a pull that failed", true, { hasServerRows: false }, undefined],
-  ])("a question on a connection that sends column values goes with %s", async (_, enabled, sync, columnValues) => {
+    ["the name of the deployment rule", true, true, { except: ["nickname"] }],
+    ["the name of the deployment rule, also with masking switched off", false, true, { except: ["nickname"] }],
+    ["no values before the deployment masking policy has loaded", true, false, undefined],
+  ])("a question on a connection that sends column values goes with %s", async (_, enabled, ready, columnValues) => {
     const fetchMock = mockAgentConfig(true);
     const rule = { id: "custom-1", name: "Nick", columnPatterns: ["nickname"], enabled: true, isBuiltin: false };
     mockShouldMask.mockImplementation(() => enabled);
+    maskingPolicyReady = ready;
     mockLoadMaskingConfig.mockImplementation(() => ({
       ...NO_MASKING,
       enabled,
       patterns: [{ ...rule, maskType: "full" }],
     }));
-    storageSyncOverride = sync;
     const sending = { ...managedConn, agentColumnValues: true };
     connMgrOverride = { activeConnection: sending, connections: [sending] };
     await render(<Studio />).findByTestId("agent-panel");

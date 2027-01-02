@@ -31,8 +31,8 @@ interface ShellState {
   readonly catalog: string | undefined;
   readonly connections: readonly DatabaseConnection[];
   readonly engineCatalog: ClientCatalog;
-  readonly saveOwnConnections: () => Promise<StorageFlushResult>;
-  /** The person's masking rules as they are at the call. */
+  readonly saveOwnConnections: (connectionId: string) => Promise<StorageFlushResult>;
+  /** The masking rules as they are at the call. */
   readonly readMasking: () => MaskingRules;
 }
 

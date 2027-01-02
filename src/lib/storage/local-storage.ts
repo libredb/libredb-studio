@@ -5,6 +5,7 @@
  */
 
 import { heldWorkspaceOwner, holdWorkspaceOwner } from "@/lib/config/base-path";
+import { USER_MASKING_TOGGLE_KEY } from "@/lib/data-masking";
 import { logger } from "@/lib/logger";
 import { STORAGE_COLLECTIONS } from "./types";
 
@@ -19,7 +20,6 @@ const COLLECTION_KEYS: Record<string, string> = {
   saved_charts: `${KEY_PREFIX}saved_charts`,
   active_connection_id: `${KEY_PREFIX}active_connection_id`,
   audit_log: `${KEY_PREFIX}audit_log`,
-  masking_config: `${KEY_PREFIX}masking_config`,
   threshold_config: `${KEY_PREFIX}threshold_config`,
 };
 
@@ -228,34 +228,114 @@ export function forgetAgentConversations(): void {
 }
 
 /**
- * The collections the server has not taken (`useStorageSync`): a push of them was refused with no retry, a sign-out could
- * not send them, or they changed while the copy was held. Their changes stay in the copy, and the account's next load on
- * this browser sends them.
+ * What the server has not taken (`useStorageSync`): a push of it was refused with no retry, a sign-out could not send
+ * it, or it changed while the copy was held. It stays in the copy, and the account's next load on this browser sends it.
+ *
+ * The record is a list of collection names. Of the connections it says more, in entries beside the name: a list that is
+ * unsent as a whole has the entry `connections:`, and each connection the server could not store from a list it took has
+ * `connections:<id>`. The name `connections` stands beside either, since it is all an earlier version reads. A record
+ * with the name alone was written by such a version, for a list it could never send.
  */
 export const UNSAVED_COLLECTIONS_KEY = `${KEY_PREFIX}unsaved_collections`;
 
+const CONNECTIONS = "connections";
+/** The entry of a connection recorded by itself, before its id. With no id behind it, the whole list is unsent. */
+const CONNECTION_ENTRY = `${CONNECTIONS}:`;
+
+/** The record as read. */
+interface UnsavedRecord {
+  /** The collections that are unsent as a whole. */
+  collections: string[];
+  /**
+   * The ids of the connections recorded each by itself, `every` for a record an earlier version wrote, and null for
+   * none, as when the whole list is unsent.
+   */
+  connections: readonly string[] | "every" | null;
+}
+
+function readUnsaved(): UnsavedRecord {
+  const raw = localStorage.getItem(UNSAVED_COLLECTIONS_KEY);
+  if (raw === null) return { collections: [], connections: null };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    parsed = null;
+  }
+  if (!Array.isArray(parsed)) {
+    logger.warn("Dropped a record of unsaved collections that is not a list", { key: UNSAVED_COLLECTIONS_KEY });
+    return { collections: [], connections: null };
+  }
+  const entries = parsed.filter((entry): entry is string => typeof entry === "string");
+  const known: readonly string[] = STORAGE_COLLECTIONS;
+  const collections = entries.filter((name) => known.includes(name));
+  if (!collections.includes(CONNECTIONS) || entries.includes(CONNECTION_ENTRY)) {
+    return { collections, connections: null };
+  }
+  const ids = entries
+    .filter((entry) => entry.startsWith(CONNECTION_ENTRY))
+    .map((entry) => entry.slice(CONNECTION_ENTRY.length));
+  return {
+    collections: collections.filter((name) => name !== CONNECTIONS),
+    connections: ids.length === 0 ? "every" : ids,
+  };
+}
+
+/** Writes the record in one step, while the copy is still this tab's. A list that is unsent whole names no connection. */
+function writeUnsaved({ collections, connections }: UnsavedRecord): void {
+  if (!holdsAccountWorkspace()) return;
+  const entries = [...collections];
+  if (collections.includes(CONNECTIONS)) entries.push(CONNECTION_ENTRY);
+  else if (connections === "every") entries.push(CONNECTIONS);
+  else if (connections !== null && connections.length > 0) {
+    entries.push(CONNECTIONS, ...connections.map((id) => `${CONNECTION_ENTRY}${id}`));
+  }
+  if (entries.length === 0) localStorage.removeItem(UNSAVED_COLLECTIONS_KEY);
+  else localStorage.setItem(UNSAVED_COLLECTIONS_KEY, JSON.stringify(entries));
+}
+
 /** Record these collections as the only ones the server has not taken, while the copy is still this tab's. */
 export function keepUnsavedCollections(collections: readonly string[]): void {
-  if (!isClient() || !holdsAccountWorkspace()) return;
-  if (collections.length === 0) localStorage.removeItem(UNSAVED_COLLECTIONS_KEY);
-  else localStorage.setItem(UNSAVED_COLLECTIONS_KEY, JSON.stringify(collections));
+  if (isClient()) writeUnsaved({ collections: [...collections], connections: null });
 }
 
 /** Add collections to the record. Every tab of the account shares it, so what another tab recorded stays. */
 export function addUnsavedCollections(collections: readonly string[]): void {
   if (!isClient()) return;
-  keepUnsavedCollections([
-    ...new Set([...unsavedNames(localStorage.getItem(UNSAVED_COLLECTIONS_KEY)), ...collections]),
-  ]);
+  const record = readUnsaved();
+  writeUnsaved({ ...record, collections: [...new Set([...record.collections, ...collections])] });
 }
 
-/** Take collections the server has taken now out of the record, and leave the others in it. */
-export function removeUnsavedCollections(collections: readonly string[]): void {
+/**
+ * Take collections the server has taken now out of the record, and leave the others in it. `refusedIds` are the
+ * connections it could not store from the list it was sent: in the same write they enter the record, each by itself,
+ * unless the whole list is still unsent, as after a change made while it was sent. With the list among `collections`
+ * they take the place of the ones recorded there; without it, they are added to them, which another tab may have
+ * recorded.
+ */
+export function removeUnsavedCollections(collections: readonly string[], refusedIds: readonly string[] = []): void {
   if (!isClient()) return;
-  const left = unsavedNames(localStorage.getItem(UNSAVED_COLLECTIONS_KEY)).filter(
-    (name) => !collections.includes(name),
-  );
-  keepUnsavedCollections(left);
+  const record = readUnsaved();
+  const recorded = collections.includes(CONNECTIONS) ? [] : (record.connections ?? []);
+  writeUnsaved({
+    collections: record.collections.filter((name) => !collections.includes(name)),
+    connections: recorded === "every" ? recorded : [...new Set([...recorded, ...refusedIds])],
+  });
+}
+
+/**
+ * The connections of the copy that are recorded each by itself, as the copy holds them, or null when none is: a load
+ * reads the server's list first, puts them in and sends it. One that is no longer in the copy is left out, so the
+ * answer can be empty.
+ */
+export function recordedConnections(): unknown[] | null {
+  if (!isClient()) return null;
+  const { connections } = readUnsaved();
+  if (connections === null) return null;
+  const listed = readJSON<unknown>(CONNECTIONS);
+  if (!Array.isArray(listed)) return [];
+  if (connections === "every") return listed;
+  return listed.filter((connection) => connections.includes((connection as { id?: string } | null)?.id as string));
 }
 
 /** Write a collection as the server answered it: a string as it is, any other value as JSON, null or undefined as no value. */
@@ -266,44 +346,28 @@ export function writeCollection(collection: string, data: unknown): void {
 }
 
 /**
- * The recorded unsaved collections, with the record removed from the copy: the caller pushes them now.
+ * The recorded unsaved collections, with them removed from the record: the caller pushes them now. Connections recorded
+ * each by itself stay in it, since a load sends them only after it read the server's list.
  * Only names of collections the sync knows come back; a record that is not a list of names (a copy
  * edited by hand) is dropped with a warning rather than failing the sync that reads it.
  */
 export function takeUnsavedCollections(): string[] {
   if (!isClient() || !holdsAccountWorkspace()) return [];
-  const raw = localStorage.getItem(UNSAVED_COLLECTIONS_KEY);
-  localStorage.removeItem(UNSAVED_COLLECTIONS_KEY);
-  return unsavedNames(raw);
-}
-
-/** The collection names of a record of unsaved collections, as stored. */
-function unsavedNames(raw: string | null): string[] {
-  if (raw === null) return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    parsed = null;
-  }
-  if (!Array.isArray(parsed)) {
-    logger.warn("Dropped a record of unsaved collections that is not a list", { key: UNSAVED_COLLECTIONS_KEY });
-    return [];
-  }
-  const known: readonly string[] = STORAGE_COLLECTIONS;
-  return parsed.filter((name): name is string => typeof name === "string" && known.includes(name));
+  const { collections, connections } = readUnsaved();
+  writeUnsaved({ collections: [], connections });
+  return collections;
 }
 
 /**
  * The collections of the copy the server has not taken: every one present while the copy is local-mode data
- * (`SERVER_MIGRATED_KEY`), and the recorded ones of any other copy.
+ * (`SERVER_MIGRATED_KEY`), and of any other copy the ones recorded as a whole.
  */
 export function unsentCollections(): string[] {
   if (!isClient()) return [];
   if (localStorage.getItem(SERVER_MIGRATED_KEY) === null) {
     return STORAGE_COLLECTIONS.filter((collection) => localStorage.getItem(getKey(collection)) !== null);
   }
-  return unsavedNames(localStorage.getItem(UNSAVED_COLLECTIONS_KEY));
+  return readUnsaved().collections;
 }
 
 /**
@@ -401,6 +465,7 @@ export function holdsAccountWorkspace(storage: Pick<Storage, "getItem"> = localS
  */
 const ACCOUNT_KEYS: readonly string[] = [
   ...STORAGE_COLLECTIONS.map(getKey),
+  USER_MASKING_TOGGLE_KEY,
   SOURCE_DRAFTS_KEY,
   AGENT_THREAD_KEY,
   UNSAVED_COLLECTIONS_KEY,

@@ -50,6 +50,11 @@ describe("StorageOwnerNotice", () => {
     [
       "ready",
       { reason: "ready", legacyKeys: [] },
+      "Your saved work is ready. The server answers again. Reload the page to use it. Changes you made in this browser are saved to the server then.",
+    ],
+    [
+      "ready, for a copy that never held the saved work",
+      { reason: "ready", legacyKeys: [], addsOnly: true },
       "Your saved work is ready. The server answers again. Reload the page to use it. New entries you added in this browser are added to it. An entry or a setting the account already has keeps the server's version, so edits and deletions of saved entries made meanwhile are not kept.",
     ],
     [

@@ -34,9 +34,10 @@
  * the one the operator set (docs/DISTRIBUTION.md, "Stopping the server").
  *
  * Three subcommands run before all of that. `providers lock --dir <absolute
- * directory> [--grants <absolute file>]` writes the lock of a providers
- * directory, with an operator's grants when given (docs/DISTRIBUTION.md,
- * "Locking a providers directory"). It imports the lock command's module,
+ * directory> [--grants <absolute file>] [--reserved-engines <absolute
+ * file>]` writes the lock of a providers directory, with an operator's
+ * grants and the reserved engine ids handed over when given
+ * (docs/DISTRIBUTION.md, "Locking a providers directory"). It imports the lock command's module,
  * dist/providers-lock.mjs, which `build:lib` builds into the package
  * (scripts/build-lock-module.mjs), and runs its `main`, so it needs no
  * download, cache or payload and never starts a server. `providers install
@@ -103,7 +104,7 @@ const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.ur
 const USAGE = `LibreDB Studio ${pkg.version} launcher
 
 Usage: npx @libredb/studio [options]
-       npx @libredb/studio providers lock --dir <absolute directory> [--grants <absolute file>]
+       npx @libredb/studio providers lock --dir <absolute directory> [--grants <absolute file>] [--reserved-engines <absolute file>]
        npx @libredb/studio providers install --set <absolute file> --out <absolute directory> [...]
        npx @libredb/studio providers catalog --report <absolute file>
 
@@ -138,10 +139,13 @@ Options:
 
 Commands:
   providers lock --dir <absolute directory> [--grants <absolute file>]
+                    [--reserved-engines <absolute file>]
                     Write the lock of a providers directory,
                     providers.lock.json, and exit; --grants writes the
                     grants a file of grant register package rows holds
-                    into its packages' entries. It downloads nothing,
+                    into its packages' entries, and --reserved-engines
+                    hands engine ids reserved for LibreDB packages to the
+                    packages a file of rows names. It downloads nothing,
                     reads no cache and starts no server.
   providers install --set <absolute file> --out <absolute directory>
                     [--grants <absolute file>] [--previous <absolute directory>]

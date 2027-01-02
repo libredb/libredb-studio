@@ -9,7 +9,6 @@ if (typeof globalThis.window === "undefined") {
 import { storage } from "@/lib/storage";
 import type { DatabaseConnection } from "@/lib/types";
 import type { AuditEvent } from "@/lib/audit";
-import type { MaskingConfig } from "@/lib/data-masking";
 import type { ThresholdConfig } from "@/lib/monitoring-thresholds";
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -136,32 +135,6 @@ describe("storage facade: audit log", () => {
 });
 
 // ── Masking config ───────────────────────────────────────────────────────────
-
-describe("storage facade: masking config", () => {
-  beforeEach(() => {
-    localStorage.clear();
-  });
-
-  test("getMaskingConfig returns defaults when nothing stored", () => {
-    const config = storage.getMaskingConfig();
-    expect(config.enabled).toBe(true);
-    expect(config.patterns.length).toBeGreaterThan(0);
-  });
-
-  test("saveMaskingConfig / getMaskingConfig round-trip", () => {
-    const config: MaskingConfig = {
-      enabled: false,
-      patterns: [],
-      roleSettings: {
-        admin: { canToggle: true, canReveal: true },
-        user: { canToggle: false, canReveal: false },
-      },
-    };
-    storage.saveMaskingConfig(config);
-    const result = storage.getMaskingConfig();
-    expect(result.enabled).toBe(false);
-  });
-});
 
 // ── Threshold config ─────────────────────────────────────────────────────────
 

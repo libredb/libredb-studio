@@ -203,6 +203,7 @@ mock.module("@/hooks/use-storage-sync", () => ({
     syncError: null,
     hold: null,
     refusedKeys: [],
+    refusedConnections: [],
     checkHold: async () => {},
     flush: async () => ({ ok: true }),
   })),
@@ -233,13 +234,16 @@ mock.module("@/lib/data-masking", () => ({
   loadMaskingConfig: mock(() => ({
     enabled: false,
     patterns: [],
-    roles: {
-      admin: { canToggleMasking: true, canRevealValues: true },
-      user: { canToggleMasking: false, canRevealValues: false },
+    roleSettings: {
+      admin: { canToggle: true, canReveal: true },
+      user: { canToggle: false, canReveal: false },
     },
   })),
-  saveMaskingConfig: mock(() => {}),
+  loadUserMaskingPreference: mock(() => null),
+  saveUserMaskingPreference: mock(() => {}),
+  setCachedMaskingPolicy: mock(() => {}),
   shouldMask: mock(() => false),
+  maskingInForce: mock(() => false),
   canToggleMasking: mock(() => true),
   detectSensitiveColumnsFromConfig: mock(() => new Set()),
   applyMaskingToRows: mock((rows: unknown) => rows),

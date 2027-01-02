@@ -75,6 +75,8 @@ export interface VerifiedPackage {
    * when the entry holds none. The digest does not cover them.
    */
   readonly grants: readonly LockGrant[];
+  /** The reserved engine ids its lock entry hands to it, frozen, in the lock's order; empty when it hands none. */
+  readonly reservedEngines: readonly string[];
 }
 
 /** A package its lock refused. */
@@ -103,6 +105,9 @@ export type ProvidersLockRead =
 
 /** The grants of an entry that holds none. */
 const NO_GRANTS: readonly LockGrant[] = Object.freeze([]);
+
+/** The reserved engine ids of an entry that hands none to its package. */
+const NO_RESERVED_ENGINES: readonly string[] = Object.freeze([]);
 
 /** The codes that mean "nothing at this path", ENOTDIR for a path below a file included. */
 const NO_ENTRY: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
@@ -188,6 +193,7 @@ function readPackage(providers: string, entry: LockEntry): VerifiedPackage | Ref
     files: walked.files,
     imports: entry.imports,
     grants: entry.grants ?? NO_GRANTS,
+    reservedEngines: entry.reservedEngines ?? NO_RESERVED_ENGINES,
   });
 }
 

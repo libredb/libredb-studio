@@ -1,0 +1,277 @@
+{
+  "catalog": "1.68.0",
+  "prefix": "@libredb/provider-",
+  "packages": {
+    "activemq": [
+      "activemq",
+      "artemis"
+    ],
+    "athena": [
+      "athena"
+    ],
+    "azurestorage": [
+      "azurestorage"
+    ],
+    "bigquery": [
+      "bigquery"
+    ],
+    "cassandra": [
+      "cassandra"
+    ],
+    "chirpstack": [
+      "chirpstack"
+    ],
+    "chromadb": [
+      "chromadb"
+    ],
+    "clickhouse": [
+      "clickhouse"
+    ],
+    "consul": [
+      "consul"
+    ],
+    "couchbase": [
+      "couchbase"
+    ],
+    "couchdb": [
+      "couchdb"
+    ],
+    "cubrid": [
+      "cubrid"
+    ],
+    "d1": [
+      "d1"
+    ],
+    "databend": [
+      "databend"
+    ],
+    "databricks": [
+      "databricks"
+    ],
+    "db2": [
+      "db2"
+    ],
+    "dremio": [
+      "dremio"
+    ],
+    "druid": [
+      "druid"
+    ],
+    "duckdb": [
+      "duckdb"
+    ],
+    "dynamodb": [
+      "dynamodb"
+    ],
+    "elasticsearch": [
+      "elasticsearch",
+      "opensearch"
+    ],
+    "etcd": [
+      "etcd"
+    ],
+    "exasol": [
+      "exasol"
+    ],
+    "firebird": [
+      "firebird"
+    ],
+    "firestore": [
+      "firestore"
+    ],
+    "gnmi": [
+      "gnmi"
+    ],
+    "googlesheets": [
+      "googlesheets"
+    ],
+    "graylog": [
+      "graylog"
+    ],
+    "greptimedb": [
+      "greptimedb"
+    ],
+    "harper": [
+      "harper"
+    ],
+    "hbase": [
+      "hbase"
+    ],
+    "hive": [
+      "hive",
+      "impala"
+    ],
+    "iceberg": [
+      "iceberg"
+    ],
+    "ignite": [
+      "ignite"
+    ],
+    "influxdb": [
+      "influxdb",
+      "influxdb3"
+    ],
+    "iotdb": [
+      "iotdb",
+      "iotdbtable"
+    ],
+    "iris": [
+      "iris"
+    ],
+    "kafka": [
+      "kafka"
+    ],
+    "kubernetes": [
+      "kubernetes"
+    ],
+    "ldap": [
+      "ldap"
+    ],
+    "libredb": [
+      "libredb"
+    ],
+    "libsql": [
+      "libsql"
+    ],
+    "loki": [
+      "loki"
+    ],
+    "manticore": [
+      "manticore"
+    ],
+    "meilisearch": [
+      "meilisearch"
+    ],
+    "milvus": [
+      "milvus"
+    ],
+    "modbus": [
+      "modbus"
+    ],
+    "mongodb": [
+      "mongodb"
+    ],
+    "mqtt": [
+      "mqtt"
+    ],
+    "msaccess": [
+      "msaccess"
+    ],
+    "mssql": [
+      "mssql"
+    ],
+    "mtconnect": [
+      "mtconnect"
+    ],
+    "mysql": [
+      "mysql"
+    ],
+    "nats": [
+      "nats"
+    ],
+    "neo4j": [
+      "neo4j"
+    ],
+    "netconf": [
+      "netconf"
+    ],
+    "opcua": [
+      "opcua"
+    ],
+    "oracle": [
+      "oracle"
+    ],
+    "oxia": [
+      "oxia"
+    ],
+    "postgres": [
+      "postgres"
+    ],
+    "prometheus": [
+      "prometheus"
+    ],
+    "pulsar": [
+      "pulsar"
+    ],
+    "qdrant": [
+      "qdrant"
+    ],
+    "questdb": [
+      "questdb"
+    ],
+    "rabbitmq": [
+      "rabbitmq"
+    ],
+    "redis": [
+      "redis"
+    ],
+    "redshift": [
+      "redshift"
+    ],
+    "rqlite": [
+      "rqlite"
+    ],
+    "s3": [
+      "s3"
+    ],
+    "salesforce": [
+      "salesforce"
+    ],
+    "saphana": [
+      "saphana"
+    ],
+    "snmp": [
+      "snmp"
+    ],
+    "snowflake": [
+      "snowflake"
+    ],
+    "solr": [
+      "solr"
+    ],
+    "spanner": [
+      "spanner",
+      "spannerpg"
+    ],
+    "spark": [
+      "spark"
+    ],
+    "sparkplug": [
+      "sparkplug"
+    ],
+    "sparql": [
+      "sparql"
+    ],
+    "sqlite": [
+      "sqlite"
+    ],
+    "surrealdb": [
+      "surrealdb"
+    ],
+    "tdengine": [
+      "tdengine"
+    ],
+    "thethingsstack": [
+      "thethingsstack"
+    ],
+    "timeplus": [
+      "timeplus"
+    ],
+    "trino": [
+      "presto",
+      "trino"
+    ],
+    "typesense": [
+      "typesense"
+    ],
+    "victorialogs": [
+      "victorialogs"
+    ],
+    "weaviate": [
+      "weaviate"
+    ],
+    "zookeeper": [
+      "zookeeper"
+    ]
+  }
+}

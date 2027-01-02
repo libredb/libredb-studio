@@ -25,6 +25,7 @@
  * removed, with the version 1 rows a fresh provider opens again. Before the re-seal, six replicas
  * initialize at once on a store without storage_meta, which all must survive and none of which may record version 1
  * as retired there; a store initialize creates from nothing records it at once.
+ * After it, a list with a connection that cannot be stored, whose other connections must be written.
  * First of all, six replicas initialize at once on an empty schema, in five rounds: every one must survive, because the
  * tables and their indexes are created under one lock, and the store must hold exactly one marker row.
  *
@@ -43,7 +44,8 @@ import { withCredentialEncryption } from "../../src/lib/storage/encrypting-provi
 import { resetStorageEncryptionKey } from "../../src/lib/storage/encryption";
 import { PostgresStorageProvider } from "../../src/lib/storage/providers/postgres";
 import { ResealRefused, resealStore } from "../../src/lib/storage/reseal";
-import type { ServerStorageProvider } from "../../src/lib/storage/types";
+import { ConnectionsPartlyStored, type ServerStorageProvider } from "../../src/lib/storage/types";
+import type { DatabaseConnection } from "../../src/lib/types";
 import { sealVersionOne } from "../helpers/storage-envelope-v1";
 
 const SCHEMA = "studio";
@@ -97,6 +99,33 @@ async function asSuperuser<T>(url: string, run: (client: Client) => Promise<T>):
 
 function check(condition: boolean, message: string): void {
   if (!condition) throw new Error(message);
+}
+
+/** A connection that cannot be stored keeps no other one of its list from the store, and is named once it is written. */
+async function exercisePartlyStoredList(url: string): Promise<void> {
+  const owner = `partly-${randomUUID()}@example.com`;
+  const store = await sealingProvider(url);
+  const plain = new PostgresStorageProvider(url);
+  await plain.initialize();
+  try {
+    const typed = randomUUID();
+    const good = { id: "c1", name: "Orders", type: "postgres", host: "db.internal", password: typed };
+    const away = { ...good, id: "s31", name: "Archive", type: "acmeaway", region: "eu-1" };
+    const raised = await store
+      .setCollection(owner, "connections", [good, away] as unknown as DatabaseConnection[])
+      .catch((error: unknown) => error);
+    check(
+      raised instanceof ConnectionsPartlyStored && raised.refused.map(({ id }) => id).join() === "s31",
+      `a list with a connection that cannot be stored should name it, got: ${String(raised)}`,
+    );
+    const written = JSON.stringify(await plain.getCollection(owner, "connections"));
+    check(written.includes('"c1"') && !written.includes("s31"), "the other connection of the list should be stored");
+    check(!written.includes(typed), "no typed password should be stored in clear");
+  } finally {
+    await plain.close();
+    await store.close();
+  }
+  console.log("ok   a connection that cannot be stored is named and the rest of its list is stored");
 }
 
 /** Run every storage table through the provider as the Studio role at `url`; `superuser` reads where they landed. */
@@ -729,6 +758,7 @@ async function main(): Promise<void> {
     await exerciseConcurrentCreation(urlFor(admin, database, role), urlFor(admin, database));
     await exerciseTables(urlFor(admin, database, role), urlFor(admin, database));
     await exerciseReseal(urlFor(admin, database, role), urlFor(admin, database));
+    await exercisePartlyStoredList(urlFor(admin, database, role));
   } catch (error) {
     console.error("FAIL storage tables in a named schema");
     console.error(error);

@@ -4,7 +4,7 @@ import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manif
 import { attachmentsOf } from "@/lib/agent/attachment-request";
 import { admitAgentModel } from "@/lib/agent/capability-gate";
 import { isThreadContextEnabled } from "@/lib/agent/config";
-import { columnValuesOf } from "@/lib/agent/column-values-body";
+import { applyServerMaskingToColumnValues, columnValuesOf } from "@/lib/agent/column-values-body";
 import { connectionIdentity } from "@/lib/agent/context-snapshot";
 import { AGENT_MAX_OBJECTIVE_LENGTH } from "@/lib/agent/execution-policy";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
@@ -33,6 +33,7 @@ import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { READ_ROOTS_REQUIRED_SENTENCE } from "@/lib/db/compatibility";
 import { guardRoute } from "@/lib/api/require-session";
 import { logger } from "@/lib/logger";
+import { readMaskingPolicy } from "@/lib/masking-policy-service";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
 
@@ -171,6 +172,11 @@ export async function POST(req: Request) {
     if ("refusal" in attached) return badRequest(attached.refusal);
     const values = columnValuesOf(body.columnValues, permission);
     if ("refusal" in values) return badRequest(values.refusal);
+    let resolvedColumnValues = values.columnValues;
+    if (resolvedColumnValues !== undefined) {
+      const { policy } = await readMaskingPolicy(guard.session.role);
+      resolvedColumnValues = applyServerMaskingToColumnValues(resolvedColumnValues, policy);
+    }
     const database = requestedDatabase(body);
     if ("refusal" in database) return badRequest(database.refusal);
     const { connectionId, catalog } = database;
@@ -361,7 +367,7 @@ export async function POST(req: Request) {
       ...(chosen === undefined ? {} : { chosen }),
       objective,
       ...(attached.attachments.length === 0 ? {} : { attachments: attached.attachments }),
-      ...values,
+      ...(resolvedColumnValues === undefined ? {} : { columnValues: resolvedColumnValues }),
     };
 
     /*

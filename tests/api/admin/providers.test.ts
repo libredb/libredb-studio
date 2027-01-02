@@ -34,6 +34,7 @@ import {
 import { manifestGrants, packageRow, rawManifest } from "../../helpers/package-catalog";
 import { parseResponseJSON } from "../../helpers/mock-next";
 import { FakeProviderSetStore, integrity, screenDependencies, setVersion } from "../../helpers/provider-install-screen";
+import { RESERVED_PACKAGES } from "../../helpers/reserved-packages";
 import path from "node:path";
 import * as fs from "node:fs";
 
@@ -63,6 +64,10 @@ const ROUTE = "GET /api/admin/providers";
 const MANIFEST_CANARY = "MANIFEST-CANARY-3537";
 /** The message a package's entry throws at import: never answered. */
 const THROWN_CANARY = "THROWN-CANARY-3537";
+
+/** A LibreDB package and an engine id reserved for it, from the generated file. */
+const RESERVED_PACKAGE = RESERVED_PACKAGES[0] as (typeof RESERVED_PACKAGES)[number];
+const RESERVED_ID = RESERVED_PACKAGE.engines[0] as string;
 
 const scratch = scratchDirectory("libredb-admin-providers-");
 const originalDirectory = process.env.LIBREDB_PROVIDERS_DIR;
@@ -169,6 +174,8 @@ describe("GET /api/admin/providers", () => {
     { name: "acme-admin-c", id: "acmeadmina" },
     // Its entry throws at import: refused at admission, the thrown value logged and never answered.
     { name: "acme-admin-d", id: "acmeadmind", source: `throw new Error(${JSON.stringify(THROWN_CANARY)});\n` },
+    // Serves an engine id reserved for a package that is not here, without a row in its lock: admitted and named.
+    { name: "acme-admin-e", id: RESERVED_ID },
   ]);
 
   test("the server boots over both directories", async () => {
@@ -204,6 +211,7 @@ describe("GET /api/admin/providers", () => {
           source: "local",
           grantSource: "manifest",
           loosenedClaims: [{ engine: "acmeadmina", claims: ["agentExecution", "serverLevelAtAdmission"] }],
+          reservedWithoutLine: [],
           nativeAddon: false,
         },
         {
@@ -217,6 +225,7 @@ describe("GET /api/admin/providers", () => {
           source: "local",
           grantSource: "manifest",
           loosenedClaims: [],
+          reservedWithoutLine: [],
           nativeAddon: false,
         },
         {
@@ -230,6 +239,7 @@ describe("GET /api/admin/providers", () => {
           source: "local",
           grantSource: "lock",
           loosenedClaims: [],
+          reservedWithoutLine: [],
           nativeAddon: null,
         },
         {
@@ -243,6 +253,21 @@ describe("GET /api/admin/providers", () => {
           source: "local",
           grantSource: "lock",
           loosenedClaims: [],
+          reservedWithoutLine: [],
+          nativeAddon: false,
+        },
+        {
+          directory: "operator",
+          name: "acme-admin-e",
+          version: "1.0.0",
+          engines: [RESERVED_ID],
+          digest: operator.digests.get("acme-admin-e") ?? "",
+          state: "admitted",
+          refusal: null,
+          source: "local",
+          grantSource: "lock",
+          loosenedClaims: [],
+          reservedWithoutLine: [{ engine: RESERVED_ID, reservedFor: [RESERVED_PACKAGE.name] }],
           nativeAddon: false,
         },
       ],

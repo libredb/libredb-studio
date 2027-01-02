@@ -273,7 +273,7 @@ A store created this way holds no `credential_envelope` row, so run one re-seali
 
 | Table | Holds |
 |-------|-------|
-| `storage_meta` | Facts about the store itself: the `credential_envelope` row records that version 1 credentials are retired ([Re-sealing the store](#re-sealing-the-store)) |
+| `storage_meta` | Facts about the store itself: `credential_envelope` records that version 1 credentials are retired ([Re-sealing the store](#re-sealing-the-store)), and `masking_policy` holds the deployment-wide display masking policy |
 | `user_storage` | One row per user and collection, the collection as JSON; history keeps 500 entries, schema snapshots 50, the audit log 1000 |
 | `accounts` | Local email and password accounts ([Accounts](#accounts)) |
 | `passkey_users`, `passkey_credentials`, `passkey_spent_challenges` | Passkeys ([PASSKEYS.md](PASSKEYS.md)) |
@@ -594,8 +594,15 @@ Do not move rows by hand with `UPDATE user_storage SET user_id = ...`: a sealed 
 
 Set `STORAGE_PROVIDER` and restart.
 At each person's first sign-in in a browser that holds local-mode data, Studio reads the account's server data first and then adds what only the browser holds.
-Nothing the server holds is changed or removed: an entry both sides have keeps the server's version, and so does a single setting such as the masking configuration.
+Nothing the server holds is changed or removed: an entry both sides have keeps the server's version, and so does a single setting such as `active_connection_id` or `threshold_config`.
+Display masking is a deployment-wide policy rather than a per-user collection: with a server store it lives in `storage_meta` (`masking_policy`) and is served to every signed-in user from `GET /api/masking-policy` (only administrators may write it via `PUT /api/masking-policy`).
+On the first start after upgrading from an earlier release that kept per-user `masking_config` rows in `user_storage`, Studio adopts the row's patterns and role settings when exactly one admin row exists, and logs that it was adopted.
+Masking stays on (`enabled: true`) even if the adopted row had it off, because the old toolbar toggle saved into that same row.
+When several admin rows exist, Studio starts from `MASKING_POLICY_PATH` or the built-in defaults and logs a warning for review.
+The old per-user `masking_config` rows are no longer read.
+In `local` mode there is no server-side writable store, so the masking policy is read-only and comes from `MASKING_POLICY_PATH` (YAML or JSON, validated at boot) or the built-in defaults; a user's own on/off toggle preference stays in the browser (`libredb_masking_user_enabled`) and applies only when the policy enables masking and grants that role `canToggle`.
 A connection copied from a seed the account dismissed is not added again.
+A connection the server cannot store, because it does not serve its engine, stays in that browser, and the others move.
 
 Only the first account to sign in on that browser profile takes its local data.
 Switching back to `local` does not bring the server data into the browser; the rows stay in the server store until you switch again.
@@ -729,6 +736,7 @@ In server mode the copy is recorded as the signed-in account's, and every page t
 - A different account clears the copy first, open editor tabs and drafts included, and starts from its own server data.
 - Signing out sends the pending changes while the session is still valid, ends the session, and then clears the copy.
   When the server store cannot be reached, or the session had already ended, the copy stays for that account with the unsent changes, and the sign-out says so.
+  The same holds while the copy has a connection the server could not store and holds no version of.
   Local-mode data the server has not received yet stays too.
 - A session that ends by itself, by expiry or because the server ended it ([Accounts](#accounts)), clears nothing: the copy stays in that browser until the next sign-in there.
   The same holds for **Sign in again** on Admin, Settings while something typed there is not saved, because that page stays open.
@@ -749,14 +757,15 @@ So the editor asks `GET /api/storage/owner` before it sends or reads anything, a
 |---|---|
 | `pending` | A notice naming the earlier key and that an administrator has to confirm it |
 | `issuer` | A notice that the account comes from another issuer than `OIDC_ISSUER` |
-| An error or no answer, here or from the first read of the saved work | A notice that the saved work could not be read yet; the editor asks again by itself, after 1 second and then up to every 30 seconds |
+| An error or no answer, here, from the first read of the saved work, or from the read before a connection the server could not store is sent again | A notice that the saved work could not be read yet; the editor asks again by itself, after 1 second and then up to every 30 seconds |
 
 The notice says that changes made meanwhile stay in this browser.
 **Check again** asks at once; when the answer is `ready`, the copy opens, after a reload unless the server had only not answered.
 A copy that has never held the account's server data also needs the reload: the notice says that the saved work is ready.
+So does one with a [connection the server could not store](#when-the-server-cannot-be-reached), unless a connection was changed before the server answered.
 When the user's rows have moved, the next load replaces the copy with them.
 Otherwise a copy that has held the account's server data sends the changes made meanwhile as usual, and one that never held it only adds new entries.
-An entry or a setting the account already has then keeps the server's version, so edits and deletions of saved entries made meanwhile are not kept; the notice of a failed read and the one that the saved work is ready say so.
+An entry or a setting the account already has then keeps the server's version, so edits and deletions of saved entries made meanwhile are not kept; for such a copy the notice of a failed read and the one that the saved work is ready say so.
 Signing out while an administrator's decision or the issuer is awaited clears the copy, with the changes made meanwhile.
 While the server has only not answered, they are kept for the account, and the sign-out says they were not saved.
 
@@ -767,9 +776,16 @@ A change the server did not take shows "Changes could not be saved." above the e
 After a 5xx, 401, 408 or 429 answer, or none, it is sent again after 1 second, doubling up to 30 seconds, while the page is open.
 A page closed or reloaded before that succeeds can lose the change, since the next load takes the server's rows.
 A second tab that loads or signs out before then can lose it too, and so can one that does so in the half second before a change is first sent.
-Any other refusal is not sent again until that collection changes, and the browser records the collection as unsent, as it does for the changes a sign-out keeps.
+Any other refusal is not sent again until that collection changes, and the browser records the collection as unsent, as it does for the changes made while the copy is held and those a sign-out keeps.
 The next load of that account there sends a recorded collection whole before it reads the server's rows, so it replaces what another computer saved to that collection meanwhile.
-The server log names a refused connection write as `Connection write refused`, with the list index and the field.
+A connection the server cannot store does not keep the others from being saved.
+A row above the editor names it and says why.
+When the server holds no version of it, it stays in that browser, and each load there reads the server's connections first, adds it and sends the list again.
+A load that cannot read them does not send it, and a notice asks for a reload once the server answers.
+When the server holds an earlier version, it keeps that one, and the next load takes it.
+A connections list that Studio 2.9.0 or earlier recorded as unsent is joined with the server's in the same way, once, so a connection deleted there while the list could not be sent comes back once.
+The server log names a connection that was not stored as `Connection write refused`, with the list index and the field.
+A list in which such a connection has no id, or shares its id with another, is refused whole.
 
 A page reads `GET /api/storage/config` once each time it opens, before it shows anything, and the editor takes that answer; a sign-out reads it again.
 When it cannot be read, the pages show a message instead of the copy, since the server may hold work for the account, and ask again by themselves, after 1 second and then up to every 30 seconds.
@@ -780,6 +796,7 @@ When the browser's storage for the site is full, the notice says so, and room ha
 
 A stored connection can name a `type` this Studio has no provider for: a newer Studio sharing the store saved an engine this one does not ship, or a tool wrote the record.
 Studio keeps such a record in the browser and the server store as it was saved, and never rewrites its `type`.
+A new one that has a field only its provider knows, and a credential or text in such a field, stays in that browser alone until the server serves its type ([When the server cannot be reached](#when-the-server-cannot-be-reached)).
 
 Every list of connections shows it with an **Unavailable** marker whose tooltip gives the reason, such as `No provider for the connection type "acmefoo" is installed in this LibreDB Studio.`
 It cannot be opened, edited or duplicated; a pick of it, a `?connection=` link to it, or a last-open connection naming it is refused with a **Connection unavailable** notice, and Studio never opens it by itself.
@@ -1052,6 +1069,7 @@ On PostgreSQL the re-seal blocks writes, not reads; for a very large store, run 
 ### Changes do not reach the server
 
 Check that `curl http://localhost:3000/api/storage/config` answers `"serverMode": true`, then look for `StorageSync` warnings in the browser console and for errors in the server log.
+A row above the editor that names a connection means that only that one was not stored.
 
 ### 503 `ACCOUNT_STORE_UNAVAILABLE`
 

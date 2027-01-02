@@ -147,6 +147,7 @@ const BUNDLED_DATA_INPUTS = [
  * transitively, sorted; tests/unit/next-with-seed-assets.test.ts holds it to the real import closure.
  */
 const BUNDLED_STEP_SOURCES = [
+  "distribution/reserved-engines.json",
   "scripts/bundled-providers.ts",
   "scripts/bundled-set.mjs",
   "scripts/providers-lock.ts",
@@ -157,6 +158,7 @@ const BUNDLED_STEP_SOURCES = [
   "src/lib/provider-host/lock-refusals.ts",
   "src/lib/provider-host/provider-artifact.ts",
   "src/lib/provider-host/providers-lock-format.ts",
+  "src/lib/provider-host/reserved-engines.ts",
 ];
 const BUNDLED_RULE =
   "and it is Studio's own: in a checkout of Studio this launcher sets it to the bundled providers directory it writes";

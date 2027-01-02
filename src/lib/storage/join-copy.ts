@@ -8,6 +8,7 @@ import {
   keepUnsavedCollections,
   readJSON,
   readString,
+  recordedConnections,
   recordServerRowsHeld,
   unsentCollections,
   writeCollection,
@@ -68,7 +69,6 @@ const JOINS: Readonly<Record<StorageCollection, Join>> = {
   saved_charts: byId,
   active_connection_id: oneValue,
   audit_log: byId,
-  masking_config: oneValue,
   threshold_config: oneValue,
   // A dismissed seed hides the account's copy of it, so a seed the account holds a copy of is not dismissed.
   dismissed_seeds: (stored, held, { connections }) =>
@@ -100,6 +100,8 @@ const JOINS: Readonly<Record<StorageCollection, Join>> = {
  */
 export function joinServerRows(rows: Rows): boolean {
   const unsent = new Set<string>(unsentCollections());
+  const recorded = recordedConnections();
+  if (recorded !== null) unsent.add("connections");
   const added: StorageCollection[] = [];
   for (const collection of STORAGE_COLLECTIONS) {
     if (!holdsAccountWorkspace()) return false;
@@ -109,7 +111,12 @@ export function joinServerRows(rows: Rows): boolean {
       if (stored !== undefined) writeCollection(collection, stored);
       continue;
     }
-    const held = collection === "active_connection_id" ? readString(collection) : readJSON<unknown>(collection);
+    const held =
+      collection === "active_connection_id"
+        ? readString(collection)
+        : collection === "connections" && recorded !== null
+          ? recorded
+          : readJSON<unknown>(collection);
     const joined = held === null ? stored : JOINS[collection](stored, held, rows);
     writeCollection(collection, joined);
     if (joined !== stored) added.push(collection);
@@ -118,4 +125,20 @@ export function joinServerRows(rows: Rows): boolean {
   keepUnsavedCollections(added);
   recordServerRowsHeld();
   return true;
+}
+
+/**
+ * The server's connection list with the browser's version of each `recorded` connection (`recordedConnections`): in the
+ * place of the server's with that id, and at the end where the server holds none. So a list sent with them leaves out
+ * nothing another computer saved.
+ */
+export function withRecordedConnections(stored: unknown, recorded: readonly unknown[]): unknown[] {
+  const idOf = (connection: unknown) => (connection as { id?: unknown } | null)?.id;
+  const left = [...recorded];
+  const listed = (Array.isArray(stored) ? (stored as unknown[]) : []).map((connection) => {
+    const id = idOf(connection);
+    const at = id === undefined ? -1 : left.findIndex((own) => idOf(own) === id);
+    return at === -1 ? connection : left.splice(at, 1)[0];
+  });
+  return [...listed, ...left];
 }

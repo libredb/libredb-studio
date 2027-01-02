@@ -9,8 +9,9 @@
  * stage runs it after `next build`. It makes one esbuild call: the entry is esbuild's `stdin` entry
  * `export { main, USAGE } from "./scripts/providers-lock.ts";`, so the script's `#!/usr/bin/env bun` line, which
  * esbuild keeps at the top of an entry file, stays out of the module, and the module exports only `main` and
- * `USAGE`. It bundles every module the command reaches, `@/` imports through tsconfig.json's `paths`, acorn and the
- * grant register's reader and schema (`@/lib/grant-register/parse`) included, for `platform: "node"`,
+ * `USAGE`. It bundles every module the command reaches, `@/` imports through tsconfig.json's `paths`, acorn, the
+ * grant register's reader and schema (`@/lib/grant-register/parse`) and the reserved engine ids
+ * (`distribution/reserved-engines.json`) included, for `platform: "node"`,
  * `format: "esm"` and `target: "node24"`, the package's `engines.node` floor, with no minification and no source map,
  * so the shipped text is the text read.
  *

@@ -53,8 +53,11 @@ const CLAIM_TESTS = ["tests/unit/db/register-package-row-census.test.ts", "tests
 /** The review file of the bundled set, which `bun run bundled:review` writes. */
 const BUNDLED_REVIEW = "distribution/bundled-review.json";
 
-/** The bundled set's claim-bearing files: the list, its lockfile and its review. */
-const BUNDLED_FILES = [BUNDLED_LIST, BUNDLED_LOCKFILE, BUNDLED_REVIEW];
+/** The reserved engine ids, which `bun run engines:reserved` writes: who may take an engine id of ours. */
+const RESERVED_ENGINES = "distribution/reserved-engines.json";
+
+/** The claim-bearing files under distribution/: the bundled list, its lockfile, its review and the reserved engine ids. */
+const BUNDLED_FILES = [BUNDLED_LIST, BUNDLED_LOCKFILE, BUNDLED_REVIEW, RESERVED_ENGINES];
 
 /** One rule of the file: its line number, the expression of its pattern and its owners. */
 interface Rule {

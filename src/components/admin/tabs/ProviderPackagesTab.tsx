@@ -55,10 +55,10 @@ type Read = ProviderPackagesResponse | { readonly failure: string } | null;
 
 /**
  * The provider packages the server's boot admitted or refused (GET /api/admin/providers): per package its directory
- * with the registry source of one the provider installer fetched,
- * its lock entry's name, version and engine ids, its digest, its state, the code and rule of its refusal, its grant
- * source with the grant members its grants loosen, and whether it holds a native addon. Read once: boot decides them
- * once per process, and again after a provider set version is applied. A failed read is shown with its status, never as
+ * with the registry source of one the provider installer fetched, its lock entry's name, version and engine ids, its
+ * digest, its state with each engine id it serves that is reserved for another package, the code and rule of its
+ * refusal, its grant source with the grant members its grants loosen, and whether it holds a native addon. Read once:
+ * boot decides them once per process, and again after a provider set version is applied. A failed read is shown with its status, never as
  * an empty list.
  *
  * Below them, the provider install screen (src/components/admin/providers/): in off mode the reason it is read-only,
@@ -148,6 +148,15 @@ export function ProviderPackagesTab() {
                     <Badge className={pkg.state === "admitted" ? SUCCESS : DANGER}>
                       {pkg.state === "admitted" ? "Admitted" : "Refused"}
                     </Badge>
+                    {pkg.reservedWithoutLine.map(({ engine, reservedFor }) => (
+                      <p
+                        key={engine}
+                        data-testid="provider-package-reserved"
+                        className="mt-1 w-56 text-xs whitespace-normal text-warning"
+                      >
+                        {`Serves ${engine}, reserved for ${reservedFor.join(" and ")}. The next providers lock needs --reserved-engines.`}
+                      </p>
+                    ))}
                   </TableCell>
                   <TableCell data-testid="provider-package-refusal" className="font-mono text-xs">
                     {pkg.refusal === null ? "" : `${pkg.refusal.code} (${pkg.refusal.rule})`}

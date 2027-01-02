@@ -488,6 +488,10 @@ describe("control 0.3: routes that reach a provider require a session", () => {
       "verifies a launch token with jose and spends its jti in an in-process map; computation only",
     "@/lib/local-accounts":
       "the local account registry on the app's storage backend; opens no user database or LLM provider",
+    "@/lib/masking-policy-config":
+      "validates masking policy payloads and loads MASKING_POLICY_PATH; opens no database or LLM provider",
+    "@/lib/masking-policy-service":
+      "reads and writes the deployment masking policy in STORAGE_PROVIDER or MASKING_POLICY_PATH; opens no user database or LLM provider",
     "@/lib/passkey/management":
       "passkey registration and management on the caller's own stored account in the app's storage backend; no user database or LLM provider",
     "@/lib/passkey/policy": "passkey limits and constants; data only",

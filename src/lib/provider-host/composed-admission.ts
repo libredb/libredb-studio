@@ -243,13 +243,14 @@ export async function composedAdmission(
     });
   }
   const claimants = admitted.map(({ serving }) => serving);
-  const conflicts = sortedConflicts(catalogConflicts(claimants, register));
+  const conflictsOf = (packages: readonly AdmittedForCatalog[]) => catalogConflicts(packages, register);
+  const conflicts = sortedConflicts(conflictsOf(claimants));
   const kept: AdmittedForCatalog[] = [];
   for (const { pkg, serving } of admitted) {
     // The first rule a package breaks names its refusal; conflicts are sorted by name, then by rule.
     const conflict = conflicts.find(({ name }) => name === pkg.name);
     if (conflict !== undefined) {
-      const refusal = catalogConflictRefusal(pkg, conflict.rule, conflictHolders(conflict, claimants, register));
+      const refusal = catalogConflictRefusal(pkg, conflict.rule, conflictHolders(conflict, claimants, conflictsOf));
       logRefusal(ROUTE, refusal);
       refused.push(refusedOf(refusal, pkg.engines));
       continue;

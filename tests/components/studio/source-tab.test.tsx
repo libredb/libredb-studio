@@ -255,6 +255,7 @@ const storageSyncAnswer = {
   syncError: null,
   hold: null,
   refusedKeys: [],
+  refusedConnections: [],
   checkHold: async () => {},
   flush: async () => ({ ok: true }),
 };
@@ -280,10 +281,13 @@ mock.module("@/lib/data-masking", () => ({
   loadMaskingConfig: () => ({
     enabled: false,
     patterns: [],
-    roles: { admin: { canToggleMasking: true, canRevealValues: true } },
+    roleSettings: { admin: { canToggle: true, canReveal: true }, user: { canToggle: false, canReveal: false } },
   }),
-  saveMaskingConfig: () => {},
+  loadUserMaskingPreference: () => null,
+  saveUserMaskingPreference: () => {},
+  setCachedMaskingPolicy: () => {},
   shouldMask: () => false,
+  maskingInForce: () => false,
   canToggleMasking: () => true,
   detectSensitiveColumnsFromConfig: () => new Set(),
   applyMaskingToRows: (rows: unknown) => rows,

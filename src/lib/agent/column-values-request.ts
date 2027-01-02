@@ -10,7 +10,7 @@ export const COLUMN_VALUES_EXCEPT_MAX = 500;
 export const COLUMN_VALUES_NAME_MAX_CHARACTERS = 128;
 
 /**
- * The columns the asker's own masking rules name, compared in any letter case. That it is there says the rules were
+ * The columns the deployment's masking rules name beside the built-in ones, compared in any letter case. That it is there says the rules were
  * read, so a question without it is answered without values.
  */
 export interface AgentColumnValuesRequest {

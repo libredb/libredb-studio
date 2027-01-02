@@ -21,6 +21,7 @@ const ADMITTED: ProviderPackageState = {
   source: "local",
   grantSource: "manifest",
   loosenedClaims: [{ engine: "acmestates", claims: ["agentExecution"] }],
+  reservedWithoutLine: [{ engine: "acmestates", reservedFor: ["acme-other"] }],
   nativeAddon: false,
 };
 
@@ -42,6 +43,8 @@ describe("provider package states", () => {
     expect(Object.isFrozen(states)).toBe(true);
     expect(Object.isFrozen(states[0])).toBe(true);
     expect(Object.isFrozen(states[0]?.loosenedClaims[0])).toBe(true);
+    expect(Object.isFrozen(states[0]?.reservedWithoutLine)).toBe(true);
+    expect(Object.isFrozen(states[0]?.reservedWithoutLine[0]?.reservedFor)).toBe(true);
     recordProviderPackageStates([]);
     expect(providerPackageStates()).toEqual([]);
   });

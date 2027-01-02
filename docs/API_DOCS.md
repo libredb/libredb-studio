@@ -76,6 +76,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 |---|---|---|---|
 | `/health` | GET | public | Liveness, with no dependency. |
 | `/api/health` | GET | public | The same liveness answer. |
+| `/api/masking-policy` | GET, PUT | session / admin | Reads the deployment-wide display masking policy; saves it (admin, server storage only). |
 | `/api/ready` | GET | public | Readiness: the process's governance state, for an orchestrator's probe ([GOVERNANCE.md](GOVERNANCE.md)). |
 | `/api/auth/login` | POST | public | Signs in with email and password (local mode). |
 | `/api/auth/logout` | POST | public | Signs out, and under OIDC answers the identity provider's sign-out address. |
@@ -94,7 +95,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/admin/discovery` | GET | admin | The status of each platform discovery source. |
 | `/api/admin/fleet-health` | POST | admin | Checks the health of many connections at once, up to a bound. |
 | `/api/admin/governance` | GET | admin | The governance status. |
-| `/api/admin/providers` | GET | admin | The provider packages the server's boot admitted or refused, named only by their lock entries, and the provider install screen's state ([PROVIDER_HOST.md](PROVIDER_HOST.md)); in store mode `install.desiredIsEmpty` says whether the desired set names no package, and `install.bundledInSet` lists each package of it that Studio ships, as `name`, `setVersion`, `bundledVersion` and `bundledIsOlder`. |
+| `/api/admin/providers` | GET | admin | The provider packages the server's boot admitted or refused, named only by their lock entries, each with `reservedWithoutLine`, the engine ids it serves that are reserved for another package and not handed to it, and the provider install screen's state ([PROVIDER_HOST.md](PROVIDER_HOST.md)); in store mode `install.desiredIsEmpty` says whether the desired set names no package, and `install.bundledInSet` lists each package of it that Studio ships, as `name`, `setVersion`, `bundledVersion` and `bundledIsOlder`. |
 | `/api/admin/providers/catalog` | GET | admin | The newest provider catalog the installer verified, each row with whether this Studio could install it, and each desired set package the catalog no longer lists. |
 | `/api/admin/providers/plans` | POST | admin | Plans one install, upgrade, removal or revert of the provider set and tries it in an installer child; the request waits for a catalog read and the trial, each bounded at 120 s, so a proxy in front must allow up to four minutes; a client that stops waiting ends the trial, since the server aborts the request's signal when its client disconnects (measured on the standalone server, Next.js 16.5.1 on Node.js 24), and a running trial is answered 409 `trial-cancelled` and not stored, while a trial that had already ended has stored its plan, which expires unapplied; a trial that left no report is answered 502 `trial-no-report` with `installerOutput`, the installer's last 20 stderr lines with server paths named and a URL's user and password redacted; an installer whose admission module is gone is answered 500 `installer-incomplete` before any child runs, as is the catalog; a package Studio ships is removed only from a set that holds it, with `removal` null since its engines stay, and is otherwise answered 409 `bundled`; the report states such a package of the set with the outcome `bundled` and `bundledVersion`. |
 | `/api/admin/providers/plans/[id]/apply` | POST | admin | Applies a plan as the next provider set version. |
@@ -159,7 +160,7 @@ Access: **public** needs nothing, **session** needs a signed-in user, **admin** 
 | `/api/mcp/token` | GET, POST | session | Whether MCP is ready for this user; mints a token. |
 | `/api/storage/config` | GET | public | Which storage mode the server runs ([STORAGE.md](STORAGE.md)). |
 | `/api/storage` | GET | session | All of the user's stored collections. |
-| `/api/storage/[collection]` | PUT | session | Replaces one stored collection. |
+| `/api/storage/[collection]` | PUT | session | Replaces one stored collection. For `connections`, 422 `CONNECTIONS_PARTLY_STORED` means that the list is stored without the connections `refused` names, each with its `id`, `reason`, `message` and `stored`, whether an earlier version of it is kept; do not send it again unchanged. |
 | `/api/storage/owner` | GET | session | Whether the user's earlier rows wait for an administrator ([STORAGE.md](STORAGE.md#rows-filed-under-an-earlier-key)). |
 
 ## What a script answers

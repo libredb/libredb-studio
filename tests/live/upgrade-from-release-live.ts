@@ -19,17 +19,18 @@
  *    carrying every field only another engine declares; the copies of the editable seeds (both samples and one entry of
  *    a seed file with roles and mcp); three file connections it creates through the query route; accounts (the
  *    environment admin and user, one the admin created, one with a confirmed TOTP factor, one with a pending enrolment,
- *    one disabled); connections of the second user; one MCP token; one item in each other collection. It captures what
- *    that server answers, then stops it.
+ *    one disabled); connections of the second user; one MCP token; the admin's masking rules; one item in each other
+ *    collection. It captures what that server answers, then stops it.
  * 2. The candidate payload (`UPGRADE_CANDIDATE_DIR`, with its bundled `providers/`), started on the same directory with
  *    `LIBREDB_BUNDLED_PROVIDERS_DIR` set as every launcher sets it, and checked against the upgrade oracle (issue
- *    #3337): nothing dropped, every connection equal with every secret hashing to the manifest, no unread secret in the
- *    log, accounts sign in with their roles and factors, the MCP token lists tools, file connections and samples
- *    answer, and the start that requires version 2 reads it all a third time. The envelope checks follow what the
- *    released version wrote, read from the store's `storage_meta` row `credential_envelope`: a store that still accepts
- *    version 1 (written before 2.0.0) moves from version 1 to version 2 on a save, and its re-sealing start backs up
- *    and seals everything; a store that retired version 1 at its creation (2.0.0 and later) keeps every value version 2,
- *    and its re-sealing start reports that version 1 was retired already and changes nothing.
+ *    #3337): nothing dropped, every connection equal with every secret hashing to the manifest, the admin's masking
+ *    rules in force for every user, no unread secret in the log, accounts sign in with their roles and factors, the MCP
+ *    token lists tools, file connections and samples answer, and the start that requires version 2 reads it all a third
+ *    time. The envelope checks follow what the released version wrote, read from the store's `storage_meta` row
+ *    `credential_envelope`: a store that still accepts version 1 (written before 2.0.0) moves from version 1 to version
+ *    2 on a save, and its re-sealing start backs up and seals everything; a store that retired version 1 at its
+ *    creation (2.0.0 and later) keeps every value version 2, and its re-sealing start reports that version 1 was
+ *    retired already and changes nothing.
  *    The data directory's files are compared before and after.
  *
  * Every secret value is minted at run time; the manifest keeps its SHA-256 only, and every line the script prints or
@@ -80,6 +81,7 @@ import {
   type FieldRows,
   isObject,
   logProblems,
+  maskingPolicyProblems,
   nullableStringOf,
   objectOf,
   type ManifestEntry,
@@ -402,6 +404,12 @@ async function storage(cookie: string, port = PORT): Promise<Record<string, unkn
   return objectOf(answer.body, "the answer of GET /api/storage");
 }
 
+async function maskingPolicy(cookie: string): Promise<Record<string, unknown>> {
+  const answer = await call("GET", "/api/masking-policy", { cookie });
+  expectStatus(answer, 200, "GET /api/masking-policy");
+  return objectOf(objectOf(answer.body, "the answer of GET /api/masking-policy").policy, "the masking policy");
+}
+
 async function put(cookie: string, collection: string, data: unknown): Promise<void> {
   expectStatus(await call("PUT", `/api/storage/${collection}`, { cookie, body: { data } }), 200, `PUT ${collection}`);
 }
@@ -625,6 +633,22 @@ const SAMPLE_READS: Readonly<Record<string, string>> = {
   "seed:libredb-embedded-sample": "prefix config:",
 };
 
+/** The masking rules the admin saves on the released server. */
+const MASKING_RULES = {
+  enabled: true,
+  patterns: [
+    {
+      id: "upgrade-mask",
+      name: "upgrade mask",
+      columnPatterns: ["^secret_"],
+      maskType: "full",
+      enabled: true,
+      isBuiltin: false,
+    },
+  ],
+  roleSettings: { admin: { canToggle: true, canReveal: true }, user: { canToggle: false, canReveal: false } },
+};
+
 interface Baseline {
   readonly admin: Record<string, unknown>;
   readonly user: Record<string, unknown>;
@@ -810,20 +834,6 @@ async function seedReleased(): Promise<Baseline> {
           result: "success",
         },
       ],
-      masking_config: {
-        enabled: true,
-        patterns: [
-          {
-            id: "upgrade-mask",
-            name: "upgrade mask",
-            columnPatterns: ["^secret_"],
-            maskType: "full",
-            enabled: true,
-            isBuiltin: false,
-          },
-        ],
-        roleSettings: { admin: { canToggle: true, canReveal: true }, user: { canToggle: false, canReveal: false } },
-      },
       threshold_config: [
         { metric: "cacheHitRatio", warning: 91, critical: 81, direction: "below", label: "Cache Hit Ratio" },
       ],
@@ -837,6 +847,13 @@ async function seedReleased(): Promise<Baseline> {
     for (const [collection, data] of Object.entries(settings)) {
       // oxlint-disable-next-line no-await-in-loop -- one collection after another, as the client writes them.
       await put(admin, collection, data);
+    }
+    // One policy for the deployment, or up to 2.9.0, which has no such route, a collection of the admin.
+    if ((await call("GET", "/api/masking-policy", { cookie: admin })).status === 404) {
+      await put(admin, "masking_config", MASKING_RULES);
+    } else {
+      const saved = await call("PUT", "/api/masking-policy", { cookie: admin, body: { policy: MASKING_RULES } });
+      expectStatus(saved, 200, "PUT /api/masking-policy");
     }
 
     // Accounts: created, a confirmed factor, a pending enrolment, a disabled one.
@@ -931,7 +948,8 @@ async function seedReleased(): Promise<Baseline> {
     }
 
     // What the released server answers, captured before it stops.
-    const adminData = await storage(admin);
+    // The candidate serves the masking rules as the deployment's policy, which readEqual compares by itself.
+    const { masking_config: _maskingRules, ...adminData } = await storage(admin);
     const userData = await storage(user);
     const adminManifest = manifestOf(adminConnections, secrets);
     const userManifest = manifestOf(userConnections, secrets);
@@ -995,6 +1013,12 @@ async function readEqual(name: string, baseline: Baseline, server: Server): Prom
   report(`${name}: every collection of both owners keeps its count, ids and fields`, [
     ...collectionProblems(baseline.admin, adminData).map((each) => `admin ${each}`),
     ...collectionProblems(baseline.user, userData).map((each) => `user ${each}`),
+  ]);
+  const adminPolicy = await maskingPolicy(admin);
+  const userPolicy = await maskingPolicy(user);
+  report(`${name}: the admin's masking rules are the policy of both owners`, [
+    ...maskingPolicyProblems(MASKING_RULES, adminPolicy).map((each) => `admin ${each}`),
+    ...maskingPolicyProblems(MASKING_RULES, userPolicy).map((each) => `user ${each}`),
   ]);
   report(`${name}: every secret hashes to the manifest`, [
     ...secretHashProblems(

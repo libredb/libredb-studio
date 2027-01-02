@@ -21,8 +21,6 @@ function isValidCollectionData(collection: StorageCollection, data: unknown): bo
   switch (collection) {
     case "active_connection_id":
       return typeof data === "string";
-    case "masking_config":
-      return isJsonObject(data);
     default:
       return Array.isArray(data);
   }

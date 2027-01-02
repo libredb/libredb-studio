@@ -16,7 +16,6 @@ export interface StorageData {
   saved_charts: SavedChartConfig[];
   active_connection_id: string | null;
   audit_log: AuditEvent[];
-  masking_config: MaskingConfig;
   threshold_config: ThresholdConfig[];
   /** seedIds the user dismissed (deleted a managed:false seed copy) so it is not re-added. */
   dismissed_seeds: string[];
@@ -69,7 +68,6 @@ export const STORAGE_COLLECTIONS: StorageCollection[] = [
   "saved_charts",
   "active_connection_id",
   "audit_log",
-  "masking_config",
   "threshold_config",
   "dismissed_seeds",
   "favorite_connections",
@@ -81,7 +79,8 @@ export const STORAGE_COLLECTIONS: StorageCollection[] = [
  * Server-side storage provider interface.
  * Implements the Strategy Pattern: every store under ./providers implements this.
  */
-export interface ServerStorageProvider extends PasskeyStore, ProviderSetStore, OwnerClaimStore, SettingsStore {
+export interface ServerStorageProvider
+  extends PasskeyStore, ProviderSetStore, OwnerClaimStore, SettingsStore, MaskingPolicyStore {
   /** Create tables if they don't exist */
   initialize(): Promise<void>;
   /** Get all collections for a user */
@@ -291,15 +290,51 @@ export class AccountWriteConflict extends Error {
 }
 
 /**
- * A connections list a write refused, because one of its connections cannot be sealed for its place: a secret that is
- * not text, a connection that has no binding, a sealed value the store does not hold at that connection and field, or a
- * record of an engine the server does not serve with a value it cannot keep as given. The message names the list index
- * and never a value; the API answers it as a 400, since the request, not the server, is at fault. Nothing was written.
+ * A connections list a write refused whole, because one of its connections cannot be sealed for its place
+ * (`ConnectionRefusalReason`) and has no text id, or shares its id with another connection of the list: no answer could
+ * name it, and the store could not tell which record to keep. The message names the list index and never a value; the
+ * API answers it as a 400, since the request, not the server, is at fault. Nothing was written.
  */
 export class ConnectionWriteRefused extends Error {
   constructor(message: string) {
     super(message);
     this.name = "ConnectionWriteRefused";
+  }
+}
+
+/**
+ * Why a write did not take one connection of a saved list: its engine is not served here and it holds a value the store
+ * cannot keep as given, a secret of it is not text, it has no binding, or it holds a sealed value the store does not
+ * hold at that connection and field.
+ */
+export type ConnectionRefusalReason = "engine-unserved" | "not-text" | "unbindable" | "sealed-value";
+
+/** A connection of a saved list the store did not take, as the API names it. */
+export interface RefusedConnection {
+  readonly id: string;
+  readonly reason: ConnectionRefusalReason;
+  /** Whether the store keeps an earlier version of it. */
+  readonly stored: boolean;
+  /** The sentence a person reads; it holds no value but the connection's name and engine. */
+  readonly message: string;
+}
+
+/**
+ * A connections list stored without the ones `refused` names. It is thrown after the write is committed, so a caller
+ * that does not know of it cannot take the whole list for stored: every other connection of the list is, and of a
+ * refused one the store keeps what it held. `message` is for a person, `detail` the technical sentences for the log,
+ * and neither holds a value of a connection but its name and engine.
+ */
+export class ConnectionsPartlyStored extends Error {
+  constructor(
+    readonly refused: readonly RefusedConnection[],
+    readonly detail: string,
+  ) {
+    const others = refused.length - 1;
+    super(
+      `${refused[0].message}${others === 0 ? "" : others === 1 ? " 1 more connection was not stored." : ` ${others} more connections were not stored.`}`,
+    );
+    this.name = "ConnectionsPartlyStored";
   }
 }
 
@@ -835,4 +870,48 @@ export interface OwnerClaimStore {
    * undecided. Throws for a subject's own key. The claims stay, as the record of what was decided.
    */
   deleteOwnerRows(legacyKey: string): Promise<number>;
+}
+
+/** The `storage_meta` key holding the deployment-wide display masking policy JSON (#2573). */
+export const MASKING_POLICY_META_KEY = "masking_policy";
+
+/** The retired per-user `user_storage` collection name consulted once during first-boot migration (#2573). */
+export const LEGACY_MASKING_CONFIG_COLLECTION = "masking_config";
+
+/** One legacy per-user `masking_config` row paired with its account role (if the owner is in `accounts`). */
+export interface LegacyMaskingConfigRow {
+  readonly userId: string;
+  readonly data: string;
+  /** `true` if `userId` is an admin in `accounts`, `false` if a non-admin in `accounts`, `null` if not in `accounts` (e.g. OIDC). */
+  readonly isAdmin: boolean | null;
+}
+
+export interface MaskingPolicyInitDecision {
+  readonly policy: MaskingConfig;
+  readonly adoptedFrom?: string;
+  readonly unmergedAdminCount?: number;
+  readonly seededFromFile?: string;
+}
+
+export type MaskingPolicyInitResult =
+  | { readonly outcome: "existing"; readonly policy: MaskingConfig }
+  | { readonly outcome: "initialized"; readonly decision: MaskingPolicyInitDecision };
+
+/**
+ * Deployment-wide masking policy persistence in `storage_meta` (#2573).
+ * No credentials are stored here, so `CredentialEncryptingProvider` forwards every method unchanged.
+ */
+export interface MaskingPolicyStore {
+  /** Read the deployment-wide masking policy, or null if not yet initialized. */
+  getMaskingPolicy(): Promise<MaskingConfig | null>;
+  /** Save the deployment-wide masking policy. */
+  setMaskingPolicy(policy: MaskingConfig): Promise<void>;
+  /**
+   * Atomically ensure a deployment-wide masking policy exists in `storage_meta`:
+   * returns the existing policy when present, or runs `decide` over any legacy `masking_config` rows
+   * in `user_storage` and persists the chosen policy in the same transaction.
+   */
+  initializeMaskingPolicy(
+    decide: (legacyRows: readonly LegacyMaskingConfigRow[]) => MaskingPolicyInitDecision,
+  ): Promise<MaskingPolicyInitResult>;
 }

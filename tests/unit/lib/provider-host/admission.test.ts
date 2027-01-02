@@ -218,6 +218,7 @@ function verifiedFromWalk(written: Written, overrides: Partial<VerifiedPackage> 
     files: walked.files,
     imports: [],
     grants: [],
+    reservedEngines: [],
     ...overrides,
   };
 }

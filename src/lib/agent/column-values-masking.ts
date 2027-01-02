@@ -1,5 +1,5 @@
 /**
- * What the browser asks for of the values of columns, from the person's own masking rules.
+ * What a question asks for of the values of columns, from the deployment's masking policy.
  *
  * A masking rule is a regular expression over a whole column name, and the server compares names and runs no
  * expression a person wrote. So only a rule that is a plain name can be left out there, and with any other rule no
@@ -19,7 +19,7 @@ import {
 } from "@/lib/own-connections/sentences";
 
 /**
- * The person's masking rules, `unread` while the server's copy was not read. They hold also while masking is switched
+ * The masking rules in force, `unread` while the server's copy was not read. They hold also while masking is switched
  * off: that switch is for what the screen shows.
  */
 export type MaskingRules = MaskingConfig | "unread";
@@ -33,7 +33,7 @@ export type ColumnValuesAnswer = { readonly request: AgentColumnValuesRequest } 
  */
 export const isPlainColumnName = (text: string): boolean => /^[\p{L}\p{M}\p{N}_ -]+$/u.test(text);
 
-/** The texts of a rule that the server does not apply by itself: all of a person's rule, and what a built-in one gained. */
+/** The texts of a rule that the server does not apply by itself: all of an added rule, and what a built-in one gained. */
 function ownTexts({ id, columnPatterns }: MaskingPattern): string[] {
   const builtin = DEFAULT_MASKING_CONFIG.patterns.find((rule) => rule.id === id);
   return columnPatterns.filter((text) => builtin?.columnPatterns.includes(text) !== true);

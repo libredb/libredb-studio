@@ -226,6 +226,18 @@ class CaptureProvider implements SealableStorageProvider {
   moveResealedOwnerRows(): never {
     return this.noOwnerClaims("moveResealedOwnerRows");
   }
+  private noMaskingPolicy(method: string): never {
+    throw new Error(`CaptureProvider does not model masking policy (${method})`);
+  }
+  getMaskingPolicy(): never {
+    return this.noMaskingPolicy("getMaskingPolicy");
+  }
+  setMaskingPolicy(): never {
+    return this.noMaskingPolicy("setMaskingPolicy");
+  }
+  initializeMaskingPolicy(): never {
+    return this.noMaskingPolicy("initializeMaskingPolicy");
+  }
 
   /** Everything this store holds, as the bytes a dump would contain. */
   persisted(): string {
@@ -411,9 +423,12 @@ describe("control 3.1: no plaintext API key reaches the server store, for the en
     const provider = withCredentialEncryption(inner);
     await provider.initialize();
     const writing = provider.setCollection("u@example.org", "connections", [keyed as unknown as DatabaseConnection]);
-    await expect(writing).rejects.toThrow(
-      "connections[0] cannot be stored: its engine elasticsearch is not served here, so which of its fields are secret cannot be known, and apiKeyId, apiKeySecret hold text that is neither sealed nor the value the store holds there.",
-    );
+    await expect(writing).rejects.toMatchObject({
+      name: "ConnectionsPartlyStored",
+      refused: [{ id: keyed.id, reason: "engine-unserved", stored: false }],
+      detail:
+        "connections[0] cannot be stored: its engine elasticsearch is not served here, so which of its fields are secret cannot be known, and apiKeyId, apiKeySecret hold text that is neither sealed nor the value the store holds there.",
+    });
     for (const value of halves) expect(inner.persisted().includes(value)).toBe(false);
   });
 });
