@@ -175,7 +175,10 @@ export function engineCopies({ replicas, versions, packages, own, now }: CopyFac
       const followed = versions.find((line) => line.content !== null && line.row.digest === digest);
       const { types } = enginesOf(followed?.content?.choice ?? null, packages);
       const version = replica.runningVersion ?? (followed?.content?.choice ? followed.version : null);
-      return { name: replica.replica, version, waits: isOther(types), problem, seenAt: replica.seenAt };
+      // What a version this server cannot read has in use is not known, only that it is another one.
+      const isUnknown = followed === undefined && version !== null;
+      const waits = isUnknown ? wanted !== null && version !== newest?.version : isOther(types);
+      return { name: replica.replica, version, waits, problem, seenAt: replica.seenAt };
     });
   const { choice, installFailed } = own;
   const mine: EngineCopy = {

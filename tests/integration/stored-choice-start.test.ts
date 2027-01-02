@@ -5,7 +5,6 @@
  */
 import { afterAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
@@ -19,10 +18,10 @@ import { startProviderReplicaReports } from "@/lib/provider-install/replica-repo
 import { choiceDocument } from "@/lib/provider-install/set";
 import { resetShutdownHooks, runShutdownHooks } from "@/lib/shutdown";
 import * as factory from "@/lib/storage/factory";
-import { rawManifest } from "../helpers/package-catalog";
-import { lockEntryOf, removeScratch, scratchDirectory, writeArtifact, writeLock } from "../helpers/provider-artifacts";
+import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { reportedReplicas } from "../helpers/replica-rows";
 import { steppedClock } from "../helpers/stepped-clock";
+import { twoPackages } from "../helpers/two-provider-packages";
 
 const KEYS = [
   "STORAGE_PROVIDER",
@@ -37,34 +36,6 @@ const KEYS = [
 const saved = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 const scratch = scratchDirectory("libredb-stored-choice-start-");
 const logs = (["info", "warn", "error"] as const).map((level) => spyOn(logger, level).mockImplementation(() => {}));
-
-/** Writes a providers directory of two packages, each of which leaves a file as its code runs, and answers them. */
-function twoPackages() {
-  const directory = path.join(scratch, `providers-${randomUUID()}`);
-  fs.mkdirSync(directory);
-  const packages = ["chosen", "left"].map((word) => {
-    const id = `acme${word}${randomUUID().replaceAll("-", "").slice(0, 8)}`;
-    const manifest = rawManifest(id);
-    const entry = "dist/index.mjs";
-    (manifest.runtime as Record<string, unknown>).entry = entry;
-    const mark = path.join(scratch, `ran-${id}`);
-    const source = [
-      `process.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(mark)}, "");`,
-      "const f = () => {};",
-      `export default { contract: "0.1", manifest: ${JSON.stringify(manifest)}, impl: { open: f, close: f, health: f, console: { execute: f }, monitoring: { panel: f } } };`,
-    ].join("\n");
-    const files = { "libredb-provider.json": JSON.stringify(manifest), [entry]: source };
-    const pkg = { name: `@acme/provider-${id}`, version: "1.0.0", engines: [id], entry, files };
-    writeArtifact(directory, pkg);
-    return { id, name: pkg.name, entry: lockEntryOf(directory, pkg), ran: () => fs.existsSync(mark) };
-  });
-  writeLock(
-    directory,
-    packages.map(({ entry }) => entry),
-  );
-  const [chosen, left] = packages as [(typeof packages)[number], (typeof packages)[number]];
-  return { directory, chosen, left };
-}
 
 beforeEach(async () => {
   await factory.closeStorageProvider();
@@ -102,7 +73,7 @@ describe("a start over a saved choice", () => {
     ["sqlite", "STORAGE_SQLITE_PATH", "store.db"],
     ["libredb", "STORAGE_LIBREDB_PATH", "store.libredb"],
   ])("on %s loads the chosen package alone, and this copy's row holds the version", async (provider, key, file) => {
-    const { directory, chosen, left } = twoPackages();
+    const { directory, chosen, left } = twoPackages(scratch);
     Object.assign(process.env, {
       STORAGE_PROVIDER: provider,
       [key]: path.join(scratch, file),
@@ -137,7 +108,7 @@ describe("a start over a saved choice", () => {
 
 describe("a start over a store that never answers", () => {
   test("goes on after 35 seconds with every package, waits for nothing after that, and asks the store no more", async () => {
-    const { directory, chosen, left } = twoPackages();
+    const { directory, chosen, left } = twoPackages(scratch);
     Object.assign(process.env, { STORAGE_PROVIDER: "postgres", LIBREDB_BUNDLED_PROVIDERS_DIR: directory });
     const store = spyOn(factory, "getStorageProvider").mockImplementation(() => new Promise(() => {}));
     const clock = steppedClock();

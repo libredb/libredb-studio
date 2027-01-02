@@ -10,7 +10,7 @@ import { resolveAgentDurableBackend, isAgentRuntimeEnabled } from "@/lib/agent/c
 import { authSecretOrigins } from "@/lib/auth-bootstrap";
 import { authProvider } from "@/lib/config/auth-provider";
 import { providerPackageStates } from "@/lib/provider-host/package-states";
-import { loadOperatorSources } from "@/lib/seed/operator-loader";
+import { operatorSeedEngines } from "@/lib/seed/seed-engines";
 import { getStorageProvider } from "@/lib/storage/factory";
 import { storageSharedByReplicas } from "@/lib/storage/provider-type";
 import type { ProviderSetStore } from "@/lib/storage/types";
@@ -30,13 +30,7 @@ export const SCREEN_DEPENDENCIES: ScreenDependencies = {
   replica: () => os.hostname(),
   randomId: () => randomBytes(16).toString("hex"),
   packageStates: providerPackageStates,
-  seeded: async () => {
-    const load = await loadOperatorSources();
-    return [
-      ...load.entries.map(({ connection: { id, name, type } }) => ({ id, name, type })),
-      ...load.unavailable.map(({ entry: { id, name, type } }) => ({ id, name, type })),
-    ];
-  },
+  seeded: operatorSeedEngines,
   restartFacts: () => {
     const authSecrets = authSecretOrigins();
     if (authSecrets === null) throw new Error("The restart cost was asked for before the auth bootstrap ran");

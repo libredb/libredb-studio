@@ -143,7 +143,9 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   },
   getKubernetesDiscoveredConnections: {
     "src/lib/seed/index.ts":
-      "getSeedListing, the only reader of the discovered connections themselves: with the review on every one is set apart in pendingReview under the reserved role, with it off listed in before under admin through the role filter; getKubernetesDiscoveryStatus reads only their names, types and namespaces",
+      "getSeedListing, the reader that lists the discovered connections themselves: with the review on every one is set apart in pendingReview under the reserved role, with it off listed in before under admin through the role filter; getKubernetesDiscoveryStatus reads only their names, types and namespaces",
+    "src/lib/seed/seed-engines.ts":
+      "seedEngines, for Admin, Engines: an administrator alone is told which connections stop opening when an engine goes out of use, whatever role they are for, so the role filter and the review do not apply; it keeps id, name and type of each, which getKubernetesDiscoveryStatus shows the same person, drops every other field, and opens none",
   },
   parseKubernetesDiscoveryExport: {
     "src/lib/seed/kubernetes-discovery-loader.ts":
@@ -508,7 +510,7 @@ const HIDDEN_FORMS_ALLOWED: Readonly<Record<string, readonly Allowance[]>> = {
  */
 const PINNED_EXACTLY: Readonly<Record<string, readonly string[]>> = {
   getSeedListing: ["src/lib/governance/visible.ts"],
-  getKubernetesDiscoveredConnections: ["src/lib/seed/index.ts"],
+  getKubernetesDiscoveredConnections: ["src/lib/seed/index.ts", "src/lib/seed/seed-engines.ts"],
   parseKubernetesDiscoveryExport: ["src/lib/seed/kubernetes-discovery-loader.ts"],
   mapKubernetesDatabase: ["src/lib/seed/kubernetes-discovery-loader.ts"],
   connectionsUnderAccessReview: ["src/lib/governance/visible.ts"],

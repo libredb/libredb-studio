@@ -4,6 +4,7 @@
  */
 import type { EngineChoice } from "@/lib/provider-host/engine-choice";
 import type { ProviderPackageState } from "@/lib/provider-host/package-states";
+import type { SeedSource } from "@/lib/seed/seed-engines";
 import type { ProviderSetAction } from "@/lib/storage/types";
 
 /** Whether an administrator can save a choice of engines now, and why not. */
@@ -56,9 +57,6 @@ export interface SeededConnectionOfEngine {
   readonly name: string;
   readonly engine: string;
 }
-
-/** A source of the operator's connections. */
-export type SeedSource = "seeds" | "caprover" | "kubernetes";
 
 export interface EngineConnections {
   readonly stored: readonly StoredConnectionOfEngine[];
