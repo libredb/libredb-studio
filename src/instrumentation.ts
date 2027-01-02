@@ -9,10 +9,12 @@
  * (src/lib/provider-host/providers-dir.ts), then bootstrap missing auth env
  * (#109), run the boot preflights, then install the process's one provider
  * host core (src/lib/provider-host/instance.ts), so a boot a check refuses
- * installs none, then, in provider install store mode, install the stored provider
- * set (src/lib/provider-install/boot-install.ts), then admit the provider packages
+ * installs none, then, where the installer or the choice of engines needs it, read the
+ * newest version of the provider set from the server store
+ * (src/lib/provider-install/newest-set.ts), then, in provider install store mode, install
+ * the stored provider set (src/lib/provider-install/boot-install.ts), then admit the provider packages
  * of the providers directories and install the server's engine catalog
- * (src/lib/provider-host/boot.ts), then, in store mode, start this replica's report
+ * (src/lib/provider-host/boot.ts), then, where the store was asked, start this replica's report
  * (src/lib/provider-install/replica-report.ts),
  * then, under governance, check the environment against the admitted packages
  * (src/lib/governance/preflight.ts, verifyGovernanceCatalogAtBoot),
@@ -24,6 +26,8 @@
  * (src/lib/provider-host/declared-samples.ts), which boot never waits for: a
  * sample whose copy fails is logged once and listed unavailable.
  */
+import type { NewestSet } from "@/lib/provider-install/newest-set";
+
 export async function register(): Promise<void> {
   // Node.js server runtime only (skip the edge runtime).
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
@@ -157,19 +161,27 @@ export async function register(): Promise<void> {
   // it adopts as the operator providers directory: the stored set installed afresh by the installer as a child into
   // this replica's own directory, never one an earlier boot left. A failed install is the explicit install-failed
   // state, logged at error, and the replica serves the bundled packages alone; it never stops the boot.
-  if (providerInstall !== null) {
-    const { readNewestSet } = await import("@/lib/provider-install/newest-set");
+  // First the newest version of the provider set (src/lib/provider-install/newest-set.ts), read once for the installer
+  // and for the choice of the engines in use, null where neither needs it. It waits for the store 30 seconds in all, and
+  // nothing after it waits for that store: admission asks it nothing, and the report below runs behind the start.
+  const { newestSetAtBoot } = await import("@/lib/provider-install/newest-set");
+  let newest: NewestSet | null;
+  if (providerInstall === null) {
+    newest = await newestSetAtBoot(false);
+  } else {
+    newest = await newestSetAtBoot(true);
     const { installStoredProviderSetAtBoot } = await import("@/lib/provider-install/boot-install");
-    await installStoredProviderSetAtBoot(providerInstall, await readNewestSet());
+    await installStoredProviderSetAtBoot(providerInstall, newest);
   }
 
   const { admitProvidersAtBoot } = await import("@/lib/provider-host/boot");
   const { MODULE_MCP_TOOLS } = await import("@/lib/agent/languages/mcp");
-  if (!(await admitProvidersAtBoot(MODULE_MCP_TOOLS))) return;
+  if (!(await admitProvidersAtBoot(MODULE_MCP_TOOLS, newest))) return;
 
-  // Store mode's replica report (src/lib/provider-install/replica-report.ts), after admission, which may refuse an
-  // adopted set: this replica's row in the server store, rewritten every 60 s until shutdown.
-  if (providerInstall !== null) {
+  // The replica report (src/lib/provider-install/replica-report.ts), where the start asked the store, and after
+  // admission, which decides the engines in use and may refuse an adopted set: this replica's row in the server store,
+  // written behind the start and rewritten every 60 s until shutdown.
+  if (newest !== null) {
     const { startProviderReplicaReports } = await import("@/lib/provider-install/replica-report");
     startProviderReplicaReports();
   }

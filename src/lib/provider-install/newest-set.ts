@@ -139,6 +139,8 @@ export async function readNewestSet(deps: NewestSetDependencies = NEWEST_SET_DEP
  * something else decides the engines in use, `LIBREDB_ENABLED_PROVIDERS` or governance, and with browser storage, which
  * has no store. With the installer on it is always asked, since the installer needs the version.
  */
+export async function newestSetAtBoot(isInstallerOn: true): Promise<NewestSet>;
+export async function newestSetAtBoot(isInstallerOn: boolean): Promise<NewestSet | null>;
 export async function newestSetAtBoot(isInstallerOn: boolean): Promise<NewestSet | null> {
   const isDecided = enabledProvidersListed() !== null || governanceEnabled() || getStorageProviderType() === "local";
   return isDecided && !isInstallerOn ? null : readNewestSet();

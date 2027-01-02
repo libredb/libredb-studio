@@ -297,6 +297,28 @@ describe("control 0.6: instrumentation register()", () => {
     return { exits, sigterm, sigint };
   }
 
+  /** The environment of a boot over a server store, with nothing else to do. */
+  function serverStore(): void {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    process.env.STORAGE_PROVIDER = "sqlite";
+    process.env[SECOND_SAMPLE_SWITCH] = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
+  }
+
+  /** Takes the read of the provider set and the report of this copy away, for a start over a store that is not about them. */
+  function storeNotAsked(): { restore(): void } {
+    const newest = spyOn(newestSet, "newestSetAtBoot").mockImplementation(async () => ({ kind: "none" }));
+    const reports = spyOn(replicaReport, "startProviderReplicaReports").mockImplementation(() => {});
+    return {
+      restore() {
+        newest.mockRestore();
+        reports.mockRestore();
+      },
+    };
+  }
+
   test("does nothing outside the nodejs runtime, and attaches no uncaught-exception exit", async () => {
     process.env.NEXT_RUNTIME = "edge";
 
@@ -651,8 +673,9 @@ describe("control 0.6: instrumentation register()", () => {
       await register();
       expect(check).toHaveBeenCalledTimes(1);
       expect(reseal).not.toHaveBeenCalled();
-      // The env preflight and the choice of the engines in use each read it once; the governance start never does.
-      expect(governance).toHaveBeenCalledTimes(2);
+      // The env preflight, the read of the store and the choice of the engines in use each read it once; the
+      // governance start never does.
+      expect(governance).toHaveBeenCalledTimes(3);
       expect(banner).not.toHaveBeenCalled();
     } finally {
       check.mockRestore();
@@ -755,8 +778,11 @@ describe("control 0.6: instrumentation register()", () => {
     process.env.LIBREDB_PROVIDER_INSTALLER = installer;
     const events: string[] = [];
     const handed: unknown[] = [];
+    const asked: boolean[] = [];
+    const decidedWith: unknown[] = [];
     const read = { kind: "none" } as const;
-    const newest = spyOn(newestSet, "readNewestSet").mockImplementation(async () => {
+    const newest = spyOn(newestSet, "newestSetAtBoot").mockImplementation(async (isInstallerOn) => {
+      asked.push(isInstallerOn);
       events.push(`newest set, host core ${hostInstalled() ? "installed" : "absent"}`);
       return read;
     });
@@ -765,9 +791,10 @@ describe("control 0.6: instrumentation register()", () => {
       events.push(`install, host core ${hostInstalled() ? "installed" : "absent"}`);
     });
     const original = boot.admitProvidersAtBoot;
-    const admit = spyOn(boot, "admitProvidersAtBoot").mockImplementation(async (moduleMcpTools) => {
+    const admit = spyOn(boot, "admitProvidersAtBoot").mockImplementation(async (moduleMcpTools, newestRead) => {
       events.push("admit");
-      return await original(moduleMcpTools);
+      decidedWith.push(newestRead);
+      return await original(moduleMcpTools, newestRead);
     });
     const reports = spyOn(replicaReport, "startProviderReplicaReports").mockImplementation(() => {
       events.push(`reports, catalog ${serverCatalogInstalled() ? "installed" : "absent"}`);
@@ -796,28 +823,76 @@ describe("control 0.6: instrumentation register()", () => {
     expect(handed).toEqual([
       [{ directory: installDir, grantsFile: null, installer, bundledDirectory: bundledDir }, read],
     ]);
+    // Asked once, for the installer and the choice of engines together.
+    expect([asked, decidedWith]).toEqual([[true], [read]]);
   });
 
-  test("with the switch off register() runs neither the boot install nor the replica reports, and asks the store for no set", async () => {
+  /** The steps of a start with the installer off, each a stand-in but admission, and what each was asked. */
+  async function startWithoutInstaller(answer: newestSet.NewestSet | null) {
+    const events: string[] = [];
+    const original = boot.admitProvidersAtBoot;
+    const spies = [
+      spyOn(newestSet, "newestSetAtBoot").mockImplementation(async (isInstallerOn) => {
+        events.push(`newest set, installer ${isInstallerOn ? "on" : "off"}`);
+        // Null is an answer with the installer off alone.
+        return answer as newestSet.NewestSet;
+      }),
+      spyOn(bootInstall, "installStoredProviderSetAtBoot").mockImplementation(async () => {
+        events.push("install");
+      }),
+      spyOn(boot, "admitProvidersAtBoot").mockImplementation(async (moduleMcpTools, newest) => {
+        events.push(newest === answer ? "admit with the answer" : "admit");
+        return await original(moduleMcpTools, newest);
+      }),
+      spyOn(replicaReport, "startProviderReplicaReports").mockImplementation(() => {
+        events.push(`reports, catalog ${serverCatalogInstalled() ? "installed" : "absent"}`);
+      }),
+    ];
+    try {
+      await register();
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    return events;
+  }
+
+  test("with the switch off register() installs nothing, and reports this copy only where the start asked the store", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
     process.env[SECOND_SAMPLE_SWITCH] = "false";
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
     process.env.JWT_SECRET = randomUUID();
-    const install = spyOn(bootInstall, "installStoredProviderSetAtBoot");
-    const reports = spyOn(replicaReport, "startProviderReplicaReports");
-    const newest = spyOn(newestSet, "readNewestSet");
+    expect(await startWithoutInstaller(null)).toEqual(["newest set, installer off", "admit with the answer"]);
+    forgetServerCatalog();
+    forgetHostCore();
+    expect(await startWithoutInstaller({ kind: "none" })).toEqual([
+      "newest set, installer off",
+      "admit with the answer",
+      "reports, catalog installed",
+    ]);
+  });
+
+  test.each([
+    ["the variable", { LIBREDB_ENABLED_PROVIDERS: "acmeone" }],
+    ["governance", { GOVERNANCE_SOURCE: "postgres" }],
+    ["browser storage", { STORAGE_PROVIDER: "local" }],
+  ])("register() touches no store before the re-seal where %s decides the engines in use", async (_, environment) => {
+    serverStore();
+    Object.assign(process.env, environment);
+    const store = spyOn(storageFactory, "getStorageProvider").mockImplementation(async () => null);
+    const spies = [
+      spyOn(governancePreflight, "verifyGovernanceEnvAtBoot").mockImplementation(() => true),
+      // The check governance refuses a start with, and the last step before the re-seal.
+      spyOn(governancePreflight, "verifyGovernanceCatalogAtBoot").mockImplementation(() => false),
+      spyOn(logger, "error").mockImplementation(() => {}),
+    ];
     try {
       await register();
-      expect(newest).not.toHaveBeenCalled();
-      expect(install).not.toHaveBeenCalled();
-      expect(reports).not.toHaveBeenCalled();
+      expect(serverCatalogInstalled()).toBe(true);
+      expect(store).not.toHaveBeenCalled();
     } finally {
-      newest.mockRestore();
-      install.mockRestore();
-      reports.mockRestore();
+      for (const spy of [...spies, store]) spy.mockRestore();
     }
-    expect(serverCatalogInstalled()).toBe(true);
   });
 
   test("register() admits providers once, after the host core and before governance and the samples", async () => {
@@ -1178,6 +1253,7 @@ describe("control 0.6: instrumentation register()", () => {
     const errorSpy = spyOn(console, "error").mockImplementation(() => {});
     const log = spyOn(console, "log").mockImplementation(() => {});
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    const unasked = storeNotAsked();
     let banner = "";
     let output = "";
     try {
@@ -1189,6 +1265,7 @@ describe("control 0.6: instrumentation register()", () => {
       errorSpy.mockRestore();
       log.mockRestore();
       warn.mockRestore();
+      unasked.restore();
       await closeStorageProvider();
     }
 
@@ -1322,16 +1399,6 @@ describe("control 0.6: instrumentation register()", () => {
     expect(fs.readdirSync(tmpDir).filter((name) => name.startsWith("libredb-storage.db"))).toEqual([]);
   });
 
-  /** The environment of a boot over a server store, with nothing else to do. */
-  function serverStore(): void {
-    process.env.NEXT_RUNTIME = "nodejs";
-    process.env.AUTH_BOOTSTRAP = "off";
-    process.env.JWT_SECRET = randomUUID();
-    process.env.STORAGE_PROVIDER = "sqlite";
-    process.env[SECOND_SAMPLE_SWITCH] = "false";
-    process.env[PLANTED_SAMPLE_SWITCH] = "false";
-  }
-
   /**
    * Keeps register() from opening the store in the background for the masking policy: nothing here waits for that, so
    * the store's file would still be open when afterEach removes it, which Windows refuses with EBUSY.
@@ -1342,6 +1409,7 @@ describe("control 0.6: instrumentation register()", () => {
 
   test("register() starts the stored settings after the re-seal and does not wait for the store", async () => {
     serverStore();
+    const unasked = storeNotAsked();
     const order: string[] = [];
     const never = new Promise<never>(() => {});
     const spies = [
@@ -1362,12 +1430,14 @@ describe("control 0.6: instrumentation register()", () => {
       expect(order).toEqual(["re-seal", "store"]);
       expect(installedStoredSettings()?.snapshot()).toMatchObject({ held: null, failing: false });
     } finally {
+      unasked.restore();
       for (const spy of spies) spy.mockRestore();
     }
   });
 
   test("the sweep and the masking policy start once the first read of the stored settings has ended or was given up", async () => {
     serverStore();
+    const unasked = storeNotAsked();
     const firstRead = Promise.withResolvers<void>();
     const start = spyOn(storedSettings, "startStoredSettings").mockImplementation(() => firstRead.promise);
     const sweep = spyOn(resumeSweep, "startAgentResumeSweep").mockImplementation(() => undefined);
@@ -1380,6 +1450,7 @@ describe("control 0.6: instrumentation register()", () => {
       firstRead.resolve();
       await waitFor(() => sweep.mock.calls.length === 1 && policy.mock.calls.length === 1);
     } finally {
+      unasked.restore();
       start.mockRestore();
       sweep.mockRestore();
       policy.mockRestore();
@@ -1402,6 +1473,7 @@ describe("control 0.6: instrumentation register()", () => {
     const start = spyOn(storedSettings, "startStoredSettings");
     const sweep = spyOn(resumeSweep, "startAgentResumeSweep").mockImplementation(() => undefined);
     const policy = withoutMaskingPolicyInit();
+    const unasked = storeNotAsked();
     try {
       await register();
       expect(start).not.toHaveBeenCalled();
@@ -1409,6 +1481,7 @@ describe("control 0.6: instrumentation register()", () => {
       expect(sweep).toHaveBeenCalledTimes(1);
       expect(policy).toHaveBeenCalledTimes(1);
     } finally {
+      unasked.restore();
       for (const spy of [...spies, start, sweep, policy]) spy.mockRestore();
     }
   });
