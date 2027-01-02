@@ -1762,8 +1762,9 @@ describe("a pack", () => {
     expect(over.reads).toEqual([]);
   });
 
-  test("a --keep file that exists, or whose parent does not, stops with exit 2 before anything is read or fetched", async () => {
+  test("a --keep file that exists, or whose parent does not, stops with exit 2 and its report before anything is read or fetched", async () => {
     const over = channel();
+    const report = `${fresh("report")}.json`;
     const existing = `${fresh("keep")}.json`;
     fs.writeFileSync(existing, "kept\n");
     const argv = (keep: string) => ["--set", writeSet(REDIS_SET), "--out", fresh("out"), "--keep", keep];
@@ -1774,11 +1775,17 @@ describe("a pack", () => {
     });
     expect(fs.readFileSync(existing, "utf8")).toBe("kept\n");
     const orphan = path.join(scratch, "no-parent", "keep.json");
-    expect(await run(argv(orphan), over)).toEqual({
+    expect(await run([...argv(orphan), "--report", report], over)).toEqual({
       code: 2,
       out: [],
       err: [`providers:install: ${orphan}: the parent of the pack file is not a directory`],
     });
+    const { outcome, setDigest, refusals } = installReportAt(report);
+    expect([outcome, setDigest, lines(refusals)]).toEqual([
+      "invocation-failed",
+      null,
+      [`install-invocation: ${orphan}: the parent of the pack file is not a directory`],
+    ]);
     expect(over.reads).toEqual([]);
   });
 
@@ -1932,11 +1939,11 @@ describe("a pack", () => {
     const over = channel();
     const out = fresh("out");
     fs.mkdirSync(out);
-    const file = `${fresh("file")}.json`;
+    const [file, other] = [`${fresh("file")}.json`, `${fresh("file")}.json`];
     const argv = ["--set", writeSet(REDIS_SET), "--out", out, "--owned-out"];
     const sameFile = `${scratch}//./${path.basename(file)}`;
     const cases = [
-      [["--keep", file, "--report", file], `${file}: --report names the same file as --keep`],
+      [["--keep", other, "--report", other], `${other}: --report names the same file as --keep`],
       [["--keep", file, "--report", sameFile], `${sameFile}: --report names the same file as --keep`],
       [["--keep", out], `${out}: the pack file is at --out or inside it`],
       [["--keep", path.join(out, "p.json")], `${path.join(out, "p.json")}: the pack file is at --out or inside it`],
@@ -1948,7 +1955,9 @@ describe("a pack", () => {
       const result = await run([...argv, ...flags], over);
       expect([result.code, result.err]).toEqual([2, [`providers:install: ${problem}`]]);
     }
-    expect([over.reads, fs.existsSync(out), fs.existsSync(file)]).toEqual([[], true, false]);
+    expect([over.reads, fs.existsSync(out)]).toEqual([[], true]);
+    // What stands at the one path is the report of that stop.
+    for (const at of [file, other]) expect(installReportAt(at).outcome).toBe("invocation-failed");
     // A name that only begins as --out's does is beside it.
     const beside = `${out}-pack.json`;
     expect((await run([...argv.slice(0, 4), "--keep", beside], over)).err).toEqual([
@@ -2732,11 +2741,16 @@ describe("the catalog command, providers catalog", () => {
       `providers:catalog: ${CATALOG_PACKAGE}@1.3.1: the pack's catalog is not proven (the registry lists no attestations for this version), so the registry is asked for it`,
       "1.3.0",
     ]);
-    expect(await catalogRun(["--report", `${fresh("report")}.json`, "--keep", report])).toEqual({
+    const stopped = `${fresh("report")}.json`;
+    expect(await catalogRun(["--report", stopped, "--keep", report])).toEqual({
       code: 2,
       out: [],
       err: [`providers:catalog: ${report}: the pack file exists, and the installer writes only a pack that does not`],
     });
+    expect([catalogReportAt(stopped).outcome, lines(catalogReportAt(stopped).refusals)]).toEqual([
+      "invocation-failed",
+      [`install-invocation: ${report}: the pack file exists, and the installer writes only a pack that does not`],
+    ]);
     const waiting: RegistryFetch = (url, _, signal) =>
       new Promise((__, reject) => {
         signal?.addEventListener("abort", () => reject(new RegistryReadError(url, "aborted")));

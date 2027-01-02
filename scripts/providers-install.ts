@@ -1594,26 +1594,30 @@ function isWithin(directory: string, file: string): boolean {
 }
 
 /**
- * Why the files `--report` and `--keep` name cannot be written, as `<path>: <problem>`, or null. Neither may be at
- * `--out` or inside it, which the run removes or renames into place, and they may not be one file.
+ * Why the run cannot write its `what` to `file`, or null. Neither file may be at `--out` or inside it, which the run
+ * removes or renames into place.
  */
-function outputFilesProblem(files: {
+function outputFileProblem(file: string, what: "report" | "pack", out?: string): string | null {
+  if (out !== undefined && isWithin(out, file)) return `the ${what} file is at --out or inside it`;
+  return newFileProblem(file, what);
+}
+
+/**
+ * Stops the run when `--keep` names a file it cannot write, or the one `--report` names. It is asked inside the run,
+ * once the report's own file was accepted, so that stop has its report.
+ */
+function checkKeepFile(files: {
   readonly report: string | null;
   readonly keep: string | null;
   readonly out?: string;
-}): string | null {
+}): void {
   const { report, keep, out } = files;
-  for (const [file, what] of [
-    [report, "report"],
-    [keep, "pack"],
-  ] as const) {
-    if (file === null) continue;
-    const isInOut = out !== undefined && isWithin(out, file);
-    const problem = isInOut ? `the ${what} file is at --out or inside it` : newFileProblem(file, what);
-    if (problem !== null) return `${file}: ${problem}`;
+  if (keep === null) return;
+  const problem = outputFileProblem(keep, "pack", out);
+  if (problem !== null) throw new InvocationError(keep, problem);
+  if (report !== null && path.resolve(report) === path.resolve(keep)) {
+    throw new InvocationError(report, "--report names the same file as --keep");
   }
-  const isOneFile = report !== null && keep !== null && path.resolve(report) === path.resolve(keep);
-  return isOneFile ? `${report}: --report names the same file as --keep` : null;
 }
 
 /**
@@ -1667,9 +1671,9 @@ export async function install(argv: readonly string[], channel: InstallChannel):
   }
   const startedAt = new Date().toISOString();
   const started = performance.now();
-  const fileProblem = outputFilesProblem(parsed);
-  if (fileProblem !== null) {
-    console.error(`${PREFIX}: ${fileProblem}`);
+  const reportProblem = parsed.report === null ? null : outputFileProblem(parsed.report, "report", parsed.out);
+  if (reportProblem !== null) {
+    console.error(`${PREFIX}: ${parsed.report}: ${reportProblem}`);
     return 2;
   }
   const record: RunRecord = {
@@ -1684,6 +1688,7 @@ export async function install(argv: readonly string[], channel: InstallChannel):
   let outcome: InstallOutcome;
   let code: number;
   try {
+    checkKeepFile(parsed);
     const bundledDirectory = namedBundledDirectory(channel);
     const trust = trustMaterial(parsed.trustedRoot);
     const judged = await judgeSet(parsed, channel, bundledDirectory, trust, record);
@@ -1817,8 +1822,8 @@ async function readNewestCatalog(
  * The catalog command, `providers catalog --report <file>`: fetches the registry's newest catalog and verifies it as an
  * install does, then writes the catalog report (src/lib/provider-install/report.ts), each row with whether this Studio
  * could install it and, if not, the rules that would refuse it. Exit codes: 0 read, 1 the catalog refused, 2 a command
- * line it cannot read or no bundled providers directory named, 3 a registry read failed; the report is written for each
- * but a command line it cannot read.
+ * line it cannot read, a report or `--keep` file it cannot write or no bundled providers directory named, 3 a registry
+ * read failed; the report is written for each but a command line it cannot read and a report file it cannot write.
  */
 export async function catalog(argv: readonly string[], channel: InstallChannel): Promise<number> {
   const parsed = catalogArguments(argv);
@@ -1828,9 +1833,9 @@ export async function catalog(argv: readonly string[], channel: InstallChannel):
   }
   const startedAt = new Date().toISOString();
   const started = performance.now();
-  const fileProblem = outputFilesProblem(parsed);
-  if (fileProblem !== null) {
-    console.error(`${CATALOG_PREFIX}: ${fileProblem}`);
+  const reportProblem = outputFileProblem(parsed.report, "report");
+  if (reportProblem !== null) {
+    console.error(`${CATALOG_PREFIX}: ${parsed.report}: ${reportProblem}`);
     return 2;
   }
   const found: { catalog: CatalogPin | null; rows: CatalogReportRow[]; refusals: RunRefusal[] } = {
@@ -1841,6 +1846,7 @@ export async function catalog(argv: readonly string[], channel: InstallChannel):
   let outcome: CatalogOutcome;
   let code: number;
   try {
+    checkKeepFile(parsed);
     code = await readNewestCatalog(parsed, channel, found);
     outcome = code === 0 ? "read" : "refused";
   } catch (error) {

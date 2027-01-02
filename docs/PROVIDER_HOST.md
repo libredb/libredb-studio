@@ -298,7 +298,7 @@ The bound is on the reads: the process itself may end later, while a name lookup
 `--out` still names where the set would go and is checked as for an install, and `--owned-out` clears it as for an install.
 Its exit codes are the install's, 0 meaning the set would be written.
 
-`--report <absolute file>` writes one JSON report of the run, `libredb.provider-install-report/1`, for a trial or an install, written or refused, and for a registry failure or a stop of exit 2 once the command line was read.
+`--report <absolute file>` writes one JSON report of the run, `libredb.provider-install-report/1`, for a trial or an install, written or refused, and for a registry failure or a stop of exit 2 once the command line was read and the report file was accepted.
 It holds the set's digest, the pinned and newest catalog versions read (with `--from` both may be the pack's), each package with its integrity, engines, unpacked size, native and state directory facts, the engines its lock grants nothing (every claim of each at its restrictive value) and its outcome, every refusal as `rule`, `subject` and `sentence`, and the run's start, length and child admission time ([`report.ts`](../src/lib/provider-install/report.ts) is the schema and its strict reader).
 A package Studio ships has the outcome `bundled` and states `bundledVersion`, the version Studio ships, beside the version the set pins; no other outcome states that member.
 The file must not exist and its parent must be a directory this user may write, checked before anything is fetched.
