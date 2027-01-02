@@ -676,8 +676,9 @@ function limitUnderGrammar(
     };
   }
 
-  // Keep an existing LIMIT unless forceLimit is set.
-  if (info.hasLimit && !forceLimit) {
+  // Keep an existing LIMIT, or a statement's own trailing OFFSET (`… ORDER BY id OFFSET 5`), unless forceLimit is set:
+  // a LIMIT appended after that OFFSET is a syntax error, so the text goes to the engine as written.
+  if ((info.hasLimit || info.hasOffset) && !forceLimit) {
     return {
       sql,
       wasLimited: false,

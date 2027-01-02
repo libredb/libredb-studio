@@ -852,6 +852,16 @@ describe("the limiter under the no-connection grammar", () => {
       expect(result.appliedOffset).toBe(50);
     });
 
+    test.each([
+      "SELECT * FROM t ORDER BY id OFFSET 5",
+      "select * from t order by id offset 5;",
+    ])("leaves a statement that ends in its own OFFSET alone: %s", (sql) => {
+      const result = limitUnderNoGrammar(sql, 100);
+      expect(result.sql).toBe(sql);
+      expect(result.wasLimited).toBe(false);
+      expect(result.appliedOffset).toBe(5);
+    });
+
     test("preserves existing LIMIT OFFSET", () => {
       const result = limitUnderNoGrammar("SELECT * FROM users LIMIT 50 OFFSET 10", 100);
       expect(result.wasLimited).toBe(false);
@@ -2111,9 +2121,9 @@ describe("a dialect's declared non-numeric LIMIT and OFFSET values are bounds (S
     );
   });
 
-  test("a lone OFFSET spelled inside a literal is not a bound, and a lone digit OFFSET reads as before", () => {
+  test("a lone OFFSET spelled inside a literal is not a bound, and a lone digit OFFSET is the statement's own bound", () => {
     expect(analyzeUnderGrammar("SELECT $$ OFFSET $$$$", BOUNDS)).toMatchObject({ hasLimit: false, hasOffset: false });
-    expect(applyLimitUnderGrammar(`${read} OFFSET 2`, 501, 0, BOUNDS, {}).sql).toBe(`${read} OFFSET 2 LIMIT 501`);
+    expect(applyLimitUnderGrammar(`${read} OFFSET 2`, 501, 0, BOUNDS, {}).sql).toBe(`${read} OFFSET 2`);
     expect(analyzeUnderGrammar(`${read} OFFSET 2`, BOUNDS)).toMatchObject({
       hasLimit: false,
       hasOffset: true,
