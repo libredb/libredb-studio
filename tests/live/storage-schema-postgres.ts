@@ -510,7 +510,9 @@ async function exerciseReseal(url: string, superuser: string): Promise<void> {
     await raw.close();
   }
   // Replicas of this version starting together on a store an older version created: storage_meta is the one table
-  // missing, and initialize's advisory lock lets every one of them create or find it.
+  // missing, and initialize's advisory lock lets every one of them create or find it. Nobody chose engines on it: the
+  // table of the versions is there and empty, once the row exerciseTables wrote is gone.
+  await asSuperuser(superuser, (client) => client.query(`DELETE FROM ${SCHEMA}.provider_set_versions`));
   recordFirstVersion(FIRST_CHOICE);
   for (let round = 0; round < 5; round++) {
     // oxlint-disable-next-line no-await-in-loop -- one round at a time, each from a store without storage_meta.
