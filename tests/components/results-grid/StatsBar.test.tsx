@@ -64,7 +64,7 @@ describe("results-grid/StatsBar", () => {
     expect(onClearFilters).toHaveBeenCalledTimes(1);
   });
 
-  test("shows the read figures in one block and the memory with the duration in a second, full breakdown on the hover title", () => {
+  test("shows the provider's inline figures in one block and the duration beside them, full breakdown on the hover title", () => {
     const { queryByTestId } = render(
       <StatsBar
         result={{
@@ -90,15 +90,44 @@ describe("results-grid/StatsBar", () => {
     );
 
     const stats = queryByTestId("query-stats")!;
-    expect(stats.textContent).toContain("3 rows · 27 B");
+    expect(stats.textContent).toContain("3 rows · 27 B · 1.06 MB");
     expect(stats.getAttribute("title")).toContain("Rows read: 3");
     expect(stats.getAttribute("title")).toContain("Bytes read: 27 B");
     expect(stats.getAttribute("title")).toContain("Rows before limit: 1,000 (An estimate before LIMIT)");
 
     const usage = queryByTestId("query-stats-usage")!;
-    expect(usage.textContent).toContain("1.06 MB · 14ms");
+    expect(usage.textContent).toContain("14ms");
+    expect(usage.textContent).not.toContain("1.06 MB");
     expect(usage.getAttribute("title")).toContain("Memory usage: 1.06 MB");
     expect(usage.getAttribute("title")).toContain("Execution time");
+  });
+
+  test("announces the non-inline figures on the duration when no figure is drawn inline", () => {
+    const { queryByTestId } = render(
+      <StatsBar
+        result={{
+          ...makeResult(),
+          stats: [
+            { key: "rowsBeforeLimit", label: "Rows before limit", value: 1000, hint: "An estimate before LIMIT" },
+          ],
+        }}
+        filteredRowCount={2}
+        activeFilterCount={0}
+        onClearFilters={mock(() => {})}
+        viewMode="card"
+        onSetViewMode={mock(() => {})}
+        wrapText={false}
+        onToggleWrapText={mock(() => {})}
+        hasSensitive={false}
+        effectiveMaskingEnabled={false}
+        userCanToggle={false}
+      />,
+    );
+
+    expect(queryByTestId("query-stats")).toBeNull();
+    const usage = queryByTestId("query-stats-usage")!;
+    expect(usage.textContent).toContain("Rows before limit: 1,000");
+    expect(usage.getAttribute("title")).toContain("Rows before limit: 1,000 (An estimate before LIMIT)");
   });
 
   test("draws no figure for an engine that reported none", () => {

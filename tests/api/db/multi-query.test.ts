@@ -25,6 +25,7 @@ import {
   type OpenAnswer,
   type OpenContext,
   type ProviderImpl,
+  type QueryStat,
   type Refinement,
   rowsSource,
   type Warning,
@@ -81,6 +82,7 @@ interface Answered {
   readonly warnings?: readonly Warning[];
   readonly columnTypes?: Readonly<Record<string, string>>;
   readonly jsonTexts?: readonly JsonCellText[];
+  readonly stats?: readonly QueryStat[];
   /** Each result a unit of several statements answers, in order, in place of the one its other members state. */
   readonly resultSets?: readonly Answered[];
 }
@@ -103,6 +105,7 @@ function executeAnswer(answered: Answered): ExecuteAnswer {
     warnings: answered.warnings ?? [],
     executionTimeMs: 1,
     pageApplied: false,
+    ...(answered.stats === undefined ? {} : { stats: answered.stats }),
   };
 }
 
@@ -557,6 +560,40 @@ describe("control 3.43: POST /api/db/multi-query", () => {
     expect((await run("SELECT doc FROM a; SELECT doc FROM b")).jsonTexts).toEqual(textOf("9007199254740993"));
   });
 
+  test("carries each statement's figures onto that statement and the main result", async () => {
+    const figures = (rowsRead: number): QueryStat[] => [
+      { key: "rowsRead", label: "Rows read", value: rowsRead, unit: "rows", inline: true },
+    ];
+    mockQuery.mockImplementationOnce(async () => ({
+      rows: [{ id: 1 }],
+      fields: ["id"],
+      rowCount: 1,
+      executionTime: 5,
+      stats: figures(2),
+    }));
+    mockQuery.mockImplementationOnce(async () => ({
+      rows: [{ id: 2 }],
+      fields: ["id"],
+      rowCount: 1,
+      executionTime: 5,
+      stats: figures(9),
+    }));
+
+    const req = createMockRequest("/api/db/multi-query", {
+      method: "POST",
+      body: { connection: validConnection, sql: "SELECT 1; SELECT 2" },
+    });
+
+    const res = await POST(req as never);
+    const data = await parseResponseJSON<{
+      stats?: readonly QueryStat[];
+      statements: Array<{ stats?: readonly QueryStat[] }>;
+    }>(res);
+
+    expect(data.statements.map((statement) => statement.stats)).toEqual([figures(2), figures(9)]);
+    expect(data.stats).toEqual(figures(9));
+  });
+
   test("omits both channels when the engine reported neither", async () => {
     // Absent rather than empty: the grid decides whether to render anything from
     // the field's presence alone.
@@ -570,7 +607,9 @@ describe("control 3.43: POST /api/db/multi-query", () => {
 
     expect("warnings" in data).toBe(false);
     expect("columnTypes" in data).toBe(false);
+    expect("stats" in data).toBe(false);
     expect("warnings" in (data.statements as Record<string, unknown>[])[0]).toBe(false);
+    expect("stats" in (data.statements as Record<string, unknown>[])[0]).toBe(false);
   });
 
   test("multiple statements are all executed", async () => {

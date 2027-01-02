@@ -484,6 +484,11 @@ describe("executeCall", () => {
     if (plain.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(plain)}`);
     expect("stats" in plain).toBe(false);
     plain.release();
+
+    const empty = await run({ stats: [] });
+    if (empty.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(empty)}`);
+    expect("stats" in empty).toBe(false);
+    empty.release();
   });
 
   test("a page record and the taker of its rows are told the columns the rows bring", async () => {

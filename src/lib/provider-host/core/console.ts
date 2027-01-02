@@ -278,7 +278,7 @@ export interface PageRecord {
   readonly executionTimeMs: number;
   /**
    * The engine's figures the answer carried at `/stats` (`QueryStat`), a fresh frozen copy. Absent for an engine
-   * that reports none.
+   * that reports none, an empty list included.
    */
   readonly stats?: readonly QueryStat[];
   /** The execute's warnings, then those the first result told as it closed. */
@@ -692,7 +692,7 @@ async function runExecute(
     pageApplied: answer.pageApplied,
     ...(boundApplied === true ? { boundApplied: true as const } : {}),
     executionTimeMs,
-    ...(answer.stats === undefined ? {} : { stats: checkedStats(answer.stats) }),
+    ...(answer.stats === undefined || answer.stats.length === 0 ? {} : { stats: checkedStats(answer.stats) }),
     warnings: checkedWarnings(answer.warnings, laterWarnings),
     ...(inTransaction ? { sessionState: sessionState ?? (answer.sessionState as SessionState) } : {}),
     ...(operation === undefined

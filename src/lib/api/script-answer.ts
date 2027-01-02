@@ -15,7 +15,7 @@
 import { PAGE_MAX_BYTES } from "@libredb/provider-sdk/calls";
 import type { HeldRows } from "@/lib/api/held-rows";
 import { withoutJsonTexts } from "@/lib/api/json-texts";
-import type { JsonCellText, QueryPagination, QueryWarning } from "@/lib/types";
+import type { JsonCellText, QueryPagination, QueryStat, QueryWarning } from "@/lib/types";
 
 /** Studio's word on a statement whose rows gave way to the ones of the statements after it. */
 const SCRIPT_IS_FULL: QueryWarning = {
@@ -55,6 +55,8 @@ export interface StatementResult {
   readonly columnTypes?: Record<string, string>;
   /** The texts of its rows' JSON documents (`QueryResult.jsonTexts`), which the answer states in its main result alone. */
   readonly jsonTexts?: readonly JsonCellText[];
+  /** The engine's figures for the statement (`QueryResult.stats`); absent when the engine reported none. */
+  readonly stats?: readonly QueryStat[];
 }
 
 /** The entry of a statement that answered. */

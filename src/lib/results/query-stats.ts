@@ -33,7 +33,7 @@ export function queryStatsDetail(stats: readonly QueryStat[] | undefined): strin
   if (stats === undefined) return "";
   return stats
     .map((stat) => {
-      const line = `${stat.label}: ${statValueText(stat)}`;
+      const line = `${stat.label}: ${statCompactText(stat)}`;
       return stat.hint === undefined || stat.hint === "" ? line : `${line} (${stat.hint})`;
     })
     .join("\n");

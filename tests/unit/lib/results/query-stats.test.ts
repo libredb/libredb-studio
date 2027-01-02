@@ -31,7 +31,7 @@ describe("the provider's statement figures as the results surface writes them", 
   test("the detail lists every figure, its hint in parentheses, and nothing the provider did not state", () => {
     expect(queryStatsDetail(STATS)).toBe(
       [
-        "Rows read: 2,775",
+        "Rows read: 2,775 rows",
         "Bytes read: 8 MB",
         "Memory usage: 1.06 MB",
         "Rows before limit: 250,000 (An estimate before LIMIT)",
@@ -39,5 +39,6 @@ describe("the provider's statement figures as the results surface writes them", 
     );
     expect(queryStatsDetail(undefined)).toBe("");
     expect(queryStatsDetail([{ key: "a", label: "A", value: 1, hint: "" }])).toBe("A: 1");
+    expect(queryStatsDetail([{ key: "a", label: "A", value: 42, unit: "MB" }])).toBe("A: 42 MB");
   });
 });

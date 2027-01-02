@@ -110,9 +110,6 @@ const AUTO_LIMIT_NOTICE = "Studio bounded this result. Anything beyond the bound
 /** What the duration beside it is, for anyone who hovers or listens. */
 const EXEC_TIME_NOTICE = "Execution time";
 
-/** How many inline figures make the first block: the rows and the bytes the statement read. The rest join the duration. */
-const READ_STATS = 2;
-
 const FILTER_SCOPE_NOTICE = "Filtering runs over the rows loaded so far. Rows not yet loaded are not searched.";
 
 export interface StatsBarProps {
@@ -212,11 +209,9 @@ export function StatsBar({
   */
   const columnMenuRef = useDismissOnOutsideClick<HTMLSpanElement>(columnMenuOpen, () => setColumnMenuOpen(false));
   const warnings = result.warnings ?? [];
-  /* The provider's figures: the read pair in one block, the rest with the duration. None drawn when the provider reported none. */
+  /* The provider's inline figures in one block; none drawn when the provider reported none. */
   const statsParts = queryStatsParts(result.stats);
   const statsDetail = queryStatsDetail(result.stats);
-  const readParts = statsParts.slice(0, READ_STATS);
-  const usageParts = statsParts.slice(READ_STATS);
   const hiddenCount = hiddenColumns?.size ?? 0;
   const columnLabel =
     hiddenCount > 0
@@ -448,13 +443,13 @@ export function StatsBar({
             {wrapText ? "WRAP ON" : "WRAP"}
           </Button>
 
-          {readParts.length > 0 && (
+          {statsParts.length > 0 && (
             <span
               data-testid="query-stats"
               className="hidden sm:flex px-2 py-0.5 rounded bg-fill border border-hairline"
               title={statsDetail}
             >
-              {readParts.join(" · ")}
+              {statsParts.join(" · ")}
               <span className="sr-only"> {statsDetail}</span>
             </span>
           )}
@@ -496,8 +491,11 @@ export function StatsBar({
             className="hidden sm:flex px-2 py-0.5 rounded bg-fill border border-hairline"
             title={statsDetail === "" ? EXEC_TIME_NOTICE : `${statsDetail}\n${EXEC_TIME_NOTICE}`}
           >
-            {usageParts.length > 0 && <>{usageParts.join(" · ")} · </>}
-            {result.executionTime ?? 0}ms<span className="sr-only"> {EXEC_TIME_NOTICE}</span>
+            {result.executionTime ?? 0}ms
+            <span className="sr-only">
+              {" "}
+              {statsParts.length > 0 || statsDetail === "" ? EXEC_TIME_NOTICE : `${statsDetail} ${EXEC_TIME_NOTICE}`}
+            </span>
           </span>
 
           <div className="flex md:hidden items-center bg-fill rounded-lg p-0.5">

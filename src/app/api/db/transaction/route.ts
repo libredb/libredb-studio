@@ -131,6 +131,7 @@ async function runScriptInTransaction(
         pagination: result.pagination,
         ...(result.jsonTexts && { jsonTexts: result.jsonTexts }),
         ...(result.warnings && { warnings: result.warnings }),
+        ...(result.stats && { stats: result.stats }),
       },
       textBytes,
     }));
@@ -163,6 +164,7 @@ async function runScriptInTransaction(
     ...(shown?.pagination && { pagination: shown.pagination }),
     ...(shown?.jsonTexts && { jsonTexts: shown.jsonTexts }),
     ...(shown?.warnings && { warnings: shown.warnings }),
+    ...(shown?.stats && { stats: shown.stats }),
     executionTime: totalExecutionTime,
     multiStatement: true,
     statementCount: units.length,

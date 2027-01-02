@@ -52,16 +52,17 @@ const ROUTE = "api/db/multi-query";
  * alone, so an empty array would announce one with nothing in it (#285).
  *
  * Shared by the per-statement result and the main one, which is why it takes the
- * fields rather than a whole result: both shapes have exactly these four.
+ * fields rather than a whole result: both shapes carry these channels and no others.
  */
 function carriedChannels(
-  source: Pick<StatementResult, "pagination" | "warnings" | "columnTypes" | "jsonTexts"> | undefined,
+  source: Pick<StatementResult, "pagination" | "warnings" | "columnTypes" | "jsonTexts" | "stats"> | undefined,
 ) {
   return {
     ...(source?.pagination && { pagination: source.pagination }),
     ...(source?.warnings && { warnings: source.warnings }),
     ...(source?.columnTypes && { columnTypes: source.columnTypes }),
     ...(source?.jsonTexts && { jsonTexts: source.jsonTexts }),
+    ...(source?.stats && { stats: source.stats }),
   };
 }
 
@@ -134,6 +135,7 @@ async function runStatement(
         warnings: withScrubbedWarnings(scrub, result).warnings,
         columnTypes,
         jsonTexts,
+        stats: result.stats,
       }),
     };
     return { statement, textBytes };
