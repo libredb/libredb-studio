@@ -76,7 +76,8 @@
  * grants are never handed to the register. The catalog's set rules
  * (`catalogConflicts`, and `moduleMcpToolConflicts` over `moduleMcpTools`) then run once over every admitted package of
  * both directories, every one left out of the import beside them, and their rows of that register, so which package
- * keeps a name does not depend on which engines are in use. A bundled package keeps a name an operator's package claims too, and
+ * keeps a name does not depend on which engines are in use, but for a package whose import fails: it is refused, and
+ * holds no name, only once an engine of it is in use. A bundled package keeps a name an operator's package claims too, and
  * only the operator's is refused, while two packages of one directory are both refused;
  * each package they refuse is logged once with `PROVIDER_CATALOG_CONFLICT`, by the first rule it breaks, and only the
  * admitted packages they keep are registered (`registerAdmission`), in that order, so the loader's registry and the server's
@@ -89,7 +90,8 @@
  * A package left out of the import that the rules keep is handed to the composer as `unloaded`, by its manifest and its
  * grants: the catalog keeps what it knows an engine not in use by (`UnusedEngine` in src/lib/db/server-catalog.ts) and
  * how its connection fields are stored, and neither keeps the manifest. Its state is `not-in-use`, and it is not logged
- * by itself: the line of the engines in use names its engines.
+ * by itself: the line of the engines in use names its engines. Where the list names no engine that can be opened, one
+ * line at error takes that line's place and names none of them (`logEngineChoice`, ./admission-log).
  *
  * A refused package whose every file matched its lock entry is also handed to the composer as `unloaded`: its manifest,
  * read without an import (`readVerifiedManifest`, ./admission) where the package was refused before the set rules, and

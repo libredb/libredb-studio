@@ -4,6 +4,10 @@
  * record keeps every variable of the function it was made in, so a manifest can stay with no member holding it: this
  * asks the collector, in a file of its own, and a record whose confirmation reader is its package's is among those
  * composed, since it holds a function.
+ *
+ * It runs the source as it is written, so it holds the facts the catalog keeps. What the minified server build makes of
+ * it is not seen here: there one function can be written into another and share its variables, which `claimsOfUnloaded`
+ * (src/lib/db/server-catalog-compose.ts) is written against, and which was measured on a built server.
  */
 import { expect, test } from "bun:test";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";

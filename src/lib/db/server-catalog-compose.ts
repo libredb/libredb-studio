@@ -12,8 +12,8 @@
  * Studio's own distribution ships keeps it against one it does not, so only the other one is answered, while two shipped
  * packages, and two that are not, are both answered (`yieldsTo`). The answer is the same for every order of the packages.
  * Boot hands the rules, beside the packages it imported, each one it did not because none of its engines is in use, read
- * by its manifest and its grants as the others are, so who keeps a name does not depend on which engines are in use; an
- * admitted package is either of them here:
+ * by its manifest and its grants as the others are, so who keeps a name does not depend on which engines are in use, but
+ * for a package whose import would fail, which nobody knows before it runs; an admitted package is either of them here:
  * - `engine-id`: an engine id another admitted package serves;
  * - `fence-alias`: a fence alias that is another admitted package's alias, or another
  *   admitted package's engine id, the package serving that engine a claimant too;

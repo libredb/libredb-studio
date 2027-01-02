@@ -93,7 +93,8 @@ A native addon (a `.node` file) is admitted only in a package of the bundled dir
 
 ## The engine catalog
 
-Once every package is admitted, left out or refused, boot ([`boot.ts`](../src/lib/provider-host/boot.ts)) runs the catalog's set rules over the admitted and the left out ones together, so which package keeps a name does not depend on which engines are in use.
+Once every package is admitted, left out or refused, boot ([`boot.ts`](../src/lib/provider-host/boot.ts)) runs the catalog's set rules over the admitted and the left out ones together, so a package keeps its names whether or not its engines are in use.
+A left out package whose import would fail keeps them too, since only the import shows that, and another package that states one of them is refused: put its engine in use to see the fault, or take the package out of the directory.
 A package that states an engine id, a fence alias, a query dialect, a tab type, an editor language, a statement language, an MCP tool, a paste scheme or a state directory that another package or Studio's own tables already hold is refused as `PROVIDER_CATALOG_CONFLICT`.
 A bundled package keeps its name, and only the other one is refused; two bundled packages, and two that are not bundled, are both refused.
 Where a bundled package states a query dialect, a tab type or an editor language, only a package that states it otherwise is refused.

@@ -2051,6 +2051,26 @@ describe("how the connection fields of a package boot verified and did not load 
     expect(storedFieldClasses(ungranted.id)?.classes).toEqual(classes("secret") as never);
   });
 
+  test("is read the same of a package refused before its import, while none of its engines is in use", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [served] = writePackages(bundled, [{}]) as [Written];
+    const [refused] = writePackages(operator, [
+      { engine: fields, grants: ROUTE_GRANTED, edit: 'import("acme-nowhere");' },
+    ]) as [Written];
+
+    for (const listed of [served.id, `${served.id},${refused.id}`]) {
+      forgetServerCatalog();
+      forgetEngineChoice();
+      process.env.LIBREDB_ENABLED_PROVIDERS = listed;
+      const lines = await boot(bundled, operator);
+
+      expect(lines.filter((line) => line.startsWith("PROVIDER_LOAD_FAILED")).length).toBe(1);
+      expect(servedBy(refused.id)).toBe("unavailable");
+      expect(storedFieldClasses(refused.id)?.classes).toEqual(classes("identity") as never);
+    }
+  });
+
   test("is read where another grant of the package could not be, which stops no start: its engine is not served", async () => {
     const bundled = freshProviders();
     const operator = freshProviders();
@@ -2524,6 +2544,14 @@ describe("a package none of whose engines is in use", () => {
       marking(),
       marking({ manifest: (manifest) => void (manifest.unknownMember = true) }),
       marking({ files: { "dist/acme.node": "" } }),
+      marking({
+        manifest: (manifest) => {
+          const targets = [{ os: "linux", cpu: "x64", file: "dist/acme.node" }];
+          (manifest.runtime as Record<string, unknown>).native = [
+            { package: "acme-native", version: "1.0.0", targets, nodeApi: 8 },
+          ];
+        },
+      }),
       marking({ files: { "dist/mod.ts": "export const x = 1;\n" } }),
       marking({ entry: "dist/index.js", files: { "dist/package.json": "{}" } }),
       marking({ edit: 'import("acme-nowhere");' }),
@@ -2539,6 +2567,7 @@ describe("a package none of whose engines is in use", () => {
     ).toEqual([
       ["PROVIDER_DIGEST_MISMATCH"],
       ["PROVIDER_SCHEMA_INVALID"],
+      ["PROVIDER_NATIVE_UNSUPPORTED"],
       ["PROVIDER_NATIVE_UNSUPPORTED"],
       ["PROVIDER_MODULE_FORMAT"],
       ["PROVIDER_MODULE_FORMAT"],
