@@ -24,6 +24,7 @@ mock.module("next/link", () => ({
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { render, fireEvent, waitFor, act, cleanup, within } from "@testing-library/react";
 
+import { engineRow, enginesAnswer } from "../../helpers/engines-page-ui";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../../helpers/mock-fetch";
 import { mockRouterPush, mockRouterRefresh, setMockPathname, resetMockPathname } from "../../helpers/mock-navigation";
 import { mockToastError, mockToastSuccess } from "../../helpers/mock-sonner";
@@ -176,6 +177,34 @@ describe("AdminDashboard", () => {
     expect(await linked({ json: { keys: [], waiting: 0 } })).toBe("/admin/storage-owners");
     // The page behind the link says why the list could not be read.
     expect(await linked({ status: 500, json: { error: "down" } })).toBe("/admin/storage-owners");
+  });
+
+  test.each([
+    ["/admin/audit", 1],
+    ["/admin/providers", 0],
+  ])("%s says that nobody chose the engines: %d", async (pathname, shown) => {
+    setMockPathname(pathname);
+    mockGlobalFetch({ "/api/admin/engines": { json: enginesAnswer([engineRow("kafka")]) } });
+    let view!: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<AdminDashboard>content</AdminDashboard>);
+    });
+    expect(view.queryAllByText(/^Every engine is in use on this server\./)).toHaveLength(shown);
+  });
+
+  test("asks whether anybody chose the engines once for the other sections, and again after Engines", async () => {
+    const asked = mockGlobalFetch({ "/api/admin/engines": { json: enginesAnswer([engineRow("kafka")]) } });
+    const counts: number[] = [];
+    setMockPathname("/admin/audit");
+    const view = render(<AdminDashboard>content</AdminDashboard>);
+    for (const section of ["audit", "operations", "providers", "operations"]) {
+      setMockPathname(`/admin/${section}`);
+      // oxlint-disable-next-line no-await-in-loop -- a person opens one section after the other.
+      await act(async () => view.rerender(<AdminDashboard>content</AdminDashboard>));
+      counts.push(asked.mock.calls.filter(([url]) => String(url).endsWith("/api/admin/engines")).length);
+    }
+    // The section of Engines asks by itself, which this frame does not draw.
+    expect(counts).toEqual([1, 1, 1, 2]);
   });
 
   test("marks active section from pathname", async () => {
