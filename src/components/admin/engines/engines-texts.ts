@@ -98,9 +98,7 @@ export function noticeText(answer: EnginesAnswer): string | null {
   if (running.source !== "none" || !access.writable || saved !== null) return null;
   const only = "Every engine is in use on this server. You can keep only the ones you need";
   const count = enginesWhere(rows, ({ proposed }) => proposed).length;
-  if (!hasConnections(answer) || count === 0) return `${only}.`;
-  const sources = rows.some(({ samples }) => samples) ? "connections and samples" : "connections";
-  return `${only}: ${count} ${count === 1 ? "is" : "are"} proposed from its ${sources}.`;
+  return hasConnections(answer) && count > 0 ? `${only}: Studio proposes ${count}.` : `${only}.`;
 }
 
 const SOURCES: Readonly<Record<SeedSource, string>> = {

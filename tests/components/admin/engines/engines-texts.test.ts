@@ -378,17 +378,23 @@ test("what stands beside the names of a row", () => {
 describe("what the other sections say where nobody chose", () => {
   const kafka = engineRow("kafka", { proposed: true });
   const lite = engineRow("lite", { proposed: true, samples: true });
+  const own = engineRow("own", { proposed: true, origin: "operator" });
   const connections = { ...noConnections, stored: storedConnections("kafka", 1) };
   const only = "Every engine is in use on this server. You can keep only the ones you need";
 
   test.each([
     [
-      "several, samples too",
+      "a connection's engine and a sample's",
       [kafka, lite, engineRow("hive")],
       { connections },
-      `${only}: 2 are proposed from its connections and samples.`,
+      `${only}: Studio proposes 2.`,
     ],
-    ["one", [kafka, engineRow("hive")], { connections }, `${only}: 1 is proposed from its connections.`],
+    [
+      "a package of the operator's beside them",
+      [kafka, own, engineRow("hive")],
+      { connections },
+      `${only}: Studio proposes 2.`,
+    ],
     ["no connection, samples only", [lite, engineRow("hive")], {}, `${only}.`],
     ["a connection of an engine that is not here", [engineRow("hive")], { connections }, `${only}.`],
     ["a saved choice", [kafka], { connections, ...savedVersion(1) }, null],
