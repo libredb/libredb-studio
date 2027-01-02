@@ -87,7 +87,7 @@ The first refusal ends a package's admission, and a refused package is logged on
 Each code has a closed list of rules, `PROVIDER_REFUSAL_RULES` in [`provider-refusals.ts`](../src/lib/provider-host/provider-refusals.ts), and the log line names the rule.
 For a `PROVIDER_CATALOG_CONFLICT` it also names each package that holds the name, unless the package is refused for that name with no other beside it.
 The import is the loader's `loadPackage`, under a 10-second deadline; the deadline cannot stop synchronous code, so a package that hangs at import holds the boot.
-A package none of whose engines is in use (`LIBREDB_ENABLED_PROVIDERS`) is not imported: its files are checked against the lock, its manifest is read and the checks above that need no import are made, and none of its code runs.
+A package none of whose engines is in use ([The engine catalog](#the-engine-catalog)) is not imported: its files are checked against the lock, its manifest is read and the checks above that need no import are made, and none of its code runs.
 It is refused for the same reasons as when it is loaded; only a fault an import shows, such as an entry that throws, is found when one of its engines is put in use.
 A native addon (a `.node` file) is admitted only in a package of the bundled directory whose manifest declares it as a target's file; in the operator's directory every native addon, and every manifest declaring one, is refused.
 
@@ -103,8 +103,14 @@ A connection's `type` then names an engine that is served, one that is on the se
 Of a package left out because none of its engines is in use, the catalog keeps what names its engines, such as their names, compatible products and address prefixes, and how each connection field they declare is stored.
 Of a package that passed its lock entry, has a manifest this Studio accepts and was then refused, the catalog keeps one thing: how each connection field it declares is stored, so its connections can be saved ([Where a sealed value opens](STORAGE.md#where-a-sealed-value-opens)).
 `LIBREDB_ENABLED_PROVIDERS` names the engines in use ([`.env.example`](../.env.example)).
-An engine it leaves out keeps its names and its state directory, and its connections answer 400 `ENGINE_NOT_IN_USE`.
 An entry no package names is skipped and named in the log and on the admin page; when no entry is known, every connection is refused.
+Unset, a choice saved in the server store decides, where its newest version holds one; no page saves one yet.
+Under `GOVERNANCE_SOURCE`, with browser storage and where nobody chose, every engine is in use.
+An engine that is left out keeps its names and its state directory, and its connections answer 400 `ENGINE_NOT_IN_USE`.
+
+A saved choice is a version of the provider set that says of each package whether it is in use.
+A package it does not name is not in use when Studio ships it, since a later Studio brought it, and in use when it lies in the operator's directory, since the operator put it there.
+When the store does not answer, or its newest version cannot be read, every engine is in use and the log says why at error, so a failure never looks like a choice.
 
 A lock refused as a whole, the bundled one or the operator's, a directory that is set but missing among them, stops the boot with exit 1 and a line naming the lock and the rule, and no catalog is installed.
 
@@ -222,9 +228,11 @@ Store mode stops the boot, naming every problem at once, when the storage provid
 The desktop, Windows and Linux packages ship none, so store mode does not start there.
 On Kubernetes the chart's `providers.screen` writes these variables and refuses the values store mode cannot work with ([HELM_CHART.md](HELM_CHART.md#17-provider-install-screen)).
 
-At boot, after the host core and before admission, the server reads the newest set version from the store and installs it afresh, at every boot, from the registry: every start of a replica in store mode whose set has a package to install needs the registry, or the mirror its proxy and CA variables lead to.
+After the host core and before admission, the server reads the newest version of the provider set from its store: with the installer on, and otherwise where neither `LIBREDB_ENABLED_PROVIDERS` nor `GOVERNANCE_SOURCE` is set.
+In store mode it then installs that version afresh, at every boot, from the registry: every start of a replica in store mode whose set has a package to install needs the registry, or the mirror its proxy and CA variables lead to.
 Each replica has its own directory, `LIBREDB_PROVIDER_INSTALL_DIR/<host name>/`, so replicas that share a volume never touch each other's, and a boot first removes everything in it, each entry named in the log.
 No set an earlier boot left is adopted, even of the same digest: package code runs as the server's user in the installer's child admission and could have rewritten it, so only the directory this boot's installer wrote is trusted.
+The installer is handed the packages of a version that holds a choice, without the choice, and no package to install starts no installer.
 The installer runs as a child process, never imported, into `set-<digest>` with `--owned-out`, `--report` and `--grants` when a grants file is set.
 The child gets its own environment: `PATH`, `NODE_EXTRA_CA_CERTS`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, their lowercase spellings and `NODE_USE_ENV_PROXY` when set, the server's bundled providers directory and a `TMPDIR`; never `JWT_SECRET`, the storage key or a database URL, since its child admission runs package code.
 The set directory is adopted as the operator providers directory, and admission reads it as it reads any operator directory.
@@ -238,20 +246,25 @@ The rollout still asks for a restart after that removal, because the page compar
 A desired set that names no package installs nothing, and the screen says so instead of asking for a restart to install it.
 
 The pods of a fresh install can start before the store accepts connections, as they do beside the chart's bundled PostgreSQL, so the boot waits for the store before it gives up on it.
-Each failed read is logged at warn with its attempt and error and tried again after a wait that doubles from 1 second up to 8 seconds, for 30 seconds in all: attempts at 0, 1, 3, 7, 15, 23 and 30 seconds.
-A store still unreadable after the 30 seconds is `install-store-unreadable`, naming the bound, the attempts and the last error.
-The bound fits the chart's startup budget with the screen on, at least 180 seconds: the 30-second wait plus the installer's 120-second deadline is 150 seconds, which leaves 30 seconds for the rest of the server's boot.
-The replica's own report is written after the boot install and admission, so after the wait, and a store that became readable during it takes the first report too.
+The start waits for the store for 35 seconds in all, a read that hangs included: attempts at 0, 1, 3, 7, 15, 23 and 31 seconds.
+Each failed read is logged at warn with its attempt and error.
+After that no saved choice is known, so every engine is in use unless `LIBREDB_ENABLED_PROVIDERS` names them, and with the installer on the failure is `install-store-unreadable`, naming the bound, the attempts and the last error.
+A store that lacks a setting of its own, such as PostgreSQL without `STORAGE_POSTGRES_URL`, is not waited for.
+A version that was read and cannot be understood is not asked for again.
+The bound fits the chart's startup budget with the screen on, at least 180 seconds: the 35-second wait plus the installer's 120-second deadline is 155 seconds, which leaves 25 seconds for the rest of the server's boot.
+The start does not wait for the replica's own report, and after a store that did not answer the first one is written 60 seconds later.
 
 A boot that cannot install the desired set does not stop: it is the explicit state `install-failed`, logged at error with the failed digest and each rule and sentence, and the replica serves the bundled packages alone.
 The rules are the installer's own, plus `install-timeout`, `install-report-missing`, `install-report-mismatch`, `install-store-unreadable`, the stored set's reader's (`set-digest` and the set rules) and `install-directory-refused` for an installed set whose lock admission refuses as a whole.
 No boot retries; the next boot, or a revert from the screen, does.
 
-Each replica writes a row to the store's `provider_replicas` at boot and every 60 seconds: its host name, the set version and digest it serves, `serving` or `install-failed` with the failure as JSON (`failedDigest`, `refusals` and `serving: "bundled"`), when it booted and when it was last seen.
+Each replica writes a row to the store's `provider_replicas` behind its start and every 60 seconds, when the start asked the store: its host name, the version and digest it applied, `serving` or `install-failed` with the failure as JSON (`failedDigest`, `refusals` and `serving: "bundled"`), when it booted and when it was last seen.
+Without the installer, a store that did not answer and a version that cannot be read are written as `install-failed` too.
 A boot prunes the rows not seen for 24 hours.
 A server that shuts down gracefully stops its timer, waits for a report still being written, and writes its row once more as `stopped`, keeping the set version and digest it ran, with no detail.
 The rollout view still lists a stopped row and never counts it: a restart is required only while a replica seen in the last ten minutes, and not stopped, runs another digest than the desired one, and the restart cost counts the same replicas.
 A replica killed without its shutdown (a lost node, `SIGKILL`, an out-of-memory kill) leaves its last row as it was, so it counts as running, and keeps "restart required" on, until it is ten minutes unseen.
+Every copy on one store needs the same installer setting: one without the installer follows no set that holds packages alone, so beside copies with it the rollout would go on asking for a restart.
 
 The child's heap is bounded at 256 MiB and its run at 120 seconds, killed with its process group past that, each more than twice the peak measured over the 38 installable packages of catalog 1.1.0.
 A server that stops while the installer runs kills its process group too.
@@ -271,6 +284,7 @@ Its report pins the catalog by version, sequence and integrity, and each row say
 
 A plan takes the desired set, changes one package, sorts it by name and pins it to the newest verified catalog, removals and reverts too.
 A version below the desired one needs `confirmDowngrade`, and the plan marks that package `downgrade`.
+Over a version that holds a choice the plan keeps it: an installed package is in use, a removed one loses its entry unless Studio ships it, and a plan that leaves no engine in use is refused as `choice-empty`.
 The plans route then tries the set with `install --trial` in a child, in a scratch directory of the replica's own directory that is removed afterwards, with `--grants` when a grants file is set.
 The trial's report states each passed package's lock digest and its verified manifest, so the route answers, for each ungranted engine, the claims its grant row would loosen, read as boot reads an operator grant, each with the package's value and the restrictive value Studio holds it at until then, and the grant row the operator would add, read as data by the SDK's manifest validator and never run.
 A trial that ran to its end, passed or refused, is stored as a plan for 15 minutes; one that did not is answered and not stored.

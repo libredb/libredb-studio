@@ -1,14 +1,15 @@
 /**
  * Boot admission: the standalone server's `register()`
- * (src/instrumentation.ts) calls `admitProvidersAtBoot(moduleMcpTools)` once, after it installs the host core and before
+ * (src/instrumentation.ts) calls `admitProvidersAtBoot(moduleMcpTools, newest)` once, after it installs the host core and before
  * governance, the banner and the samples, so the server's engine catalog is installed before any request is served.
  * The VS Code backend's entry (vscode-extension/src/backend/main.ts) calls `admitBundledProvidersAtBoot(moduleMcpTools)`
  * once before it serves, the same steps over Studio's bundled providers directory alone, its operator directory null.
  * `moduleMcpTools` is the module languages' MCP statement tools (`MODULE_MCP_TOOLS` in src/lib/agent/languages/mcp.ts),
  * which only the agent holds and this module does not import, so its caller hands them; step 3 hands them on to the
- * catalog's set rules.
+ * catalog's set rules. `newest` is the newest version of the provider set the start read from the server store
+ * (src/lib/provider-install/newest-set.ts), null where it did not ask; nothing here asks the store.
  *
- * `admitProvidersAtBoot(moduleMcpTools)`:
+ * `admitProvidersAtBoot(moduleMcpTools, newest)`:
  * 1. reads nothing when a server catalog is installed already, from another `register()` call or another bundle of the
  *    process, and answers true; otherwise begins the catalog's boot (`beginServerCatalogBoot`), which the install of
  *    step 4 ends, before it reads the providers directories, so a reader composed once per installed catalog can
@@ -27,15 +28,16 @@
  * 4. installs the catalog `composeServerCatalog` composes from the packages admitted and refused, each engine in use as
  *    the boot's choice says, records each package's
  *    state, named only by its lock entry, for the admin route `GET /api/admin/providers` (./package-states), records the
- *    choice (./engine-choice), logs it where a list made it, and answers true.
+ *    choice (./engine-choice), logs it where a list or a saved choice made it or one could not be read, and answers true.
  *
- * Which engines are in use is decided here, once, from `LIBREDB_ENABLED_PROVIDERS` (`enabledProvidersListed`,
- * src/lib/db/enabled-providers.ts) and the engine ids every package of both locks names, a refused one's among them: an
+ * Which engines are in use is decided here, once, by `decideEngines` (./engine-choice) from `LIBREDB_ENABLED_PROVIDERS`
+ * (`enabledProvidersListed`, src/lib/db/enabled-providers.ts), governance, the storage and `newest`, over every package
+ * of both locks with the engine ids it names, a refused one among them, and before any package is imported: an
  * engine left out is known by its name and has no record. A package none of whose engines is in use is not imported, so
  * none of its code runs: its files were held against the lock as every package's, and the checks of its admission that
  * come before the import are made (`admitUnloaded`, ./admission), so one that fails a check is refused and logged as it
  * is when it is loaded. What only an import shows, an entry that throws among it, is found once one of its engines is in
- * use. A package one of whose engines is in use is imported, and its other engine has no record. `admitBundledProvidersAtBoot` reads no list: the VS Code
+ * use. A package one of whose engines is in use is imported, and its other engine has no record. `admitBundledProvidersAtBoot` decides nothing: the VS Code
  * backend sets its own in process (`setEnabledProviders`).
  *
  * An error thrown by any step after the boot began, from admission or composition alike, ends the boot unfinished
@@ -53,7 +55,7 @@
  * grant serves only the artifact its lock entry pins; an engine no grant names reads every claim at its restrictive
  * value.
  *
- * `bootAdmission(directories, deadlineMs, register, moduleMcpTools, listed)` reads the bundled lock first
+ * `bootAdmission(directories, deadlineMs, register, moduleMcpTools, decide)` reads the bundled lock first
  * (`readBundledProvidersLock`, which refuses a lock whose entry holds a grant, since a bundled package's grants are its
  * manifest's), then the operator's with the packages the bundled lock names, verified or refused, so an
  * operator package that has one of their names (`bundled-package-name`) or serves one of their engines
@@ -146,12 +148,15 @@ import {
   sortedConflicts,
 } from "@/lib/db/server-catalog-compose";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
+import { governanceEnabled } from "@/lib/governance/config";
 import { logger } from "@/lib/logger";
 import { refuseInstalledSet } from "@/lib/provider-install/install-outcome";
+import type { NewestSet } from "@/lib/provider-install/stored-set";
+import { getStorageProviderType } from "@/lib/storage/provider-type";
 import * as admission from "./admission";
 import { PROVIDER_IMPORT_DEADLINE_MS } from "./admission-record";
 import { logAdmitted, logEngineChoice, logLateSettle, logRefusal } from "./admission-log";
-import { type EngineChoice, engineChoiceOf, inUse, recordEngineChoice } from "./engine-choice";
+import { type DecideEngines, decideEngines, type EngineChoice, inUse, recordEngineChoice } from "./engine-choice";
 import { recordPackageDirectories } from "./package-directories";
 import { type LoosenedEngineClaims, type ProviderPackageState, recordProviderPackageStates } from "./package-states";
 import { withEveryManifestGrant } from "./manifest-grants";
@@ -219,7 +224,7 @@ export type BootAdmission =
       readonly register: GrantRegister;
       /** Each package of both locks and what became of it, in the order the locks were read (./package-states). */
       readonly packages: readonly ProviderPackageState[];
-      /** Which engines the list handed puts in use, among those the packages of both locks name (./engine-choice). */
+      /** Which engines are in use among those the packages of both locks name, and what decided it (./engine-choice). */
       readonly choice: EngineChoice;
     };
 
@@ -261,8 +266,8 @@ function refusedOf(refusal: PackageRefusal, engines: readonly string[]): Refused
  * none of its engines is in use, runs the catalog's set rules against
  * `register` with the verified packages' lock grants, the admitted bundled packages' manifest grants and the module
  * languages' MCP statement tools `moduleMcpTools`,
- * registers the packages they keep and answers that register, with the choice `listed` makes among the engines both
- * locks name; no list, as the scripts that read every package hand none, puts every engine in use. See the module's
+ * registers the packages they keep and answers that register, with the choice `decide` makes among the packages both
+ * locks name; without one, as the scripts that read every package hand none, every engine is in use. See the module's
  * docblock.
  */
 export async function bootAdmission(
@@ -270,7 +275,7 @@ export async function bootAdmission(
   deadlineMs: number,
   register: GrantRegister,
   moduleMcpTools: readonly string[],
-  listed: readonly string[] | null = null,
+  decide: DecideEngines = () => ({ source: "none" }),
 ): Promise<BootAdmission> {
   const reads: {
     readonly directory: DirectoryKind;
@@ -290,10 +295,11 @@ export async function bootAdmission(
   }
   // The engine ids the bundled lock names: an operator package's refusal hands the composer only its other engines.
   const bundledEngines = new Set(bundledPackages.flatMap((pkg) => pkg.engines));
-  const known = new Set(reads.flatMap(({ lock }) => lock.packages.flatMap((pkg) => pkg.engines)));
   const catalogEngines = (directory: DirectoryKind, engines: readonly string[]): readonly string[] =>
     directory === "bundled" ? engines : Object.freeze(engines.filter((id) => !bundledEngines.has(id)));
-  const choice = engineChoiceOf(listed, known);
+  const choice = decide(
+    reads.flatMap(({ directory, lock }) => lock.packages.map(({ name, engines }) => ({ directory, name, engines }))),
+  );
   const refused: RefusedForCatalog[] = [];
   const unloaded: GrantedPackage[] = [];
   // Each package's state, recorded where its outcome is decided (./package-states).
@@ -575,11 +581,21 @@ function refuseBootWithoutDirectory(): false {
 
 /**
  * Admits the bundled and the operator's providers directories' packages once per process, the catalog's set rules reading the module languages'
- * MCP statement tools `moduleMcpTools`, and installs the server's engine catalog; answers false after exiting with 1
+ * MCP statement tools `moduleMcpTools` and the engines in use decided with `newest`, what the start read of the server
+ * store, null where it did not ask, and installs the server's engine catalog; answers false after exiting with 1
  * when neither directory is set or a lock is refused as a whole. See the module's docblock.
  */
-export async function admitProvidersAtBoot(moduleMcpTools: readonly string[]): Promise<boolean> {
-  return bootOnce(moduleMcpTools, enabledProvidersListed(), () => ({
+export async function admitProvidersAtBoot(
+  moduleMcpTools: readonly string[],
+  newest: NewestSet | null = null,
+): Promise<boolean> {
+  const decide = decideEngines({
+    listed: enabledProvidersListed(),
+    governed: governanceEnabled(),
+    browserStorage: getStorageProviderType() === "local",
+    newest,
+  });
+  return bootOnce(moduleMcpTools, decide, () => ({
     bundled: bundledProvidersDirectory(),
     operator: providersDirectory(),
   }));
@@ -587,24 +603,24 @@ export async function admitProvidersAtBoot(moduleMcpTools: readonly string[]): P
 
 /**
  * The VS Code backend's boot: `admitProvidersAtBoot` over Studio's bundled providers directory alone, so it never reads
- * `LIBREDB_PROVIDERS_DIR` nor an operator's lock nor the list of the engines in use, and with no bundled directory set
+ * `LIBREDB_PROVIDERS_DIR` nor an operator's lock nor any choice of engines, and with no bundled directory set
  * it exits with 1 and answers false.
  * See the module's docblock.
  */
 export async function admitBundledProvidersAtBoot(moduleMcpTools: readonly string[]): Promise<boolean> {
-  return bootOnce(moduleMcpTools, null, () => ({ bundled: bundledProvidersDirectory(), operator: null }));
+  return bootOnce(moduleMcpTools, undefined, () => ({ bundled: bundledProvidersDirectory(), operator: null }));
 }
 
 /** Step 1 of the module's docblock, then steps 2 to 4 over the directories `directoriesOf` reads once the boot began. */
 async function bootOnce(
   moduleMcpTools: readonly string[],
-  listed: readonly string[] | null,
+  decide: DecideEngines | undefined,
   directoriesOf: () => BootDirectories,
 ): Promise<boolean> {
   if (serverCatalogInstalled()) return true;
   beginServerCatalogBoot();
   try {
-    return await admitAndInstall(moduleMcpTools, listed, directoriesOf());
+    return await admitAndInstall(moduleMcpTools, decide, directoriesOf());
   } catch (error) {
     endServerCatalogBootUnfinished();
     throw error;
@@ -614,7 +630,7 @@ async function bootOnce(
 /** Steps 2 to 4 of the module's docblock, run once the catalog's boot has begun. */
 async function admitAndInstall(
   moduleMcpTools: readonly string[],
-  listed: readonly string[] | null,
+  decide: DecideEngines | undefined,
   directories: BootDirectories,
 ): Promise<boolean> {
   if (directories.bundled === null && directories.operator === null) return refuseBootWithoutDirectory();
@@ -623,13 +639,13 @@ async function admitAndInstall(
     PROVIDER_IMPORT_DEADLINE_MS,
     STUDIO_GRANT_REGISTER,
     moduleMcpTools,
-    listed,
+    decide,
   );
   if (!answer.read) {
     // An installed provider set's lock refused as a whole is that install's failure, not the boot's: the bundled
     // directory is admitted alone (src/lib/provider-install/install-outcome.ts).
     if (answer.directory === "operator" && refuseInstalledSet(directories.operator, answer.refusal.sentence)) {
-      return admitAndInstall(moduleMcpTools, listed, { bundled: directories.bundled, operator: null });
+      return admitAndInstall(moduleMcpTools, decide, { bundled: directories.bundled, operator: null });
     }
     return refuseBoot(answer.refusal, answer.directory);
   }

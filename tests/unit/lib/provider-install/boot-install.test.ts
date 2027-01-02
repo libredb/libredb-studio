@@ -1,6 +1,6 @@
 /**
- * The boot install of store mode (src/lib/provider-install/boot-install.ts), with an injected installer runner and a
- * fake store: every boot installs the desired set afresh into this replica's own directory, adopts only that run's
+ * The boot install of store mode (src/lib/provider-install/boot-install.ts), with an injected installer runner over what
+ * the start read of the store (./newest-set.test.ts covers the reading): every boot installs the desired set afresh into this replica's own directory, adopts only that run's
  * output, removes everything an earlier boot left there, and on each explicit `install-failed` state serves the bundled
  * packages alone. No case starts a child or reaches the registry; the runner stands in for the child and writes the
  * report the real installer would.
@@ -18,7 +18,6 @@ import {
   type BootInstallDependencies,
   installStoredProviderSetAtBoot,
   type ProviderInstallConfig,
-  STORE_WAIT_MS,
 } from "@/lib/provider-install/boot-install";
 import {
   forgetProviderInstallConfig,
@@ -28,8 +27,10 @@ import {
 } from "@/lib/provider-install/install-outcome";
 import type { InstallerChildRequest, InstallerChildRun } from "@/lib/provider-install/installer-child";
 import { INSTALL_REPORT_SCHEMA } from "@/lib/provider-install/report";
-import { providerSetDigest } from "@/lib/provider-install/set";
-import type { ProviderSetVersion, ProviderSetVersionSummary } from "@/lib/storage/types";
+import type { NewestSet } from "@/lib/provider-install/stored-set";
+import { choiceDocument, providerSetDigest } from "@/lib/provider-install/set";
+import { readStoredSet } from "@/lib/provider-install/stored-set";
+import type { ProviderSetVersion } from "@/lib/storage/types";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 
 const scratch = scratchDirectory("libredb-boot-install-");
@@ -59,21 +60,13 @@ function row(version: number, document: string): ProviderSetVersion {
   };
 }
 
-/** A fake store holding `rows`, the highest the desired one; `fail` makes the first `failures.left` reads throw. */
-function fakeStore(rows: readonly ProviderSetVersion[], fail?: Error, failures = { left: Number.POSITIVE_INFINITY }) {
-  return async () => ({
-    async readDesiredProviderSet() {
-      if (fail && failures.left > 0) {
-        failures.left -= 1;
-        throw fail;
-      }
-      return rows.length === 0 ? null : rows.reduce((a, b) => (a.version > b.version ? a : b));
-    },
-    async listProviderSetVersions(): Promise<ProviderSetVersionSummary[]> {
-      if (fail) throw fail;
-      return [...rows].sort((a, b) => b.version - a.version).map(({ document: _document, ...summary }) => summary);
-    },
-  });
+/** What the start read of a store holding `rows`, the highest the newest. */
+function newestOf(rows: readonly ProviderSetVersion[]): NewestSet {
+  const [row] = rows.toSorted((a, b) => b.version - a.version);
+  if (row === undefined) return { kind: "none" };
+  const read = readStoredSet(row);
+  if (Array.isArray(read)) throw new Error(`the stored set is refused: ${JSON.stringify(read)}`);
+  return { kind: "read", row, content: read.set };
 }
 
 /** The value of `flag` in a run's arguments. */
@@ -178,66 +171,55 @@ afterAll(() => {
   removeScratch(scratch);
 });
 
-/**
- * The dependencies of a boot over `rows` with `runner`; a store given `fail` refuses `failures` reads (every read by
- * default). The clock moves only by the waits, which `sleeps` records, so a bounded wait runs at once.
- */
-function deps(
-  rows: readonly ProviderSetVersion[],
-  runner: ReturnType<typeof recordingRunner>,
-  fail?: Error,
-  replica = REPLICA,
-  failures = Number.POSITIVE_INFINITY,
-  sleeps: number[] = [],
-): BootInstallDependencies {
-  let clock = NOW.getTime();
-  return {
-    store: fakeStore(rows, fail, { left: failures }),
-    runInstaller: runner.runInstaller,
-    now: () => new Date(clock),
-    sleep: async (ms) => {
-      sleeps.push(ms);
-      clock += ms;
-    },
-    replica: () => replica,
-  };
+/** The dependencies of a boot with `runner`. */
+function deps(runner: ReturnType<typeof recordingRunner>, replica = REPLICA): BootInstallDependencies {
+  return { runInstaller: runner.runInstaller, now: () => NOW, replica: () => replica };
+}
+
+/** The boot install over a store holding `rows`, with `runner`. */
+function bootOver(rows: readonly ProviderSetVersion[], runner: ReturnType<typeof recordingRunner>, replica?: string) {
+  return installStoredProviderSetAtBoot(config, newestOf(rows), deps(runner, replica));
 }
 
 describe("a store with no set to install", () => {
   test("records the config the preflight checked, for the admin routes, which run apart from the boot", async () => {
-    await installStoredProviderSetAtBoot(
-      config,
-      deps(
-        [],
-        recordingRunner(() => ({})),
-      ),
+    await bootOver(
+      [],
+      recordingRunner(() => ({})),
     );
     expect(providerInstallConfig()).toEqual(config);
   });
 
   test("no row: nothing runs, no operator directory, the bundled packages served and no failure", async () => {
     const runner = installingRunner();
-    await installStoredProviderSetAtBoot(config, deps([], runner));
+    await bootOver([], runner);
     expect(runner.requests).toEqual([]);
     expect(providersDirectory()).toBeNull();
-    expect(providerInstallOutcome()).toEqual({ bootedAt: NOW.toISOString(), served: null, failure: null });
+    expect(providerInstallOutcome()).toEqual({
+      bootedAt: NOW.toISOString(),
+      served: null,
+      applied: null,
+      failure: null,
+    });
     expect(logs.error).not.toHaveBeenCalled();
   });
 
   test("a set of no package is no set: nothing runs and every set on disk is removed", async () => {
     fs.mkdirSync(path.join(mine, `set-${"1".repeat(64)}`), { recursive: true });
     const runner = installingRunner();
-    await installStoredProviderSetAtBoot(
-      config,
-      deps([row(1, setDocument(["redis"])), row(2, setDocument([]))], runner),
-    );
+    await bootOver([row(1, setDocument(["redis"])), row(2, setDocument([]))], runner);
     expect(runner.requests).toEqual([]);
-    expect(providerInstallOutcome()).toEqual({ bootedAt: NOW.toISOString(), served: null, failure: null });
+    expect(providerInstallOutcome()).toEqual({
+      bootedAt: NOW.toISOString(),
+      served: null,
+      applied: null,
+      failure: null,
+    });
     expect(fs.readdirSync(mine)).toEqual([]);
   });
 
   test("the install directory is reserved against connection paths whatever the store holds", async () => {
-    await installStoredProviderSetAtBoot(config, deps([], installingRunner()));
+    await bootOver([], installingRunner());
     expect(providersDirectoryCheck()(path.join(root, "x.db"))).toBe(true);
   });
 });
@@ -252,7 +234,7 @@ describe("the desired set", () => {
       sets.push(fs.readFileSync(flag(request, "--set") as string, "utf8"));
       return inner(request);
     })(runner.runInstaller);
-    await installStoredProviderSetAtBoot(config, deps([desired], runner));
+    await bootOver([desired], runner);
     const directory = path.join(mine, `set-${desired.digest}`);
     expect(runner.requests.length).toBe(1);
     const [request] = runner.requests as [InstallerChildRequest];
@@ -279,12 +261,28 @@ describe("the desired set", () => {
     expect(providerInstallOutcome()).toEqual({
       bootedAt: NOW.toISOString(),
       served: { version: 1, digest: desired.digest, directory },
+      applied: { version: 1, digest: desired.digest },
       failure: null,
     });
     expect(logs.info.mock.calls).toContainEqual([
       "The provider installer installed the desired provider set",
       { route: "provider-install", version: 1, digest: desired.digest, output: `${desired.digest}\n` },
     ]);
+  });
+
+  test("a set is handed over byte for byte, its white space and the order of its keys included", async () => {
+    const { schema, catalog, packages } = JSON.parse(setDocument(["redis"]));
+    const document = `\t${JSON.stringify({ packages, catalog, schema }, null, 3)}\n\n`;
+    const handed: Buffer[] = [];
+    const runner = installingRunner();
+    const { runInstaller } = runner;
+    runner.runInstaller = async (request) => {
+      handed.push(fs.readFileSync(flag(request, "--set") as string));
+      return runInstaller(request);
+    };
+    await bootOver([row(1, document)], runner);
+    expect(handed.map(String)).toEqual([document]);
+    expect(providerInstallOutcome()?.failure).toBeNull();
   });
 
   test("a package of the set Studio ships is logged at warn with both versions, and the set is adopted at its version", async () => {
@@ -294,7 +292,7 @@ describe("the desired set", () => {
       forgetProvidersDirectory();
       const desired = row(2, setDocument(names));
       // oxlint-disable-next-line no-await-in-loop -- each boot records its outcome in this process.
-      await installStoredProviderSetAtBoot(config, deps([desired], installingRunner([shipped("acme")])));
+      await bootOver([desired], installingRunner([shipped("acme")]));
       expect(logs.warn.mock.calls).toEqual([
         [
           "Studio ships a package of the desired provider set, so Studio's own package is served and the set's is not installed",
@@ -311,6 +309,7 @@ describe("the desired set", () => {
       expect(providerInstallOutcome()).toEqual({
         bootedAt: NOW.toISOString(),
         served: { version: 2, digest: desired.digest, directory },
+        applied: { version: 2, digest: desired.digest },
         failure: null,
       });
     }
@@ -324,7 +323,7 @@ describe("the desired set", () => {
       fs.writeFileSync(flag(request, "--report") as string, JSON.stringify(refused));
       return { code: 1 };
     });
-    await installStoredProviderSetAtBoot(config, deps([desired], runner));
+    await bootOver([desired], runner);
     expect(logs.warn.mock.calls.map(([, fields]: unknown[]) => (fields as { package: string }).package)).toEqual([
       "@libredb/provider-acme",
     ]);
@@ -338,7 +337,7 @@ describe("the desired set", () => {
     // What package code that ran as this user could have written into it.
     fs.writeFileSync(path.join(directory, "rewritten.js"), "module.exports = 1;\n");
     const runner = installingRunner();
-    await installStoredProviderSetAtBoot(config, deps([desired], runner));
+    await bootOver([desired], runner);
     expect(runner.requests.length).toBe(1);
     expect(fs.existsSync(path.join(directory, "rewritten.js"))).toBe(false);
     expect(providersDirectory()).toBe(directory);
@@ -354,7 +353,7 @@ describe("the desired set", () => {
     fs.writeFileSync(grants, '{"grants":[]}\n');
     const desired = row(1, setDocument(["redis"]));
     const runner = installingRunner();
-    await installStoredProviderSetAtBoot({ ...config, grantsFile: grants }, deps([desired], runner));
+    await installStoredProviderSetAtBoot({ ...config, grantsFile: grants }, newestOf([desired]), deps(runner));
     const directory = path.join(mine, `set-${desired.digest}`);
     expect(flag(runner.requests[0] as InstallerChildRequest, "--grants")).toBe(grants);
     expect(flag(runner.requests[0] as InstallerChildRequest, "--out")).toBe(directory);
@@ -372,7 +371,7 @@ describe("the desired set", () => {
     }
     fs.writeFileSync(path.join(mine, "notes.txt"), "an earlier boot's\n");
     const runner = installingRunner();
-    await installStoredProviderSetAtBoot(config, deps([v1, v2], runner));
+    await bootOver([v1, v2], runner);
     expect(fs.readdirSync(mine)).toEqual([`set-${v2.digest}`]);
     expect(fs.readdirSync(other).sort()).toEqual([
       ".boot-leftover",
@@ -388,7 +387,7 @@ describe("the desired set", () => {
 
     // The other replica's boot, on the same volume, removes its own entries and installs into its own directory.
     forgetProvidersDirectory();
-    await installStoredProviderSetAtBoot(config, deps([v1, v2], runner, undefined, "studio-1"));
+    await bootOver([v1, v2], runner, "studio-1");
     expect(fs.readdirSync(other)).toEqual([`set-${v2.digest}`]);
     expect(fs.readdirSync(mine)).toEqual([`set-${v2.digest}`]);
     expect(providersDirectory()).toBe(path.join(other, `set-${v2.digest}`));
@@ -398,9 +397,7 @@ describe("the desired set", () => {
     fs.writeFileSync(path.join(root, "kept.txt"), "kept\n");
     for (const replica of ["", ".", "..", "a/b", "a\\b"]) {
       const runner = installingRunner();
-      await expect(
-        installStoredProviderSetAtBoot(config, deps([row(1, setDocument(["redis"]))], runner, undefined, replica)),
-      ).rejects.toThrow(
+      await expect(bootOver([row(1, setDocument(["redis"]))], runner, replica)).rejects.toThrow(
         `The replica id ${JSON.stringify(replica)} is not one path segment, so it cannot name this replica's install directory`,
       );
       expect(runner.requests).toEqual([]);
@@ -487,11 +484,12 @@ describe("install-failed, explicit, the bundled packages served alone", () => {
     test(`${label}: the bundled packages alone, logged at error with the output`, async () => {
       const desired = row(1, setDocument(["redis"]));
       const runner = recordingRunner((request) => answer(request, desired.digest));
-      await installStoredProviderSetAtBoot(config, deps([desired], runner));
+      await bootOver([desired], runner);
       expect(providersDirectory()).toBeNull();
       expect(providerInstallOutcome()).toEqual({
         bootedAt: NOW.toISOString(),
         served: null,
+        applied: null,
         failure: { failedDigest: desired.digest, refusals: refusals(desired.digest) },
       });
       const [message, , context] = logs.error.mock.calls.at(-1) as [string, unknown, Record<string, unknown>];
@@ -514,7 +512,7 @@ describe("install-failed, explicit, the bundled packages served alone", () => {
     const v2 = row(2, setDocument(["redis"], "0.1.2"));
     fs.mkdirSync(path.join(mine, `set-${v1.digest}`), { recursive: true });
     const runner = recordingRunner(() => ({ code: null, signal: "SIGKILL", timedOut: true }));
-    await installStoredProviderSetAtBoot(config, deps([v1, v2], runner));
+    await bootOver([v1, v2], runner);
     expect(providersDirectory()).toBeNull();
     expect(providerInstallOutcome()?.served).toBeNull();
     expect(providerInstallOutcome()?.failure?.failedDigest).toBe(v2.digest);
@@ -524,68 +522,109 @@ describe("install-failed, explicit, the bundled packages served alone", () => {
     );
   });
 
-  test("a stored set the strict reader refuses is never installed: its rules, and the bundled packages alone", async () => {
-    const v1 = row(1, setDocument(["redis"], "0.1.1"));
-    const tampered = { ...row(2, setDocument(["redis"])), digest: "f".repeat(64) };
-    const runner = installingRunner();
-    await installStoredProviderSetAtBoot(config, deps([v1, tampered], runner));
-    expect(runner.requests).toEqual([]);
-    expect(providerInstallOutcome()).toEqual({
-      bootedAt: NOW.toISOString(),
-      served: null,
-      failure: {
-        failedDigest: "f".repeat(64),
-        refusals: [{ rule: "set-digest", sentence: "stored set version 2 at /: value-not-allowed" }],
-      },
-    });
+  test("a version that could not be read is never installed: its rules and digest, and the bundled packages alone", async () => {
+    const refusals = [{ rule: "set-digest", sentence: "stored set version 2 at /: value-not-allowed" }];
+    for (const digest of ["f".repeat(64), null]) {
+      const runner = installingRunner();
+      // oxlint-disable-next-line no-await-in-loop -- each boot records its outcome in this process.
+      await installStoredProviderSetAtBoot(config, { kind: "refused", version: 2, digest, refusals }, deps(runner));
+      expect(runner.requests).toEqual([]);
+      expect(providersDirectory()).toBeNull();
+      expect(providerInstallOutcome()).toEqual({
+        bootedAt: NOW.toISOString(),
+        served: null,
+        applied: null,
+        failure: { failedDigest: digest, refusals },
+      });
+    }
   });
 
-  test("a store that cannot be read within the bound: the bundled packages alone, no failed digest, and an earlier boot's set removed", async () => {
+  test("a store that could not be read is install-store-unreadable with its sentence: no failed digest, and an earlier boot's set removed", async () => {
     const earlier = path.join(mine, `set-${"1".repeat(64)}`);
     fs.mkdirSync(earlier, { recursive: true });
     const runner = installingRunner();
-    const sleeps: number[] = [];
-    await installStoredProviderSetAtBoot(
-      config,
-      deps([], runner, new Error("connect ECONNREFUSED"), REPLICA, Number.POSITIVE_INFINITY, sleeps),
-    );
+    const sentence = "the server store could not be read in 35 s, over 7 attempts: connect ECONNREFUSED";
+    await installStoredProviderSetAtBoot(config, { kind: "unreadable", attempts: 7, sentence }, deps(runner));
     expect(runner.requests).toEqual([]);
     expect(providerInstallOutcome()).toEqual({
       bootedAt: NOW.toISOString(),
       served: null,
-      failure: {
-        failedDigest: null,
-        refusals: [
-          {
-            rule: "install-store-unreadable",
-            sentence: "the server store could not be read in 30 s, over 7 attempts: connect ECONNREFUSED",
-          },
-        ],
-      },
+      applied: null,
+      failure: { failedDigest: null, refusals: [{ rule: "install-store-unreadable", sentence }] },
     });
     expect(fs.existsSync(earlier)).toBe(false);
-    // Attempts at 0, 1, 3, 7, 15, 23 and 30 s: the waits double from 1 s up to 8 s and stop at the bound.
-    expect(STORE_WAIT_MS).toBe(30_000);
-    expect(sleeps).toEqual([1000, 2000, 4000, 8000, 8000, 7000]);
-    expect(logs.warn.mock.calls.map(([message, fields]: unknown[]) => [message, fields])).toEqual(
-      [1, 2, 3, 4, 5, 6, 7].map((attempt) => [
-        "The server store could not be read for the boot install",
-        { route: "provider-install", attempt, error: "connect ECONNREFUSED" },
-      ]),
-    );
+  });
+});
+
+describe("a version that holds a choice", () => {
+  const PIN = { name: "@libredb/provider-redis", version: "0.1.3", integrity: INTEGRITY };
+  const ENTRIES = [
+    { package: "@acme/provider-ledger", inUse: true },
+    { package: PIN.name, inUse: false },
+  ];
+
+  /** The row of a choice at version 5, with or without a package to install. */
+  function chosen(isPinned: boolean): ProviderSetVersion {
+    const pins = isPinned
+      ? { catalog: CATALOG, packages: [{ ...PIN, downgrade: true }] }
+      : { catalog: null, packages: [] };
+    return { ...row(5, setDocument([])), ...choiceDocument({ ...pins, choice: ENTRIES }), action: "choose" };
+  }
+
+  test("the installer's child is handed the packages as a set of the first form, and the version is served under its own digest", async () => {
+    const desired = chosen(true);
+    const expected = {
+      schema: "libredb.provider-set/1",
+      catalog: CATALOG,
+      packages: [{ ...PIN, downgrade: true }],
+    };
+    const installed = providerSetDigest(expected);
+    const handed: string[] = [];
+    const runner = installingRunner();
+    const { runInstaller } = runner;
+    runner.runInstaller = async (request) => {
+      handed.push(fs.readFileSync(flag(request, "--set") as string, "utf8"));
+      return runInstaller(request);
+    };
+    await bootOver([desired], runner);
+    expect(handed).toEqual([`${JSON.stringify(expected, null, 2)}\n`]);
+    // The directory is named by what it holds.
+    const directory = path.join(mine, `set-${installed}`);
+    expect(flag(runner.requests[0] as InstallerChildRequest, "--out")).toBe(directory);
+    expect(providersDirectory()).toBe(directory);
+    expect(installed).not.toBe(desired.digest);
+    expect(providerInstallOutcome()).toEqual({
+      bootedAt: NOW.toISOString(),
+      served: { version: 5, digest: desired.digest, directory },
+      applied: { version: 5, digest: desired.digest },
+      failure: null,
+    });
   });
 
-  test("a store that refuses twice and then answers installs the desired set as if it had answered at once", async () => {
-    const desired = row(1, setDocument(["redis"]));
+  test("a report of the version's own digest is no report of what was handed over: install-report-mismatch", async () => {
+    const desired = chosen(true);
+    const runner = recordingRunner((request) => {
+      fs.writeFileSync(flag(request, "--report") as string, JSON.stringify(report(desired.digest)));
+      return {};
+    });
+    await bootOver([desired], runner);
+    expect(providersDirectory()).toBeNull();
+    expect(providerInstallOutcome()).toMatchObject({ served: null, applied: null });
+    expect(providerInstallOutcome()?.failure?.failedDigest).toBe(desired.digest);
+    expect(providerInstallOutcome()?.failure?.refusals.map(({ rule }) => rule)).toEqual(["install-report-mismatch"]);
+  });
+
+  test("without a package to install no child starts, and the version is applied", async () => {
+    const desired = chosen(false);
     const runner = installingRunner();
-    const sleeps: number[] = [];
-    await installStoredProviderSetAtBoot(
-      config,
-      deps([desired], runner, new Error("connect ECONNREFUSED"), REPLICA, 2, sleeps),
-    );
-    expect(runner.requests.length).toBe(1);
-    expect(providerInstallOutcome()).toMatchObject({ served: { version: 1, digest: desired.digest }, failure: null });
-    expect(sleeps).toEqual([1000, 2000]);
-    expect(logs.warn.mock.calls.length).toBe(2);
+    await bootOver([desired], runner);
+    expect(runner.requests).toEqual([]);
+    expect(providersDirectory()).toBeNull();
+    expect(providerInstallOutcome()).toEqual({
+      bootedAt: NOW.toISOString(),
+      served: null,
+      applied: { version: 5, digest: desired.digest },
+      failure: null,
+    });
   });
 });

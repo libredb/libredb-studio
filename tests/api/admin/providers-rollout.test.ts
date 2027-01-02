@@ -14,6 +14,7 @@ import {
 } from "@/lib/provider-install/install-outcome";
 import type { StoredReplica } from "@/lib/storage/types";
 import {
+  choiceVersion,
   FakeProviderSetStore,
   integrity,
   mockScreenRoute,
@@ -172,6 +173,35 @@ describe("GET /api/admin/providers/rollout", () => {
     expect([none.desired, none.restartRequired, none.versions]).toEqual([null, false, []]);
     store.versions.push(setVersion(1, [], "remove"));
     expect((await (await GET(request())).json()).restartRequired).toBe(false);
+  });
+
+  test("whether a restart is required, over every form a version can have and everything a copy can run", async () => {
+    const pinned = [{ name: REDIS, version: "0.1.4", integrity: integrity("R") }];
+    const chosen = [{ package: REDIS, inUse: true }];
+    const forms = {
+      "first form, no package": () => setVersion(2, [], "remove"),
+      "first form, a package": () => setVersion(2, pinned),
+      "a choice, no package": () => choiceVersion(2, chosen),
+      "a choice, a package": () => choiceVersion(2, chosen, pinned),
+    };
+    const other = "e".repeat(64);
+    for (const [form, make] of [["no version", null], ...Object.entries(forms)] as const) {
+      const desired = make?.() ?? null;
+      store.versions.splice(0, store.versions.length, ...(desired === null ? [] : [desired]));
+      const copies = {
+        "no version": null,
+        "an other version": other,
+        ...(desired === null ? {} : { "the version": desired.digest }),
+      };
+      for (const [copy, digest] of Object.entries(copies)) {
+        await store.reportReplica(replica("studio-0", digest, "2026-12-15T09:59:00.000Z"));
+        const { restartRequired } = await (await GET(request())).json();
+        // A version nothing is followed of, none or the first form without a package, is run by a copy on none.
+        const isNothing = form === "no version" || form === "first form, no package";
+        const isRun = isNothing ? copy === "no version" : copy === "the version";
+        expect([form, copy, restartRequired]).toEqual([form, copy, !isRun]);
+      }
+    }
   });
 
   test("a desired version the strict reader refuses is 409 with its rule, as the catalog and plans routes answer it", async () => {

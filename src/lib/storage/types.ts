@@ -537,8 +537,11 @@ export interface StorageChangeDetail {
   data: unknown;
 }
 
-/** What a set version did, as the admin screen applied it. A row holding any other value is refused by name when read. */
-export const PROVIDER_SET_ACTIONS = ["install", "upgrade", "remove", "revert"] as const;
+/**
+ * What a set version did: the first four as the install screen applied them, `choose` for the engines an administrator
+ * chose and `begin` for the list a new store begins with. A row holding any other value is refused by name when read.
+ */
+export const PROVIDER_SET_ACTIONS = ["install", "upgrade", "remove", "revert", "choose", "begin"] as const;
 export type ProviderSetAction = (typeof PROVIDER_SET_ACTIONS)[number];
 
 /**
@@ -550,24 +553,64 @@ export type ReplicaState = (typeof REPLICA_STATES)[number];
 
 /** One row of `provider_set_versions` without its document, for the history. Times are ISO-8601 text. */
 export interface ProviderSetVersionSummary {
-  /** 1 for the first set; each apply writes the version above the highest. */
+  /** 1 for the first set; each apply and each save writes the version above the highest. */
   version: number;
   /** The lowercase hex sha256 of the document's canonical form (`providerSetDigest`), as the writer stated it. */
   digest: string;
-  /** The username of the admin who applied the plan. */
+  /** The username of the admin who applied the plan or saved the choice. */
   author: string;
   action: ProviderSetAction;
-  /** The package name and version the action was about. */
+  /** What the action was about: the package name and version, or how many engines are in use. */
   subject: string;
   createdAt: string;
 }
 
 /**
- * One row of `provider_set_versions`. `document` is the `libredb.provider-set/1` text as written, byte for byte, which
- * the store never reads: `readStoredSet` (src/lib/provider-install/stored-set.ts) reads it strictly.
+ * One row of `provider_set_versions`. `document` is the `libredb.provider-set/1` or `/2` text as written, byte for byte,
+ * which the store never reads: `readStoredSet` (src/lib/provider-install/stored-set.ts) reads it strictly.
  */
 export interface ProviderSetVersion extends ProviderSetVersionSummary {
   document: string;
+}
+
+/**
+ * A row of `provider_set_versions` that was read and that this version of Studio does not understand: its action or its
+ * number. The store answered, so reading it again changes nothing. `version` is the number the row has.
+ */
+export class ProviderSetRowError extends Error {
+  constructor(
+    readonly version: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ProviderSetRowError";
+  }
+}
+
+/** A server store that lacks a setting of its own: no attempt opens it, a later one no more than the first. */
+export class StoreSettingMissingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StoreSettingMissingError";
+  }
+}
+
+/** One row of the history, read by itself: a row that cannot be read names why, and the rows beside it stay. */
+export type ProviderSetHistoryRow =
+  | { readonly version: number; readonly row: ProviderSetVersion }
+  | { readonly version: number; readonly unreadable: string };
+
+/** The save of one document without a plan: the version above `baseVersion`, 0 for a store that holds none. */
+export interface ProviderSetSave {
+  readonly baseVersion: number;
+  readonly document: string;
+  readonly digest: string;
+  /** The username of the admin who saved. */
+  readonly author: string;
+  readonly action: ProviderSetAction;
+  readonly subject: string;
+  /** The version's time. */
+  readonly now: string;
 }
 
 /** One row of `provider_set_plans`: a candidate set and the report of its trial, until applied or purged. */
@@ -636,7 +679,7 @@ export interface StoredConnectionEngines {
 
 export type ProviderSetConflictReason = "plan-missing" | "plan-expired" | "base-moved";
 
-/** An apply the store refused on its own invariants. Nothing was written and the plan, if any, is kept. */
+/** An apply or a save the store refused on its own invariants. Nothing was written and the plan, if any, is kept. */
 export class ProviderSetConflict extends Error {
   constructor(readonly reason: ProviderSetConflictReason) {
     super(`provider set apply refused: ${reason}`);
@@ -670,6 +713,14 @@ export interface ProviderSetStore {
    * document, digest, action and subject, the applier as author and `now` as its time, and the plan is deleted.
    */
   applyProviderPlan(apply: ProviderPlanApply): Promise<ProviderSetVersion>;
+  /**
+   * The same compare and set without a plan, in one transaction that takes the write lock before it reads the highest
+   * version: one other than `baseVersion` is `ProviderSetConflict("base-moved")`, otherwise the version above it is
+   * inserted. Of two saves at once from one version the second reads what the first wrote.
+   */
+  saveProviderSet(save: ProviderSetSave): Promise<ProviderSetVersion>;
+  /** The newest `limit` rows with their documents, newest first, each read by itself. */
+  readProviderSetHistory(limit: number): Promise<ProviderSetHistoryRow[]>;
   /** Insert the replica's row, or replace every column of it. */
   reportReplica(row: StoredReplica): Promise<void>;
   /** Every replica row, ordered by replica. */

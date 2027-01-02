@@ -1,6 +1,9 @@
 import {
   PROVIDER_SET_ACTIONS,
   type ProviderSetAction,
+  type ProviderSetHistoryRow,
+  ProviderSetRowError,
+  type ProviderSetSave,
   type ProviderSetVersion,
   type ProviderSetVersionSummary,
   REPLICA_STATES,
@@ -15,6 +18,8 @@ import {
  * The rows of the three provider set tables as both drivers return them, and the one reading of the `connections` rows
  * the removal warning takes. A value this version does not know (an action, a state, a version that is no positive
  * integer) throws by name: a row written by a newer version or by hand is never read as one this version understands.
+ * For a row of `provider_set_versions` the error is a `ProviderSetRowError` with the row's number, which tells a row that
+ * was read and refused from a store that did not answer.
  */
 
 /** Columns of `provider_set_versions` without `document`. */
@@ -62,16 +67,21 @@ export const PLAN_COLUMNS =
   "id, base_version, document, digest, action, subject, report, author, created_at, expires_at";
 export const REPLICA_COLUMNS = "replica, running_version, running_digest, state, detail, booted_at, seen_at";
 
-function integerOf(value: number | string, minimum: number, where: string): number {
+/** Makes the error of a row that is refused from its sentence. */
+type RowRefusal = (message: string) => Error;
+
+const plainError: RowRefusal = (message) => new Error(message);
+
+function integerOf(value: number | string, minimum: number, where: string, refusal = plainError): number {
   const integer = Number(value);
-  if (!Number.isSafeInteger(integer) || integer < minimum) throw new Error(`${where} is ${value}`);
+  if (!Number.isSafeInteger(integer) || integer < minimum) throw refusal(`${where} is ${value}`);
   return integer;
 }
 
-function actionOf(value: string, where: string): ProviderSetAction {
+function actionOf(value: string, where: string, refusal = plainError): ProviderSetAction {
   const action = PROVIDER_SET_ACTIONS.find((known) => known === value);
   if (action === undefined)
-    throw new Error(`${where} has action ${JSON.stringify(value)}, which this version does not know`);
+    throw refusal(`${where} has action ${JSON.stringify(value)}, which this version does not know`);
   return action;
 }
 
@@ -84,11 +94,12 @@ function stateOf(value: string, where: string): ReplicaState {
 
 export function setSummaryFromRow(row: ProviderSetSummaryRow): ProviderSetVersionSummary {
   const where = `provider_set_versions row ${row.version}`;
+  const refusal: RowRefusal = (message) => new ProviderSetRowError(Number(row.version), message);
   return {
-    version: integerOf(row.version, 1, `${where}: version`),
+    version: integerOf(row.version, 1, `${where}: version`, refusal),
     digest: row.digest,
     author: row.author,
-    action: actionOf(row.action, where),
+    action: actionOf(row.action, where, refusal),
     subject: row.subject,
     createdAt: row.created_at,
   };
@@ -96,6 +107,43 @@ export function setSummaryFromRow(row: ProviderSetSummaryRow): ProviderSetVersio
 
 export function setVersionFromRow(row: ProviderSetVersionRow): ProviderSetVersion {
   return { ...setSummaryFromRow(row), document: row.document };
+}
+
+/** `row` as the history gives it: read, or named by its number with why it cannot be read. */
+export function historyRow(row: ProviderSetVersionRow): ProviderSetHistoryRow {
+  try {
+    const read = setVersionFromRow(row);
+    return { version: read.version, row: read };
+  } catch (error) {
+    if (!(error instanceof ProviderSetRowError)) throw error;
+    return { version: error.version, unreadable: error.message };
+  }
+}
+
+/** The version `save` writes, the one above its base. */
+export function savedVersion(save: ProviderSetSave): ProviderSetVersion {
+  return {
+    version: save.baseVersion + 1,
+    digest: save.digest,
+    author: save.author,
+    action: save.action,
+    subject: save.subject,
+    createdAt: save.now,
+    document: save.document,
+  };
+}
+
+/** The version's columns in `SET_VERSION_COLUMNS` order, as every store writes them. */
+export function setVersionValues(version: ProviderSetVersion): (string | number)[] {
+  return [
+    version.version,
+    version.digest,
+    version.author,
+    version.action,
+    version.subject,
+    version.createdAt,
+    version.document,
+  ];
 }
 
 export function planFromRow(row: ProviderPlanRow): StoredProviderPlan {

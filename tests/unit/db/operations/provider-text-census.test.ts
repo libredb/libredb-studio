@@ -688,7 +688,7 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${agent("provider-registry.ts")}: openAIResponsesRequestWarnings: prepared.warnings`]: "the model SDK's warnings",
   [`${agent("provider-registry.ts")}: openAIResponsesReasoningWarnings: prepared.warnings`]: "the model SDK's warnings",
   [`${providerHost("admission-log.ts")}: logEngineChoice: logger.error(undefined)`]:
-    "no error: the line says what a list holds",
+    "no error: each line says what a list or a saved choice holds, or why one was not read",
   [`${agent("run-service.ts")}: releaseDrive: logger.error(error)`]: "the run ledger's own failure",
   [`${agent("run-service.ts")}: end: logger.error(error)`]: "the run ledger's own failure",
   [`${agent("investigation.ts")}: describeSettled: refusal.detail`]: "Studio's own not-sent and unavailable sentences",

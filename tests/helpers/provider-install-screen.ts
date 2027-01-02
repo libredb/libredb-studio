@@ -12,9 +12,10 @@ import * as realAuth from "@/lib/auth";
 import type { InstallerChildRequest, InstallerChildRun } from "@/lib/provider-install/installer-child";
 import { CATALOG_REPORT_SCHEMA, INSTALL_REPORT_SCHEMA } from "@/lib/provider-install/report";
 import type { ScreenDependencies } from "@/lib/provider-install/screen";
-import { providerSetDigest } from "@/lib/provider-install/set";
+import { choiceDocument, type EngineEntry, providerSetDigest } from "@/lib/provider-install/set";
 import {
   ProviderSetConflict,
+  type ProviderSetSave,
   type ProviderSetStore,
   type ProviderSetVersion,
   type StoredConnectionEngines,
@@ -165,6 +166,17 @@ export function setVersion(
   };
 }
 
+/** A stored version at `version` that holds the choice `entries` and pins `packages`. */
+export function choiceVersion(
+  version: number,
+  choice: readonly EngineEntry[],
+  packages: { name: string; version: string; integrity: string }[] = [],
+): ProviderSetVersion {
+  const pinned = packages.map((pkg) => ({ ...pkg, downgrade: false }));
+  const catalog = packages.length === 0 ? null : { version: "1.3.0", integrity: integrity("O") };
+  return { ...setVersion(version, packages, "choose"), ...choiceDocument({ catalog, packages: pinned, choice }) };
+}
+
 /** An in-memory `ProviderSetStore` with the real stores' compare and set; `connections` its stored connections. */
 export class FakeProviderSetStore implements ProviderSetStore {
   readonly versions: ProviderSetVersion[] = [];
@@ -198,20 +210,25 @@ export class FakeProviderSetStore implements ProviderSetStore {
     const plan = this.plans.get(id);
     if (plan === undefined) throw new ProviderSetConflict("plan-missing");
     if (plan.expiresAt <= now) throw new ProviderSetConflict("plan-expired");
-    const highest = this.versions.at(-1)?.version ?? 0;
-    if (highest !== plan.baseVersion) throw new ProviderSetConflict("base-moved");
-    const row: ProviderSetVersion = {
-      version: highest + 1,
-      document: plan.document,
-      digest: plan.digest,
-      author,
-      action: plan.action,
-      subject: plan.subject,
-      createdAt: now,
-    };
-    this.versions.push(row);
+    const row = await this.saveProviderSet({ ...plan, author, now });
     this.plans.delete(id);
     return row;
+  }
+
+  async saveProviderSet(save: ProviderSetSave) {
+    const highest = this.versions.at(-1)?.version ?? 0;
+    if (highest !== save.baseVersion) throw new ProviderSetConflict("base-moved");
+    const { document, digest, author, action, subject, now } = save;
+    const row: ProviderSetVersion = { version: highest + 1, document, digest, author, action, subject, createdAt: now };
+    this.versions.push(row);
+    return row;
+  }
+
+  async readProviderSetHistory(limit: number) {
+    return this.versions
+      .toReversed()
+      .slice(0, limit)
+      .map((row) => ({ version: row.version, row }));
   }
 
   async reportReplica(row: StoredReplica) {

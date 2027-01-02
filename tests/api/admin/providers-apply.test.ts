@@ -12,6 +12,7 @@ import { forgetScreenRuns } from "@/lib/provider-install/screen-runs";
 import {
   ACME,
   auditLines,
+  choiceVersion,
   FakeProviderSetStore,
   integrity,
   mockScreenRoute,
@@ -165,6 +166,42 @@ describe("POST /api/admin/providers/plans/[id]/apply", () => {
       expect([raced.status, (await raced.json()).reason]).toEqual([reason === "plan-missing" ? 404 : 410, reason]);
       store.applyProviderPlan = real;
     }
+  });
+
+  test("a plan made before a choice was saved is 409 base-moved after it, and the choice stays", async () => {
+    store.versions.push(setVersion(1, [REDIS_014]));
+    const id = await planOf({ action: "install", name: ACME, version: "2.0.0" });
+    const { document, digest } = choiceVersion(2, [{ package: REDIS, inUse: true }], [REDIS_014]);
+    const now = "2026-12-15T10:01:00.000Z";
+    await store.saveProviderSet({
+      baseVersion: 1,
+      document,
+      digest,
+      author: "bob",
+      action: "choose",
+      subject: "x",
+      now,
+    });
+    const res = await apply(...applyRequest(id));
+    expect([res.status, await res.json()]).toEqual([
+      409,
+      { reason: "base-moved", error: "The desired set changed since the plan was made; make the plan again." },
+    ]);
+    expect(store.versions.map(({ digest: each }) => each).at(-1)).toBe(digest);
+  });
+
+  test("a plan over a choice is applied with the choice in it, and its removal through DELETE too", async () => {
+    store.versions.push(choiceVersion(1, [{ package: REDIS, inUse: true }]));
+    const id = await planOf({ action: "install", name: ACME, version: "2.0.0" });
+    expect((await apply(...applyRequest(id))).status).toBe(200);
+    const choiceOf = () => JSON.parse(store.versions.at(-1)?.document ?? "").choice;
+    expect(choiceOf()).toEqual([
+      { package: ACME, inUse: true },
+      { package: REDIS, inUse: true },
+    ]);
+    const removal = await planOf({ action: "remove", name: ACME });
+    expect((await remove(...removeRequest("acme", removal))).status).toBe(200);
+    expect([store.versions.length, choiceOf()]).toEqual([3, [{ package: REDIS, inUse: true }]]);
   });
 
   test("a plan whose trial refused is 409 trial-refused, audited", async () => {

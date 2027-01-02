@@ -25,6 +25,8 @@ import type {
   PasskeyRemovalWrite,
   PasskeySignInWrite,
   ProviderPlanApply,
+  ProviderSetHistoryRow,
+  ProviderSetSave,
   ProviderSetVersion,
   ProviderSetVersionSummary,
   ResealedOwnerConnections,
@@ -472,6 +474,14 @@ class CredentialEncryptingProvider implements SealedStorageProvider {
 
   applyProviderPlan(apply: ProviderPlanApply): Promise<ProviderSetVersion> {
     return this.inner.applyProviderPlan(apply);
+  }
+
+  saveProviderSet(save: ProviderSetSave): Promise<ProviderSetVersion> {
+    return this.inner.saveProviderSet(save);
+  }
+
+  readProviderSetHistory(limit: number): Promise<ProviderSetHistoryRow[]> {
+    return this.inner.readProviderSetHistory(limit);
   }
 
   reportReplica(row: StoredReplica): Promise<void> {

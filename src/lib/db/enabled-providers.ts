@@ -9,7 +9,8 @@
  * vscode-extension/src/backend/channel.ts). A server reads the choice its boot recorded
  * (src/lib/provider-host/engine-choice.ts), which parted the entries of `LIBREDB_ENABLED_PROVIDERS` once into the
  * engines its packages name and the entries none names: an entry none names refuses nothing while another is known, and
- * the boot's log and the admin page name it; with none known every open is refused. Every other process, the published
+ * the boot's log and the admin page name it; with none known every open is refused. Without the variable that record
+ * may hold a choice saved in the server store, whose engines are the list. Every other process, the published
  * library's, reads the variable itself on each call, as the rest of this docblock says. The in-process list and the
  * variable never meet: a set variable refuses the in-process set by name, and the VS Code host forks its backend
  * without the variable.
@@ -43,7 +44,8 @@ import { installedServerCatalog, serverCatalogBooting, serverCatalogBootUnfinish
  * blank, which enables every provider; `listed` with the engine ids it names, served or unavailable, trimmed, with
  * empty entries dropped and each id kept once in first-seen order; or `refused` with the `DatabaseConfigError` that
  * names why the value cannot be read, an entry that names no engine the server's catalog knows (under a recorded
- * choice, only when no entry names one) or a set value that lists none.
+ * choice, only when no entry names one), a set value that lists none, or a saved choice that leaves no engine on this
+ * server.
  */
 export type EnabledProviders =
   | { readonly kind: "every" }
@@ -122,7 +124,8 @@ export function forgetEnabledProviders(): void {
  * first-seen order, an empty list for a set value that lists none; null when the variable is unset or blank. It reads
  * neither the in-process set nor any catalog, so an id no engine serves is listed as written. Besides
  * `readEnabledProviders` its callers are the server's boot, which makes the recorded choice from it
- * (`admitProvidersAtBoot` in src/lib/provider-host/boot.ts), and the published library's open guard (`libraryAdmission` in
+ * (`admitProvidersAtBoot` in src/lib/provider-host/boot.ts) and asks the server store for a choice only without a list
+ * (`newestSetAtBoot` in src/lib/provider-install/newest-set.ts), and the published library's open guard (`libraryAdmission` in
  * src/lib/provider-host/library-admission.ts), which admits the library's provider packages first when the list names
  * an id no engine is served under, which with no catalog installed is every id, since only the catalog their admission
  * installs knows it.
@@ -149,6 +152,13 @@ function listRefusal(unknown: readonly string[]): DatabaseConfigError {
   );
 }
 
+/** The refusal of a saved choice none of whose packages is on this server, with none of the operator's in use. */
+function choiceRefusal(): DatabaseConfigError {
+  return new DatabaseConfigError(
+    "No engine of the saved choice is on this server, so no connection can be opened. An administrator chooses the engines under Admin, Engines.",
+  );
+}
+
 /**
  * The enabled set as it stands, read on every call and never cached.
  *
@@ -163,7 +173,9 @@ export function readEnabledProviders(): EnabledProviders {
   const choice = engineChoice();
   if (choice !== null) {
     if (!("types" in choice)) return { kind: "every" };
-    if (choice.types.length === 0) return { kind: "refused", error: listRefusal(choice.unknown) };
+    if (choice.types.length === 0) {
+      return { kind: "refused", error: choice.source === "stored" ? choiceRefusal() : listRefusal(choice.unknown) };
+    }
     return { kind: "listed", types: choice.types };
   }
   const entries = enabledProvidersListed();

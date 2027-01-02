@@ -34,7 +34,13 @@ import {
 } from "../../helpers/provider-artifacts";
 import { manifestGrants, packageRow, rawManifest } from "../../helpers/package-catalog";
 import { parseResponseJSON } from "../../helpers/mock-next";
-import { FakeProviderSetStore, integrity, screenDependencies, setVersion } from "../../helpers/provider-install-screen";
+import {
+  choiceVersion,
+  FakeProviderSetStore,
+  integrity,
+  screenDependencies,
+  setVersion,
+} from "../../helpers/provider-install-screen";
 import { RESERVED_PACKAGES } from "../../helpers/reserved-packages";
 import path from "node:path";
 import * as fs from "node:fs";
@@ -273,7 +279,7 @@ describe("GET /api/admin/providers", () => {
           nativeAddon: false,
         },
       ],
-      choice: { source: "none" },
+      choice: { source: "browser-storage" },
       install: { mode: "off", unavailable: "install-local-storage" },
     });
   });
@@ -305,7 +311,7 @@ describe("GET /api/admin/providers", () => {
       failedDigest: desired.digest,
       refusals: [{ rule: "install-directory-refused", sentence: `${scratch}/studio-0/set-1: differs` }],
     };
-    recordProviderInstallOutcome({ bootedAt: "2026-12-15T09:00:00.000Z", served: null, failure });
+    recordProviderInstallOutcome({ bootedAt: "2026-12-15T09:00:00.000Z", served: null, applied: null, failure });
     try {
       const body = await parseResponseJSON<ProviderPackagesResponse>(await GET(request()));
       const { document: _document, ...summary } = desired;
@@ -323,6 +329,7 @@ describe("GET /api/admin/providers", () => {
       recordProviderInstallOutcome({
         bootedAt: "2026-12-15T09:00:00.000Z",
         served: { version: 2, digest: desired.digest, directory: "/var/lib/libredb/providers/studio-0/set-x" },
+        applied: { version: 2, digest: desired.digest },
         failure: null,
       });
       const served = await parseResponseJSON<ProviderPackagesResponse>(await GET(request()));
@@ -354,7 +361,7 @@ describe("GET /api/admin/providers", () => {
       installer: "/opt/i.mjs",
       bundledDirectory: "/app/p",
     });
-    recordProviderInstallOutcome({ bootedAt: "2026-12-15T09:00:00.000Z", served: null, failure: null });
+    recordProviderInstallOutcome({ bootedAt: "2026-12-15T09:00:00.000Z", served: null, applied: null, failure: null });
     const redis = { name: "@libredb/provider-redis", version: "0.1.4", integrity: integrity("R") };
     // The screen's stand-in dependencies name this one as bundled at 1.0.0.
     const name = "@libredb/provider-postgres";
@@ -378,6 +385,12 @@ describe("GET /api/admin/providers", () => {
         ]);
       }
       expect(await installOf(setVersion(2, [], "remove"))).toEqual([true, []]);
+      // A version that holds a choice pins its packages as a set does, or none.
+      const chosen = [name, redis.name].map((each) => ({ package: each, inUse: true }));
+      expect(await installOf(choiceVersion(3, chosen))).toEqual([true, []]);
+      expect(
+        await installOf(choiceVersion(3, chosen, [{ name, version: "1.0.1", integrity: integrity("S") }])),
+      ).toEqual([false, [{ name, setVersion: "1.0.1", bundledVersion: "1.0.0", bundledIsOlder: true }]]);
       // A stored set the strict reader refuses names nothing here: the boot's failure and the rollout answer its rule.
       expect(await installOf({ ...setVersion(2, [], "remove"), digest: "0".repeat(64) })).toEqual([false, []]);
     } finally {

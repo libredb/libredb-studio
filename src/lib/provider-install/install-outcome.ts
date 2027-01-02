@@ -2,7 +2,8 @@
  * What the boot install of store mode decided for this process (./boot-install.ts): the set version it serves, if any,
  * and, when the desired set could not be installed, the explicit `install-failed` state: the digest that failed and
  * each rule and sentence, the replica then serving the bundled packages alone, since no set this boot did not install
- * is trusted. Never a silent state: every failure is logged once at error with all of it (`logInstallFailure`), and
+ * is trusted. `applied` is the version this process follows: the one it serves, or one that holds a choice and names
+ * no package to install, for which nothing is served from the install directory. Never a silent state: every failure is logged once at error with all of it (`logInstallFailure`), and
  * the replica row says the same (./replica-report.ts).
  *
  * Boot admission refuses the installed set whose lock it refuses as a whole as such a failure too
@@ -21,10 +22,14 @@ export interface InstallRefusalLine {
   readonly sentence: string;
 }
 
-/** A set version this process serves from the install directory. */
-export interface ServedProviderSet {
+/** A set version this process follows, by the store's number and digest. */
+interface AppliedSetVersion {
   readonly version: number;
   readonly digest: string;
+}
+
+/** A set version this process serves from the install directory. */
+export interface ServedProviderSet extends AppliedSetVersion {
   readonly directory: string;
 }
 
@@ -37,20 +42,29 @@ export interface ProviderInstallFailure {
 
 /**
  * The boot install's outcome: the set served and no failure, or the bundled packages alone (`served` null) with the
- * failure, if any. A failure never serves a set.
+ * failure, if any. A failure never serves a set and applies no version.
  */
 export type ProviderInstallOutcome =
   | {
       /** When this process's boot install began, ISO-8601 UTC. */
       readonly bootedAt: string;
       readonly served: ServedProviderSet;
+      readonly applied: AppliedSetVersion;
       readonly failure: null;
     }
   | {
       /** When this process's boot install began, ISO-8601 UTC. */
       readonly bootedAt: string;
       readonly served: null;
-      readonly failure: ProviderInstallFailure | null;
+      readonly applied: AppliedSetVersion | null;
+      readonly failure: null;
+    }
+  | {
+      /** When this process's boot install began, ISO-8601 UTC. */
+      readonly bootedAt: string;
+      readonly served: null;
+      readonly applied: null;
+      readonly failure: ProviderInstallFailure;
     };
 
 const CONFIG_KEY = Symbol.for("libredb-studio.provider-install-config");
@@ -116,7 +130,7 @@ export function refuseInstalledSet(directory: string | null, sentence: string): 
     failedDigest: outcome.served.digest,
     refusals: [{ rule: "install-directory-refused", sentence: `${directory}: ${sentence}` }],
   };
-  const refused = { bootedAt: outcome.bootedAt, served: null, failure };
+  const refused = { bootedAt: outcome.bootedAt, served: null, applied: null, failure };
   recordProviderInstallOutcome(refused);
   logInstallFailure(failure);
   return true;

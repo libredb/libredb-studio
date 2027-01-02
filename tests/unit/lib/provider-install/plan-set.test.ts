@@ -5,13 +5,16 @@
  * refusal carries its status and reason code.
  */
 import { describe, expect, test } from "bun:test";
-import { candidateSet, readPlanRequest } from "@/lib/provider-install/plan-set";
+import { type Candidate, candidateSet, type PlanRefusal, readPlanRequest } from "@/lib/provider-install/plan-set";
 import type { CatalogReport } from "@/lib/provider-install/report";
 import {
+  type EngineEntry,
   providerSetDigest,
   type ProviderSet,
   type ProviderSetPackage,
   readProviderSet,
+  readSetVersion,
+  type SetVersionContent,
 } from "@/lib/provider-install/set";
 
 const INT = (c: string) => `sha512-${c.repeat(85)}A==`;
@@ -55,8 +58,8 @@ const CATALOG = {
 } as unknown as CatalogReport & { readonly catalog: typeof CATALOG_PIN };
 
 /** A desired set holding `packages`, pinned to an older catalog. */
-function desired(packages: readonly ProviderSetPackage[]): { version: number; set: ProviderSet } {
-  return { version: 4, set: { catalog: { version: "1.3.0", integrity: INT("O") }, packages } };
+function desired(packages: readonly ProviderSetPackage[]): { version: number; set: SetVersionContent } {
+  return { version: 4, set: { catalog: { version: "1.3.0", integrity: INT("O") }, packages, choice: null } };
 }
 
 const REDIS_014 = { name: REDIS, version: "0.1.4", integrity: INT("R"), downgrade: false };
@@ -230,7 +233,8 @@ describe("candidateSet", () => {
   });
 
   test("a revert takes an older version's packages, re-pinned to the newest catalog, its downgrades confirmed", () => {
-    const older: ProviderSet = {
+    const older: SetVersionContent = {
+      choice: null,
       catalog: { version: "1.2.0", integrity: INT("P") },
       packages: [{ name: REDIS, version: "0.1.1", integrity: INT("Q"), downgrade: false }],
     };
@@ -247,5 +251,131 @@ describe("candidateSet", () => {
       packages: [{ name: REDIS, version: "0.1.1", integrity: INT("Q"), downgrade: true }],
     });
     expect(candidate).toMatchObject({ action: "revert", subject: "version 2", packagesAdded: 0 });
+  });
+});
+
+describe("candidateSet over a version that holds a choice", () => {
+  const POSTGRES = "@libredb/provider-postgres";
+  const POSTGRES_PIN = { name: POSTGRES, version: "0.1.7", integrity: INT("S"), downgrade: false };
+  const ACME_200 = { name: ACME, version: "2.0.0", integrity: INT("A"), downgrade: false };
+  const on = (name: string): EngineEntry => ({ package: name, inUse: true });
+  const off = (name: string): EngineEntry => ({ package: name, inUse: false });
+
+  /** A version of the second form: the packages it pins and its entries. */
+  function chosen(packages: readonly ProviderSetPackage[], ...choice: EngineEntry[]) {
+    const catalog = packages.length === 0 ? null : { version: "1.3.0", integrity: INT("O") };
+    return { version: 4, set: { catalog, packages, choice } };
+  }
+
+  /** What the candidate stores, read as the store's reader reads it, or its refusal. */
+  function stored(candidate: Candidate | PlanRefusal): SetVersionContent {
+    if ("status" in candidate) throw new Error(candidate.reason);
+    const read = readSetVersion(new TextEncoder().encode(candidate.document));
+    if (Array.isArray(read)) throw new Error(JSON.stringify(read));
+    expect(candidate.digest).toBe(providerSetDigest(JSON.parse(candidate.document)));
+    return read;
+  }
+
+  /** What the trial runs over, as the installer's own reader, which knows no choice, reads it. */
+  function tried(candidate: Candidate | PlanRefusal): ProviderSet {
+    if ("status" in candidate) throw new Error(candidate.reason);
+    const read = readProviderSet(new TextEncoder().encode(candidate.trial.document));
+    if (Array.isArray(read)) throw new Error(JSON.stringify(read));
+    expect(candidate.trial.digest).toBe(providerSetDigest(JSON.parse(candidate.trial.document)));
+    return read;
+  }
+
+  const NEWEST_CATALOG = { version: "1.3.1", integrity: INT("C") };
+
+  test("an install puts its package in use and keeps every other entry, and the trial runs over the packages alone", () => {
+    const over = chosen([], off(KAFKA), on(POSTGRES));
+    const candidate = candidateSet(input({ action: "install", name: ACME, version: "2.0.0" }, over));
+    expect(stored(candidate)).toEqual({
+      catalog: NEWEST_CATALOG,
+      packages: [ACME_200],
+      choice: [on(ACME), off(KAFKA), on(POSTGRES)],
+    });
+    expect(tried(candidate)).toEqual({ catalog: NEWEST_CATALOG, packages: [ACME_200] });
+  });
+
+  test("an install and an upgrade of a package that is not in use put it in use", () => {
+    for (const packages of [[], [{ ...REDIS_014, version: "0.1.1", integrity: INT("Q") }]]) {
+      const over = chosen(packages, on(POSTGRES), off(REDIS));
+      const candidate = candidateSet(input({ action: "install", name: REDIS, version: "0.1.4" }, over));
+      expect(stored(candidate).choice).toEqual([on(POSTGRES), on(REDIS)]);
+    }
+  });
+
+  test("a removal drops the package's entry, and the last pin leaves the version without a catalog and the trial with it", () => {
+    const over = chosen([REDIS_014], on(POSTGRES), on(REDIS));
+    const candidate = candidateSet(input({ action: "remove", name: REDIS }, over));
+    expect(stored(candidate)).toEqual({ catalog: null, packages: [], choice: [on(POSTGRES)] });
+    expect(tried(candidate)).toEqual({ catalog: NEWEST_CATALOG, packages: [] });
+  });
+
+  test("a removal of a package Studio ships keeps its entry, since its engines stay", () => {
+    for (const entry of [on(POSTGRES), off(POSTGRES)]) {
+      const over = chosen([POSTGRES_PIN, REDIS_014], entry, on(REDIS));
+      const candidate = candidateSet(input({ action: "remove", name: POSTGRES }, over));
+      expect(stored(candidate)).toMatchObject({ packages: [REDIS_014], choice: [entry, on(REDIS)] });
+    }
+  });
+
+  test("a removal that would leave no engine in use is refused before any trial", () => {
+    const over = chosen([REDIS_014], off(POSTGRES), on(REDIS));
+    expect(candidateSet(input({ action: "remove", name: REDIS }, over))).toEqual({
+      status: 409,
+      reason: "choice-empty",
+      error: "No other engine would be in use. Tick one under Engines and save, then remove this package.",
+    });
+  });
+
+  test("a revert keeps the newest entries, gives a package that comes back its entry of that version, and drops the entry of one that goes", () => {
+    const older = chosen([ACME_200, POSTGRES_PIN], off(ACME), off(KAFKA), on(POSTGRES)).set;
+    const over = chosen([REDIS_014], on(KAFKA), off(POSTGRES), on(REDIS));
+    const reverted = candidateSet({ ...input({ action: "revert", toVersion: 2 }, over), revertTo: older });
+    expect(stored(reverted)).toEqual({
+      catalog: NEWEST_CATALOG,
+      packages: [ACME_200, POSTGRES_PIN],
+      choice: [off(ACME), on(KAFKA), on(POSTGRES)],
+    });
+  });
+
+  test("a revert to a version without a choice puts what comes back in use, and keeps the entry of what stays and of what Studio ships", () => {
+    const older = desired([ACME_200, REDIS_014]).set;
+    const over = chosen([POSTGRES_PIN, REDIS_014], off(POSTGRES), off(REDIS), on(KAFKA));
+    const reverted = candidateSet({ ...input({ action: "revert", toVersion: 2 }, over), revertTo: older });
+    expect(stored(reverted).choice).toEqual([on(ACME), on(KAFKA), off(POSTGRES), off(REDIS)]);
+  });
+
+  test("a revert that would leave no engine in use is refused, and names what to do after", () => {
+    const over = chosen([REDIS_014], off(POSTGRES), on(REDIS));
+    const reverted = candidateSet({
+      ...input({ action: "revert", toVersion: 2 }, over),
+      revertTo: desired([]).set,
+    });
+    expect(reverted).toEqual({
+      status: 409,
+      reason: "choice-empty",
+      error: "No other engine would be in use. Tick one under Engines and save, then go back to version 2.",
+    });
+  });
+
+  test("over a version without a choice the plan has none, whatever the older version holds, and the trial is the plan", () => {
+    const older = chosen([ACME_200], on(ACME)).set;
+    for (const current of [null, desired([REDIS_014])]) {
+      const candidate = candidateSet({ ...input({ action: "revert", toVersion: 2 }, current), revertTo: older });
+      if ("status" in candidate) throw new Error(candidate.reason);
+      expect(JSON.parse(candidate.document).schema).toBe("libredb.provider-set/1");
+      expect(candidate.trial).toEqual({ document: candidate.document, digest: candidate.digest });
+    }
+  });
+
+  test("the document over no choice is the one written before, byte for byte", () => {
+    const candidate = candidateSet(input({ action: "install", name: ACME, version: "2.0.0" }));
+    if ("status" in candidate) throw new Error(candidate.reason);
+    const packages = [ACME_200, REDIS_014].map(({ name, version, integrity }) => ({ name, version, integrity }));
+    const document = { schema: "libredb.provider-set/1", catalog: NEWEST_CATALOG, packages };
+    expect(candidate.document).toBe(`${JSON.stringify(document, null, 2)}\n`);
   });
 });

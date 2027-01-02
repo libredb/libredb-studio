@@ -46,6 +46,7 @@ import { subjectOwnerKey } from "../owner-key";
 import { passkeyFromRow, type PasskeyRow } from "../passkey-row";
 import {
   connectionEnginesOf,
+  historyRow,
   PLAN_COLUMNS,
   planFromRow,
   planValues,
@@ -55,8 +56,11 @@ import {
   replicaFromRow,
   type ReplicaRow,
   replicaValues,
+  savedVersion,
+  SET_VERSION_COLUMNS,
   setSummaryFromRow,
   setVersionFromRow,
+  setVersionValues,
 } from "../provider-set-row";
 import { isBoundedText, versionAfter, versionNumber } from "../settings-row";
 import type {
@@ -75,6 +79,8 @@ import type {
   PasskeyRemovalWrite,
   PasskeySignInWrite,
   ProviderPlanApply,
+  ProviderSetHistoryRow,
+  ProviderSetSave,
   ProviderSetVersion,
   ProviderSetVersionSummary,
   SealableStorageProvider,
@@ -207,6 +213,14 @@ function versionsIn<Row extends object>(tx: Transaction, table: DocumentTable<Ro
 function newestSet(tx: Transaction): ProviderSetVersionRow | undefined {
   const [newest] = versionsIn(tx, PROVIDER_SET_VERSIONS);
   return newest === undefined ? undefined : PROVIDER_SET_VERSIONS.get(tx, String(newest));
+}
+
+/** Writes the version `save` makes, unless its base is not the highest. */
+function appendSetVersion(tx: Transaction, save: ProviderSetSave): ProviderSetVersion {
+  if (Number(newestSet(tx)?.version ?? 0) !== save.baseVersion) throw new ProviderSetConflict("base-moved");
+  const written = savedVersion(save);
+  PROVIDER_SET_VERSIONS.insert(tx, rowOf<ProviderSetVersionRow>(SET_VERSION_COLUMNS, setVersionValues(written)));
+  return written;
 }
 
 /** The versions of the settings, the newest first; a row below 1 is none. */
@@ -536,20 +550,20 @@ export class LibreDBStorageProvider implements SealableStorageProvider {
       if (row === undefined) throw new ProviderSetConflict("plan-missing");
       const plan = planFromRow(row);
       if (plan.expiresAt <= apply.now) throw new ProviderSetConflict("plan-expired");
-      if (Number(newestSet(tx)?.version ?? 0) !== plan.baseVersion) throw new ProviderSetConflict("base-moved");
-      const written: ProviderSetVersionRow = {
-        version: plan.baseVersion + 1,
-        digest: plan.digest,
-        author: apply.author,
-        action: plan.action,
-        subject: plan.subject,
-        created_at: apply.now,
-        document: plan.document,
-      };
-      PROVIDER_SET_VERSIONS.insert(tx, written);
+      const written = appendSetVersion(tx, { ...plan, author: apply.author, now: apply.now });
       PROVIDER_SET_PLANS.delete(tx, plan.id);
-      return setVersionFromRow(written);
+      return written;
     });
+  }
+
+  /** One transaction holds the store file's writes from the compare to the insert, and one process the store file. */
+  async saveProviderSet(save: ProviderSetSave): Promise<ProviderSetVersion> {
+    return this.transact((tx) => appendSetVersion(tx, save));
+  }
+
+  async readProviderSetHistory(limit: number): Promise<ProviderSetHistoryRow[]> {
+    const rows = this.transact((tx) => PROVIDER_SET_VERSIONS.rows(tx));
+    return sorted(rows, "version").toReversed().slice(0, limit).map(historyRow);
   }
 
   async reportReplica(row: StoredReplica): Promise<void> {

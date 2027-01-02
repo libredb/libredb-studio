@@ -21,6 +21,7 @@ import { subjectOwnerKey } from "../owner-key";
 import { PASSKEY_COLUMNS, PASSKEY_COLUMNS_OF_C, passkeyFromRow, type PasskeyRow } from "../passkey-row";
 import {
   connectionEnginesOf,
+  historyRow,
   PLAN_COLUMNS,
   planFromRow,
   planValues,
@@ -31,10 +32,12 @@ import {
   replicaFromRow,
   type ReplicaRow,
   replicaValues,
+  savedVersion,
   SET_SUMMARY_COLUMNS,
   SET_VERSION_COLUMNS,
   setSummaryFromRow,
   setVersionFromRow,
+  setVersionValues,
 } from "../provider-set-row";
 import {
   boundedColumn,
@@ -60,6 +63,8 @@ import type {
   PasskeyRemovalWrite,
   PasskeySignInWrite,
   ProviderPlanApply,
+  ProviderSetHistoryRow,
+  ProviderSetSave,
   ProviderSetVersion,
   ProviderSetVersionSummary,
   SealableStorageProvider,
@@ -94,6 +99,7 @@ import {
   PasskeySignInConflict,
   ProviderSetConflict,
   SettingsConflict,
+  StoreSettingMissingError,
 } from "../types";
 import type { DatabaseConnection } from "@/lib/types";
 import type { MaskingConfig } from "@/lib/data-masking";
@@ -104,7 +110,9 @@ import { storagePoolConfig } from "../pool-config";
 
 let Pool: typeof import("pg").Pool;
 type PoolClient = import("pg").PoolClient;
-type QueryConfig = import("pg").QueryConfig;
+type QueryResult = import("pg").QueryResult;
+/** A query with a limit of its own: pg reads query_timeout from it, and @types/pg declares it on the client's config only. */
+type LimitedQuery = import("pg").QueryConfig & { query_timeout: number };
 
 const PERMISSION_PROBLEM =
   "PostgreSQL storage cannot create or check its tables: the user in STORAGE_POSTGRES_URL lacks a privilege. It needs CREATE on the schema, and REFERENCES on accounts to create the passkey tables, or a DBA creates passkey_users, passkey_credentials, passkey_spent_challenges and storage_owner_claims with their two indexes each first (docs/STORAGE.md, Manual Table Creation).";
@@ -159,7 +167,7 @@ const BACKUP_LABEL = /^[A-Za-z0-9-]+$/;
 const STORAGE_SCHEMA_LOCK = "5506040262901908051";
 
 const SETTINGS_COLUMNS = `version, ${boundedColumn("document")}, ${boundedColumn("signature")}`;
-/** How long a read that a request waits for may take, and each statement of a save. */
+/** How long a read that a request waits for may take, each statement of a save, and each of a replica's report. */
 const SETTINGS_READ_MS = 2000;
 
 // PostgreSQL SQLSTATE insufficient_privilege.
@@ -224,7 +232,7 @@ export class PostgresStorageProvider implements SealableStorageProvider {
 
   async initialize(): Promise<void> {
     if (!this.connectionString) {
-      throw new Error("STORAGE_POSTGRES_URL is required when STORAGE_PROVIDER=postgres");
+      throw new StoreSettingMissingError("STORAGE_POSTGRES_URL is required when STORAGE_PROVIDER=postgres");
     }
 
     const config = storagePoolConfig(this.connectionString);
@@ -896,42 +904,56 @@ export class PostgresStorageProvider implements SealableStorageProvider {
       if (!row) throw new ProviderSetConflict("plan-missing");
       const plan = planFromRow(row);
       if (plan.expiresAt <= apply.now) throw new ProviderSetConflict("plan-expired");
-      await client.query(`LOCK TABLE ${this.tables.providerSetVersions} IN EXCLUSIVE MODE`);
-      const highest = await client.query(
-        `SELECT COALESCE(MAX(version), 0) AS version FROM ${this.tables.providerSetVersions}`,
-      );
-      if (Number((highest.rows as { version: number | string }[])[0].version) !== plan.baseVersion) {
-        throw new ProviderSetConflict("base-moved");
-      }
-      const written: ProviderSetVersion = {
-        version: plan.baseVersion + 1,
-        digest: plan.digest,
-        author: apply.author,
-        action: plan.action,
-        subject: plan.subject,
-        createdAt: apply.now,
-        document: plan.document,
-      };
-      await client.query(
-        `INSERT INTO ${this.tables.providerSetVersions} (${SET_VERSION_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [
-          written.version,
-          written.digest,
-          written.author,
-          written.action,
-          written.subject,
-          written.createdAt,
-          written.document,
-        ],
-      );
+      const written = await this.appendSetVersion(client, { ...plan, author: apply.author, now: apply.now });
       await client.query(`DELETE FROM ${this.tables.providerSetPlans} WHERE id = $1`, [plan.id]);
       return written;
     });
   }
 
-  async reportReplica(row: StoredReplica): Promise<void> {
+  /**
+   * `ProviderSetStore.saveProviderSet`: the same table lock and compare in one transaction, without a plan. The server
+   * ends a wait that takes longer than a read of the settings may, since each save that waits keeps one of the pool's few
+   * connections.
+   */
+  async saveProviderSet(save: ProviderSetSave): Promise<ProviderSetVersion> {
     this.ensurePool();
-    await this.pool!.query(
+    return this.transaction(async (client) => {
+      await client.query(`SET LOCAL statement_timeout = ${SETTINGS_READ_MS}`);
+      return this.appendSetVersion(client, save);
+    });
+  }
+
+  /**
+   * Takes the versions table, then writes the version `save` makes, unless its base is not the highest. The highest is
+   * read in a statement of its own after the lock: only such a statement sees what the save before this one committed.
+   */
+  private async appendSetVersion(client: PoolClient, save: ProviderSetSave): Promise<ProviderSetVersion> {
+    await client.query(`LOCK TABLE ${this.tables.providerSetVersions} IN EXCLUSIVE MODE`);
+    const highest = await client.query(
+      `SELECT COALESCE(MAX(version), 0) AS version FROM ${this.tables.providerSetVersions}`,
+    );
+    if (Number((highest.rows as { version: number | string }[])[0].version) !== save.baseVersion) {
+      throw new ProviderSetConflict("base-moved");
+    }
+    const written = savedVersion(save);
+    await client.query(
+      `INSERT INTO ${this.tables.providerSetVersions} (${SET_VERSION_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      setVersionValues(written),
+    );
+    return written;
+  }
+
+  async readProviderSetHistory(limit: number): Promise<ProviderSetHistoryRow[]> {
+    this.ensurePool();
+    const { rows } = await this.pool!.query(
+      `SELECT ${SET_VERSION_COLUMNS} FROM ${this.tables.providerSetVersions} ORDER BY version DESC LIMIT $1`,
+      [limit],
+    );
+    return (rows as ProviderSetVersionRow[]).map(historyRow);
+  }
+
+  async reportReplica(row: StoredReplica): Promise<void> {
+    await this.writeReport(
       `INSERT INTO ${this.tables.providerReplicas} (${REPLICA_COLUMNS}) VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (replica) DO UPDATE SET running_version = EXCLUDED.running_version,
          running_digest = EXCLUDED.running_digest, state = EXCLUDED.state, detail = EXCLUDED.detail,
@@ -949,11 +971,23 @@ export class PostgresStorageProvider implements SealableStorageProvider {
   }
 
   async pruneReplicas(seenBefore: string): Promise<number> {
-    this.ensurePool();
-    const pruned = await this.pool!.query(`DELETE FROM ${this.tables.providerReplicas} WHERE seen_at < $1`, [
+    const pruned = await this.writeReport(`DELETE FROM ${this.tables.providerReplicas} WHERE seen_at < $1`, [
       seenBefore,
     ]);
     return pruned.rowCount ?? 0;
+  }
+
+  /**
+   * One statement of a replica's report, or a rejection once SETTINGS_READ_MS have passed without an answer.
+   * query_timeout ends the wait and drops the connection. Without it, a statement that a store took and never answered
+   * would be this process's last report, since none is sent while one is out
+   * (src/lib/provider-install/replica-report.ts). A server that comes back may still carry the statement out; the next
+   * report, a minute on, writes over it.
+   */
+  private async writeReport(text: string, values: unknown[]): Promise<QueryResult> {
+    this.ensurePool();
+    const query: LimitedQuery = { text, values, query_timeout: SETTINGS_READ_MS };
+    return this.pool!.query(query);
   }
 
   async listConnectionEngines(): Promise<StoredConnectionEngines> {
@@ -1036,8 +1070,7 @@ export class PostgresStorageProvider implements SealableStorageProvider {
    */
   private async readWithinLimit(select: string): Promise<unknown[]> {
     this.ensurePool();
-    // pg reads query_timeout from a query's config, and @types/pg declares it on the client's config only.
-    const query: QueryConfig & { query_timeout: number } = {
+    const query: LimitedQuery = {
       text: `SET LOCAL statement_timeout = ${SETTINGS_READ_MS}; ${select}`,
       query_timeout: SETTINGS_READ_MS,
     };

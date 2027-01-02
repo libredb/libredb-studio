@@ -1,10 +1,10 @@
 /**
  * Opt-in live run of the provider set storage contract against a real PostgreSQL.
  *
- * WHY THIS EXISTS, AND WHY IT CANNOT BE A UNIT TEST. Two admins applying a plan at once rest on PostgreSQL semantics a
- * mocked `pg` cannot show: the plan row lock taken by `SELECT ... FOR UPDATE`, the EXCLUSIVE lock on
- * `provider_set_versions` that makes a second apply wait and then read the version the first wrote, and the primary
- * key behind it. tests/unit/lib/storage/providers/postgres.test.ts pins only the driver mechanics; this script runs
+ * WHY THIS EXISTS, AND WHY IT CANNOT BE A UNIT TEST. Two admins applying a plan or saving a choice at once rest on
+ * PostgreSQL semantics a mocked `pg` cannot show: the plan row lock taken by `SELECT ... FOR UPDATE`, the EXCLUSIVE lock
+ * on `provider_set_versions` that makes a second apply or save wait and then read the version the first wrote, and the
+ * primary key behind it. tests/unit/lib/storage/providers/postgres.test.ts pins only the driver mechanics; this script runs
  * every case of `PROVIDER_SET_STORE_CONTRACT`, the same list
  * tests/unit/lib/storage/providers/sqlite-provider-set.test.ts runs on SQLite, against a server, where the case of eight
  * applies at once runs on eight pools truly at once.

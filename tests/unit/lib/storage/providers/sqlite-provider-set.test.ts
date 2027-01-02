@@ -57,6 +57,33 @@ describe("SQLite provider set store contract", () => {
   }
 });
 
+describe("SQLite provider set save beside another process", () => {
+  test("the write lock is taken before the newest version is read, so a save waits for a writer and never judges by what it replaces", async () => {
+    const store = await openSqliteStore((provider) => provider);
+    const document = '{"schema":"libredb.provider-set/2"}';
+    const save = {
+      baseVersion: 5,
+      document,
+      digest: "a",
+      author: "a",
+      action: "choose",
+      subject: "x",
+      now: "t",
+    } as const;
+    const held = new Database((store.provider as unknown as { db: Database.Database }).db.name);
+    try {
+      (store.provider as unknown as { db: Database.Database }).db.pragma("busy_timeout = 0");
+      held.exec("BEGIN IMMEDIATE");
+      await expect(store.provider.saveProviderSet(save)).rejects.toThrow("database is locked");
+      held.exec("COMMIT");
+      await expect(store.provider.saveProviderSet(save)).rejects.toMatchObject({ reason: "base-moved" });
+    } finally {
+      held.close();
+      await store.close();
+    }
+  });
+});
+
 describe("SQLite provider set store contract, through the credential decorator", () => {
   // The decorator's initialize logs the store's envelope state once per provider; that line is not under test here.
   let warn: ReturnType<typeof spyOn>;

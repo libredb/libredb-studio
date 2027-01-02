@@ -20,8 +20,10 @@ export type ProviderPackagesResponse = {
  * and engine ids, its digest, its state, the code and rule of its refusal, its grant source, the grant members its
  * grants loosen, the reserved engine ids it serves without its lock handing them over and whether it holds a native
  * addon (src/lib/provider-host/package-states.ts). It reads what boot recorded: it runs no package code and changes
- * nothing, and answers no value read from a package's files beyond its lock entry. `choice` is what decides the engines
- * in use (src/lib/provider-host/engine-choice.ts), with the entries of the list no package names.
+ * nothing, and answers no value read from a package's files beyond its lock entry. `choice` is what decided the engines
+ * in use at start (src/lib/provider-host/engine-choice.ts): the list with its entries no package names, a saved choice
+ * with its version, the engines that came after it and the packages it names that are not here, or why every engine is
+ * in use, a store that did not answer or a version that cannot be read among them.
  * `install` is the provider install screen's state (src/lib/provider-install/screen.ts): off mode with the
  * reason the screen is read-only, or store mode with the desired set version, whether it names no package, the set this
  * replica serves, its boot install's failure and each package of the desired set that Studio ships.

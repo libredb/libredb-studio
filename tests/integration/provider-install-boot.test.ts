@@ -19,12 +19,14 @@ import { logger } from "@/lib/logger";
 import { admitProvidersAtBoot } from "@/lib/provider-host/boot";
 import { forgetProvidersDirectory, providersDirectory } from "@/lib/provider-host/providers-dir";
 import { installStoredProviderSetAtBoot } from "@/lib/provider-install/boot-install";
+import { readNewestSet } from "@/lib/provider-install/newest-set";
 import { forgetProviderInstallOutcome, providerInstallOutcome } from "@/lib/provider-install/install-outcome";
 import { startProviderReplicaReports } from "@/lib/provider-install/replica-report";
 import { providerSetDigest } from "@/lib/provider-install/set";
 import { resetShutdownHooks, runShutdownHooks } from "@/lib/shutdown";
 import { closeStorageProvider, getStorageProvider } from "@/lib/storage/factory";
 import { removeScratch, scratchDirectory, writeLock } from "../helpers/provider-artifacts";
+import { reportedReplicas } from "../helpers/replica-rows";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..");
 const STUB = path.join(ROOT, "tests", "fixtures", "provider-install-boot", "copy-installer.mjs");
@@ -95,16 +97,16 @@ describe("store mode's boot over a real SQLite store and a real installer child"
     );
     try {
       forgetProvidersDirectory();
-      await installStoredProviderSetAtBoot(config);
+      await installStoredProviderSetAtBoot(config, await readNewestSet());
       const directory = path.join(install, os.hostname(), `set-${digest}`);
       expect(providerInstallOutcome()).toMatchObject({ served: { version: 1, digest, directory }, failure: null });
       expect(providersDirectory()).toBe(directory);
       expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
       const served = serverEngine("prometheus");
       expect(served.kind === "served" ? served.engine.source.name : served.kind).toBe("@libredb/provider-prometheus");
-      await startProviderReplicaReports();
+      startProviderReplicaReports();
       expect(
-        (await store.listReplicas()).map((row) => [row.replica, row.state, row.runningVersion, row.runningDigest]),
+        (await reportedReplicas(store)).map((row) => [row.replica, row.state, row.runningVersion, row.runningDigest]),
       ).toEqual([[os.hostname(), "serving", 1, digest]]);
       await runShutdownHooks();
 
@@ -114,7 +116,7 @@ describe("store mode's boot over a real SQLite store and a real installer child"
       forgetProvidersDirectory();
       forgetServerCatalog();
       forgetProviderInstallOutcome();
-      await installStoredProviderSetAtBoot(config);
+      await installStoredProviderSetAtBoot(config, await readNewestSet());
       expect(providersDirectory()).toBe(directory);
       expect(fs.existsSync(path.join(directory, "rewritten.js"))).toBe(false);
       expect(fs.readFileSync(path.join(install, "runs.log"), "utf8")).toBe(`${directory}\n${directory}\n`);

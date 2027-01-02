@@ -17,6 +17,7 @@ import {
   auditLines,
   CATALOG_PIN,
   catalogReport,
+  choiceVersion,
   FakeProviderSetStore,
   flag,
   integrity,
@@ -450,6 +451,68 @@ describe("an install plan", () => {
     store.versions.push(setVersion(2, [REDIS_011]));
     const res = await POST(post({ action: "revert", toVersion: 1 }));
     expect([res.status, (await res.json()).reason]).toEqual([409, "set-digest"]);
+  });
+
+  test("over a version that holds a choice the trial runs over the packages alone, and the plan keeps the choice", async () => {
+    const entries = [
+      { package: ACME, inUse: false },
+      { package: REDIS, inUse: true },
+    ];
+    store.versions.push(choiceVersion(1, entries));
+    const handed: string[] = [];
+    const trial = fake.script.trial;
+    fake.script.trial = (setFile) => {
+      handed.push(fs.readFileSync(setFile, "utf8"));
+      return trial(setFile);
+    };
+    const res = await POST(post({ action: "install", name: ACME, version: "2.0.0" }));
+    expect(res.status).toBe(201);
+    const packages = [{ name: ACME, version: "2.0.0", integrity: integrity("A") }];
+    const catalog = { version: CATALOG_PIN.version, integrity: CATALOG_PIN.integrity };
+    expect(handed.map((text) => JSON.parse(text))).toEqual([{ schema: "libredb.provider-set/1", catalog, packages }]);
+    const [stored] = [...store.plans.values()];
+    expect(JSON.parse(stored?.document ?? "")).toEqual({
+      schema: "libredb.provider-set/2",
+      catalog,
+      packages,
+      choice: entries.map((entry) => ({ ...entry, inUse: true })),
+    });
+    expect((await res.json()).plan.digest).toBe(stored?.digest);
+  });
+
+  test("a plan whose set the next start would refuse is 409 with the reader's rule, and is neither tried nor stored", async () => {
+    // The most entries a choice may have: the installed package's own is one more.
+    const entries = Array.from({ length: 512 }, (_, index) => ({
+      package: `@acme/provider-n${String(index).padStart(3, "0")}`,
+      inUse: true,
+    }));
+    store.versions.push(choiceVersion(1, entries));
+    const res = await POST(post({ action: "install", name: ACME, version: "2.0.0" }));
+    expect([res.status, await res.json()]).toEqual([
+      409,
+      {
+        reason: "set-shape",
+        error: "The next start would refuse the planned set: set-shape.",
+        refusals: [{ rule: "set-shape", pointer: "/choice", problem: "too-many" }],
+      },
+    ]);
+    expect(fake.requests.filter((request) => request.command === "install")).toEqual([]);
+    expect(store.plans.size).toBe(0);
+  });
+
+  test("a removal that would leave no engine in use is 409 choice-empty, and runs no trial", async () => {
+    const redis = { name: REDIS, version: "0.1.4", integrity: integrity("R") };
+    store.versions.push(choiceVersion(1, [{ package: REDIS, inUse: true }], [redis]));
+    const res = await POST(post({ action: "remove", name: REDIS }));
+    expect([res.status, await res.json()]).toEqual([
+      409,
+      {
+        reason: "choice-empty",
+        error: "No other engine would be in use. Tick one under Engines and save, then remove this package.",
+      },
+    ]);
+    expect(fake.requests.filter((request) => request.command === "install")).toEqual([]);
+    expect(store.plans.size).toBe(0);
   });
 
   test("a catalog the installer could not read is answered as the catalog route answers it", async () => {

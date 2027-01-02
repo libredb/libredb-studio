@@ -22,7 +22,8 @@
  *   answer its rule.
  * - `rolloutAnswer`: the desired version, every replica's report with whether it reported in the last ten minutes and
  *   its failed install read from its row (./replica-report.ts), whether a recent replica that has not stopped still
- *   runs another set, and the history for revert. A stopped row is listed and never requires a restart; the restart
+ *   follows another version, and the history for revert. A copy follows no version where the newest one holds neither a
+ *   package nor a choice, and where there is none. A stopped row is listed and never requires a restart; the restart
  *   cost counts the recent replicas that have not stopped.
  *
  * The stored set and the stored report are read strictly, as boot reads them: a set version or plan whose document is
@@ -55,8 +56,8 @@ import { RECENT_REPLICA_MS, type RestartFacts, restartCost } from "./restart-cos
 import { installUnavailable } from "./screen-guard";
 import { type CatalogRead, readCatalog, runTrial } from "./screen-runs";
 import { INSTALL_UNAVAILABLE_SENTENCES, type InstallUnavailableReason } from "./screen-sentences";
-import type { ProviderSet } from "./set";
-import { readStoredSet } from "./stored-set";
+import type { SetVersionContent } from "./set";
+import { readStoredSet, type StoredSetRefusal } from "./stored-set";
 
 /** How long a plan may be applied after it is made. */
 const PLAN_LIFETIME_MS = 15 * 60 * 1000;
@@ -123,20 +124,23 @@ function audit({ action, target, user, details, reason }: AuditFacts): void {
   });
 }
 
+/** The 409 answer for a set the strict reader refuses: `what` and the first rule, and every refusal. */
+function refusedSet(what: string, refusals: readonly StoredSetRefusal[]): ScreenAnswer {
+  const [first] = refusals as [StoredSetRefusal];
+  return refusal(409, first.rule, `${what}: ${first.rule}.`, { refusals });
+}
+
 /** A stored set version's set, or the 409 answer naming the rule the strict reader refused it under. */
-function storedSet(row: Pick<ProviderSetVersion, "document" | "digest" | "version">): ProviderSet | ScreenAnswer {
+function storedSet(row: Pick<ProviderSetVersion, "document" | "digest" | "version">): SetVersionContent | ScreenAnswer {
   const read = readStoredSet(row);
   if (!Array.isArray(read)) return read.set;
-  const [first] = read as [(typeof read)[number]];
-  return refusal(409, first.rule, `Set version ${row.version} in the server store is refused: ${first.rule}.`, {
-    refusals: read,
-  });
+  return refusedSet(`Set version ${row.version} in the server store is refused`, read);
 }
 
 /** The desired version and its set, null when the store holds none, or the answer refusing it. */
 async function desiredSet(
   store: ProviderSetStore,
-): Promise<{ version: number; set: ProviderSet } | null | ScreenAnswer> {
+): Promise<{ version: number; set: SetVersionContent } | null | ScreenAnswer> {
   const row = await store.readDesiredProviderSet();
   if (row === null) return null;
   const set = storedSet(row);
@@ -349,7 +353,10 @@ function summaryOf(row: ProviderSetVersion): ProviderSetVersionSummary {
 }
 
 /** The older set a revert takes, null for another action, or the answer refusing it. */
-async function revertSet(request: PlanRequest, store: ProviderSetStore): Promise<ProviderSet | null | ScreenAnswer> {
+async function revertSet(
+  request: PlanRequest,
+  store: ProviderSetStore,
+): Promise<SetVersionContent | null | ScreenAnswer> {
   if (request.action !== "revert") return null;
   const row = await store.readProviderSetVersion(request.toVersion);
   if (row === null) {
@@ -395,8 +402,11 @@ export async function planAnswer(
     const { status, reason, error, ...extra } = candidate;
     return refusal(status, reason, error, extra);
   }
+  // Read back as the next start reads it, so no plan is made that it would refuse.
+  const read = readStoredSet(candidate);
+  if (Array.isArray(read)) return refusedSet("The next start would refuse the planned set", read);
   const removal = await removalOf(candidate, catalog, store, bundledNames, deps);
-  const trial = await runTrial(mode.config, candidate.document, deps, signal);
+  const trial = await runTrial(mode.config, candidate.trial.document, deps, signal);
   if (trial.kind === "busy") {
     return refusal(409, "trial-running", "A trial is running on this replica; plan again once it has ended.");
   }
@@ -585,7 +595,7 @@ export async function rolloutAnswer(deps: ScreenDependencies): Promise<ScreenAns
     const set = storedSet(row);
     if ("status" in set) return set;
     // The reader admitted the row, so its digest is its document's.
-    expected = set.packages.length === 0 ? null : row.digest;
+    expected = set.packages.length === 0 && set.choice === null ? null : row.digest;
   }
   const now = deps.now().getTime();
   // Each row's failure is read back from its detail, which is answered no further.

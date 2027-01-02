@@ -52,10 +52,29 @@ describe("readStoredSet", () => {
     const read = readStoredSet({ document: DOCUMENT, digest });
     if (Array.isArray(read)) throw new Error(`refused: ${JSON.stringify(read)}`);
     expect(read.digest).toBe(digest);
-    expect(read.set.catalog.version).toBe("1.3.0");
+    expect(read.set.catalog?.version).toBe("1.3.0");
+    expect(read.set.choice).toBeNull();
     expect(read.set.packages.map((entry) => entry.name)).toEqual([
       "@libredb/provider-opcua",
       "@libredb/provider-redis",
+    ]);
+  });
+
+  test("a row that holds a choice reads into it, and one changed tick under the same digest is refused", () => {
+    const entry = { package: "@acme/provider-ledger", inUse: true };
+    const value = {
+      schema: "libredb.provider-set/2",
+      catalog: null,
+      packages: [],
+      choice: [entry, { package: "@libredb/provider-kafka", inUse: false }],
+    };
+    const digest = expectedDigest(value);
+    const read = readStoredSet({ document: JSON.stringify(value), digest });
+    if (Array.isArray(read)) throw new Error(`refused: ${JSON.stringify(read)}`);
+    expect(read).toEqual({ digest, set: { catalog: null, packages: [], choice: value.choice } });
+    const ticked = { ...value, choice: [entry, { package: "@libredb/provider-kafka", inUse: true }] };
+    expect(readStoredSet({ document: JSON.stringify(ticked), digest })).toEqual([
+      { rule: "set-digest", pointer: "", problem: "value-not-allowed" },
     ]);
   });
 

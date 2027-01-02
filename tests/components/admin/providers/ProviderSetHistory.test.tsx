@@ -36,6 +36,21 @@ describe("ProviderSetHistory", () => {
     expect(onRevert).toHaveBeenCalledWith(1);
   });
 
+  test("a version that chose engines and the first list each say so", () => {
+    const { getAllByTestId } = render(
+      <ProviderSetHistory
+        versions={[version(2, { action: "choose" }), version(1, { action: "begin" })]}
+        desiredVersion={2}
+        busy={false}
+        onRevert={() => {}}
+      />,
+    );
+    const actions = getAllByTestId("provider-set-version-row").map(
+      (row) => within(row).getAllByRole("cell")[1]!.textContent,
+    );
+    expect(actions).toEqual(["Engines", "First list"]);
+  });
+
   test("no version applied yet says so; no revert while a plan runs", () => {
     const { container, rerender, getByRole } = render(
       <ProviderSetHistory versions={[]} desiredVersion={null} busy={false} onRevert={() => {}} />,

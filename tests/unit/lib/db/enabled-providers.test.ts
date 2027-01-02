@@ -426,6 +426,32 @@ describe("a recorded choice, the server's reading of the variable made once at i
     expect(enabledProviderTypes()).toBeNull();
   });
 
+  const STORED = { source: "stored", version: 3, digest: "a".repeat(64), newEngines: [], absent: [] } as const;
+
+  test("a saved choice lists its engines, whatever the variable holds by now", () => {
+    process.env.LIBREDB_ENABLED_PROVIDERS = "nosuch";
+    recordEngineChoice({ ...STORED, types: ["postgres"] });
+    expect(enabledProviderTypes()).toEqual(["postgres"]);
+  });
+
+  test("a saved choice that leaves no engine on this server refuses every open, naming the choice and not the variable", () => {
+    recordEngineChoice({ ...STORED, types: [], absent: ["@acme/provider-gone"] });
+    expect(() => enabledProviderTypes()).toThrow(
+      "No engine of the saved choice is on this server, so no connection can be opened. An administrator chooses the engines under Admin, Engines.",
+    );
+    expect(readEnabledProviders()).toMatchObject({ kind: "refused", error: { code: "CONFIG_ERROR" } });
+  });
+
+  test.each([
+    { source: "governance" },
+    { source: "browser-storage" },
+    { source: "store-unreadable", sentence: "down", attempts: 6 },
+    { source: "choice-unreadable", version: 3, digest: null, refusals: [] },
+  ] as const)("$source enables every engine", (choice) => {
+    recordEngineChoice(choice);
+    expect(enabledProviderTypes()).toBeNull();
+  });
+
   test("the in-process set is asked before the record", () => {
     setEnabledProviders(["libredb"]);
     recordEngineChoice({ source: "none" });

@@ -11,7 +11,14 @@ import { ShortHash, Time } from "./screen-parts";
  * when; any version but the desired one can be planned as a revert.
  */
 
-const ACTIONS = { install: "Install", upgrade: "Upgrade", remove: "Remove", revert: "Revert" } as const;
+const ACTIONS = {
+  install: "Install",
+  upgrade: "Upgrade",
+  remove: "Remove",
+  revert: "Revert",
+  choose: "Engines",
+  begin: "First list",
+} as const;
 
 export function ProviderSetHistory({
   versions,

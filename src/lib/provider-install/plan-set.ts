@@ -16,12 +16,26 @@
  * states `"downgrade": true` on it; no other package states it. Packages equal to the desired set's, by name and version,
  * are 409 `no-change`. A package of the set that Studio ships stays in every candidate until it is removed, and is counted
  * in none, since the installer leaves it out.
+ *
+ * Over a desired version that holds a choice of engines the candidate holds one too, its entries changed with the
+ * packages: an installed or upgraded package is in use; a package that goes takes its entry with it, unless Studio ships
+ * it, whose engines stay; one a revert brings back has the entry it had in that version, or is in use; every other entry
+ * stays. A candidate that leaves nothing in use is 409 `choice-empty`. Over any other version it holds none. The trial
+ * runs over `trial`, the candidate's packages without the choice, since the installer reads no choice; it always states
+ * the catalog, which a version that holds a choice and no package does not.
  */
 import type { ProviderSetAction } from "@/lib/storage/types";
 import { isExactVersion, isJsonObject, isProviderPackageName } from "./document-forms";
 import { compareVersions } from "./package-rules";
 import type { CatalogPin, CatalogReport, CatalogRowReason } from "./report";
-import { type ProviderSet, type ProviderSetPackage, providerSetDigest } from "./set";
+import {
+  choiceDocument,
+  type EngineEntry,
+  installDocument,
+  type ProviderSetPackage,
+  type SetVersionContent,
+  type WrittenDocument,
+} from "./set";
 
 export type PlanRequest =
   | { readonly action: "install"; readonly name: string; readonly version: string; readonly confirmDowngrade: boolean }
@@ -38,9 +52,9 @@ export interface PlanRefusal {
 }
 
 /** The set a plan proposes, as the document the store keeps, its digest, and what it changes. */
-export interface Candidate {
-  readonly document: string;
-  readonly digest: string;
+export interface Candidate extends WrittenDocument {
+  /** What the installer's trial reads: the same packages without a choice. */
+  readonly trial: WrittenDocument;
   readonly action: ProviderSetAction;
   readonly subject: string;
   /** Packages the installer installs: every one but those Studio ships. */
@@ -51,16 +65,17 @@ export interface Candidate {
   readonly removed: { readonly name: string; readonly version: string } | null;
 }
 
+/** What a plan reads of a stored version: never its catalog, since every candidate pins the newest one. */
+type PlannedOver = Omit<SetVersionContent, "catalog">;
+
 export interface CandidateInput {
   readonly request: PlanRequest;
-  readonly desired: { readonly version: number; readonly set: ProviderSet } | null;
+  readonly desired: { readonly version: number; readonly set: PlannedOver } | null;
   readonly catalog: CatalogReport & { readonly catalog: CatalogPin };
   readonly bundledNames: ReadonlySet<string>;
   /** The older set a revert takes its packages from. */
-  readonly revertTo?: ProviderSet;
+  readonly revertTo?: PlannedOver;
 }
-
-const SET_SCHEMA = "libredb.provider-set/1";
 
 /** Whether `value` holds exactly the keys `required` and at most `optional` besides. */
 function closed(value: Record<string, unknown>, required: readonly string[], optional: readonly string[]): boolean {
@@ -137,10 +152,30 @@ function changed(
     };
   }
   return {
-    packages: [...(input.revertTo as ProviderSet).packages],
+    packages: [...(input.revertTo as PlannedOver).packages],
     action: "revert",
     subject: `version ${request.toVersion}`,
   };
+}
+
+/** The entries of `choice`, the desired version's, once `packages` are the ones the set holds. */
+function changedChoice(
+  input: CandidateInput,
+  choice: readonly EngineEntry[],
+  current: readonly ProviderSetPackage[],
+  packages: readonly ProviderSetPackage[],
+): readonly EngineEntry[] {
+  const { request } = input;
+  const isIn = (list: readonly ProviderSetPackage[], name: string) => list.some((pkg) => pkg.name === name);
+  const hasGone = (name: string) => isIn(current, name) && !isIn(packages, name) && !input.bundledNames.has(name);
+  const entries = new Map(
+    choice.filter((entry) => !hasGone(entry.package)).map((entry) => [entry.package, entry.inUse]),
+  );
+  if (request.action === "install") entries.set(request.name, true);
+  for (const { name } of packages.filter((pkg) => request.action === "revert" && !isIn(current, pkg.name))) {
+    entries.set(name, input.revertTo?.choice?.find((entry) => entry.package === name)?.inUse ?? true);
+  }
+  return [...entries].map(([name, inUse]) => ({ package: name, inUse }));
 }
 
 /** The candidate set of `input`, or the refusal; see the module's docblock. */
@@ -154,6 +189,16 @@ export function candidateSet(input: CandidateInput): Candidate | PlanRefusal {
   if (packages.length === current.length && packages.every(same)) {
     return { status: 409, reason: "no-change", error: "The plan holds the packages the desired provider set holds." };
   }
+  const held = input.desired?.set.choice ?? null;
+  const choice = held === null ? null : changedChoice(input, held, current, packages);
+  if (choice !== null && !choice.some((entry) => entry.inUse)) {
+    const then = input.request.action === "revert" ? `go back to ${result.subject}` : "remove this package";
+    return {
+      status: 409,
+      reason: "choice-empty",
+      error: `No other engine would be in use. Tick one under Engines and save, then ${then}.`,
+    };
+  }
   const lowered = packages
     .filter((pkg) => current.some((held) => held.name === pkg.name && compareVersions(pkg.version, held.version) < 0))
     .map((pkg) => pkg.name);
@@ -166,22 +211,18 @@ export function candidateSet(input: CandidateInput): Candidate | PlanRefusal {
       packages: lowered,
     };
   }
-  const pin = input.catalog.catalog;
-  const document = {
-    schema: SET_SCHEMA,
-    catalog: { version: pin.version, integrity: pin.integrity },
-    packages: packages.map(({ name, version, integrity }) => ({
-      name,
-      version,
-      integrity,
-      ...(lowered.includes(name) ? { downgrade: true } : {}),
-    })),
-  };
+  const { catalog } = input.catalog;
+  const planned = packages.map((pkg) => ({ ...pkg, downgrade: lowered.includes(pkg.name) }));
+  const trial = installDocument({ catalog, packages: planned, choice: null });
+  const stored =
+    choice === null
+      ? trial
+      : choiceDocument({ catalog: planned.length === 0 ? null : catalog, packages: planned, choice });
   const installed = packages.filter((pkg) => !input.bundledNames.has(pkg.name));
   const removedPackage = input.request.action === "remove" ? current.find((pkg) => !packages.includes(pkg)) : undefined;
   return {
-    document: `${JSON.stringify(document, null, 2)}\n`,
-    digest: providerSetDigest(document),
+    ...stored,
+    trial,
     action: result.action,
     subject: result.subject,
     packageCount: installed.length,
