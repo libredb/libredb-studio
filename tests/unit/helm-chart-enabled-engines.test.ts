@@ -115,6 +115,11 @@ describe("config.enabledEngines set", () => {
     expect(rendered.env.map((entry) => entry.name)).not.toContain(VARIABLE);
   });
 
+  // The server reads the text and names what it does not know, so the chart changes none of it.
+  test.each(["7", "postgres: x", "POSTGRES", "postgres,\nsqlite"])("writes %j as it is typed", (text) => {
+    expect(render(["--set-json", `config.enabledEngines=${JSON.stringify(text)}`]).data[VARIABLE]).toBe(text);
+  });
+
   test("changes the ConfigMap's checksum and nothing else of the pod, so another list rolls the pods", () => {
     const other = render(["--set", "config.enabledEngines=redis"]);
     expect(other.data[VARIABLE]).toBe("redis");
@@ -127,8 +132,13 @@ describe("config.enabledEngines set", () => {
     expect(other.pod.spec).toEqual(rendered.pod.spec);
   });
 
-  test("fails beside an extraEnv entry of the variable, naming both and what to remove", () => {
-    expect(refusal([...ENGINES, ...EXTRA_ENV])).toContain(
+  test.each([
+    ["a value", { value: "redis" }],
+    ["an empty value", { value: "" }],
+    ["a value from elsewhere", { valueFrom: { secretKeyRef: { name: "engines", key: "list" } } }],
+  ])("fails beside an extraEnv entry of the variable with %s, naming both and what to remove", (_case, entry) => {
+    const beside = ["--set-json", `extraEnv=${JSON.stringify([{ name: VARIABLE, ...entry }])}`];
+    expect(refusal([...ENGINES, ...beside])).toContain(
       `config.enabledEngines sets ${VARIABLE}, and extraEnv sets it too: remove the extraEnv entry, or leave config.enabledEngines empty`,
     );
   });

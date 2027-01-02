@@ -293,8 +293,7 @@ config:
   # -- The engines this install uses, as connection type ids separated by commas, written to
   # LIBREDB_ENABLED_PROVIDERS. Studio loads and offers these and no others, so it starts faster and
   # takes less memory. Empty writes nothing: with config.storageProvider local every engine is in
-  # use, and with a server store the ones an administrator chose under Admin, Engines, every
-  # engine until then.
+  # use, and with a server store those of the page Admin, Engines (docs/PROVIDER_HOST.md).
   # Another list restarts the pod, which applies it. While a list is set, Admin, Engines is
   # read-only. An id no engine on the server has is skipped and named in the log and on that page;
   # when no id is known, every connection is refused.

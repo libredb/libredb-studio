@@ -176,7 +176,7 @@ questions:
 
   - variable: config.enabledEngines
     label: Engines in use
-    description: "The connection type ids this install uses, separated by commas; Studio loads and offers these and no others. Empty names none: every engine is in use, or with server storage the ones an administrator chose under Admin, Engines. A change restarts the pod, and while the list is set that page is read-only. Needs an application image after 2.9.0."
+    description: "The connection type ids this install uses, separated by commas; Studio loads and offers these and no others. Empty names none: with browser storage every engine is in use, and with server storage those of the page Admin, Engines. A change restarts the pod, and while the list is set that page is read-only. Needs an application image after 2.9.0."
     type: string
     default: ""
     group: Engines

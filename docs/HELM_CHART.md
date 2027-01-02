@@ -167,7 +167,7 @@ A Rancher-mode install sets values that every other install leaves alone, and a 
 **Render guards.** `rancherModeGuards` in `_helpers.tpl` refuses every values set the access review's boot check refuses (`src/lib/kubernetes-access/preflight.ts`), the namespace's default ServiceAccount or the exporter's as the review's account, an `accessReview.signIn` Studio cannot parse, discovery with no namespace or under governance, an `extraEnv` entry that would override a variable the chart writes for either, and more than one replica or autoscaling with either on, since the groups record and the caches live in one process.
 With the review on, the chart takes no `ADMIN_PASSWORD`, `USER_EMAIL` or `USER_PASSWORD` from `secrets.existingSecret`.
 
-**Apps form.** `questions.yaml` asks for the Rancher-mode values only, and `tests/unit/helm-chart-rancher-questions.test.ts` holds every question to a key of `values.yaml` with the same type and default.
+**Apps form.** `questions.yaml` asks for the Rancher-mode values and the engines in use, and `tests/unit/helm-chart-rancher-questions.test.ts` holds every question to a key of `values.yaml` with the same type and default.
 
 **OLM operator.** The operator does not offer Rancher mode: its role grants no `ui.cattle.io` `NavLink`, no ClusterRole or ClusterRoleBinding and no read on CloudNativePG Clusters, so it cannot create the review's binding, and the API server refuses the exporter's Roles as an escalation.
 
@@ -355,7 +355,8 @@ With `config.enabledEngines` set, a package none of whose engines it names is in
 The default chart keeps connections in the browser, so its server has no store in which an administrator could save a choice, and the values are the place to make it.
 
 - Empty, blank, or commas and spaces alone write nothing, so the install renders as it did before the value existed.
-  Every engine is then in use, or with server storage the ones an administrator chose under Admin, Engines.
+  With browser storage every engine is then in use, and with server storage those of the page Admin, Engines, which under governance is every one.
+  A store that a new install creates begins with the list of [PROVIDER_HOST.md](PROVIDER_HOST.md#the-engines-a-new-server-begins-with), unless the install brings seed connections or discovery.
 - Any other text is written as given.
   The chart knows no engine: the server skips an id it does not know and names it in the log and on the admin page, and when it knows none of them it refuses every connection.
 - Another list changes `checksum/config`, which rolls the pods (section 7), and no annotation of its own is needed.

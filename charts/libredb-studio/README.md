@@ -261,7 +261,8 @@ Studio loads and offers these engines and no others, so it starts faster and tak
 Changing the list with `helm upgrade` restarts the pod, which applies it.
 The value needs an application image after 2.9.0; an earlier one refuses connections of the other engines but still loads and shows them.
 
-- Empty, the default, writes nothing: every engine is in use, or with server storage the ones an administrator chose under **Admin, Engines** ([docs/PROVIDER_HOST.md](https://github.com/libredb/libredb-studio/blob/main/docs/PROVIDER_HOST.md#choosing-the-engines)).
+- Empty, the default, writes nothing: with browser storage every engine is in use, and with server storage those of the page **Admin, Engines** ([docs/PROVIDER_HOST.md](https://github.com/libredb/libredb-studio/blob/main/docs/PROVIDER_HOST.md#choosing-the-engines)).
+  A new server store begins with a few widely used engines there, unless the install brings seed connections or discovery.
   While the value is set, that page is read-only.
 - An id no engine on the server has is skipped and named in the log and on the page; when no id is known, every connection is refused.
 - Saved connections of an engine not in use stay listed as not in use, and under [governance](#governance) a governed connection of one is left out.
