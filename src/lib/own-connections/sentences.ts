@@ -187,18 +187,18 @@ export const SEED_COLUMN_VALUES_OFF_SENTENCE =
 
 /** Why no values of columns are sent on a connection that has them on: one sentence per reason. */
 export const COLUMN_VALUES_RULES_UNREAD_SENTENCE =
-  "No values are sent, because your masking rules could not be read from the server yet.";
+  "No values are sent, because the masking rules could not be read from the server yet.";
 
 export function columnValuesPatternSentence(rule: string): string {
-  return `No values are sent, because your masking rule ${rule} is a pattern, and only plain column names can be left out.`;
+  return `No values are sent, because the masking rule ${rule} is a pattern, and only plain column names can be left out.`;
 }
 
 export function columnValuesNameTooLongSentence(rule: string, most: number): string {
-  return `No values are sent, because your masking rule ${rule} holds a column name longer than ${most} characters.`;
+  return `No values are sent, because the masking rule ${rule} holds a column name longer than ${most} characters.`;
 }
 
 export function columnValuesTooManyNamesSentence(most: number): string {
-  return `No values are sent, because your masking rules hold more than ${most} column names.`;
+  return `No values are sent, because the masking rules hold more than ${most} column names.`;
 }
 
 /** What the AI access panel says in place of the agent credential fields of an engine that takes none. */

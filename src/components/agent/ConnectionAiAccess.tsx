@@ -49,7 +49,7 @@ export function ConnectionAiAccess({
   readonly form: ConnectionForm;
   readonly fromSeedFile: boolean;
   readonly ownConnections: OwnConnectionsKnown;
-  /** The person's masking rules as they are at the call. */
+  /** The masking rules as they are at the call. */
   readonly readMasking: () => MaskingRules;
 }) {
   const [open, setOpen] = useState(false);

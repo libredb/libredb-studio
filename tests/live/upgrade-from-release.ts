@@ -492,6 +492,18 @@ export function collectionProblems(before: Record<string, unknown>, after: Recor
   return problems;
 }
 
+/** What the candidate's masking policy changed or lost of the released rules; it may hold built-in rules beside them. */
+export function maskingPolicyProblems(
+  released: { readonly patterns: readonly { readonly id: string }[] },
+  policy: Record<string, unknown>,
+): string[] {
+  const ids = new Set(arrayOf(policy.patterns, "the patterns of the masking policy").map(itemId));
+  return [
+    ...released.patterns.filter(({ id }) => !ids.has(id)).map(({ id }) => `masking policy: rule ${id} is missing`),
+    ...differences(released, policy, "masking policy"),
+  ];
+}
+
 /** How many strings anywhere in `value` are a version 1 and a version 2 envelope. */
 export function envelopeCounts(value: unknown): { v1: number; v2: number } {
   const counts = { v1: 0, v2: 0 };

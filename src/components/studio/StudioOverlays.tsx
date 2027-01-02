@@ -57,7 +57,7 @@ interface StudioOverlaysProps {
   onConnectConnection: (connection: DatabaseConnection) => void;
   /** What the browser knows of whether Agent, Plan and MCP may use the user's own connections, for the AI access panel. */
   ownConnections: OwnConnectionsKnown;
-  /** The person's masking rules, for the AI access panel. */
+  /** The masking rules, for the AI access panel. */
   readMasking: () => MaskingRules;
   createTableModalOpen: boolean;
   /** Where the table is created: the container path of the folder it was asked for in. */

@@ -185,7 +185,7 @@ Without it no values are sent with the schema.
 It has an effect only on an engine whose provider package declares how to read those values; there the agent's panel says before the first question that such values are sent, where a question would send them.
 AI access in the connection dialog says whether the setting is on, where the connection can be edited: a managed one cannot.
 Columns a masking rule names are left out, also while masking is switched off.
-For a person with a masking rule of their own that is a pattern, not a plain column name, no values are sent.
+Where the masking policy has a rule that is a pattern, not a plain column name, no values are sent.
 `defaults.agentColumnValues` is refused, and a value that is not a boolean fails the whole file.
 
 ### An agent credential

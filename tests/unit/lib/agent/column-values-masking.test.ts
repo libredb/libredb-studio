@@ -1,5 +1,5 @@
 /**
- * Which columns a question leaves out of the values it asks for, from the person's masking rules, and the sentence that
+ * Which columns a question leaves out of the values it asks for, from the deployment's masking rules, and the sentence that
  * says why it asks for none.
  */
 import { describe, expect, test } from "bun:test";
@@ -24,7 +24,7 @@ const withRules = (...rules: MaskingPattern[]): MaskingConfig => ({
 });
 
 const pattern = (name: string) => ({
-  refusal: `No values are sent, because your masking rule ${name} is a pattern, and only plain column names can be left out.`,
+  refusal: `No values are sent, because the masking rule ${name} is a pattern, and only plain column names can be left out.`,
 });
 
 describe("isPlainColumnName", () => {
@@ -80,7 +80,7 @@ describe("columnValuesOf", () => {
 
   test("rules that were not read ask for no values", () => {
     expect(columnValuesOf("unread")).toEqual({
-      refusal: "No values are sent, because your masking rules could not be read from the server yet.",
+      refusal: "No values are sent, because the masking rules could not be read from the server yet.",
     });
   });
 
@@ -88,7 +88,7 @@ describe("columnValuesOf", () => {
     const names = Array.from({ length: COLUMN_VALUES_EXCEPT_MAX }, (_, index) => `column_${index}`);
     expect(columnValuesOf(withRules(rule("Many", names)))).toEqual({ request: { except: names } });
     expect(columnValuesOf(withRules(rule("Many", names), rule("One", ["more"])))).toEqual({
-      refusal: `No values are sent, because your masking rules hold more than ${COLUMN_VALUES_EXCEPT_MAX} column names.`,
+      refusal: `No values are sent, because the masking rules hold more than ${COLUMN_VALUES_EXCEPT_MAX} column names.`,
     });
   });
 
@@ -96,7 +96,7 @@ describe("columnValuesOf", () => {
     const longest = "a".repeat(COLUMN_VALUES_NAME_MAX_CHARACTERS);
     expect(columnValuesOf(withRules(rule("Long", [longest])))).toEqual({ request: { except: [longest] } });
     expect(columnValuesOf(withRules(rule("Long", [`${longest}a`])))).toEqual({
-      refusal: `No values are sent, because your masking rule Long holds a column name longer than ${COLUMN_VALUES_NAME_MAX_CHARACTERS} characters.`,
+      refusal: `No values are sent, because the masking rule Long holds a column name longer than ${COLUMN_VALUES_NAME_MAX_CHARACTERS} characters.`,
     });
   });
 });
