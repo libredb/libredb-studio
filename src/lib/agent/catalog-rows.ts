@@ -4,8 +4,7 @@
  * A leaf on purpose, importing only the SDK, so the snapshot and the language packs take these without importing
  * `context-snapshot.ts`. The types are the SDK's own (`@libredb/provider-sdk/agent`), re-exported; the cell readers
  * and the table index an engine's row builder fills are the SDK's too, which a provider package's capture builder
- * imports from there. No engine overlay of Studio's own reads catalog rows now: the last one moved into its
- * provider package.
+ * imports from there.
  */
 
 export type { CapturedTable, ComposedKindResolver } from "@libredb/provider-sdk/agent";

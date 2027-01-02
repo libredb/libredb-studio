@@ -2,7 +2,7 @@
 --
 -- It lived as a fenced block in Studio's libSQL provider document and nowhere else, which is the
 -- shape standing ruling 5i forbids: a person could read it and could not apply it, and the
--- capture in `tests/integration/db/libsql-provider.test.ts` was therefore a measurement
+-- capture in `providers/libsql/tests/helpers/object-catalog.ts` of libredb/libredb-studio-plugins was therefore a measurement
 -- nobody could re-run. Sending this file to a running sqld rebuilds exactly the catalog that
 -- suite answers from, and `bun docker/sqlite-init/build-fixture.ts <target> 02-libsql-object-fixture.sql`
 -- replays the same text into a local database FILE.

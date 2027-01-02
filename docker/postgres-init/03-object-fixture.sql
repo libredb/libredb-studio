@@ -84,7 +84,8 @@ GRANT CREATE ON SCHEMA app TO src_probe;
 -- `app.order_total(integer)` and `app.touch_order(order_id integer)` from 02-sample-data.sql, and
 -- `app.huge_fn(integer)` and `app.over_limit_fn(integer)` from this file, all pass either
 -- reading. The seven shapes
--- the provider suite measures are declared in tests/integration/db/postgres-provider.test.ts as
+-- the provider suite measures are declared in providers/postgres/tests/integration/postgres-provider.test.ts
+-- of libredb/libredb-studio-plugins as
 -- constants, and a constant is a transcription rather than an engine.
 --
 -- `a text DEFAULT ')'` is the shape, and it is ordinary PostgreSQL rather than a curiosity: any

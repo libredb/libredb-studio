@@ -819,10 +819,8 @@ describe("the time the page side takes on a long cell", () => {
 });
 
 describe("engineOwner", () => {
-  test("an agent overlay, file or directory, is an engine's", () => {
-    expect(engineOwner("src/lib/agent/languages/sql/engines/acme.ts", LAYOUT)).toBe("an engine's agent overlay");
-    expect(engineOwner("src/lib/agent/languages/sql/engines/", LAYOUT)).toBe("an engine's agent overlay");
-    expect(engineOwner("src/lib/agent/languages/sql/engines", LAYOUT)).toBe("an engine's agent overlay");
+  test("an agent overlay path is not an engine's own", () => {
+    expect(engineOwner("src/lib/agent/languages/sql/engines/acme.ts", LAYOUT)).toBeNull();
   });
 
   test("a module of a statement language one engine alone speaks is an engine's, and a shared language's is not", () => {
@@ -1004,14 +1002,13 @@ describe("the ENGINE check", () => {
       "## Known limits",
       "",
       "See [the guide](./GOVERNANCE.md#key-rotation), [the policy](https://example.com/p) and [this](#controls).",
-      "And [acme's tests](../tests/unit/db/acme/x.test.ts#bounds) and [the overlay](../src/lib/agent/languages/sql/engines/acme.ts).",
+      "And [acme's tests](../tests/unit/db/acme/x.test.ts#bounds).",
       "",
     ].join("\n");
     const line = posture.split("\n").findIndex((l) => l.startsWith("And ")) + 1;
 
     expect(run({ posture })).toEqual([
       `${POSTURE}: line ${line} links tests/unit/db/acme/x.test.ts, which is an engine's (a test in an engine's test tree): the page links only Studio's own files and tests`,
-      `${POSTURE}: line ${line} links src/lib/agent/languages/sql/engines/acme.ts, which is an engine's (an engine's agent overlay): the page links only Studio's own files and tests`,
     ]);
   });
 

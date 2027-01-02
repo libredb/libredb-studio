@@ -83,8 +83,8 @@ export function composeStatisticsAvailabilityProbe(dialect: string): string | nu
  * OBJECT and symmetric with the embedded engine's side, so a stock image's own wide catalog
  * no longer overflows the row cap before the user has created anything.
  *
- * The composers are the engine's `catalogRead` (`languages/sql/engines/<id>.ts`), one per
- * kind, and every SQL engine's overlay has to supply them or declare the member
+ * The composers are the `catalogRead` of the server dialect `engineServerDialect` answers from the engine's record, one per
+ * kind, and every SQL engine's dialect has to supply them or declare the member
  * `"unsupported"`: the registry is total over the engines whose granted statement language
  * is SQL, so a fifth one does not compile until it says which. An engine that reaches the
  * factory's read-only gate but no composer is an engine on which the schema capture,
@@ -113,7 +113,7 @@ export function composeCatalogRead(dialect: string, selector: AgentCatalogSelect
  * and letting the guard refuse it is deliberate — one place decides what a
  * statement may be.
  *
- * The form is the engine's `planEstimate` (`languages/sql/engines/<id>.ts`): a prefix that
+ * The form is the `planEstimate` of the server dialect `engineServerDialect` answers from the engine's record: a prefix that
  * DESCRIBES without running, or a session mode the statement travels under unchanged. An
  * engine that declares it `"unsupported"` is one whose estimating plan nobody has verified,
  * and it is refused rather than guessed at.
@@ -180,8 +180,8 @@ function tokenPattern(token: string, next: string | undefined): string {
 const RESTATED_PREFIXES = new WeakMap<ReadonlyMap<string, EngineRecord>, RegExp>();
 
 /**
- * The strip, built once per installed catalog from every engine's declared estimating prefix (`planEstimate.prefix` in
- * `languages/sql/engines/<id>.ts`, and a provider package engine's dialect as its record composes it), so the composer
+ * The strip, built once per installed catalog from every engine's declared estimating prefix (`planEstimate.prefix` of
+ * each provider package engine's dialect, as its record composes it), so the composer
  * keeps no prefix of its own. Anchored and case-insensitive. Each prefix's first word may stand alone, and the rest of
  * it is an optional tail, because a model that repeats a full prefix is the most common shape of the mistake. A tail is
  * stripped on every engine, not only on the one that declares it: a model that wrote another engine's prefix asked for

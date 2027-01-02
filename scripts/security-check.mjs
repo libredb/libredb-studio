@@ -265,7 +265,6 @@ export function readEngineLayout(root) {
  * Which rule makes a repository-relative path an engine's own, or null when it is Studio's. The rules,
  * over the layout `readEngineLayout` reads:
  *
- * - an engine's agent overlay: `src/lib/agent/languages/<language>/engines`;
  * - a module of a statement language one engine alone speaks: `src/lib/agent/languages/<language>` or the file
  *   `src/lib/db/operations/<language>-admission.ts`;
  * - a test in an engine's test tree: `tests/unit/db/<name>`, or the file `tests/integration/db/<name>-<rest>`,
@@ -276,7 +275,6 @@ export function readEngineLayout(root) {
  * Every other path is Studio's, a core file whose name only contains an engine's word included.
  */
 export function engineOwner(target, layout) {
-  if (/^src\/lib\/agent\/languages\/[^/]+\/engines(\/|$)/.test(target)) return "an engine's agent overlay";
   const language =
     /^src\/lib\/agent\/languages\/([^/]+)(\/|$)/.exec(target)?.[1] ??
     /^src\/lib\/db\/operations\/([^/]+)-admission\.ts$/.exec(target)?.[1];
