@@ -39,7 +39,7 @@
 
 &rlm;LibreDB Studio ٹیموں کے لیے browser میں چلنے والا database IDE ہے، جو آپ کے databases کے پاس deploy ہوتا ہے: container، Helm chart، OpenShift operator، آپ کے PaaS پر one-click template، یا آپ کے اپنے product کے اندر library کی صورت میں۔
 Studio ہر database تک اسی کے network کے اندر سے پہنچتا ہے، اس لیے کسی database کا port internet کے سامنے کھولنا نہیں پڑتا۔
-ہر engine ایک provider package کی صورت میں جڑتا ہے، اس لیے وہی explorer، editor اور results grid SQL اور NoSQL databases، message brokers، object storage، log stores، directories، health record servers اور industrial protocols سب پر کام کرتے ہیں۔
+ہر engine ایک provider package کی صورت میں جڑتا ہے، اس لیے وہی explorer، editor اور results grid SQL اور NoSQL databases، message brokers، object storage، log stores، directories، health record servers، medical image archives اور industrial protocols سب پر کام کرتے ہیں۔
 Single sign-on، roles، audit log اور AI خصوصیات، سب MIT license کے تحت دستیاب ہیں۔
 
 &rlm;LibreDB Studio کو PostgreSQL project نے اپنی فہرست میں شامل کیا ہے، اور یہ Oracle، MySQL، Redis، ClickHouse، MariaDB، DuckDB اور [بہت سے دوسرے projects](../LISTINGS.md) کی documentation یا ecosystem pages میں بھی درج ہے۔

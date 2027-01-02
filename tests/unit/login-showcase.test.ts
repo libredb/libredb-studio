@@ -252,6 +252,8 @@ describe("the login showcase", () => {
       "googlesheets",
       // Last, behind the two: the servers of health records, a name the team of a hospital or an insurer knows.
       "fhir",
+      // Last, behind FHIR: the archives of medical images, the narrower of the two names a hospital knows.
+      "dicomweb",
     ]);
     expect([...order].sort()).toEqual(
       shippedEngines()

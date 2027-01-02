@@ -37,7 +37,7 @@
 
 LibreDB Studio टीमों के लिए एक browser-based database IDE है, जो आपके डेटाबेस के पास deploy होता है: container, Helm chart, OpenShift operator, आपके PaaS पर one-click template, या आपके अपने product के अंदर एक library के रूप में।
 Studio हर डेटाबेस तक उसके network के अंदर से पहुँचता है, इसलिए किसी भी database port को internet के सामने खोलना नहीं पड़ता।
-हर engine एक provider package के रूप में जुड़ता है, इसलिए वही explorer, एडिटर और results grid SQL और NoSQL डेटाबेस, message brokers, object storage, log stores, directories, health record servers और industrial protocols पर एक जैसे काम करते हैं।
+हर engine एक provider package के रूप में जुड़ता है, इसलिए वही explorer, एडिटर और results grid SQL और NoSQL डेटाबेस, message brokers, object storage, log stores, directories, health record servers, medical image archives और industrial protocols पर एक जैसे काम करते हैं।
 Single sign-on, roles, audit log और AI features, सब MIT license के तहत आते हैं।
 
 LibreDB Studio PostgreSQL प्रोजेक्ट द्वारा सूचीबद्ध है, और Oracle, MySQL, Redis, ClickHouse, MariaDB, DuckDB तथा [कई अन्य projects](../LISTINGS.md) के documentation या ecosystem pages में भी।

@@ -37,7 +37,7 @@
 
 LibreDB Studio adalah IDE database berbasis browser untuk tim, yang di-deploy di dekat database Anda: sebagai container, Helm chart, OpenShift operator, template sekali klik di PaaS Anda, atau library di dalam produk Anda sendiri.
 Studio menjangkau setiap database dari dalam jaringannya, sehingga tidak ada port database yang perlu terbuka ke internet.
-Setiap engine dipasang sebagai paket provider, sehingga explorer, editor, dan grid hasil yang sama dapat digunakan untuk database SQL dan NoSQL, message broker, object storage, penyimpanan log, direktori, server rekam medis, dan protokol industri.
+Setiap engine dipasang sebagai paket provider, sehingga explorer, editor, dan grid hasil yang sama dapat digunakan untuk database SQL dan NoSQL, message broker, object storage, penyimpanan log, direktori, server rekam medis, arsip citra medis, dan protokol industri.
 Single sign-on, peran, audit log, dan fitur AI semuanya tersedia di bawah lisensi MIT.
 
 LibreDB Studio tercatat di proyek PostgreSQL serta di halaman dokumentasi atau ekosistem Oracle, MySQL, Redis, ClickHouse, MariaDB, DuckDB, dan [banyak proyek lainnya](../LISTINGS.md).

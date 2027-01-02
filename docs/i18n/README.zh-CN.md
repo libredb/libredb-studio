@@ -37,7 +37,7 @@
 
 LibreDB Studio 是一款面向团队、基于浏览器的数据库 IDE，部署在你的数据库旁边：可以是一个容器、一个 Helm chart、一个 OpenShift operator、你所用 PaaS 上的一键模板，或嵌入你自己产品中的一个库。
 Studio 从每个数据库所在的网络内部访问它，因此不需要把任何数据库端口暴露到互联网上。
-每个引擎都以 provider 包的形式接入，所以同一套对象浏览器、编辑器和结果表格可以用于 SQL 和 NoSQL 数据库、消息代理、对象存储、日志存储、目录服务、健康档案服务器以及工业协议。
+每个引擎都以 provider 包的形式接入，所以同一套对象浏览器、编辑器和结果表格可以用于 SQL 和 NoSQL 数据库、消息代理、对象存储、日志存储、目录服务、健康档案服务器、医学影像归档系统以及工业协议。
 单点登录、角色、审计日志和 AI 功能全部以 MIT 许可证发布。
 
 LibreDB Studio 已被 PostgreSQL 项目收录，也出现在 Oracle、MySQL、Redis、ClickHouse、MariaDB、DuckDB 以及[许多其他项目](../LISTINGS.md)的文档或生态页面中。
