@@ -1,6 +1,6 @@
 /**
  * POST /api/admin/engines, the save of Admin, Engines: who may save, every refusal with its text and its audit event,
- * what a save and a way back write, and what is known when the store fails. Two saves from one version through the real
+ * what a save, an added package and a way back write, and what is known when the store fails. Two saves from one version through the real
  * SQLite store are in tests/integration/engines-page-route.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
@@ -206,6 +206,94 @@ describe("POST /api/admin/engines: a save", () => {
   });
 });
 
+describe("POST /api/admin/engines: one engine more", () => {
+  test("adds a package to the newest choice and keeps every other entry", async () => {
+    store.versions.push(
+      choiceVersion(1, [
+        { package: "@x/alone", inUse: true },
+        { package: "@x/other", inUse: false },
+        { package: "@z/gone", inUse: true },
+      ]),
+    );
+    const body = await save({ from: 1, add: "@x/pair" });
+    expect(body).toMatchObject({ newest: 2, saved: { version: 2, author: "admin" } });
+    expect(body.rows.find((row) => row.package === "@x/pair")).toMatchObject({ saved: true });
+    const { row, set } = newest();
+    expect(set.choice).toEqual([
+      { package: "@x/alone", inUse: true },
+      { package: "@x/other", inUse: false },
+      { package: "@x/pair", inUse: true },
+      { package: "@z/gone", inUse: true },
+    ]);
+    // The operator's own package has no entry, so it is in use and counted: alone, own, left and right.
+    expect(row).toMatchObject({ version: 2, action: "choose", subject: "4 of 5 engines", author: "admin" });
+    expect(auditLines(log)).toEqual([expect.objectContaining({ event: "provider_set", outcome: "success" })]);
+    expect(getServerAuditBuffer().getAll()).toEqual([
+      expect.objectContaining({
+        action: "choose",
+        target: "4 of 5 engines",
+        details: `version 2 digest ${row.digest} added 2 removed 0`,
+      }),
+    ]);
+  });
+
+  test("gives a package the choice does not name no entry", async () => {
+    store.versions.push(choiceVersion(1, [{ package: "@x/alone", inUse: true }]));
+    await save({ from: 1, add: "@x/pair" });
+    expect(newest().set.choice?.map((entry) => entry.package)).toEqual(["@x/alone", "@x/pair"]);
+  });
+
+  test("keeps the packages to install and their catalog", async () => {
+    const pin = { name: REDIS, version: "0.1.4", integrity: integrity("R") };
+    store.versions.push(choiceVersion(1, [...entries("@x/alone"), { package: REDIS, inUse: false }], [pin]));
+    await save({ from: 1, add: "@x/other" });
+    expect(newest().set).toMatchObject({ catalog: { version: "1.3.0" }, packages: [pin] });
+    expect(newest().inUse).toEqual(["@x/alone", "@x/other"]);
+  });
+
+  test("over no version, and over one without a choice, it is refused and nothing is saved", async () => {
+    const inUse = {
+      status: 400,
+      audit: "engine_choice_invalid",
+      reason: "choice-unchanged",
+      error: "Every engine is in use already.",
+    };
+    expect(await refused({ from: 0, add: "@x/alone" })).toEqual(inUse);
+    store.versions.push(setVersion(1, [{ name: REDIS, version: "0.1.4", integrity: integrity("R") }]));
+    expect(await refused({ from: 1, add: "@x/alone" })).toEqual(inUse);
+  });
+
+  test("refuses a name nobody knows, a refused package and one already in use", async () => {
+    store.versions.push(choiceVersion(1, [...entries("@x/alone"), { package: "@z/gone", inUse: false }]));
+    harness.deps = enginesDependencies(store, {
+      packageStates: () => [PAIR, ALONE, { ...OTHER, state: "refused" }],
+    });
+    for (const name of ["@x/typo", "@x/other", "@z/gone"]) {
+      expect(await refused({ from: 1, add: name })).toEqual({
+        status: 400,
+        audit: "engine_choice_invalid",
+        reason: "choice-unknown",
+        error: `No provider package that can be added has the name ${name}.`,
+      });
+    }
+    expect(await refused({ from: 1, add: "@x/alone" })).toMatchObject({
+      status: 400,
+      reason: "choice-unchanged",
+      error: "Version 1 already has these engines in use.",
+    });
+  });
+
+  test("is refused over a version that moved", async () => {
+    store.versions.push(choiceVersion(1, entries("@x/alone")), choiceVersion(2, entries("@x/other")));
+    expect(await refused({ from: 1, add: "@x/pair" })).toMatchObject({
+      status: 409,
+      audit: "engine_choice_conflict",
+      reason: "choice-moved",
+      newest: { version: 2, author: "alice" },
+    });
+  });
+});
+
 describe("POST /api/admin/engines: a way back", () => {
   beforeEach(() => {
     store.versions.push(choiceVersion(1, entries("@x/alone")), choiceVersion(2, entries("@x/alone", "@x/other")));
@@ -248,6 +336,7 @@ describe("POST /api/admin/engines: a way back", () => {
       error:
         "Version 3 of the choice cannot be read, so every engine is in use. A newer Studio wrote it, or it was changed by hand. Go back to an earlier version below.",
     });
+    expect(await refused({ from: 3, add: "@x/alone" })).toMatchObject({ status: 409, reason: "choice-read-only" });
     expect(await refused({ from: 2, inUse: ["@x/alone"] })).toMatchObject({
       reason: "choice-moved",
       newest: { version: 3, author: null, createdAt: null },
@@ -301,7 +390,7 @@ describe("POST /api/admin/engines: what it does not take", () => {
     status: 400,
     audit: "engine_choice_invalid",
     reason: "invalid-body",
-    error: "The body must be { from, inUse } or { from, restore }, as API_DOCS states.",
+    error: "The body must be { from, inUse }, { from, add } or { from, restore }, as API_DOCS states.",
   };
 
   test.each([
@@ -310,6 +399,8 @@ describe("POST /api/admin/engines: what it does not take", () => {
     ["no from", { inUse: ["@x/alone"] }],
     ["another member", { from: 0, inUse: ["@x/alone"], note: "x" }],
     ["both", { from: 0, inUse: ["@x/alone"], restore: 1 }],
+    ["add and inUse", { from: 0, add: "@x/alone", inUse: ["@x/alone"] }],
+    ["an add that is no text", { from: 0, add: ["@x/alone"] }],
     ["neither", { from: 0, other: 1 }],
     ["a from below 0", { from: -1, inUse: ["@x/alone"] }],
     ["a from that is no whole number", { from: 0.5, inUse: ["@x/alone"] }],
@@ -352,7 +443,7 @@ describe("POST /api/admin/engines: what it does not take", () => {
 });
 
 describe("POST /api/admin/engines: a server that decides otherwise", () => {
-  /** The sentence a save is refused with, which a way back is refused with too. */
+  /** The sentence a save is refused with, which a way back and an addition are refused with too. */
   const sentence = async () => {
     const [saving, goingBack] = [
       await refused({ from: 0, inUse: ["@x/alone"] }),
@@ -361,6 +452,7 @@ describe("POST /api/admin/engines: a server that decides otherwise", () => {
     expect(goingBack).toEqual(saving);
     const { error, ...rest } = saving;
     expect(rest).toEqual({ status: 409, audit: "engine_choice_read_only", reason: "choice-read-only" });
+    expect(await refused({ from: 0, add: "@x/alone" })).toEqual({ ...rest, error });
     return error;
   };
 

@@ -37,9 +37,9 @@ export async function GET(request: Request) {
 }
 
 /**
- * Saves which packages' engines are in use, `{ from, inUse }`, or goes back to an earlier version, `{ from, restore }`,
- * as the next version over `from`, and answers as GET does (src/lib/provider-install/engines-change.ts). It applies when
- * each running copy of Studio restarts.
+ * Saves which packages' engines are in use, `{ from, inUse }`, adds one package to those of the newest version,
+ * `{ from, add }`, or goes back to an earlier version, `{ from, restore }`, as the next version over `from`, and answers
+ * as GET does (src/lib/provider-install/engines-change.ts). It applies when each running copy of Studio restarts.
  */
 export async function POST(request: Request) {
   const guard = await guardRoute({ route: POST_ROUTE, bucket: "query", request });
