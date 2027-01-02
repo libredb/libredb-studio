@@ -187,9 +187,9 @@ export interface LiveRead {
  *
  * @param onDatabase Told the database a server-level connection is read in as soon as it is chosen, so a read that
  * then fails still names it.
- * @throws {UnknownProviderError} When `conn.type` is absent, not text, or names no engine the catalog serves or names
- * unavailable.
+ * @throws {UnknownProviderError} When `conn.type` is absent, not text, or names no engine the catalog knows.
  * @throws {ProviderUnavailableError} When `conn.type` is an engine only refused provider packages name.
+ * @throws {EngineNotInUseError} When `conn.type` is an engine on this server that is not in use.
  */
 async function readLiveSchema(
   conn: DatabaseConnection,

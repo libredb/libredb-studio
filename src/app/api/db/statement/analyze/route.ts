@@ -114,9 +114,10 @@ function assertAnalysable(engine: EngineRecord): void {
  * may not resolve, refused with 403, 404 or 503, answers that refusal whatever the body holds, which
  * tests/security/custom-connections.test.ts, governance-grants.test.ts and kubernetes-access-review.test.ts send every
  * connection route, and which `POST /api/db/query` answers the same way. The connection resolves for any engine the
- * server serves (`resolveServedConnection`), and after the field checks a record that states no SQL text is refused by
- * name, outcome not-sent (`assertAnalysable`). A type the server cannot build, a provider `LIBREDB_ENABLED_PROVIDERS`
- * leaves out or a `readOnly` the provider does not enforce, is core's open check's refusal, so it comes after them.
+ * server serves (`resolveServedConnection`), so a type it serves no engine of, unknown, of a refused package or not in
+ * use, is refused there too, before the fields, whatever they hold. After the field checks a record that states no SQL
+ * text is refused by name, outcome not-sent (`assertAnalysable`), and then what core's open check refuses, such as a
+ * `readOnly` the provider does not enforce.
  *
  * Metered on the `query` bucket, one slot per request: the analysis is CPU on the event loop, and the capabilities
  * are read as on `POST /api/db/provider-meta`, which that bucket meters too.

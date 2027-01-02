@@ -165,11 +165,14 @@ connections:
 Only `id`, `name`, `roles`, `environment`, `group`, `color`, `mcp` and `agentColumnValues` are checked on such an entry; every other field is neither checked, resolved nor listed, so no unvalidated credential reaches a browser.
 Once a provider for the type is installed, the entry is checked whole at the next read.
 It is listed for the roles it names, after the file's other connections, managed whatever the file says, and shown Unavailable with the reason, as [STORAGE.md](./STORAGE.md#connections-whose-type-this-studio-has-no-provider-for) describes for a stored connection.
-Every request that names it is answered, after the role check, `400 PROVIDER_UNKNOWN` with a sentence such as `No provider for the connection type "acmefoo" is installed in this LibreDB Studio.`, and with `mcp: true` every MCP tool refuses it with that sentence.
+Opening it, reading from it or running on it is answered, after the role check, `400 PROVIDER_UNKNOWN` with a sentence such as `No provider for the connection type "acmefoo" is installed in this LibreDB Studio.`, and with `mcp: true` every MCP tool refuses it with that sentence.
 Each read of the file logs it once at warn, and the Seed sources card lists it.
 
-An entry of an engine that is on the server and not in use is listed the same way, with the reason that it is not in use, and every request that names it is answered `400 ENGINE_NOT_IN_USE`.
+An entry of an engine that is on the server and not in use is listed the same way, with the reason that it is not in use, and opening it, reading from it or running on it is answered `400 ENGINE_NOT_IN_USE`.
 It is checked whole once the engine is in use.
+
+Two routes answer every seed by its id alone, such an entry too.
+`POST /api/db/disconnect` answers `200`, whether or not anything of it is open, and `POST /api/db/connection-containers` answers `400 CONFIG_ERROR`, since it lists names only for a connection typed in the dialog.
 
 ### MCP opt-in
 

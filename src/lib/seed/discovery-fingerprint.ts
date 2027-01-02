@@ -117,7 +117,8 @@ function firstOfEachEngine(variants: readonly DeclaredVariant[]): DeclaredVarian
  * The served engine variant `service` is: the variant that lists its image repository, else, on an image CapRover
  * built, the first variant in order whose env match key the service's environment holds (an empty value counts as
  * held, so the mapping names the missing value). A service two engines both claim is skipped with a reason naming
- * them, and one no served engine recognises whose image an engine not in use lists, with that engine's sentence.
+ * them, and one no served engine recognises whose image an engine not in use lists, with that engine's sentence. An
+ * image CapRover built is named after its app, so no engine not in use is looked up by it.
  */
 export function detectEngine(service: DiscoveredService): Detection {
   const variants = variantsOf(
@@ -142,7 +143,7 @@ export function detectEngine(service: DiscoveredService): Detection {
     return { ok: false, reason: `the environment matches more than one engine: ${engines}` };
   }
   if (byEnv.length === 1) return { ok: true, match: { engine: byEnv[0].engine, label: byEnv[0].label, via: "env" } };
-  return notInUseByImage(repository);
+  return null;
 }
 
 /**

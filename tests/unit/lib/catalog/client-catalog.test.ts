@@ -238,6 +238,14 @@ describe("client catalog store", () => {
         ],
       },
       { engines, unavailable: [], notInUse: [{ id: first, name: "Acme", products: [], pastePrefixes: [] }] },
+      {
+        engines,
+        unavailable: [],
+        notInUse: [
+          { id: "acmeidle", name: "Acme", products: [], pastePrefixes: [] },
+          { id: "acmeidle", name: "Acme", products: [], pastePrefixes: [] },
+        ],
+      },
     ];
     for (const catalog of defects) {
       expect(() => engineRefusal(catalog, "anything")).toThrow(

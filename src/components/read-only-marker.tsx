@@ -11,8 +11,9 @@ import type { DatabaseConnection } from "@/lib/types";
  * The engine's entry is read first, through `servedEngine`, so a type the catalog does not serve is refused by name
  * whatever the record's `readOnly` says, never read as an engine with a write path.
  *
- * @throws {UnknownProviderError} When the type is absent, not text, or names no engine the catalog serves.
+ * @throws {UnknownProviderError} When the type is absent, not text, or names no engine the catalog knows.
  * @throws {ProviderUnavailableError} When the type names an engine only refused packages name.
+ * @throws {EngineNotInUseError} When the type names an engine on this server that is not in use.
  */
 export function showsReadOnlyMarker(
   catalog: ClientCatalog,
