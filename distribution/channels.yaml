@@ -1677,6 +1677,33 @@ channels:
       note: Added by Noust on 6 Oct 2026. The recipe pins the image by digest and ships inside the product, so a
         merged bump reaches users with a Noust release.
 
+  - id: nibrun
+    name: nibrun app catalog (ilbertt/nibrun)
+    short_name: nibrun
+    status: live
+    category: paas-catalogs
+    platforms: [cloud]
+    runtime: channel_supplied
+    tier: 3
+    kind: paas-template
+    update:
+      method: upstream_pr
+      sla: on_demand
+    links:
+      first_pr: https://github.com/ilbertt/nibrun/pull/904
+      last_bump_pr: https://github.com/ilbertt/nibrun/pull/1391
+      catalog: https://nibrun.com/apps/libredb-studio
+      upstream_repo: https://github.com/ilbertt/nibrun
+      docs: docs/DISTRIBUTION.md
+    pin:
+      strategy: remote_file
+      url: https://nibrun.com/apps/libredb-studio.md
+      extract: 'Version: `(\d+\.\d+\.\d+)`'
+      note: nibrun wrote the entry itself (14 Oct 2026). It runs our image by the digest of the amd64 manifest,
+        in packages/deploy-link/src/presets.ts, and the version beside the digest is a label, so a bump
+        changes both. Their daily update job skips entries that run an image, so a bump needs a pull
+        request. An app that is already deployed does not move with the entry.
+
   - id: xcloud
     name: xCloud one-click app
     short_name: xCloud
