@@ -158,11 +158,19 @@ Commands:
                     [--trial] [--report <absolute file>]: --trial runs every
                     step into a staging directory and removes it, writing
                     nothing; --report writes a JSON report of the run.
+                    [--from <absolute file>] [--offline]
+                    [--keep <absolute file>] [--registry-seconds <seconds>]:
+                    --keep writes a pack file of what it read from the
+                    registry, --from takes what such a file holds before it
+                    asks the registry, --offline never asks it, and
+                    --registry-seconds bounds all its reads together.
   providers catalog --report <absolute file>
                     [--sigstore-trusted-root <absolute file>]
                     Fetch and verify the registry's newest provider catalog
                     and write a JSON report of its rows, each installable
-                    here or not with the rule that refuses it.
+                    here or not with the rule that refuses it. --from,
+                    --offline, --keep and --registry-seconds as above; the
+                    pack it writes holds the catalog alone.
 
 The server binds to 127.0.0.1 by default; exposing it on the network is an
 explicit opt-in (--host, LIBREDB_BIND, or a HOSTNAME that differs from this
