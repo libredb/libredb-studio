@@ -264,6 +264,17 @@ describe("a save", () => {
     expect(document.activeElement).toBe(save());
   });
 
+  test("over somebody else's choice that cannot be loaded keeps the ticks and says why", async () => {
+    const newest = { version: 5, author: "bob", createdAt: AT };
+    const moved = { status: 409, json: { error: "moved", reason: "choice-moved", newest } };
+    const { view, box, press } = await page([{ json: chosen() }, down("The server store did not answer.")], [moved]);
+    fireEvent.click(box("Hive"));
+    await press("Save");
+    await press("Load again");
+    expect(view.getByText("The engines could not be read again: The server store did not answer.")).not.toBeNull();
+    expect(box("Hive").getAttribute("aria-checked")).toBe("true");
+  });
+
   test("over a version nobody can read names no author", async () => {
     const newest = { version: 5, author: null, createdAt: null };
     const moved = { status: 409, json: { error: "moved", reason: "choice-moved", newest } };
@@ -300,6 +311,13 @@ describe("a save whose answer never came", () => {
     ).not.toBeNull();
     expect(box("Hive").getAttribute("aria-checked")).toBe("true");
     expect(isOff()).toBe(false);
+  });
+
+  test("and did not land on a server that takes no choice any more is said without a button to save", async () => {
+    const decided = chosen({ access: { writable: false, reason: "variable", savesWithout: true } });
+    const { view } = await saved([{ json: decided }]);
+    expect(view.getByText(/^Not saved: Studio did not confirm/)).not.toBeNull();
+    expect(view.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
   test("and came after somebody else's is not taken for it", async () => {
@@ -386,6 +404,22 @@ describe("where nothing can be chosen", () => {
     const { view } = await page([{ json: enginesAnswer([kafka], { access: { writable: false, reason } }) }]);
     expect(view.getByText(sentence)).not.toBeNull();
     expect(view.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  test.each([
+    ["stored", 5, "so every engine is in use after the next restart; until then the engines chosen before are."],
+    ["stored", 4, "so every engine is in use after the next restart; until then version 4 is in use."],
+    ["choice-unreadable", 4, "so every engine is in use."],
+  ] as const)("a choice nobody can read, while this server runs by %s %i", async (source, version, effect) => {
+    const answer = enginesAnswer([kafka], {
+      access: { writable: false, reason: "choice-unreadable" },
+      running: { source, version },
+      newest: 5,
+    });
+    const { view } = await page([{ json: answer }]);
+    expect(
+      view.getByText((text) => text.startsWith(`Version 5 of the choice cannot be read, ${effect} A newer`)),
+    ).not.toBeNull();
   });
 
   test("a choice nobody can read: names without ticks", async () => {

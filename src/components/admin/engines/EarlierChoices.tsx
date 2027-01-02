@@ -79,6 +79,7 @@ export function EarlierChoices({ engines }: { engines: Engines }) {
           onConfirm={() => {
             setAsked(null);
             setGoing(asked);
+            keepFocus(HEADING);
             restore(asked);
           }}
         >

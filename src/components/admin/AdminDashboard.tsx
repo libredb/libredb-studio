@@ -226,7 +226,8 @@ function AdminFrame({ children }: AdminDashboardProps) {
           </div>
         </div>
 
-        <div className="flex-1 overflow-auto">{children}</div>
+        {/* The bar of Engines sticks to the nearest box that could scroll, which has to be the window. */}
+        <div className={cn("flex-1", activeSection !== "providers" && "overflow-auto")}>{children}</div>
       </div>
     </AdminWayContext.Provider>
   );

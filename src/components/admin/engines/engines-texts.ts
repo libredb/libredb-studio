@@ -302,7 +302,7 @@ export const stopText = (count: number) =>
 
 type ReadableVersion = Exclude<EngineVersion, { readonly unreadable: true }>;
 
-/** What a version has in use: "7 engines. Apache Kafka added." */
+/** What a version has in use: "7 engines. 8 added." */
 export function versionText({ engines: count, added, removed, from }: ReadableVersion, total: number): string {
   const has = count === total ? "Every engine" : engines(count);
   if (from !== null && from > 0) return `${has}, as in version ${from}.`;

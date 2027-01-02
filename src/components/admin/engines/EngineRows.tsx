@@ -79,8 +79,13 @@ function Row({
   const id = useId();
   const words = (
     <span className="min-w-0 flex-1 text-sm break-words text-fg">
-      {row.engines.map(({ name }) => name).join(", ")}
-      {notes.length > 0 && <span className="ml-1 text-xs text-fg-tertiary">{` ${notes.join(", ")}`}</span>}
+      <span className="mr-1">{row.engines.map(({ name }) => name).join(", ")}</span>
+      {notes.length > 0 && (
+        <>
+          {" "}
+          <span className="inline-block text-xs text-fg-tertiary">{notes.join(", ")}</span>
+        </>
+      )}
     </span>
   );
   const line = "flex min-h-11 items-center gap-3 rounded-md px-2 py-2";
@@ -91,7 +96,8 @@ function Row({
         id={id}
         checked={isOn}
         disabled={isOff}
-        className="border-hairline-strong"
+        // Keeps it clear of the bar at the bottom when the keyboard comes to it.
+        className="scroll-mb-32 border-fg-muted"
         onCheckedChange={(next) => onTick(next === true)}
       />
       {words}

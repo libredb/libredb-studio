@@ -26,11 +26,13 @@ export function readOnlySentence(access: ReadOnlyAccess, { rows, running, newest
     case "browser-storage":
       return `Every engine is in use. This server keeps connections in each person's browser, so it has no place to store a choice. Set STORAGE_PROVIDER to ${SERVER_STORES}, or name the engines in LIBREDB_ENABLED_PROVIDERS, and restart Studio.`;
     case "choice-unreadable": {
-      // A copy that started before that version was saved goes on with the choice it read.
+      // A copy that started with a choice goes on with it, also when its own version was damaged afterwards.
+      const until =
+        running.version === newest ? "the engines chosen before are" : `version ${running.version} is in use`;
       const effect =
-        running.version === null || running.version === newest
-          ? "so every engine is in use"
-          : `so every engine is in use after the next restart; until then version ${running.version} is in use`;
+        running.source === "stored"
+          ? `so every engine is in use after the next restart; until then ${until}`
+          : "so every engine is in use";
       return `Version ${newest} of the choice cannot be read, ${effect}. A newer Studio wrote it, or it was changed by hand. Go back to an earlier version below.`;
     }
   }

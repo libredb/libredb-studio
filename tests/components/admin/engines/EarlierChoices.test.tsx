@@ -163,6 +163,16 @@ describe("going back", () => {
     expect(document.activeElement).toBe(button);
   });
 
+  test("gives the keyboard to the heading where its own button is gone with the answer", async () => {
+    const after = answer({ ...savedVersion(4), history: [line(4), line(3), line(2)] });
+    const { view, press, region } = await page(answer(), [{ json: after }]);
+    await press("Go back to version 2");
+    const dialog = await view.findByRole("alertdialog");
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Go back" })));
+    expect(view.queryByRole("button", { name: "Go back to version 2" })).toBeNull();
+    expect(document.activeElement).toBe(within(region()).getByRole("heading", { name: "Earlier choices" }));
+  });
+
   test("to every engine stops nothing and lists no connection; Cancel gives the keyboard back", async () => {
     const { view, press, sent } = await page(answer());
     const button = await press("Go back to before version 1");
