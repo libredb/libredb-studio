@@ -711,6 +711,19 @@ describe("control 3.1: resealStore over a connection whose package is on the ser
     expect(store.marker).toBeUndefined();
   });
 
+  test("text of its engine's own in one with no sealed value stops the re-seal: an older release may have left a secret in clear", async () => {
+    const store = storeOf(connection("a1", { type: ENGINE, plannedRoute: "route-a" }));
+    const before = store.row("alice", "connections");
+
+    await notLoaded(async () => {
+      await expect(resealStore(store, NOW)).rejects.toThrow(
+        "alice a1 (acmeaway): plannedRoute (text only its engine classifies)",
+      );
+    });
+    expect(store.row("alice", "connections")).toBe(before);
+    expect(store.marker).toBeUndefined();
+  });
+
   test("one whose every sealed value is version 2 and opens does not stop it, and is left as it is", async () => {
     const secrets = { password: randomUUID(), tenantToken: randomUUID() };
     const typed = connection("a1", { type: ENGINE, plannedRoute: "route-a", ...secrets });

@@ -240,7 +240,9 @@ function declaredClassOf(classes: DeclaredFieldClasses, key: string): DeclaredFi
  */
 function rootSecretKeys(record: Record<string, unknown>, classes: DeclaredFieldClasses | null): string[] {
   if (classes === null) return CONNECTION_SECRET_KEYS;
-  const others = Object.keys(record).filter((key) => !isCoreField(key) && declaredClassOf(classes, key) === "secret");
+  // Gone through once: the classes of a stored record name each of its text fields, which are as many as a client sends.
+  const secret = new Set(classes.filter((declared) => declared.class === "secret").map(({ field }) => field));
+  const others = Object.keys(record).filter((key) => !isCoreField(key) && secret.has(key));
   return [...CONNECTION_SECRET_KEYS, ...others];
 }
 

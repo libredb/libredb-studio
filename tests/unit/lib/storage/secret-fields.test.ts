@@ -185,6 +185,28 @@ describe("the classes of a record's engine", () => {
     expect(Object.getPrototypeOf(sealed)).toBe(Object.prototype);
     expect(Object.getOwnPropertyDescriptor(sealed, "__proto__")?.value).toBe("sealed");
   });
+
+  test("the classes of a record are gone through once for a walk, however many of its fields they name", () => {
+    const looks = (length: number): number => {
+      let count = 0;
+      const names = Array.from({ length }, (_, index) => `field${index}`);
+      const classes = names.map((field) => ({
+        get field() {
+          count += 1;
+          return field;
+        },
+        class: "secret" as const,
+      }));
+      const record = {
+        ...everySecret,
+        ...Object.fromEntries(names.map((name) => [name, "text"])),
+      } as SecretFieldRecord;
+      const walked = Object.keys(secretFieldValues(record, classes)).filter((path) => names.includes(path));
+      expect(walked).toEqual(names);
+      return count;
+    };
+    expect(looks(40)).toBe(2 * looks(20));
+  });
 });
 
 describe("withSecretFieldValues refuses a path it must not write", () => {

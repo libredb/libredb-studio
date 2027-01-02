@@ -13,7 +13,7 @@ import {
   fieldsNestedTooDeep,
 } from "./envelope-binding";
 import { isEnvelopeClaim } from "./envelope-claim";
-import { refusedConnectionSentence, shownPaths } from "./refused-connection-sentence";
+import { refusedConnectionSentence, shownPaths, shownText } from "./refused-connection-sentence";
 import {
   type DeclaredFieldClasses,
   nonTextSecretPaths,
@@ -60,11 +60,12 @@ import type { DatabaseConnection } from "@/lib/types";
  * stored, and those of one that is not are used for a record only where the store holds no record with its id and type,
  * or each such record was stored under them (`storedUnder`): every text at a secret path is a v2 value that opens for
  * its place, no secret path holds a value that is not text, the record has a binding, and no field the engine declares
- * readable holds a sealed value. Every other record of an engine that is not served has no classes here (null), as one
- * of an engine the server knows nothing of, so what another version stored is kept until a version that stores its
- * fields that way is served. The stored record decides, not the written one: a page opened while the engine was served
- * sends opened values, which say nothing of how they were stored. A record whose id is not text cannot be looked up, so
- * it has no classes either.
+ * readable holds a sealed value. While the store accepts unsealed secrets, a record with no sealed value and with text
+ * only its engine classifies is not counted among them, since an older release may have left a secret there in clear.
+ * Every other record of an engine that is not served has no classes here (null), as one of an engine the server knows
+ * nothing of, so what another version stored is kept until a version that stores its fields that way is served. The
+ * stored record decides, not the written one: a page opened while the engine was served sends opened values, which say
+ * nothing of how they were stored. A record whose id is not text cannot be looked up, so it has no classes either.
  *
  * Five rules hold in every direction, so no value passes a seal or an open unexamined:
  *
@@ -130,8 +131,16 @@ function openEach(
   return { reads, holdsV2: [...reads.values()].some(({ kind }) => kind === "v2") };
 }
 
-/** Whether `record`, as `owner`'s row holds it, was stored under `declared`, its engine's classes (see the docblock). */
-function storedUnder(owner: string, record: DatabaseConnection, declared: DeclaredFieldClasses): boolean {
+/**
+ * Whether `record`, as `owner`'s row holds it in the store's envelope `state`, was stored under `declared`, its
+ * engine's classes (see the docblock).
+ */
+function storedUnder(
+  owner: string,
+  record: DatabaseConnection,
+  declared: DeclaredFieldClasses,
+  state: CredentialEnvelopeState,
+): boolean {
   const classes = storedRecordClasses(record, declared);
   if (nonTextSecretPaths(record, classes).length > 0) return false;
   if (connectionBindingProblem(record, classes) !== null) return false;
@@ -143,7 +152,32 @@ function storedUnder(owner: string, record: DatabaseConnection, declared: Declar
   });
   if (sealedReadable) return false;
   const { reads } = openEach(record, connectionBinding(owner, record, classes), classes);
+  if (reads.size === 0 && state === "v1-accepted") {
+    const fields = record as unknown as Record<string, unknown>;
+    return !unclassifiedFields(record, null).some((field) => typeof fields[field] === "string" && fields[field] !== "");
+  }
   return [...reads.values()].every(({ kind }) => kind === "v2");
+}
+
+/** The own value of `record` at the root key `field`. */
+function rootValue(record: DatabaseConnection, field: string): unknown {
+  return Object.hasOwn(record, field) ? (record as unknown as Record<string, unknown>)[field] : undefined;
+}
+
+/**
+ * Answers which of `records` hold `value` at `place`, where `valueAt` reads it: one array for each place and value they
+ * hold. A list is as long as a client sends it, may hold one id any number of times and a record any number of fields, so
+ * the same `records` are gone through once for each place.
+ */
+function holdersBy(valueAt: (record: DatabaseConnection, place: string) => unknown) {
+  const looked = new Map<readonly DatabaseConnection[], Map<string, Map<unknown, DatabaseConnection[]>>>();
+  return (records: readonly DatabaseConnection[], place: string, value: string): readonly DatabaseConnection[] => {
+    const places = looked.get(records) ?? new Map<string, Map<unknown, DatabaseConnection[]>>();
+    looked.set(records, places);
+    const holders = places.get(place) ?? Map.groupBy(records, (record) => valueAt(record, place));
+    places.set(place, holders);
+    return holders.get(value) ?? [];
+  };
 }
 
 /** An owner's connection list as the store holds it, as a read or a write of it looks it up (`storedList`). */
@@ -153,6 +187,10 @@ interface StoredList {
    * whose id is not text has none.
    */
   held(connection: DatabaseConnection): readonly DatabaseConnection[];
+  /** Those of `held` that hold `value` at the secret path `path`: one array for each id, path and value. */
+  withSecret(connection: DatabaseConnection, path: string, value: string): readonly DatabaseConnection[];
+  /** Those of `held` that hold `value` at the root key `field`. */
+  withField(connection: DatabaseConnection, field: string, value: string): readonly DatabaseConnection[];
   /**
    * The classes `connection` is read, sealed and re-sealed under, by the rule of the module's docblock, or null where
    * it has none: the one place that decides. Ask for a record read from the store before it is opened: an opened copy
@@ -162,21 +200,29 @@ interface StoredList {
 }
 
 /**
- * Looks up `stored`, `owner`'s connection list as the store holds it, which for a record read from the store is the
- * list it was read with; anything that is not a list holds no record. A list is as long as a client sends it and may
- * hold one id any number of times, so it is gone through once, and the records with one id and type are held against
- * their engine's classes once.
+ * Looks up `stored`, `owner`'s connection list as the store holds it in its envelope `state`, which for a record read
+ * from the store is the list it was read with; anything that is not a list holds no record. It is gone through once, and
+ * the records with one id and type are held against their engine's classes once.
  */
-export function storedList(owner: string, stored: unknown, classesOf: StoredFieldClassesOf): StoredList {
+export function storedList(
+  owner: string,
+  stored: unknown,
+  state: CredentialEnvelopeState,
+  classesOf: StoredFieldClassesOf,
+): StoredList {
   const records = Array.isArray(stored) ? (stored as unknown[]).filter(isConnectionRecord) : [];
   const byId = Map.groupBy(records, idOf);
   const held = (connection: DatabaseConnection) => {
     const id = idOf(connection);
     return typeof id === "string" ? (byId.get(id) ?? []) : [];
   };
+  const bySecret = holdersBy(secretPathValue);
+  const byField = holdersBy(rootValue);
   const explained = new Map<string, boolean>();
   return {
     held,
+    withSecret: (connection, path, value) => bySecret(held(connection), path, value),
+    withField: (connection, field, value) => byField(held(connection), field, value),
     classes: (connection) => {
       const known = classesOf(connection.type);
       if (known === null) return null;
@@ -187,7 +233,7 @@ export function storedList(owner: string, stored: unknown, classesOf: StoredFiel
         let under = explained.get(key);
         if (under === undefined) {
           const before = held(connection).filter(({ type }) => type === connection.type);
-          under = before.every((record) => storedUnder(owner, record, known.classes));
+          under = before.every((record) => storedUnder(owner, record, known.classes, state));
           explained.set(key, under);
         }
         if (!under) return null;
@@ -199,17 +245,15 @@ export function storedList(owner: string, stored: unknown, classesOf: StoredFiel
 
 /**
  * The core secret paths of an opaque record that hold a value the store cannot keep as given: text that is neither
- * empty, a well-formed v2 envelope, nor the value one of `held` already holds at that path, which would be stored
- * unsealed.
+ * empty, a well-formed v2 envelope, nor the value the store, as `list`, already holds at that path, which would be
+ * stored unsealed.
  */
-function unsealedCorePaths(connection: DatabaseConnection, held: readonly DatabaseConnection[]): string[] {
+function unsealedCorePaths(connection: DatabaseConnection, list: StoredList): string[] {
   const paths: string[] = [];
   walkSecretFields(
     connection,
     (value, path) => {
-      if (!isVersionTwoEnvelope(value) && !held.some((record) => secretPathValue(record, path) === value)) {
-        paths.push(path);
-      }
+      if (!isVersionTwoEnvelope(value) && list.withSecret(connection, path, value).length === 0) paths.push(path);
       return value;
     },
     null,
@@ -219,23 +263,15 @@ function unsealedCorePaths(connection: DatabaseConnection, held: readonly Databa
 
 /**
  * The fields of an opaque record, among `fields`, holding text the store cannot keep as given: text that is neither
- * empty, a well-formed v2 envelope, nor the value one of `held` already holds at that field. Which of them its engine
- * declares secret cannot be known while the engine is away, so a new plaintext value in any of them could be a
+ * empty, a well-formed v2 envelope, nor the value the store, as `list`, already holds at that field. Which of them its
+ * engine declares secret cannot be known while the engine is away, so a new plaintext value in any of them could be a
  * credential stored in the clear; a value the store already holds is not new.
  */
-function unheldTextFields(
-  connection: DatabaseConnection,
-  fields: string[],
-  held: readonly DatabaseConnection[],
-): string[] {
-  const record = connection as unknown as Record<string, unknown>;
+function unheldTextFields(connection: DatabaseConnection, fields: string[], list: StoredList): string[] {
   return fields.filter((field) => {
-    const value = record[field];
+    const value = rootValue(connection, field);
     if (typeof value !== "string" || value.length === 0 || isVersionTwoEnvelope(value)) return false;
-    return !held.some((candidate) => {
-      const values = candidate as unknown as Record<string, unknown>;
-      return Object.hasOwn(values, field) && values[field] === value;
-    });
+    return list.withField(connection, field, value).length === 0;
   });
 }
 
@@ -247,26 +283,38 @@ type HeldCredential = (connection: DatabaseConnection, path: string, value: stri
  * where it holds the written value: each is read exactly as `decryptConnections` reads it for `owner` in the store's
  * envelope `state`, so the value opens under its stored record's own classes and binding, version 1 only while the
  * state is `v1-accepted`, and never from a record the read keeps opaque, omits as `mixed` or cannot bind. Null when no
- * such read opens it. Each value is looked for once, however many written records hold it.
+ * such read opens it. Each stored record is opened once, and each value looked for once, however many written records
+ * and fields ask for them.
  */
 function heldCredentials(owner: string, list: StoredList, state: CredentialEnvelopeState): HeldCredential {
-  const answers = new Map<string, string | null>();
-  const read = (connection: DatabaseConnection, path: string, value: string) => {
-    for (const record of list.held(connection)) {
-      if (secretPathValue(record, path) !== value) continue;
+  const opened = new Map<DatabaseConnection, DatabaseConnection | null>();
+  /** `record` as a read hands it back, or null where the read keeps it opaque. */
+  const read = (record: DatabaseConnection) => {
+    let connection = opened.get(record);
+    if (connection === undefined) {
       const classes = list.classes(record);
-      if (unclassifiedFields(record, classes).length > 0) continue;
-      const opened = secretPathValue(openConnection(owner, record, state, classes).connection, path);
-      if (typeof opened === "string") return opened;
+      const isOpaque = unclassifiedFields(record, classes).length > 0;
+      connection = isOpaque ? null : openConnection(owner, record, state, classes).connection;
+      opened.set(record, connection);
+    }
+    return connection;
+  };
+  const credential = (holders: readonly DatabaseConnection[], path: string) => {
+    for (const record of holders) {
+      const connection = read(record);
+      const value = connection === null ? null : secretPathValue(connection, path);
+      if (typeof value === "string") return value;
     }
     return null;
   };
+  // By the records that hold the value, which are one array for each id, path and value (`StoredList`).
+  const answers = new Map<readonly DatabaseConnection[], string | null>();
   return (connection, path, value) => {
-    const key = JSON.stringify([idOf(connection), path, value]);
-    let answer = answers.get(key);
+    const holders = list.withSecret(connection, path, value);
+    let answer = answers.get(holders);
     if (answer === undefined) {
-      answer = read(connection, path, value);
-      answers.set(key, answer);
+      answer = credential(holders, path);
+      answers.set(holders, answer);
     }
     return answer;
   };
@@ -289,7 +337,6 @@ function sealConnection(
   heldCredential: HeldCredential,
 ): SealOutcome {
   const classes = list.classes(connection);
-  const held = list.held(connection);
   const nonText = nonTextSecretPaths(connection, classes);
   if (nonText.length > 0) {
     return {
@@ -301,22 +348,22 @@ function sealConnection(
   }
   const unclassified = unclassifiedFields(connection, classes);
   if (unclassified.length > 0) {
-    const unsealed = unsealedCorePaths(connection, held);
+    const unsealed = unsealedCorePaths(connection, list);
     if (unsealed.length > 0) {
       return {
         kind: "refused",
         reason: "engine-unserved",
         paths: unsealed,
-        problem: `cannot be stored: its engine ${String(connection.type)} is not served here, so its fields cannot be bound, and ${shownPaths(unsealed)} ${unsealed.length === 1 ? "holds a value that is" : "hold values that are"} neither sealed nor the value the store holds there.`,
+        problem: `cannot be stored: its engine ${shownText(String(connection.type))} is not served here, so its fields cannot be bound, and ${shownPaths(unsealed)} ${unsealed.length === 1 ? "holds a value that is" : "hold values that are"} neither sealed nor the value the store holds there.`,
       };
     }
-    const unheld = unheldTextFields(connection, unclassified, held);
+    const unheld = unheldTextFields(connection, unclassified, list);
     if (unheld.length > 0) {
       return {
         kind: "refused",
         reason: "engine-unserved",
         paths: unheld,
-        problem: `cannot be stored: its engine ${String(connection.type)} is not served here, so which of its fields are secret cannot be known, and ${shownPaths(unheld)} ${unheld.length === 1 ? "holds" : "hold"} text that is neither sealed nor the value the store holds there.`,
+        problem: `cannot be stored: its engine ${shownText(String(connection.type))} is not served here, so which of its fields are secret cannot be known, and ${shownPaths(unheld)} ${unheld.length === 1 ? "holds" : "hold"} text that is neither sealed nor the value the store holds there.`,
       };
     }
     return { kind: "sealed", connection };
@@ -338,7 +385,7 @@ function sealConnection(
       const here = binding.field(path);
       if (openSecret(value, here).kind === "v2") return value;
       if (!isVersionOneEnvelope(value) && !isVersionTwoEnvelope(value)) return sealSecret(value, here);
-      if (!held.some((record) => secretPathValue(record, path) === value)) {
+      if (list.withSecret(connection, path, value).length === 0) {
         unheld.push(path);
         return value;
       }
@@ -418,7 +465,7 @@ export function encryptConnections(
     const id = idOf(connection);
     timesListed.set(id, (timesListed.get(id) ?? 0) + 1);
   }
-  const list = storedList(owner, stored, classesOf);
+  const list = storedList(owner, stored, state, classesOf);
   const heldCredential = heldCredentials(owner, list, state);
   for (const [index, connection] of connections.entries()) {
     if (!isConnectionRecord(connection)) {
@@ -467,7 +514,7 @@ export function decryptConnections(
   classesOf: StoredFieldClassesOf,
 ): ConnectionReadResult {
   const omitted: OmittedSecret[] = [];
-  const list = storedList(owner, connections, classesOf);
+  const list = storedList(owner, connections, state, classesOf);
   const opened = connections.map((connection) => {
     if (!isConnectionRecord(connection)) return connection;
     const read = openConnection(owner, connection, state, list.classes(connection));
@@ -547,7 +594,7 @@ export function rebindConnections(
   classesOf: StoredFieldClassesOf,
   omitUnreadable: boolean,
 ): ConnectionRebindResult {
-  const list = storedList(from, connections, classesOf);
+  const list = storedList(from, connections, state, classesOf);
   const settled = connections.map((connection) => ({
     connection,
     classes: isConnectionRecord(connection) ? list.classes(connection) : null,
@@ -618,6 +665,9 @@ function unservedValues(connection: DatabaseConnection, opaque: readonly string[
   return values;
 }
 
+/** The envelope state of a store the re-seal rewrites: it rewrites none that has retired version 1. */
+export const RESEALED_STATE: CredentialEnvelopeState = "v1-accepted";
+
 export interface ConnectionResealResult {
   connections: DatabaseConnection[];
   /** Values sealed as v2: version 1 envelopes and unsealed values. */
@@ -660,7 +710,7 @@ export function resealConnections(
   const unserved: UnservedValue[] = [];
   let resealed = 0;
   let kept = 0;
-  const list = storedList(owner, connections, classesOf);
+  const list = storedList(owner, connections, RESEALED_STATE, classesOf);
   const rewritten = connections.map((connection) => {
     const id = idOf(connection);
     const classes = list.classes(connection);

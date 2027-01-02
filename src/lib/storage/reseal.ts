@@ -1,5 +1,5 @@
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
-import { resealConnections, storedList, type UnservedValueShape } from "./connection-secrets";
+import { RESEALED_STATE, resealConnections, storedList, type UnservedValueShape } from "./connection-secrets";
 import { isVersionOneEnvelope, openSecret, requireStorageEncryptionKey, sealSecret } from "./encryption";
 import { type AccountFactorField, accountBinding, connectionBindingProblem } from "./envelope-binding";
 import type { ServerStorageProvider, StoredFactorRow } from "./types";
@@ -194,7 +194,10 @@ export async function resealStore(
     const next = list.map((element: unknown, index) => {
       if (
         !isConnectionRecord(element) ||
-        connectionBindingProblem(element, storedList(owner, [element], storedFieldClasses).classes(element)) !== null
+        connectionBindingProblem(
+          element,
+          storedList(owner, [element], RESEALED_STATE, storedFieldClasses).classes(element),
+        ) !== null
       ) {
         unread.push(`${owner} connections[${index}]`);
         return element;
