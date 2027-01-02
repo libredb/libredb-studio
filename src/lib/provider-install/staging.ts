@@ -12,6 +12,8 @@
  *   absent right before the rename, the staging directory is renamed to `--out` (one file system, so atomic), and the
  *   parent is synced. A file is synced through a descriptor opened for writing, which Windows needs; a directory opens
  *   for reading alone, which Windows refuses to flush (`EPERM`), so there the files alone are synced (`directorySyncs`).
+ *   An `--out` the installer owns (`--owned-out`) is not synced at all: the run that uses it makes it anew, so nothing
+ *   is lost when the machine stops before its files reached their storage.
  * - `install-output` refusals, each naming the path: `out-exists` for an `--out` that exists before the run, appears
  *   while `finish` runs, or appears between the check and the rename (`EEXIST` or `ENOTEMPTY` from the rename, or
  *   Windows' `EPERM` with `--out` present, never an overwrite); `parent-missing` and `parent-not-a-directory` for the parent; `parent-unwritable` for an `EACCES`,
@@ -236,10 +238,11 @@ async function fillAndCommit(
   staging: string,
   packages: readonly StagedPackage[],
   finish: (staging: string) => Promise<FinishAnswer>,
+  isSynced: boolean,
 ): Promise<StagingResult> {
   writePackages(staging, packages);
   if ((await finish(staging)) === "discard") return { outcome: "discarded" };
-  syncTree(staging);
+  if (isSynced) syncTree(staging);
   if (exists(out)) return refused("out-exists", out);
   try {
     fs.renameSync(staging, out);
@@ -247,7 +250,7 @@ async function fillAndCommit(
     if (!targetTaken(error, out)) throw error;
     return refused("out-exists", out);
   }
-  if (directorySyncs(process.platform)) syncPath(path.dirname(out), "r");
+  if (isSynced && directorySyncs(process.platform)) syncPath(path.dirname(out), "r");
   return { outcome: "written" };
 }
 
@@ -256,12 +259,13 @@ async function fillAndCommit(
  * `"commit"`; or refuses, or discards, with nothing written. Any error not the operator's input is raised, after the
  * staging directory this run created is removed. `packages` come from the set reader and the tar reader, so each name
  * and version is in its npm form and each entry's path is below the package; a name or version outside its form is
- * raised before anything is created.
+ * raised before anything is created. `isSynced` false leaves every sync out.
  */
 export async function writeProviderDirectory(
   out: string,
   packages: readonly StagedPackage[],
   finish: (staging: string) => Promise<FinishAnswer>,
+  isSynced = true,
 ): Promise<StagingResult> {
   for (const pkg of packages) {
     if (!matches(PACKAGE_NAME_FORM, pkg.name) || !matches(PACKAGE_VERSION_FORM, pkg.version)) {
@@ -281,7 +285,7 @@ export async function writeProviderDirectory(
   }
   let result: StagingResult;
   try {
-    result = await fillAndCommit(out, staging, packages, finish);
+    result = await fillAndCommit(out, staging, packages, finish, isSynced);
   } catch (error) {
     fs.rmSync(staging, { recursive: true, force: true });
     throw error;

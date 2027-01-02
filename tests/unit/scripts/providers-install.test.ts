@@ -532,6 +532,20 @@ describe("an owned --out, which only this installer writes", () => {
     expect(fs.readdirSync(parent).sort()).toEqual([...neighbours, "set-a"].sort());
   });
 
+  test("only an --out that is not owned is flushed to its storage", async () => {
+    const flushed = async (flags: readonly string[]) => {
+      const fsync = spyOn(fs, "fsyncSync");
+      try {
+        const argv = ["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", fresh("owned"), ...flags];
+        expect((await run(argv)).code).toBe(0);
+        return fsync.mock.calls.length > 0;
+      } finally {
+        fsync.mockRestore();
+      }
+    };
+    expect([await flushed([]), await flushed(["--owned-out"])]).toEqual([true, false]);
+  });
+
   test("without --owned-out the same --out and leftover are each refused, and both are kept", async () => {
     const parent = fresh("owned");
     const out = path.join(parent, "set-a");

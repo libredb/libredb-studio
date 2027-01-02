@@ -1440,7 +1440,7 @@ async function writeSet(
   { staged, sources, bundledNames }: JudgedSet,
   record: RunRecord,
 ): Promise<number> {
-  const result = await writeProviderDirectory(parsed.out, staged, async (staging) => {
+  const finish = async (staging: string) => {
     const lockLines: string[] = [];
     const refused = (lines: readonly string[]) => lockLines.push(...lines);
     if (writeLockWithSources(staging, parsed.grants, sources, refused, bundledNames) !== 0) {
@@ -1465,7 +1465,8 @@ async function writeSet(
     }
     record.refusals.push(...refusals);
     return refusals.length === 0 && !parsed.trial ? "commit" : "discard";
-  });
+  };
+  const result = await writeProviderDirectory(parsed.out, staged, finish, !parsed.ownedOut);
   if (result.outcome === "refused") record.refusals.push(outputRefusalOf(result.refusal));
   return runRefusals(record).length === 0 ? 0 : 1;
 }
