@@ -5,15 +5,56 @@ import { useEffect, useId, useState } from "react";
 import { LoadAgain } from "@/components/admin/settings/SettingsNotices";
 import { useKeptFocus } from "@/components/admin/settings/use-kept-focus";
 import { Button } from "@/components/ui/button";
-import type { EngineAdding } from "@/hooks/use-engine-adding";
+import type { AddingView, AddNote, EngineAdding } from "@/hooks/use-engine-adding";
 import { adminSectionPath } from "@/lib/admin-sections";
 import type { EngineNotInUse } from "@/lib/catalog/client-catalog";
 import type { EngineMatch, SearchableEngine } from "@/lib/catalog/engine-search";
 import { searchUnused } from "@/lib/catalog/engines-not-in-use";
 import { withBasePath } from "@/lib/config/base-path";
 import { cn } from "@/lib/utils";
-import { lineOf, restartStops } from "./adding-model";
-import { ADDED_LATER, asksText, MOVED, notAddableText, runningText, unusedCountText, waitsText } from "./adding-texts";
+import { inUseByNow, lineOf, restartStops } from "./adding-model";
+import {
+  ADDED_LATER,
+  asksText,
+  MOVED,
+  notAddableText,
+  outOfDateText,
+  unusedCountText,
+  waitsText,
+} from "./adding-texts";
+
+/**
+ * What holds for every engine not in use: that they are not read yet, why none can be added, or when an added one can be
+ * used. Once the server uses one of `unused`, those the page lists, loading the page again is what helps, whichever was
+ * looked for.
+ */
+function stateText(view: AddingView, unused: readonly EngineNotInUse[]): string {
+  if (view.kind === "failed") return `The engines could not be read: ${view.sentence}`;
+  if (view.kind !== "ready") return "Reading the engines...";
+  const { answer } = view;
+  const byNow = inUseByNow(answer, unused);
+  if (byNow.length > 0) return outOfDateText(byNow);
+  return answer.access.writable ? ADDED_LATER : notAddableText(answer.access, answer);
+}
+
+/** Why the engine of `note` was not added, or null where it says something else. */
+function noteText(note: AddNote | null): string | null {
+  if (note?.kind === "moved") return MOVED;
+  return note?.kind === "failed" ? `Not added: ${note.sentence}` : null;
+}
+
+/**
+ * What a screen reader hears of the engines not in use. Drawn once and as long as the dialog is open, since a list and
+ * the line of a pasted address can stand in it at once, and a failure leaves the keyboard on its button.
+ */
+export function AddingAnnouncements({ adding, unused }: { adding: EngineAdding; unused: readonly EngineNotInUse[] }) {
+  return (
+    <>
+      <output className="sr-only">{noteText(adding.note)}</output>
+      <output className="sr-only">{adding.view.kind !== "unread" && stateText(adding.view, unused)}</output>
+    </>
+  );
+}
 
 /** The engines not in use below the cards: one closed row with their number, or those a search text finds. */
 export function UnusedEngines({
@@ -29,14 +70,7 @@ export function UnusedEngines({
   const id = useId();
   const matches = searchUnused(unused, query);
   if (query !== "") {
-    return (
-      matches.length > 0 && (
-        <div className="space-y-1">
-          <p className="text-xs font-medium text-fg-muted">Not in use</p>
-          <EngineLines adding={adding} matches={matches} />
-        </div>
-      )
-    );
+    return matches.length > 0 && <EngineLines adding={adding} unused={unused} matches={matches} hasHeading />;
   }
   return (
     <div>
@@ -56,7 +90,7 @@ export function UnusedEngines({
       </button>
       {isOpen && (
         <div id={id}>
-          <EngineLines adding={adding} matches={matches} />
+          <EngineLines adding={adding} unused={unused} matches={matches} />
         </div>
       )}
     </div>
@@ -74,32 +108,38 @@ export function PastedEngine({
   engine: string;
 }) {
   const matches = searchUnused(unused, "").filter((match) => match.engine.value === engine);
-  return <EngineLines adding={adding} matches={matches} />;
+  return <EngineLines adding={adding} unused={unused} matches={matches} hasHeading />;
 }
 
-/** One line for each of `matches`, each with what can be done for it, under what holds for all of them. */
-function EngineLines({ adding, matches }: { adding: EngineAdding; matches: readonly EngineMatch<SearchableEngine>[] }) {
-  const { view, note, isBusy, read } = adding;
+/** One line for each of `matches`, each with what can be done for it, under what holds for all of `unused`. */
+function EngineLines({
+  adding,
+  unused,
+  matches,
+  hasHeading = false,
+}: {
+  adding: EngineAdding;
+  unused: readonly EngineNotInUse[];
+  matches: readonly EngineMatch<SearchableEngine>[];
+  hasHeading?: boolean;
+}) {
+  const { view, isBusy, read } = adding;
   const id = useId();
   const keepFocus = useKeptFocus(isBusy);
   const isUnread = view.kind === "unread";
   useEffect(() => {
     if (isUnread) void read();
   }, [isUnread, read]);
-
-  const answer = view.kind === "ready" ? view.answer : null;
-  const refused = answer !== null && !answer.access.writable ? notAddableText(answer.access, answer) : null;
-  const failed = view.kind === "failed" ? `The engines could not be read: ${view.sentence}` : null;
-  const said = note?.kind === "moved" ? MOVED : note?.kind === "failed" ? `Not added: ${note.sentence}` : "";
+  const isFailed = view.kind === "failed";
+  const isOutOfDate = view.kind === "ready" && inUseByNow(view.answer, unused).length > 0;
 
   return (
     <div className="text-xs leading-relaxed text-fg-secondary">
-      {/* Mounted with the lines: a failure leaves the keyboard on its button, so it is heard here. */}
-      <output className="sr-only">{said}</output>
-      <output id={id} tabIndex={-1} className={cn("block break-words outline-none", failed !== null && "text-danger")}>
-        {failed ?? refused ?? (answer === null ? "Reading the engines..." : ADDED_LATER)}
-      </output>
-      {failed !== null && (
+      {hasHeading && !isOutOfDate && <p className="pb-1 font-medium text-fg-muted">Not in use</p>}
+      <p id={id} tabIndex={-1} className={cn("break-words outline-none", isFailed && "text-danger")}>
+        {stateText(view, unused)}
+      </p>
+      {isFailed && (
         <LoadAgain
           isBusy={isBusy}
           className="max-md:h-11"
@@ -109,18 +149,20 @@ function EngineLines({ adding, matches }: { adding: EngineAdding; matches: reado
           }}
         />
       )}
-      <ul aria-label="Engines not in use">
-        {matches.map(({ engine, product }) => (
-          <EngineLine
-            key={engine.value}
-            id={`${id}-${engine.value}`}
-            engine={engine}
-            product={product}
-            adding={adding}
-            keepFocus={(...ids) => keepFocus(...ids, id)}
-          />
-        ))}
-      </ul>
+      {!isOutOfDate && (
+        <ul aria-label="Engines not in use">
+          {matches.map(({ engine, product }) => (
+            <EngineLine
+              key={engine.value}
+              id={`${id}-${engine.value}`}
+              engine={engine}
+              product={product}
+              adding={adding}
+              keepFocus={(...ids) => keepFocus(...ids, id)}
+            />
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -178,15 +220,9 @@ function EngineLine({
   const text =
     line?.kind === "waits"
       ? waitsText(line.names)
-      : line?.kind === "running"
-        ? runningText(engine.label)
-        : isAsked && answer !== null
-          ? asksText(restartStops(answer), answer)
-          : note?.kind === "moved"
-            ? MOVED
-            : note?.kind === "failed"
-              ? `Not added: ${note.sentence}`
-              : null;
+      : isAsked && answer !== null
+        ? asksText(restartStops(answer), answer)
+        : noteText(note);
   return (
     <li className="border-b border-hairline py-1 last:border-b-0 md:py-0.5">
       <div className="flex min-h-11 items-center gap-3 md:min-h-9">

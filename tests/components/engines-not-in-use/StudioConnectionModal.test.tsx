@@ -35,7 +35,8 @@ const CATALOG = withNotInUse(SERVED, [IDLE, LEFT, RIGHT]);
 const LATER = "An added engine can be used after Studio restarts.";
 const MOVED = "Somebody else changed the engines just now. Press Add again.";
 const ASKS = "The next restart also takes Gone out of use. 1 connection stops: gone 1 (ann@example.com).";
-const IDLE_ALONE = "Acme Idle is on this server and not in use.";
+const IDLE_ALONE = "Acme Idle is on this server.";
+const OUT_OF_DATE = "This page is out of date: Acme Idle is in use now. Load it again.";
 
 interface Facts {
   readonly version?: number;
@@ -44,23 +45,26 @@ interface Facts {
   readonly pair?: boolean;
   /** Whether the next restart takes an engine with a connection out of use. */
   readonly goes?: boolean;
+  /** The engines not in use in the page's catalog that this server has in use by now. */
+  readonly running?: readonly string[];
   readonly extra?: Partial<EnginesAnswer>;
 }
 
 /** An answer of the route: one engine in use, one that may go at the restart, and the packages of `CATALOG`. */
-function answer({ version = 3, idle = false, pair = false, goes = false, extra }: Facts = {}): EnginesAnswer {
+function answer(facts: Facts = {}): EnginesAnswer {
+  const { version = 3, idle = false, pair = false, goes = false, running = [], extra } = facts;
   const rows: EngineRow[] = [
     engineRow("acmeview", { saved: true }),
     engineRow("gone", { saved: !goes }),
     unusedRow(IDLE.id, {
       package: "@x/idle",
       saved: idle,
-      engines: [engineOfRow(IDLE.id, { name: IDLE.name, inUse: false })],
+      engines: [engineOfRow(IDLE.id, { name: IDLE.name, inUse: running.includes(IDLE.id) })],
     }),
     unusedRow("pair", {
       package: "@x/pair",
       saved: pair,
-      engines: [LEFT, RIGHT].map(({ id, name }) => engineOfRow(id, { name, inUse: false })),
+      engines: [LEFT, RIGHT].map(({ id, name }) => engineOfRow(id, { name, inUse: running.includes(id) })),
     }),
   ];
   return enginesAnswer(rows, {
@@ -148,6 +152,8 @@ async function paste(text: string) {
 /** What the live regions hold, each once. */
 const heard = () =>
   [...document.querySelectorAll("output")].map((output) => output.textContent).filter((text) => text !== "");
+/** The person comes back to the tab of the page. */
+const comeBack = () => act(async () => void document.dispatchEvent(new Event("visibilitychange")));
 /** The line of the engine `name` as it reads. */
 const line = (name: string) =>
   screen.getAllByRole("listitem").find((item) => item.textContent?.startsWith(name))?.textContent;
@@ -187,7 +193,8 @@ describe("who finds the engines not in use in the dialog", () => {
     await press(row());
     expect(row().getAttribute("aria-expanded")).toBe("true");
     expect(document.getElementById(row().getAttribute("aria-controls") ?? "")?.contains(list())).toBe(true);
-    expect(picker().getByText(LATER).tagName).toBe("OUTPUT");
+    expect(picker().getByText(LATER)).toBeTruthy();
+    expect(heard()).toEqual([LATER]);
     expect(
       within(list()!)
         .getAllByRole("button")
@@ -212,6 +219,14 @@ describe("who finds the engines not in use in the dialog", () => {
   });
 });
 
+test("the engines not in use stand with the cards and go with them", async () => {
+  open();
+  await press(picker().getByRole("button", { name: "ExampleDB" }));
+  expect(picker().queryByText(/not in use$/)).toBeNull();
+  await press(picker().getByRole("button", { name: "Change engine" }));
+  expect(row().textContent).toBe("3 engines not in use");
+});
+
 describe("a search", () => {
   test("shows the lines in place of the row, cards first", async () => {
     answering(answer());
@@ -227,10 +242,11 @@ describe("a search", () => {
     await search("acme twin");
     expect(picker().queryByRole("group")).toBeNull();
     expect(line("Acme Idle")).toBe("Acme Idleserves Acme TwinAdd");
-    expect(heard()).toEqual(["Acme Twin is opened with Acme Idle, which is on this server and not in use.", LATER]);
+    expect(heard()).toEqual(["Acme Twin is opened with Acme Idle, which is on this server.", LATER]);
 
     await search("zzz");
-    expect(heard()).toEqual(['No engine or compatible product matches "zzz".']);
+    // What was said of the engines not in use stays, and is not said again.
+    expect(heard()).toEqual(['No engine or compatible product matches "zzz".', LATER]);
     expect(picker().queryByText("Not in use")).toBeNull();
     expect(list()).toBeNull();
     await search("");
@@ -502,14 +518,76 @@ describe("what keeps an engine from being added", () => {
     expect(["Acme Idle", "Acme Left", "Acme Right"].map(line)).toEqual(["Acme Idle", "Acme Left", "Acme Right"]);
     expect(within(list()!).queryByRole("button")).toBeNull();
   });
+});
 
-  test("an engine in use since the page was loaded", async () => {
-    const running = answer();
-    const rows = [...running.rows.slice(0, 2), engineRow(IDLE.id, { package: "@x/idle", saved: true })];
-    answering({ ...running, rows });
+describe("a page that is older than the engines in use", () => {
+  test("says so in place of what it lists as not in use", async () => {
+    answering(answer({ idle: true, running: [IDLE.id] }));
     open();
     await search("acme idle");
-    expect(line("Acme Idle")).toBe("Acme IdleAcme Idle is in use now. Load this page again to use it. ");
+    expect(heard()).toEqual([IDLE_ALONE, OUT_OF_DATE]);
+    expect(picker().queryByText("Not in use")).toBeNull();
+    expect(list()).toBeNull();
+
+    await search("");
+    await press(row());
+    expect(heard()).toEqual([OUT_OF_DATE]);
+    expect(list()).toBeNull();
+    await paste("acmeidle://db.example.test");
+    expect(screen.getByTestId("connection-test-result").textContent).toBe(
+      `This address is for Acme Idle, which is on this server.${OUT_OF_DATE}`,
+    );
+    expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+    expect(calls).toEqual([GET]);
+  });
+
+  test("names three engines and counts the rest", async () => {
+    const ids = [IDLE.id, LEFT.id, RIGHT.id];
+    const more = { id: "acmemore", name: "Acme More", products: [], pastePrefixes: [] };
+    const all = answer({ running: ids, extra: { access: { writable: false, reason: "browser-storage" } } });
+    answering(all, { ...all, rows: [...all.rows, engineRow(more.id, { package: "@x/more" })] });
+    open();
+    await press(row());
+    expect(heard()).toEqual([
+      "This page is out of date: Acme Idle, Acme Left and Acme Right are in use now. Load it again.",
+    ]);
+    cleanup();
+    open({ catalog: withNotInUse(SERVED, [IDLE, LEFT, RIGHT, more]) });
+    await press(row());
+    expect(heard()).toEqual([
+      "This page is out of date: Acme Idle, Acme Left, Acme Right and 1 more are in use now. Load it again.",
+    ]);
+  });
+
+  test("finds out when the person comes back to its tab after the restart", async () => {
+    answering(answer(), answer({ version: 4, idle: true }));
+    open();
+    await comeBack();
+    await press(row());
+    await comeBack();
+    expect(calls).toEqual([GET]);
+    await press(add("Acme Idle"));
+    expect(line("Acme Idle")).toBe("Acme IdleAddedRestart Studio to use Acme Idle. All engines");
+
+    // The server is starting: it says nothing, and what was read before stands.
+    answering(new TypeError("Failed to fetch"), answer({ version: 4, idle: true, running: [IDLE.id] }));
+    await comeBack();
+    expect(line("Acme Idle")).toBe("Acme IdleAddedRestart Studio to use Acme Idle. All engines");
+    await comeBack();
+    expect(heard()).toEqual([OUT_OF_DATE]);
+    expect(list()).toBeNull();
+    expect(calls.slice(2)).toEqual([GET, GET]);
+  });
+
+  test("keeps no question about a restart that takes nothing out any more", async () => {
+    answering(answer({ idle: true, goes: true }), answer({ version: 4, idle: true }));
+    open();
+    await press(row());
+    await press(add("Acme Left"));
+    expect(line("Acme Left")).toBe(`Acme Left${ASKS} AddCancelAll engines`);
+    await comeBack();
+    expect(line("Acme Left")).toBe("Acme LeftAdd");
+    expect(line("Acme Idle")).toBe("Acme IdleAddedRestart Studio to use Acme Idle. All engines");
   });
 });
 
@@ -518,8 +596,9 @@ test("a pasted address of one brings the same line", async () => {
   open();
   await paste("acmeidle://db.example.test");
   const result = screen.getByTestId("connection-test-result");
-  const sentence = "This address is for Acme Idle, which is on this server and not in use.";
+  const sentence = "This address is for Acme Idle, which is on this server.";
   expect(screen.getByTestId("connection-test-message").textContent).toBe(sentence);
+  expect(within(result).getByText("Not in use")).toBeTruthy();
   expect(within(result).getAllByRole("listitem")).toHaveLength(1);
   expect(heard()).toEqual([sentence, LATER]);
   await press(within(result).getByRole("button", { name: "Add Acme Idle" }));
@@ -528,4 +607,20 @@ test("a pasted address of one brings the same line", async () => {
     "Acme IdleAddedRestart Studio to use Acme Idle. All engines",
   );
   expect(result.contains(document.activeElement)).toBe(true);
+});
+
+test("what an Add comes to is heard once, where two lists have its engine", async () => {
+  const refusal = { error: "The server store did not answer, so nothing was saved.", nothingSaved: true };
+  const said = `Not added: ${refusal.error}`;
+  answering(answer(), jsonResponse(503, refusal), jsonResponse(503, refusal));
+  open();
+  await press(row());
+  await paste("acmeidle://db.example.test");
+  const result = within(screen.getByTestId("connection-test-result"));
+  const message = screen.getByTestId("connection-test-message").textContent;
+  for (const where of [result, picker()]) {
+    await press(where.getByRole("button", { name: "Add Acme Idle" }));
+    expect(heard().toSorted()).toEqual([LATER, said, message].toSorted());
+    expect(document.activeElement).toBe(where.getByRole("button", { name: "Add Acme Idle" }));
+  }
 });

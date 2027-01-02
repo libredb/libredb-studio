@@ -1,5 +1,6 @@
 import { changeAtRestart, isInSaved } from "@/components/admin/engines/engines-model";
 import { engineNames } from "@/lib/provider-install/engine-counts";
+import type { EngineNotInUse } from "@/lib/catalog/client-catalog";
 import type { EnginesAnswer } from "@/lib/provider-install/engines-answer-types";
 
 /** What the server says of an engine the page's catalog lists as not in use. */
@@ -20,6 +21,10 @@ export function lineOf(answer: EnginesAnswer, engine: string): UnusedLine {
   if (!isInSaved(answer, row)) return { kind: "addable", package: row.package };
   return { kind: "waits", names: row.engines.filter(({ inUse }) => !inUse).map(({ name }) => name) };
 }
+
+/** The names of those of `unused`, the engines the page's catalog lists as not in use, that the server uses by now. */
+export const inUseByNow = (answer: EnginesAnswer, unused: readonly EngineNotInUse[]): string[] =>
+  unused.filter(({ id }) => lineOf(answer, id).kind === "running").map(({ name }) => name);
 
 /** What the next restart of this server takes out of use, by name, and the connections it stops with them. */
 export interface RestartStops {

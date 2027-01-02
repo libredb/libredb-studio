@@ -55,18 +55,16 @@ describe("unusedSearchSentence", () => {
     );
   });
 
-  test("sends nobody to an administrator where the person can add one", () => {
-    expect(unusedSearchSentence([KAFKA, SNOWFLAKE], "kafka", true)).toBe(
-      "Apache Kafka is on this server and not in use.",
-    );
+  test("leaves to the list below it what the server says by now, where the person can add one", () => {
+    expect(unusedSearchSentence([KAFKA, SNOWFLAKE], "kafka", true)).toBe("Apache Kafka is on this server.");
     expect(unusedSearchSentence([KAFKA, SNOWFLAKE], "redpanda", true)).toBe(
-      "Redpanda is opened with Apache Kafka, which is on this server and not in use.",
+      "Redpanda is opened with Apache Kafka, which is on this server.",
     );
     expect(unusedSearchSentence(HIVE_TO_SPARK.slice(0, 2), "apache", true)).toBe(
-      "On this server and not in use: Apache Hive, Apache Ignite.",
+      "On this server: Apache Hive, Apache Ignite.",
     );
     expect(unusedSearchSentence(HIVE_TO_SPARK, "apache", true)).toBe(
-      "On this server and not in use: Apache Hive, Apache Ignite, Apache Impala and 2 more.",
+      "On this server: Apache Hive, Apache Ignite, Apache Impala and 2 more.",
     );
     expect(unusedSearchSentence([KAFKA], "zzz", true)).toBeNull();
   });
@@ -96,10 +94,10 @@ describe("unusedPaste", () => {
     );
   });
 
-  test("says which engine it names, and sends nobody to an administrator where the person can add it", () => {
+  test("says which engine it names, and leaves the rest to the line below it where the person can add it", () => {
     expect(unusedPaste(unused, "acmestore://h", true)).toEqual({
       engine: "acme",
-      sentence: "This address is for Acme Store, which is on this server and not in use.",
+      sentence: "This address is for Acme Store, which is on this server.",
     });
     expect(unusedPaste(unused, "acmefoo://h", true)).toBeNull();
   });

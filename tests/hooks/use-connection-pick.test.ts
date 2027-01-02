@@ -17,7 +17,8 @@ import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { jsonResponse } from "../helpers/provider-install-screen-ui";
 
 const CATALOG = withNotInUse(plantedClientCatalog(["acmeview"]).client);
-const connection = (type: string) => ({ id: "c", name: "Events", type, createdAt: new Date(0) }) as DatabaseConnection;
+const connection = (type: string, name = "Events") =>
+  ({ id: "c", name, type, createdAt: new Date(0) }) as DatabaseConnection;
 const FACT = "Acme Idle is on this server and not in use.";
 
 const idleRow = (saved: boolean) =>
@@ -43,25 +44,30 @@ afterEach(() => {
 interface Notice {
   readonly description: string;
   readonly id: string;
-  readonly action?: { readonly label: string; readonly onClick: () => void };
+  readonly action?: { readonly label: string; readonly onClick: (event: { currentTarget: HTMLElement }) => void };
 }
 const notices = () => mockToastError.mock.calls.map((call) => call as unknown as [string, Notice]);
 
-function pick(type: string, { isAdmin = true, canConnect = true } = {}): boolean {
+/** The pick of the lists of one page. */
+function picker({ isAdmin = true, canConnect = true } = {}) {
   const { result } = renderHookWithEngineCatalog(
     () => useConnectionPick({ select, isAdmin, onAddEngine: canConnect ? onAddEngine : undefined }),
     { catalog: CATALOG },
   );
-  return result.current(connection(type));
+  return (type: string, name?: string) => result.current(connection(type, name));
 }
+const pick = (type: string, options = {}) => picker(options)(type);
 
 /** The one notice of an administrator's pick, where the server answers `response`. */
-async function noticeFor(response: Response | EnginesAnswer, options = {}): Promise<Notice> {
+async function noticeFor(
+  response: Response | EnginesAnswer,
+  { title: expected = IDLE_TITLE, ...options }: { title?: string; canConnect?: boolean } = {},
+): Promise<Notice> {
   asked.mockImplementationOnce(async () => (response instanceof Response ? response : jsonResponse(200, response)));
   expect(pick(IDLE.id, options)).toBe(false);
   await waitFor(() => expect(mockToastError).toHaveBeenCalledTimes(1));
   const [[title, notice]] = notices() as [[string, Notice]];
-  expect(title).toBe(IDLE_TITLE);
+  expect(title).toBe(expected);
   expect(select).not.toHaveBeenCalled();
   return notice;
 }
@@ -81,8 +87,9 @@ describe("an administrator's pick of an engine not in use", () => {
   test("offers to add it, which opens the dialog at its name", async () => {
     const { description, action } = await noticeFor(withRows([idleRow(false)]));
     expect(description).toBe(`Events: ${FACT}`);
-    expect(action?.label).toBe("Add Acme Idle");
-    action?.onClick();
+    // The text names the engine: a long name on the button too would leave the text no room.
+    expect(action?.label).toBe("Add engine");
+    action?.onClick({ currentTarget: document.createElement("button") });
     expect(onAddEngine.mock.calls).toEqual([[IDLE.name]]);
   });
 
@@ -92,9 +99,9 @@ describe("an administrator's pick of an engine not in use", () => {
     expect(action).toBeUndefined();
   });
 
-  test("says that it is in use by now", async () => {
+  test("says that it is in use by now, and that the page is the older one", async () => {
     const row = engineRow(IDLE.id, { saved: true });
-    const { description, action } = await noticeFor(withRows([row]));
+    const { description, action } = await noticeFor(withRows([row]), { title: "This page is out of date" });
     expect(description).toBe("Events: Acme Idle is in use now. Load this page again to use it.");
     expect(action).toBeUndefined();
   });
@@ -145,11 +152,37 @@ describe("an administrator's pick of an engine not in use", () => {
 
   test("replaces the notice of the pick before it", async () => {
     asked.mockImplementation(async () => jsonResponse(200, withRows([idleRow(false)])));
-    pick(IDLE.id);
-    pick(IDLE.id);
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledTimes(2));
+    const pickIn = picker();
+    for (const count of [1, 2]) {
+      pickIn(IDLE.id);
+      await waitFor(() => expect(mockToastError).toHaveBeenCalledTimes(count));
+    }
     const ids = notices().map(([, { id }]) => id);
     expect(ids[0]).toBeTruthy();
     expect(new Set(ids).size).toBe(1);
+  });
+
+  test("whose answer comes after another pick says nothing", async () => {
+    const answers: Array<() => void> = [];
+    asked.mockImplementation(
+      () => new Promise((resolve) => answers.push(() => resolve(jsonResponse(200, withRows([idleRow(false)]))))),
+    );
+    const pickIn = picker();
+    pickIn(IDLE.id, "First");
+    pickIn(IDLE.id, "Second");
+    await waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]?.();
+    await waitFor(() => expect(mockToastError).toHaveBeenCalledTimes(1));
+    answers[0]?.();
+    await Bun.sleep(20);
+    expect(notices().map(([, { description }]) => description)).toEqual([`Second: ${FACT}`]);
+
+    // One that opened meanwhile is what the person looks at by then.
+    pickIn(IDLE.id, "Third");
+    await waitFor(() => expect(answers).toHaveLength(3));
+    expect(pickIn("acmeview")).toBe(true);
+    answers[2]?.();
+    await Bun.sleep(20);
+    expect(mockToastError).toHaveBeenCalledTimes(1);
   });
 });

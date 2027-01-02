@@ -1,7 +1,7 @@
 /**
  * POST /api/admin/engines, the save of Admin, Engines: who may save, every refusal with its text and its audit event,
- * what a save, an added package and a way back write, and what is known when the store fails. Two saves from one version through the real
- * SQLite store are in tests/integration/engines-page-route.test.ts.
+ * what a save, an added package and a way back write, and what is known when the store fails. Two saves from one version
+ * through the real SQLite store are in tests/integration/engines-page-route.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
@@ -281,6 +281,23 @@ describe("POST /api/admin/engines: one engine more", () => {
       reason: "choice-unchanged",
       error: "Version 1 already has these engines in use.",
     });
+  });
+
+  test("writes nothing for a package of the operator's without an entry, which is in use already", async () => {
+    store.versions.push(choiceVersion(1, [{ package: "@x/alone", inUse: true }]));
+    expect(await refused({ from: 1, add: "@acme/own" })).toMatchObject({
+      status: 400,
+      reason: "choice-unchanged",
+      error: "Version 1 already has these engines in use.",
+    });
+    store.versions.push(
+      choiceVersion(2, [
+        { package: "@x/alone", inUse: true },
+        { package: "@acme/own", inUse: false },
+      ]),
+    );
+    await save({ from: 2, add: "@acme/own" });
+    expect(newest().inUse).toEqual(["@acme/own", "@x/alone"]);
   });
 
   test("is refused over a version that moved", async () => {

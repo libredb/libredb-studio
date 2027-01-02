@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { changeAtRestart } from "@/components/admin/engines/engines-model";
 import { isNotSaved, NOT_CONFIRMED, postEngines, requestEngines } from "@/components/admin/engines/engines-request";
+import { useShownAgain } from "@/components/admin/settings/use-shown-again";
 import { lineOf, restartStops } from "@/components/engines-not-in-use/adding-model";
 import type { EnginesAnswer } from "@/lib/provider-install/engines-answer-types";
 
@@ -20,7 +22,8 @@ export type AddNote = { readonly engine: string } & (
 /**
  * Adds an engine from the connection dialog: reads the engines once somebody looks for one that is not in use, and saves
  * one more as the next version. Where a request was refused because the engines changed since they were read, or nobody
- * can say what became of it, they are read again, and what is saved then is what is shown.
+ * can say what became of it, they are read again, and what is saved then is what is shown. So are they when the person
+ * comes back to the tab while an engine waits for a restart, which may have come meanwhile.
  */
 export function useEngineAdding() {
   const [view, setView] = useState<AddingView>({ kind: "unread" });
@@ -48,6 +51,17 @@ export function useEngineAdding() {
     setView((shown) => (shown.kind === "unread" ? { kind: "reading" } : shown));
     return alone(look);
   }, [alone, look]);
+
+  useShownAgain(() => {
+    if (view.kind !== "ready" || changeAtRestart(view.answer).comes.length === 0) return;
+    void alone(async () => {
+      const again = await requestEngines();
+      // A server that is starting says nothing: what was read before stands, and the next look asks again.
+      if (!again.ok) return;
+      setView({ kind: "ready", answer: again.body });
+      setNote((said) => (said?.kind === "asks" ? null : said));
+    });
+  });
 
   async function save(engine: string, name: string, over: EnginesAnswer, wasAsked: boolean) {
     setNote({ engine, kind: "adding", wasAsked });

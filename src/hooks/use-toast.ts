@@ -1,5 +1,10 @@
-import { useCallback, type ReactNode } from "react";
+import { type MouseEvent, type ReactNode, useCallback } from "react";
 import { toast as sonnerToast } from "sonner";
+
+interface ToastAction {
+  readonly label: string;
+  readonly onClick: () => void;
+}
 
 interface ToastParams {
   title: string;
@@ -10,16 +15,28 @@ interface ToastParams {
   /** Replace the toast this id names (one `toast()` returned) instead of adding another. */
   id?: string | number;
   /** A button that answers the toast, which then stays longer. */
-  action?: { readonly label: string; readonly onClick: () => void };
+  action?: ToastAction;
 }
 
 /** Long enough to read the toast and reach its button. */
 const ACTION_MS = 10_000;
 
+/**
+ * The button of `action`. sonner hands the keyboard back to what had it once its toasts lose it, so the button gives it
+ * up before the action runs: a dialog the action opens would lose it again otherwise.
+ */
+const buttonOf = ({ label, onClick }: ToastAction) => ({
+  label,
+  onClick: ({ currentTarget }: MouseEvent<HTMLButtonElement>) => {
+    currentTarget.blur();
+    onClick();
+  },
+});
+
 export function useToast() {
   const toast = useCallback(({ title, description, variant, id, action }: ToastParams): string | number => {
     const button = {
-      action,
+      action: action && buttonOf(action),
       duration: action && ACTION_MS,
       classNames: action && { actionButton: "max-md:h-11!" },
     };

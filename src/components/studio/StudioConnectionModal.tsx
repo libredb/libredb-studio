@@ -1,7 +1,7 @@
 "use client";
 
 import { ConnectionModal, type StudioConnectionModalProps } from "@/components/ConnectionModal";
-import { PastedEngine, UnusedEngines } from "@/components/engines-not-in-use/UnusedEngines";
+import { AddingAnnouncements, PastedEngine, UnusedEngines } from "@/components/engines-not-in-use/UnusedEngines";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { useEngineAdding } from "@/hooks/use-engine-adding";
 
@@ -20,6 +20,7 @@ export function StudioConnectionModal({
       ? {
           list: (query: string) => <UnusedEngines adding={adding} unused={notInUse} query={query} />,
           pasted: (engine: string) => <PastedEngine adding={adding} unused={notInUse} engine={engine} />,
+          announcements: <AddingAnnouncements adding={adding} unused={notInUse} />,
         }
       : undefined;
   return <ConnectionModal {...props} unusedEngines={unusedEngines} />;

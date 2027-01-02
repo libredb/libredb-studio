@@ -118,16 +118,22 @@ function savedContent(inUse: readonly string[], { rows, versions }: EnginesReadi
   return savedChoice(new Set(inUse), rows, newest);
 }
 
+const unchanged = (version: number) =>
+  invalid(400, "choice-unchanged", `Version ${version} already has these engines in use.`);
+
 /** What adding the package `name` writes over the newest version, or why it writes nothing. */
-function addedContent(name: string, { rows, versions }: EnginesReading): ChoiceContent | Refusal {
+function addedContent(name: string, { rows, versions, packages }: EnginesReading): ChoiceContent | Refusal {
   const row = rows.find((candidate) => candidate.package === name);
   if (row === undefined || row.state === "refused") {
     return invalid(400, "choice-unknown", `No provider package that can be added has the name ${name}.`);
   }
-  const newest = versions[0]?.content ?? null;
+  const [newest] = versions;
   // Without a choice every engine is in use, and a choice of this one alone would take the others out of it.
-  if (!newest?.choice) return invalid(400, "choice-unchanged", "Every engine is in use already.");
-  return addedChoice(name, newest);
+  if (!newest?.content?.choice) return invalid(400, "choice-unchanged", "Every engine is in use already.");
+  const content = addedChoice(name, newest.content);
+  const count = (entries: ChoiceContent["choice"]) => enginesOf(entries, packages).types.length;
+  // A package of the operator's is in use without an entry, and one that only says so is no version of its own.
+  return count(content.choice) === count(newest.content.choice) ? unchanged(newest.version) : content;
 }
 
 /** The version `version` of the store, null where it holds none. */
@@ -201,9 +207,7 @@ async function change(request: EnginesRequest, user: string, deps: EnginesDepend
     return invalid(400, "choice-empty", error);
   }
   const written = choiceDocument(content);
-  if (newest?.content && newest.row.digest === written.digest) {
-    return invalid(400, "choice-unchanged", `Version ${newest.version} already has these engines in use.`);
-  }
+  if (newest?.content && newest.row.digest === written.digest) return unchanged(newest.version);
   // Read back as the next start reads it, so nothing is stored that it would refuse.
   const refused = readStoredSet(written);
   if (Array.isArray(refused)) {

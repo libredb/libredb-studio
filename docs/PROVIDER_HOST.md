@@ -129,8 +129,8 @@ Connections of an engine that goes out of use stay saved and open again when it 
 A database of an engine not in use that discovery finds is not among the connections the page counts; the admin Overview lists it as skipped.
 A person is shown as the store files their rows: with OIDC or OpenShift sign-in that is `sub:` and an identifier.
 
-An administrator also adds a single engine in New Connection, where the engines not in use are listed below the ones in use, and where a search, a pasted address or a saved connection of one leads.
-It is saved at once as the next version and can be used after the restart; when that restart also takes engines out of use, the dialog first says which, and which connections stop.
+An administrator also adds an engine in New Connection, where the engines not in use are listed below the ones in use, and where a search, a pasted address or a saved connection of one leads.
+It is saved at once, with every other engine of its package, as the next version and can be used after the restart; when that restart also takes engines out of use, the dialog first says which, and which connections stop.
 Everybody else reads there that an administrator can add it.
 
 A choice is a version of the provider set in the form `libredb.provider-set/2`, which says of each package whether it is in use:

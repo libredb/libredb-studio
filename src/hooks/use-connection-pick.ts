@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { requestEngines } from "@/components/admin/engines/engines-request";
 import { lineOf } from "@/components/engines-not-in-use/adding-model";
-import { notAddableText, runningText, waitsText } from "@/components/engines-not-in-use/adding-texts";
+import { notAddableText, OUT_OF_DATE, runningText, waitsText } from "@/components/engines-not-in-use/adding-texts";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { useToast } from "@/hooks/use-toast";
 import { engineRefusal } from "@/lib/catalog/client-catalog";
@@ -32,28 +32,35 @@ export function useConnectionPick({
 }): Select {
   const engineCatalog = useEngineCatalog();
   const { toast } = useToast();
+  const picks = useRef(0);
   return useCallback(
     (connection) => {
+      picks.current += 1;
+      const pick = picks.current;
       const refusal = engineRefusal(engineCatalog, connection.type);
       if (refusal?.reason !== "not-in-use" || !isAdmin) return select(connection);
       void (async () => {
         const read = await requestEngines({ signal: AbortSignal.timeout(ANSWER_MS) });
-        const say = (sentence: string, action?: { label: string; onClick: () => void }) =>
+        if (pick !== picks.current) return;
+        const say = (
+          sentence: string,
+          more: { title?: string; action?: { label: string; onClick: () => void } } = {},
+        ) =>
           toast({
             ...unavailableConnectionNotice(connection, { ...refusal, sentence }),
             variant: "destructive",
             id: PICK_TOAST,
-            action,
+            ...more,
           });
         if (!read.ok) return say(refusal.sentence);
         const { access } = read.body;
         const line = lineOf(read.body, refusal.typeId);
         const fact = notInUseFact(refusal.name);
         if (line.kind === "waits") return say(waitsText(line.names));
-        if (line.kind === "running") return say(runningText(refusal.name));
+        if (line.kind === "running") return say(runningText(refusal.name), { title: OUT_OF_DATE });
         if (!access.writable) return say(`${fact} ${notAddableText(access, read.body)}`);
         if (line.kind === "none" || onAddEngine === undefined) return say(refusal.sentence);
-        return say(fact, { label: `Add ${refusal.name}`, onClick: () => onAddEngine(refusal.name) });
+        return say(fact, { action: { label: "Add engine", onClick: () => onAddEngine(refusal.name) } });
       })();
       return false;
     },

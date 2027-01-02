@@ -165,6 +165,8 @@ export interface ConnectionModalProps {
 export interface UnusedEnginesSlot {
   readonly list: (query: string) => ReactNode;
   readonly pasted: (engine: string) => ReactNode;
+  /** What a screen reader hears of both, drawn once. */
+  readonly announcements: ReactNode;
 }
 
 /**
@@ -441,6 +443,7 @@ export function ConnectionModal({
             unusedList={unusedEngines?.list}
             initialQuery={initialSearch}
           />
+          {unusedEngines?.announcements}
 
           {type !== null && (
             <ChosenEngineForm

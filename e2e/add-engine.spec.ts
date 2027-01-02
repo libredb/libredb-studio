@@ -50,15 +50,22 @@ test("an administrator adds an engine from New Connection and connects to one af
   test.setTimeout(240_000);
   const directory = testInfo.outputPath("store");
 
-  // The choice this test starts from: PostgreSQL alone.
+  // What this test starts from: a connection of SQLite, and then the choice of PostgreSQL alone.
   const first = await startOwnStudio(SERVER, directory);
   try {
     await signIn(page, first.origin, ADMIN);
+    const headers = { origin: first.origin };
+    const old = { id: "old-file", name: "Old file", type: "sqlite", database: "old.db", createdAt: new Date() };
+    const stored = await page.request.put(`${first.origin}/api/storage/connections`, {
+      headers,
+      data: { data: [old] },
+    });
+    expect(stored.status()).toBe(200);
     const { newest } = (await (await page.request.get(`${first.origin}/api/admin/engines`)).json()) as {
       newest: number;
     };
     const saved = await page.request.post(`${first.origin}/api/admin/engines`, {
-      headers: { origin: first.origin },
+      headers,
       data: { from: newest, inUse: ["@libredb/provider-postgres"] },
     });
     expect(saved.status()).toBe(200);
@@ -72,7 +79,17 @@ test("an administrator adds an engine from New Connection and connects to one af
     await expect(picker.locator("fieldset button")).toHaveText(["PostgreSQL"]);
     await picker.getByRole("button", { name: /^\d+ engines not in use$/ }).click();
     await expect(picker.getByText("An added engine can be used after Studio restarts.")).toBeVisible();
-    await search.fill("sqlite");
+
+    // The notice of a saved connection opens the dialog a second time, and the keyboard goes into it and stays.
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await page.getByTitle("Old file", { exact: true }).click();
+    const notice = page.locator("[data-sonner-toast]", { hasText: "Old file: SQLite is on this server" });
+    await notice.getByRole("button", { name: "Add engine" }).click();
+    await expect(search).toHaveValue("SQLite");
+    await expect(notice).toHaveCount(0);
+    const dialog = page.getByRole("dialog");
+    expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
     await picker.getByRole("button", { name: "Add SQLite", exact: true }).press("Enter");
     const added = picker.getByText("Restart Studio to use SQLite.");
     await expect(added).toBeFocused();
@@ -98,8 +115,9 @@ test("an administrator adds an engine from New Connection and connects to one af
     await page.getByRole("button", { name: "Add", exact: true }).click();
     const row = picker.getByRole("button", { name: /^\d+ engines not in use$/ });
     await row.click();
-    const controls = picker.getByRole("button", { name: /^Add |engines not in use$/ });
+    const controls = picker.locator("button", { hasText: /^Add$|engines not in use$/ }).or(picker.locator("a"));
     await expect(controls.nth(20)).toBeVisible();
+    await expect(picker.getByRole("link", { name: "All engines" })).toHaveCount(1);
     const heights = await controls.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
     expect(await sideways(page)).toBe(0);
