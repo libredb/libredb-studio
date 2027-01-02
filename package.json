@@ -188,7 +188,7 @@
   },
   "dependencies": {
     "@grpc/grpc-js": "1.14.7",
-    "@libredb/libredb": "0.3.1",
+    "@libredb/libredb": "0.4.0",
     "@libredb/provider-sdk": "0.23.0",
     "@monaco-editor/react": "^4.7.0",
     "@radix-ui/react-alert-dialog": "^1.2.4",
