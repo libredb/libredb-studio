@@ -27,7 +27,8 @@
  * as retired there; a store initialize creates from nothing records it at once.
  * After it, a list with a connection that cannot be stored, whose other connections must be written.
  * First of all, six replicas initialize at once on an empty schema, in five rounds: every one must survive, because the
- * tables and their indexes are created under one lock, and the store must hold exactly one marker row.
+ * tables and their indexes are created under one lock, and the store must hold one marker row and one row that names
+ * the version which created it.
  *
  * It is NOT in `bun run test`: the runner excludes `tests/live/` by name (`EXCLUDED` in
  * `tests/runner/discover.ts`). CI runs it in the "Functional Smoke (PostgreSQL, RabbitMQ)" job of
@@ -63,6 +64,12 @@ const TABLES = [
   "settings_versions",
   "settings_secrets",
 ];
+
+/** What `storage_meta` holds, by key, once `initialize` created the store under the version `main` sets. */
+const CREATED_ROWS = JSON.stringify([
+  { key: "created_by", value: "9.8.7" },
+  { key: "credential_envelope", value: "v2" },
+]);
 
 function superuserUrl(): string {
   const raw = process.env.LIBREDB_LIVE_POSTGRES_URL;
@@ -287,14 +294,16 @@ async function exerciseTables(url: string, superuser: string): Promise<void> {
       console.log(`ok   ${SCHEMA}.${table} created, written and read`);
     }
     const marker = await asSuperuser(superuser, async (client) => {
-      const { rows } = await client.query(`SELECT key, value FROM ${SCHEMA}.storage_meta`);
+      const { rows } = await client.query(`SELECT key, value FROM ${SCHEMA}.storage_meta ORDER BY key`);
       return rows as { key: string; value: string }[];
     });
     check(
-      JSON.stringify(marker) === JSON.stringify([{ key: "credential_envelope", value: "v2" }]),
-      `a store created from nothing should record credential_envelope = v2, found: ${JSON.stringify(marker)}`,
+      JSON.stringify(marker) === CREATED_ROWS,
+      `a store created from nothing should hold ${CREATED_ROWS}, found: ${JSON.stringify(marker)}`,
     );
-    console.log("ok   a store initialize created from nothing records credential_envelope = v2");
+    console.log(
+      "ok   a store initialize created from nothing records credential_envelope = v2 and the version that created it",
+    );
 
     await terminateOpenTransaction(provider, url, superuser, email);
   } finally {
@@ -417,18 +426,18 @@ async function exerciseConcurrentCreation(url: string, superuser: string): Promi
     );
     // oxlint-disable-next-line no-await-in-loop -- read after the round's replicas closed.
     const marker = await asSuperuser(superuser, (client) =>
-      client.query(`SELECT key, value FROM ${SCHEMA}.storage_meta`),
+      client.query(`SELECT key, value FROM ${SCHEMA}.storage_meta ORDER BY key`),
     );
     check(
-      JSON.stringify(marker.rows) === JSON.stringify([{ key: "credential_envelope", value: "v2" }]),
-      `an empty schema should end with one credential_envelope = v2 row, got: ${JSON.stringify(marker.rows)}`,
+      JSON.stringify(marker.rows) === CREATED_ROWS,
+      `an empty schema should end with ${CREATED_ROWS}, got: ${JSON.stringify(marker.rows)}`,
     );
   }
   await asSuperuser(superuser, (client) =>
     client.query(`DROP TABLE IF EXISTS ${TABLES.map((table) => `${SCHEMA}.${table}`).join(", ")} CASCADE`),
   );
   console.log(
-    "ok   six replicas initializing at once on an empty schema all succeed and record one marker, in five rounds",
+    "ok   six replicas initializing at once on an empty schema all succeed and record one marker and one version, in five rounds",
   );
 }
 
@@ -738,6 +747,8 @@ async function main(): Promise<void> {
   // script runs, may set either.
   delete process.env.STORAGE_ENCRYPTION_REQUIRE_V2;
   delete process.env.STORAGE_ENCRYPTION_RESEAL;
+  // Every build of the server has its version here (next.config.ts); a script run has none.
+  process.env.NEXT_PUBLIC_APP_VERSION = "9.8.7";
   const admin = superuserUrl();
   const suffix = randomBytes(4).toString("hex");
   const database = `storage_schema_${suffix}`;

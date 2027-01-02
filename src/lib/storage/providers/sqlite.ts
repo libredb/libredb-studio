@@ -5,6 +5,7 @@
  */
 
 import { accountFromRow, type AccountRow } from "../account-row";
+import { CREATED_BY_KEY, creatingVersion } from "../created-by";
 import {
   assertLegacyKey,
   claimOfOffer,
@@ -191,7 +192,8 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
       // storage_meta records facts about the store itself, such as its credential envelope state.
       // One IMMEDIATE transaction decides whether the store is created from nothing (none of its
       // tables exists yet), creates the tables, and records version 1 as retired on such a store,
-      // which holds no version 1 value; a store that existed before keeps no row.
+      // which holds no version 1 value, and the version that created it; a store that existed
+      // before gets neither row.
       const create = this.db!.transaction(() => {
         const existed = this.db!.prepare(
           `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name IN (${STORE_TABLES.map(() => "?").join(", ")})`,
@@ -301,10 +303,9 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
         );
       `);
         if (existed === undefined) {
-          this.db!.prepare("INSERT INTO storage_meta (key, value) VALUES (?, ?)").run(
-            CREDENTIAL_ENVELOPE_KEY,
-            RETIRED_ENVELOPE_MARKER,
-          );
+          const record = this.db!.prepare("INSERT INTO storage_meta (key, value) VALUES (?, ?)");
+          record.run(CREDENTIAL_ENVELOPE_KEY, RETIRED_ENVELOPE_MARKER);
+          record.run(CREATED_BY_KEY, creatingVersion());
         }
       });
       create.immediate();

@@ -5,9 +5,11 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 import { logger } from "@/lib/logger";
+import * as createdBy from "@/lib/storage/created-by";
 import { RETIRED_IN_STORE_WARNING, withCredentialEncryption } from "@/lib/storage/encrypting-provider";
 import { SQLiteStorageProvider } from "@/lib/storage/providers/sqlite";
 import { type StoredAccount, type StoredCredentialRewrite, StoredConnectionsUnreadable } from "@/lib/storage/types";
+import { withStudioVersion } from "../../../../helpers/studio-version";
 
 // A real database file, as sqlite-accounts.test.ts uses: a backup, a lock and a rollback are properties of the
 // engine, and a mocked transaction() would pass whether or not they happened.
@@ -108,9 +110,9 @@ describe("SQLiteStorageProvider credential envelope", () => {
     await created.initialize();
     try {
       expect(await created.readEnvelopeState()).toBe("v1-retired");
-      expect(raw((db) => db.prepare("SELECT key, value FROM storage_meta").all(), fresh)).toEqual([
-        { key: "credential_envelope", value: "v2" },
-      ]);
+      expect(
+        raw((db) => db.prepare("SELECT value FROM storage_meta WHERE key = 'credential_envelope'").all(), fresh),
+      ).toEqual([{ value: "v2" }]);
     } finally {
       await created.close();
     }
@@ -121,6 +123,65 @@ describe("SQLiteStorageProvider credential envelope", () => {
     } finally {
       await reopened.close();
     }
+  });
+
+  /** What `storage_meta` of `file` holds, in the order it was written. */
+  const meta = (file: string) =>
+    raw((db) => db.prepare("SELECT key, value FROM storage_meta ORDER BY rowid").all(), file);
+
+  test("a store initialize creates from nothing names the version that created it, and a later one leaves that", async () => {
+    const fresh = join(dir, "fresh.db");
+    const written = [
+      { key: "credential_envelope", value: "v2" },
+      { key: "created_by", value: "9.8.7" },
+    ];
+    for (const version of ["9.8.7", "10.0.0"]) {
+      const opened = new SQLiteStorageProvider(fresh);
+      // oxlint-disable-next-line no-await-in-loop -- the second version opens what the first one created.
+      await withStudioVersion(version, () => opened.initialize());
+      // oxlint-disable-next-line no-await-in-loop -- closed before the next one opens it.
+      await opened.close();
+      expect(meta(fresh)).toEqual(written);
+    }
+  });
+
+  test("two starts on one store that does not exist write its rows once", async () => {
+    const fresh = join(dir, "fresh.db");
+    const both = [new SQLiteStorageProvider(fresh), new SQLiteStorageProvider(fresh)];
+    await withStudioVersion("9.8.7", () => Promise.all(both.map((each) => each.initialize())));
+    await Promise.all(both.map((each) => each.close()));
+    expect(meta(fresh).map((row) => (row as { key: string }).key)).toEqual(["credential_envelope", "created_by"]);
+  });
+
+  test("a start that ends between the two rows leaves no store, and the next one creates it", async () => {
+    const fresh = join(dir, "fresh.db");
+    const stopped = spyOn(createdBy, "creatingVersion").mockImplementation(() => {
+      throw new Error("stopped");
+    });
+    const ended = new SQLiteStorageProvider(fresh);
+    try {
+      await expect(ended.initialize()).rejects.toThrow("stopped");
+    } finally {
+      stopped.mockRestore();
+      await ended.close();
+    }
+    expect(raw((db) => db.prepare("SELECT name FROM sqlite_master").all(), fresh)).toEqual([]);
+    const next = new SQLiteStorageProvider(fresh);
+    await withStudioVersion("9.8.7", () => next.initialize());
+    await next.close();
+    expect(meta(fresh)).toHaveLength(2);
+  });
+
+  test("a store of a version that wrote no created_by row gets none", async () => {
+    const fresh = join(dir, "fresh.db");
+    const created = new SQLiteStorageProvider(fresh);
+    await created.initialize();
+    await created.close();
+    raw((db) => db.prepare("DELETE FROM storage_meta WHERE key = 'created_by'").run(), fresh);
+    const opened = new SQLiteStorageProvider(fresh);
+    await withStudioVersion("9.8.7", () => opened.initialize());
+    await opened.close();
+    expect(meta(fresh)).toEqual([{ key: "credential_envelope", value: "v2" }]);
   });
 
   test("a store initialize creates from nothing, opened with neither envelope setting, logs one warning that names no re-seal step", async () => {

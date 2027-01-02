@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { forgetStorageLocation } from "@/lib/data-dir";
 import { logger } from "@/lib/logger";
+import * as createdBy from "@/lib/storage/created-by";
 import { ACCOUNTS, PASSKEY_USERS, STORAGE_META, USER_STORAGE } from "@/lib/storage/document-tables";
 import { LibreDBStorageProvider } from "@/lib/storage/providers/libredb";
 import {
@@ -23,6 +24,7 @@ import {
   type StoredCredentialRewrite,
 } from "@/lib/storage/types";
 import { insideStore, openLibreDbStore } from "../../../../helpers/libredb-store";
+import { withStudioVersion } from "../../../../helpers/studio-version";
 
 // What the store contracts (libredb-contracts.test.ts) leave open, over a real file: the collections, the accounts, the
 // envelope state, the re-seal and the file itself.
@@ -294,13 +296,52 @@ describe("LibreDB storage: what is no order of the ids", () => {
 describe("LibreDB storage: the envelope state", () => {
   test("a store created from nothing records version 1 as retired, once, and keeps it", async () => {
     expect(await provider.readEnvelopeState()).toBe("v1-retired");
-    const marker = () => insideStore(store.file, (tx) => STORAGE_META.rows(tx));
+    const marker = () => insideStore(store.file, (tx) => STORAGE_META.get(tx, "credential_envelope"));
     const recorded = marker();
-    expect(recorded).toMatchObject([{ key: "credential_envelope", value: "v2" }]);
+    expect(recorded).toMatchObject({ value: "v2" });
     await provider.close();
     const again = await store.peer();
     expect(await again.readEnvelopeState()).toBe("v1-retired");
     expect(marker()).toEqual(recorded);
+  });
+
+  test("a store created from nothing names the version that created it, and a later one leaves that", async () => {
+    const fresh = await withStudioVersion("9.8.7", () => openLibreDbStore((each) => each));
+    try {
+      const rows = () => insideStore(fresh.file, (tx) => STORAGE_META.rows(tx));
+      const written = rows();
+      expect(written).toMatchObject([
+        { key: "created_by", value: "9.8.7" },
+        { key: "credential_envelope", value: "v2" },
+      ]);
+      await fresh.provider.close();
+      await withStudioVersion("10.0.0", () => fresh.peer());
+      expect(rows()).toEqual(written);
+    } finally {
+      await fresh.close();
+    }
+  });
+
+  test("a start that ends between the two rows leaves neither", async () => {
+    const file = `${store.file}.fresh`;
+    const stopped = spyOn(createdBy, "creatingVersion").mockImplementation(() => {
+      throw new Error("stopped");
+    });
+    const ended = new LibreDBStorageProvider(file);
+    try {
+      await expect(ended.initialize()).rejects.toThrow("stopped");
+    } finally {
+      stopped.mockRestore();
+      await ended.close();
+    }
+    expect(insideStore(file, (tx) => STORAGE_META.rows(tx))).toEqual([]);
+  });
+
+  test("a store of a version that wrote no created_by row gets none", async () => {
+    insideStore(store.file, (tx) => STORAGE_META.delete(tx, "created_by"));
+    await provider.close();
+    await store.peer();
+    expect(insideStore(store.file, (tx) => STORAGE_META.rows(tx))).toMatchObject([{ key: "credential_envelope" }]);
   });
 
   test("a store that existed without the record keeps none, so version 1 stays accepted", async () => {
@@ -350,7 +391,7 @@ describe("LibreDB storage: the re-seal", () => {
 
   test("hands over every connections row and every account, replaces those two columns alone and retires version 1", async () => {
     const seen: string[] = [];
-    const [rows, accounts] = everything();
+    const [rows, accounts, meta] = everything();
     const result = await provider.rewriteStoredCredentials(
       rewrite({
         connections: (owner, data) => {
@@ -379,6 +420,7 @@ describe("LibreDB storage: the re-seal", () => {
     const [ada, , bob] = rows as { data: string }[];
     expect(everything()[0]).toEqual([{ ...ada, data: '[{"id":"c1","password":"new"}]' }, rows[1], bob] as never);
     expect(everything()[1]).toEqual([{ ...accounts[0], totp_secret: "new" }] as never);
+    expect(everything()[2]).toEqual([...meta, expect.objectContaining({ key: "credential_envelope" })] as never);
     expect(await provider.readEnvelopeState()).toBe("v1-retired");
   });
 

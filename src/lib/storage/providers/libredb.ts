@@ -10,6 +10,7 @@
 import { closeSync, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import type { Transaction } from "@libredb/libredb";
 import { accountFromRow, type AccountRow } from "../account-row";
+import { CREATED_BY_KEY, creatingVersion } from "../created-by";
 import {
   ACCOUNTS,
   type DocumentTable,
@@ -251,10 +252,12 @@ export class LibreDBStorageProvider implements SealableStorageProvider {
   async initialize(): Promise<void> {
     try {
       this.store ??= acquireStore(this.file);
-      // A store that is new holds no version 1 value, so it records version 1 as retired; one that existed before keeps
-      // no row.
+      // A store that is new holds no version 1 value, so it records version 1 as retired, and the version that created
+      // it; one that existed before gets neither row.
       this.transact((tx) => {
-        if (neverWritten(tx)) retireVersionOne(tx);
+        if (!neverWritten(tx)) return;
+        retireVersionOne(tx);
+        STORAGE_META.put(tx, { key: CREATED_BY_KEY, value: creatingVersion(), updated_at: new Date().toISOString() });
       });
     } catch (error) {
       logger.error("LibreDB storage initialization failed", error, { ...LOG, path: this.file });

@@ -4,6 +4,7 @@
  */
 
 import { accountFromRow, type AccountRow } from "../account-row";
+import { CREATED_BY_KEY, creatingVersion } from "../created-by";
 import {
   assertLegacyKey,
   claimOfOffer,
@@ -275,8 +276,8 @@ export class PostgresStorageProvider implements SealableStorageProvider {
       // it, and the others fail on a unique index of pg_type, so replicas starting together would
       // fail their first request. The lock is held until every table and index is committed; the next replica
       // then finds them all. Under the lock, a store none of whose tables exists yet is created from
-      // nothing, holds no version 1 value, and records version 1 as retired in the same
-      // transaction; a store that existed before keeps no row.
+      // nothing, holds no version 1 value, and records version 1 as retired and the version that
+      // created it in the same transaction; a store that existed before gets neither row.
       await this.transaction(async (client) => {
         await client.query(`SELECT pg_advisory_xact_lock(${STORAGE_SCHEMA_LOCK})`);
         const existing = await client.query(
@@ -384,9 +385,11 @@ export class PostgresStorageProvider implements SealableStorageProvider {
         )
       `);
         if (existing.rows.length === 0) {
-          await client.query(`INSERT INTO ${this.tables.storageMeta} (key, value) VALUES ($1, $2)`, [
+          await client.query(`INSERT INTO ${this.tables.storageMeta} (key, value) VALUES ($1, $2), ($3, $4)`, [
             CREDENTIAL_ENVELOPE_KEY,
             RETIRED_ENVELOPE_MARKER,
+            CREATED_BY_KEY,
+            creatingVersion(),
           ]);
         }
         // The indexes under the same lock, for the same reason: two sessions creating one missing index at
