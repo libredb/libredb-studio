@@ -280,6 +280,10 @@ STORAGE_BODY=$(curl -s -b "$WORK/cookies2.txt" -X PUT "$STORAGE_BASE/api/storage
 
 check "server-side SQLite storage works" "$STORAGE_BODY" '"ok":true'
 
+# This server names no engine, so it began with the list of distribution/first-engines.json.
+check "a new server begins with its first list of engines" \
+  "$(curl -s -b "$WORK/cookies2.txt" "$STORAGE_BASE/api/admin/engines")" '"running":{"source":"stored","version":1}'
+
 if [ "$FAILURES" -gt 0 ]; then
   echo "==> engine-smoke FAILED (${FAILURES} assertion(s)) for tier ${TIER}" >&2
   exit 1
