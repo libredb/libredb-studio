@@ -2,7 +2,6 @@
 
 import React, { type RefObject } from "react";
 import type { DatabaseConnection } from "@/lib/types";
-import { engineRefusal } from "@/lib/catalog/client-catalog";
 import { connectionPulseTitle, type ConnectionPulse } from "@/hooks/use-connection-pulse";
 import type { QueryEditorRef } from "@/components/QueryEditor";
 import { CancelQueryButton, type CancelControlMode } from "./QueryToolbar";
@@ -41,6 +40,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { GitHubRepoLink } from "@/components/github-repo-link";
 import { ReadOnlyMarker, showsReadOnlyMarker } from "@/components/read-only-marker";
+import { UnavailableTypeMarker } from "@/components/connection-type-label";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { writeToClipboard } from "@/components/copy-button";
@@ -176,32 +176,27 @@ export const StudioMobileHeader = React.memo(function StudioMobileHeader({
                 )
               ) : (
                 <>
-                  {connections.map((c) => {
-                    // Marked as every list marks a connection whose type no served engine has; the pick goes to the
-                    // shell's setter, which refuses it by name.
-                    const refusal = engineRefusal(engineCatalog, c.type);
-                    return (
-                      <DropdownMenuItem
-                        key={c.id}
-                        onClick={() => onSelectConnection(c)}
-                        className={cn(
-                          "cursor-pointer",
-                          activeConnection?.id === c.id && "bg-brand-solid/20 text-brand",
-                        )}
-                      >
-                        <Database strokeWidth={1.5} className="w-3.5 h-3.5 mr-2" />
-                        <span className="truncate">{c.name}</span>
-                        {refusal !== null && (
-                          <span className="ml-auto text-[0.625rem] text-fg-muted shrink-0" title={refusal.sentence}>
-                            {refusal.word}
-                          </span>
-                        )}
-                        {activeConnection?.id === c.id && (
-                          <div className="ml-auto w-1.5 h-1.5 rounded-full bg-brand-tint" />
-                        )}
-                      </DropdownMenuItem>
-                    );
-                  })}
+                  {/*
+                    A connection whose type no served engine has is marked as every list marks it; the pick goes to the
+                    shell's setter, which refuses it by name.
+                  */}
+                  {connections.map((c) => (
+                    <DropdownMenuItem
+                      key={c.id}
+                      onClick={() => onSelectConnection(c)}
+                      className={cn("cursor-pointer", activeConnection?.id === c.id && "bg-brand-solid/20 text-brand")}
+                    >
+                      <Database strokeWidth={1.5} className="w-3.5 h-3.5 mr-2" />
+                      <span className="truncate">{c.name}</span>
+                      <UnavailableTypeMarker
+                        type={c.type}
+                        className="ml-auto text-[0.625rem] font-normal text-fg-muted shrink-0"
+                      />
+                      {activeConnection?.id === c.id && (
+                        <div className="ml-auto w-1.5 h-1.5 rounded-full bg-brand-tint" />
+                      )}
+                    </DropdownMenuItem>
+                  ))}
                   {onAddConnection && (
                     <DropdownMenuItem
                       onClick={onAddConnection}

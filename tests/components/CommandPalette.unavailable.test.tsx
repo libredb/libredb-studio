@@ -130,7 +130,9 @@ describe("the command palette and a connection whose type names no provider (FND
     expect(group.getByText("Orders")).toBeTruthy();
     expect(group.getByText("Active")).toBeTruthy();
     expect(group.getByText("Acme Store")).toBeTruthy();
-    expect(group.getByTitle(unknownTypeSentence("acmefoo")).textContent).toBe("Unavailable");
+    expect(group.getByTitle(unknownTypeSentence("acmefoo")).textContent).toBe(
+      `Unavailable: ${unknownTypeSentence("acmefoo")}`,
+    );
   });
 
   test("selecting it hands it to onSelectConnection, which decides", async () => {
@@ -168,7 +170,9 @@ describe("the command palette and a saved query whose type names no provider (FN
     const group = within(getByTestId("command-group-Saved Queries"));
 
     expect(group.getByText("Acme query")).toBeTruthy();
-    expect(group.getByTitle(unknownTypeSentence("acmefoo")).textContent).toBe("Unavailable");
+    expect(group.getByTitle(unknownTypeSentence("acmefoo")).textContent).toBe(
+      `Unavailable: ${unknownTypeSentence("acmefoo")}`,
+    );
     expect(group.queryByText("FIND acme")).toBeNull();
     expect(group.getByText("SELECT 1")).toBeTruthy();
   });
@@ -196,8 +200,10 @@ describe("the command palette and a saved query whose type names no provider (FN
     const { getByTestId, onLoadSavedQuery } = renderPalette();
     const savedGroup = () => within(getByTestId("command-group-Saved Queries"));
 
-    expect(savedGroup().getByTitle(ABSENT_TYPE_SENTENCE).textContent).toBe("Unavailable");
-    expect(savedGroup().getByTitle(MALFORMED_TYPE_SENTENCE).textContent).toBe("Unavailable");
+    expect(savedGroup().getByTitle(ABSENT_TYPE_SENTENCE).textContent).toBe(`Unavailable: ${ABSENT_TYPE_SENTENCE}`);
+    expect(savedGroup().getByTitle(MALFORMED_TYPE_SENTENCE).textContent).toBe(
+      `Unavailable: ${MALFORMED_TYPE_SENTENCE}`,
+    );
     // A pick closes the palette, so it is opened again before each one.
     for (let index = 0; index < 4; index++) {
       if (index > 0) fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
@@ -293,7 +299,7 @@ describe("the command palette and a served package engine", () => {
     const savedGroup = () => within(getByTestId("command-group-Saved Queries"));
 
     expect(savedGroup().getByText("FIND served")).toBeTruthy();
-    expect(savedGroup().getByTitle(sentence).textContent).toBe("Unavailable");
+    expect(savedGroup().getByTitle(sentence).textContent).toBe(`Unavailable: ${sentence}`);
     for (const refused of planted.refused) expect(document.body.innerHTML).not.toContain(refused.name);
 
     fireEvent.click(savedGroup().getByText("Served query"));
@@ -335,7 +341,7 @@ test("the command palette marks a connection and a saved query of an engine not 
 
   for (const heading of ["Connections", "Saved Queries"]) {
     const group = within(getByTestId(`command-group-${heading}`));
-    expect(group.getByTitle(IDLE_SENTENCE).textContent).toBe("Not in use");
+    expect(group.getByTitle(IDLE_SENTENCE).textContent).toBe(`Not in use: ${IDLE_SENTENCE}`);
   }
   fireEvent.click(getByText("Topics"));
   await waitFor(() =>

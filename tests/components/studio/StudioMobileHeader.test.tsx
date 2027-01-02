@@ -172,7 +172,9 @@ describe("StudioMobileHeader", () => {
       <StudioMobileHeader {...defaults} connections={[conn, unknown]} onSelectConnection={onSelectConnection} />,
     );
 
-    expect(getByTitle(unknownTypeSentence("acmefoo")).textContent).toBe("Unavailable");
+    expect(getByTitle(unknownTypeSentence("acmefoo")).textContent).toBe(
+      `Unavailable: ${unknownTypeSentence("acmefoo")}`,
+    );
     fireEvent.click(getByText("Acme Store"));
     expect(onSelectConnection).toHaveBeenCalledWith(unknown);
   });
@@ -182,7 +184,7 @@ describe("StudioMobileHeader", () => {
     const { getByTitle } = render(<StudioMobileHeader {...defaults} connections={[conn, idle]} />, {
       catalog: withNotInUse(publishedPlantedClientCatalog([]).client),
     });
-    expect(getByTitle(IDLE_SENTENCE).textContent).toBe("Not in use");
+    expect(getByTitle(IDLE_SENTENCE).textContent).toBe(`Not in use: ${IDLE_SENTENCE}`);
   });
 
   test("a planted package engine's active connection renders the mobile header and its menu lists it with no marker", () => {
