@@ -532,10 +532,12 @@ describe("LoginPage showcase (issue #425)", () => {
     // WireCompatibilityHint carries each relative's notes because the connection dialog has
     // room to qualify it. This line does not, so it may not imply the relatives behave like
     // their driver's own engine: it says what was measured and nothing more.
-    const { getByTestId } = renderShowcase();
-    const text = getByTestId("wire-compatible-desktop").textContent ?? "";
-    expect(/partial|query-only|fully supported/i.test(text)).toBe(false);
-    expect(/measured/i.test(text)).toBe(true);
+    withPublishedCatalog(() => {
+      const { getByTestId } = renderShowcase();
+      const text = getByTestId("wire-compatible-desktop").textContent ?? "";
+      expect(/partial|query-only|fully supported/i.test(text)).toBe(false);
+      expect(/measured/i.test(text)).toBe(true);
+    });
   });
 
   test("states the live channel count and every group name, without printing channel names", () => {
@@ -694,16 +696,18 @@ describe("LoginPage showcase (issue #425)", () => {
     // The login page is unauthenticated; the maintainer's rule is that decorative showcase
     // content adds no outbound navigation there. The community section's own anchors are
     // the only links this half of the page is allowed to grow.
-    const { getByTestId } = renderShowcase();
-    for (const testId of [
-      "database-showcase-desktop",
-      "database-showcase-mobile",
-      "wire-compatible-desktop",
-      "wire-compatible-mobile",
-      "hero-proof",
-    ]) {
-      expect(getByTestId(testId).querySelectorAll("a").length).toBe(0);
-    }
+    withPublishedCatalog(() => {
+      const { getByTestId } = renderShowcase();
+      for (const testId of [
+        "database-showcase-desktop",
+        "database-showcase-mobile",
+        "wire-compatible-desktop",
+        "wire-compatible-mobile",
+        "hero-proof",
+      ]) {
+        expect(getByTestId(testId).querySelectorAll("a").length).toBe(0);
+      }
+    });
   });
 });
 

@@ -41,8 +41,11 @@ interface WireCompatibleLineProps {
  * (database-showcase.tsx, where the measurement is): 60 relatives take nine lines at a width of
  * 1280, which only a viewport of 1000px and more has room for. Below that it ends in an ellipsis
  * after five, and the sentence's own count still states them all.
+ *
+ * Nothing is drawn without a name: a server whose engines in use declare no relative has nothing to add to its list.
  */
 export function WireCompatibleLine({ variant, names }: WireCompatibleLineProps) {
+  if (names.length === 0) return null;
   const isDesktop = variant === "desktop";
   return (
     <p
@@ -53,7 +56,8 @@ export function WireCompatibleLine({ variant, names }: WireCompatibleLineProps) 
           : "text-[10px] text-center text-muted-foreground leading-snug pointer-events-none select-none"
       }
     >
-      Plus {names.length} wire-compatible engines, each measured on a live instance:{" "}
+      Plus {names.length} wire-compatible {names.length === 1 ? "engine," : "engines, each"} measured on a live
+      instance:{" "}
       {names.map((name, index) => (
         <Fragment key={name}>
           {index > 0 && ", "}
