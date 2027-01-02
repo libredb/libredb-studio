@@ -23,6 +23,7 @@ import * as declaredSamples from "@/lib/provider-host/declared-samples";
 import * as providersDir from "@/lib/provider-host/providers-dir";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import * as bootInstall from "@/lib/provider-install/boot-install";
+import * as firstChoice from "@/lib/provider-install/first-choice";
 import * as newestSet from "@/lib/provider-install/newest-set";
 import type { NewestSet } from "@/lib/provider-install/stored-set";
 import * as replicaReport from "@/lib/provider-install/replica-report";
@@ -674,9 +675,9 @@ describe("control 0.6: instrumentation register()", () => {
       await register();
       expect(check).toHaveBeenCalledTimes(1);
       expect(reseal).not.toHaveBeenCalled();
-      // The env preflight, the read of the store and the choice of the engines in use each read it once; the
-      // governance start never does.
-      expect(governance).toHaveBeenCalledTimes(3);
+      // The env preflight, the first list, the read of the store and the choice of the engines in use each read it once;
+      // the governance start never does.
+      expect(governance).toHaveBeenCalledTimes(4);
       expect(banner).not.toHaveBeenCalled();
     } finally {
       check.mockRestore();
@@ -826,6 +827,34 @@ describe("control 0.6: instrumentation register()", () => {
     ]);
     // Asked once, for the installer and the choice of engines together.
     expect([asked, decidedWith]).toEqual([[true], [read]]);
+  });
+
+  test.each([
+    ["makes the first list ready before it asks the store", true, ["first list", "newest set"]],
+    ["asks no store where the locks that list needs stop the start", false, ["first list"]],
+  ])("register() %s", async (_what, goesOn, steps) => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.JWT_SECRET = randomUUID();
+    const events: string[] = [];
+    const spies = [
+      spyOn(firstChoice, "prepareFirstChoiceAtBoot").mockImplementation(() => {
+        events.push("first list");
+        return goesOn;
+      }),
+      spyOn(newestSet, "newestSetAtBoot").mockImplementation(async () => {
+        events.push("newest set");
+        return null as unknown as NewestSet;
+      }),
+      spyOn(governancePreflight, "verifyGovernanceCatalogAtBoot").mockImplementation(() => false),
+    ];
+    try {
+      await register();
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(events).toEqual(steps);
+    expect(serverCatalogInstalled()).toBe(goesOn);
   });
 
   /** The steps of a start with the installer off, each a stand-in but admission, and what each was asked. */

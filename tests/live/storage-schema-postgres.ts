@@ -43,6 +43,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { withCredentialEncryption } from "../../src/lib/storage/encrypting-provider";
 import { resetStorageEncryptionKey } from "../../src/lib/storage/encryption";
+import { recordFirstVersion } from "@/lib/storage/first-version";
 import { PostgresStorageProvider } from "../../src/lib/storage/providers/postgres";
 import { ResealRefused, resealStore } from "../../src/lib/storage/reseal";
 import { ConnectionsPartlyStored, type ServerStorageProvider } from "../../src/lib/storage/types";
@@ -388,6 +389,16 @@ async function terminateOpenTransaction(
   );
 }
 
+/** What the server prepares for a store it creates, here with a document nothing reads. */
+const FIRST_CHOICE = { document: "{}", digest: "0".repeat(64) };
+
+/** The versions of the provider set the store holds. */
+const versions = (superuser: string) =>
+  asSuperuser(superuser, async (client) => {
+    const { rows } = await client.query(`SELECT version, author, action FROM ${SCHEMA}.provider_set_versions`);
+    return JSON.stringify(rows);
+  });
+
 /** The store as `superuser` reads it: the connections rows, the factors, the marker and the backup tables by schema. */
 async function storeState(superuser: string) {
   return asSuperuser(superuser, async (client) => {
@@ -409,6 +420,7 @@ async function storeState(superuser: string) {
  */
 async function exerciseConcurrentCreation(url: string, superuser: string): Promise<void> {
   process.env.STORAGE_POSTGRES_SCHEMA = SCHEMA;
+  recordFirstVersion(FIRST_CHOICE);
   for (let round = 0; round < 5; round++) {
     // oxlint-disable-next-line no-await-in-loop -- one round at a time, each from an empty schema.
     await asSuperuser(superuser, (client) =>
@@ -432,12 +444,19 @@ async function exerciseConcurrentCreation(url: string, superuser: string): Promi
       JSON.stringify(marker.rows) === CREATED_ROWS,
       `an empty schema should end with ${CREATED_ROWS}, got: ${JSON.stringify(marker.rows)}`,
     );
+    // oxlint-disable-next-line no-await-in-loop -- read after the round's replicas closed.
+    const first = await versions(superuser);
+    check(
+      first === JSON.stringify([{ version: 1, author: "LibreDB Studio", action: "begin" }]),
+      `an empty schema should end with the first choice of engines as its one version, got: ${first}`,
+    );
   }
+  recordFirstVersion(null);
   await asSuperuser(superuser, (client) =>
     client.query(`DROP TABLE IF EXISTS ${TABLES.map((table) => `${SCHEMA}.${table}`).join(", ")} CASCADE`),
   );
   console.log(
-    "ok   six replicas initializing at once on an empty schema all succeed and record one marker and one version, in five rounds",
+    "ok   six replicas initializing at once on an empty schema all succeed and record one marker, one version of Studio and one first choice of engines, in five rounds",
   );
 }
 
@@ -492,6 +511,7 @@ async function exerciseReseal(url: string, superuser: string): Promise<void> {
   }
   // Replicas of this version starting together on a store an older version created: storage_meta is the one table
   // missing, and initialize's advisory lock lets every one of them create or find it.
+  recordFirstVersion(FIRST_CHOICE);
   for (let round = 0; round < 5; round++) {
     // oxlint-disable-next-line no-await-in-loop -- one round at a time, each from a store without storage_meta.
     await asSuperuser(superuser, (client) => client.query(`DROP TABLE ${SCHEMA}.storage_meta`));
@@ -506,7 +526,12 @@ async function exerciseReseal(url: string, superuser: string): Promise<void> {
       `six replicas initializing at once should all succeed, ${failed.length} failed: ${failed.map((outcome) => String(outcome.reason)).join("; ")}`,
     );
   }
-  console.log("ok   six replicas initializing at once on a store without storage_meta all succeed, in five rounds");
+  recordFirstVersion(null);
+  const given = await versions(superuser);
+  check(given === "[]", `a store that existed should get no first choice of engines, got: ${given}`);
+  console.log(
+    "ok   six replicas initializing at once on a store without storage_meta all succeed and write no first choice, in five rounds",
+  );
 
   const original = await storeState(superuser);
   check(

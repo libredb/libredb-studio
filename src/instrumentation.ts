@@ -150,6 +150,12 @@ export async function register(): Promise<void> {
   const { installHostCore } = await import("@/lib/provider-host/instance");
   installHostCore(createHostCore(), "server");
 
+  // The engines a store created from nothing begins with (src/lib/provider-install/first-choice.ts), made ready before
+  // anything below opens the store. A providers lock that cannot be read stops the start here, so that no store is
+  // created without that list.
+  const { prepareFirstChoiceAtBoot } = await import("@/lib/provider-install/first-choice");
+  if (!prepareFirstChoiceAtBoot()) return;
+
   // Boot admission: read the providers lock, admit each package it verified,
   // run the catalog's set rules, register the packages they keep and install the server's engine catalog, once per
   // process, before governance, the banner and the samples, so no request is served before it. A lock that cannot be

@@ -6,6 +6,7 @@
 
 import { accountFromRow, type AccountRow } from "../account-row";
 import { CREATED_BY_KEY, creatingVersion } from "../created-by";
+import { firstVersion } from "../first-version";
 import {
   assertLegacyKey,
   claimOfOffer,
@@ -306,6 +307,8 @@ export class SQLiteStorageProvider implements SealableStorageProvider {
           const record = this.db!.prepare("INSERT INTO storage_meta (key, value) VALUES (?, ?)");
           record.run(CREDENTIAL_ENVELOPE_KEY, RETIRED_ENVELOPE_MARKER);
           record.run(CREATED_BY_KEY, creatingVersion());
+          const first = firstVersion();
+          if (first !== null) this.appendSetVersion(first);
         }
       });
       create.immediate();

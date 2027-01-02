@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { forgetStorageLocation } from "@/lib/data-dir";
 import { logger } from "@/lib/logger";
 import * as createdBy from "@/lib/storage/created-by";
+import * as firstVersion from "@/lib/storage/first-version";
 import { ACCOUNTS, PASSKEY_USERS, STORAGE_META, USER_STORAGE } from "@/lib/storage/document-tables";
 import { LibreDBStorageProvider } from "@/lib/storage/providers/libredb";
 import {
@@ -322,11 +323,16 @@ describe("LibreDB storage: the envelope state", () => {
     }
   });
 
-  test("a start that ends between the two rows leaves neither", async () => {
+  const STOP = () => {
+    throw new Error("stopped");
+  };
+
+  test.each([
+    ["the version that created it", () => spyOn(createdBy, "creatingVersion").mockImplementation(STOP)],
+    ["the first choice of engines", () => spyOn(firstVersion, "firstVersion").mockImplementation(STOP)],
+  ])("a start that ends before %s leaves no row of the store", async (_row, stop) => {
     const file = `${store.file}.fresh`;
-    const stopped = spyOn(createdBy, "creatingVersion").mockImplementation(() => {
-      throw new Error("stopped");
-    });
+    const stopped = stop();
     const ended = new LibreDBStorageProvider(file);
     try {
       await expect(ended.initialize()).rejects.toThrow("stopped");
@@ -335,6 +341,24 @@ describe("LibreDB storage: the envelope state", () => {
       await ended.close();
     }
     expect(insideStore(file, (tx) => STORAGE_META.rows(tx))).toEqual([]);
+  });
+
+  test("a store created from nothing holds the first choice of engines, and one that exists gets none", async () => {
+    firstVersion.recordFirstVersion({ document: "{}", digest: "0".repeat(64) });
+    const fresh = await openLibreDbStore((each) => each);
+    try {
+      const first = [
+        expect.objectContaining({ version: 1, author: "LibreDB Studio", action: "begin", subject: "first list" }),
+      ];
+      expect(await fresh.provider.listProviderSetVersions()).toEqual(first);
+      await fresh.provider.close();
+      expect(await (await fresh.peer()).listProviderSetVersions()).toEqual(first);
+      await provider.close();
+      expect(await (await store.peer()).listProviderSetVersions()).toEqual([]);
+    } finally {
+      firstVersion.recordFirstVersion(null);
+      await fresh.close();
+    }
   });
 
   test("a store of a version that wrote no created_by row gets none", async () => {
