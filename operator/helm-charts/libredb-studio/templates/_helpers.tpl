@@ -1160,6 +1160,31 @@ and for a namespace that does not exist yet, so the guard is skipped there.
 {{- end }}
 
 {{- /*
+config.enabledEngines as given, or "" when it names nothing: unset, blank, or commas and spaces alone. The server
+reads the list and names an id it does not know, so nothing here checks one. Read through `get`, so a values set that
+predates the key, as an upgrade with --reuse-values carries, renders as before.
+*/}}
+{{- define "libredb-studio.enabledEngines" -}}
+{{- $engines := get .Values.config "enabledEngines" | default "" | toString }}
+{{- if regexReplaceAll "[,\\s]" $engines "" }}{{ $engines }}{{ end }}
+{{- end }}
+
+{{- /*
+An extraEnv entry of the variable config.enabledEngines writes wins over the ConfigMap, so the two together would leave
+the value without effect and say nothing. The entry alone is the operator's own and is left alone; an extraEnvFrom
+source carrying the name is a blind spot, as in effectiveBindAddress.
+*/}}
+{{- define "libredb-studio.enabledEnginesGuard" -}}
+{{- if include "libredb-studio.enabledEngines" . }}
+{{- range .Values.extraEnv }}
+{{- if eq (.name | default "" | toString) "LIBREDB_ENABLED_PROVIDERS" }}
+{{- fail "config.enabledEngines sets LIBREDB_ENABLED_PROVIDERS, and extraEnv sets it too: remove the extraEnv entry, or leave config.enabledEngines empty" }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- /*
 providers.install (#3538): "true" when the init container installs a provider set, "" otherwise. Read
 through `default dict`, so a values set that predates the block, as an upgrade with --reuse-values
 carries, renders as before.

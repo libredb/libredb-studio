@@ -1,6 +1,6 @@
-# The form Rancher's Apps page draws for this chart. It asks only for the Rancher-mode values; every
-# other value, the ingress host and TLS among them, is set in the form's YAML view. Rancher sets each
-# answer at the dotted path of its variable, so no variable can name a list entry.
+# The form Rancher's Apps page draws for this chart. It asks for the Rancher-mode values and the
+# engines in use; every other value, the ingress host and TLS among them, is set in the form's YAML
+# view. Rancher sets each answer at the dotted path of its variable, so no variable can name a list entry.
 # Every variable here is a key of values.yaml with the same type (tests/unit/helm-chart-rancher-questions.test.ts).
 questions:
   - variable: authProvider
@@ -173,3 +173,10 @@ questions:
     type: boolean
     default: false
     group: Rancher mode
+
+  - variable: config.enabledEngines
+    label: Engines in use
+    description: "The connection type ids this install uses, separated by commas; Studio loads and offers these and no others. Empty names none: every engine is in use, or with server storage the ones an administrator chose under Admin, Engines. A change restarts the pod, and while the list is set that page is read-only. Needs an application image after 2.9.0."
+    type: string
+    default: ""
+    group: Engines
