@@ -172,7 +172,7 @@ export function startProviderReplicaReports(deps: ReplicaReportDependencies = RE
     try {
       const store = await deps.store();
       const pruned = await store.pruneReplicas(new Date(deps.now().getTime() - REPLICA_PRUNE_AFTER_MS).toISOString());
-      logger.info("Rows of replicas not seen for 24 hours are pruned", { route: ROUTE, pruned });
+      if (pruned > 0) logger.info("Rows of replicas not seen for 24 hours are pruned", { route: ROUTE, pruned });
     } catch (error) {
       logger.error("Rows of replicas not seen for 24 hours could not be pruned", error, { route: ROUTE });
     }

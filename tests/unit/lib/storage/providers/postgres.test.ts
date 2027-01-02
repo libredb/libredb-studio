@@ -1905,7 +1905,7 @@ describe("PostgresStorageProvider", () => {
     ]);
   });
 
-  test("a replica row is upserted, listed by name and pruned by last seen", async () => {
+  test("a replica row is upserted and pruned by last seen, each given up after 2 seconds, and listed by name", async () => {
     await provider.initialize();
     mockQuery.mockClear();
     const row: import("@/lib/storage/types").StoredReplica = {
@@ -1956,11 +1956,18 @@ describe("PostgresStorageProvider", () => {
     expect(await provider.pruneReplicas("2026-12-14T00:00:00.000Z")).toBe(3);
     mockQuery.mockResolvedValueOnce({ rows: [], rowCount: null });
     expect(await provider.pruneReplicas("2026-12-14T00:00:00.000Z")).toBe(0);
-    const calls = mockQuery.mock.calls as unknown as [string, unknown[]?][];
-    expect(calls[0][0]).toContain("ON CONFLICT (replica) DO UPDATE SET");
-    expect(calls[0][1]).toEqual(["studio-0", 2, row.runningDigest, "install-failed", "[]", row.bootedAt, row.seenAt]);
-    expect(calls[1][0]).toContain("ORDER BY replica");
-    expect(calls[2]).toEqual(["DELETE FROM provider_replicas WHERE seen_at < $1", ["2026-12-14T00:00:00.000Z"]]);
+    const [[upsert], [list], [prune]] = mockQuery.mock.calls as unknown as unknown[][];
+    expect(upsert).toEqual({
+      text: expect.stringContaining("ON CONFLICT (replica) DO UPDATE SET"),
+      values: ["studio-0", 2, row.runningDigest, "install-failed", "[]", row.bootedAt, row.seenAt],
+      query_timeout: 2000,
+    });
+    expect(list).toContain("ORDER BY replica");
+    expect(prune).toEqual({
+      text: "DELETE FROM provider_replicas WHERE seen_at < $1",
+      values: ["2026-12-14T00:00:00.000Z"],
+      query_timeout: 2000,
+    });
   });
 
   /** A settings read as the pool gets it: a query with a time limit of its own. */

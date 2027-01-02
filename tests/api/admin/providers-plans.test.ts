@@ -480,6 +480,26 @@ describe("an install plan", () => {
     expect((await res.json()).plan.digest).toBe(stored?.digest);
   });
 
+  test("a plan whose set the next start would refuse is 409 with the reader's rule, and is neither tried nor stored", async () => {
+    // The most entries a choice may have: the installed package's own is one more.
+    const entries = Array.from({ length: 512 }, (_, index) => ({
+      package: `@acme/provider-n${String(index).padStart(3, "0")}`,
+      inUse: true,
+    }));
+    store.versions.push(choiceVersion(1, entries));
+    const res = await POST(post({ action: "install", name: ACME, version: "2.0.0" }));
+    expect([res.status, await res.json()]).toEqual([
+      409,
+      {
+        reason: "set-shape",
+        error: "The next start would refuse the planned set: set-shape.",
+        refusals: [{ rule: "set-shape", pointer: "/choice", problem: "too-many" }],
+      },
+    ]);
+    expect(fake.requests.filter((request) => request.command === "install")).toEqual([]);
+    expect(store.plans.size).toBe(0);
+  });
+
   test("a removal that would leave no engine in use is 409 choice-empty, and runs no trial", async () => {
     const redis = { name: REDIS, version: "0.1.4", integrity: integrity("R") };
     store.versions.push(choiceVersion(1, [{ package: REDIS, inUse: true }], [redis]));

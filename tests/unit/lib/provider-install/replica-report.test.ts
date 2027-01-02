@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 /** A fake store whose writes fail while `failing.on` is true, and an injected timer that runs only when asked. */
-function harness(failing = { on: false }) {
+function harness(failing = { on: false }, pruned = 2) {
   const rows: StoredReplica[] = [];
   const prunes: string[] = [];
   /** What the store does, in order, and the wait each of its calls makes first. */
@@ -70,7 +70,7 @@ function harness(failing = { on: false }) {
         if (gate.held !== null) await gate.held;
         if (failing.on) throw new Error("store down");
         prunes.push(seenBefore);
-        return 2;
+        return pruned;
       },
     }),
     hostname: () => "studio-7d9f-abcde",
@@ -350,6 +350,14 @@ describe("the reports", () => {
       "Rows of replicas not seen for 24 hours are pruned",
       { route: "provider-replica", pruned: 2 },
     ]);
+  });
+
+  test("where no row was old enough to prune, the start logs nothing of it", async () => {
+    const h = harness({ on: false }, 0);
+    startProviderReplicaReports(h.deps);
+    await settled();
+    expect(h.prunes.length).toBe(1);
+    expect(logs.info).not.toHaveBeenCalled();
   });
 
   test("a store that fails at boot is logged at error and the timer still starts; a failing tick warns once per run of failures and says when it recovers", async () => {

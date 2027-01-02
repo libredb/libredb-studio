@@ -292,6 +292,19 @@ describe("at start, over a real driver", () => {
     expect(JSON.stringify([newest, warn.mock.calls])).not.toContain(word);
   });
 
+  test("a store that lacks its own setting is asked once and not waited for, since asking again gives it none", async () => {
+    process.env.STORAGE_PROVIDER = "postgres";
+    const clock = steppedClock();
+    const store = async () => (await getStorageProvider())!;
+    expect(await clock.until(readNewestSet({ store, after: clock.after }))).toEqual({
+      kind: "unreadable",
+      attempts: 1,
+      sentence: "the server store cannot be read: STORAGE_POSTGRES_URL is required when STORAGE_PROVIDER=postgres",
+    });
+    expect([clock.seconds(), clock.waiting()]).toEqual([0, 0]);
+    expect(warn.mock.calls.length).toBe(1);
+  });
+
   test("the store is asked where it decides the engines, and for the installer where the variable does", async () => {
     process.env.STORAGE_PROVIDER = "sqlite";
     expect(await newestSetAtBoot(false)).toEqual({ kind: "none" });

@@ -57,7 +57,7 @@ import { installUnavailable } from "./screen-guard";
 import { type CatalogRead, readCatalog, runTrial } from "./screen-runs";
 import { INSTALL_UNAVAILABLE_SENTENCES, type InstallUnavailableReason } from "./screen-sentences";
 import type { SetVersionContent } from "./set";
-import { readStoredSet } from "./stored-set";
+import { readStoredSet, type StoredSetRefusal } from "./stored-set";
 
 /** How long a plan may be applied after it is made. */
 const PLAN_LIFETIME_MS = 15 * 60 * 1000;
@@ -124,14 +124,17 @@ function audit({ action, target, user, details, reason }: AuditFacts): void {
   });
 }
 
+/** The 409 answer for a set the strict reader refuses: `what` and the first rule, and every refusal. */
+function refusedSet(what: string, refusals: readonly StoredSetRefusal[]): ScreenAnswer {
+  const [first] = refusals as [StoredSetRefusal];
+  return refusal(409, first.rule, `${what}: ${first.rule}.`, { refusals });
+}
+
 /** A stored set version's set, or the 409 answer naming the rule the strict reader refused it under. */
 function storedSet(row: Pick<ProviderSetVersion, "document" | "digest" | "version">): SetVersionContent | ScreenAnswer {
   const read = readStoredSet(row);
   if (!Array.isArray(read)) return read.set;
-  const [first] = read as [(typeof read)[number]];
-  return refusal(409, first.rule, `Set version ${row.version} in the server store is refused: ${first.rule}.`, {
-    refusals: read,
-  });
+  return refusedSet(`Set version ${row.version} in the server store is refused`, read);
 }
 
 /** The desired version and its set, null when the store holds none, or the answer refusing it. */
@@ -399,6 +402,9 @@ export async function planAnswer(
     const { status, reason, error, ...extra } = candidate;
     return refusal(status, reason, error, extra);
   }
+  // Read back as the next start reads it, so no plan is made that it would refuse.
+  const read = readStoredSet(candidate);
+  if (Array.isArray(read)) return refusedSet("The next start would refuse the planned set", read);
   const removal = await removalOf(candidate, catalog, store, bundledNames, deps);
   const trial = await runTrial(mode.config, candidate.trial.document, deps, signal);
   if (trial.kind === "busy") {

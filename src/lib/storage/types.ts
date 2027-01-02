@@ -587,6 +587,14 @@ export class ProviderSetRowError extends Error {
   }
 }
 
+/** A server store that lacks a setting of its own: no attempt opens it, a later one no more than the first. */
+export class StoreSettingMissingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StoreSettingMissingError";
+  }
+}
+
 /** One row of the history, read by itself: a row that cannot be read names why, and the rows beside it stay. */
 export type ProviderSetHistoryRow =
   | { readonly version: number; readonly row: ProviderSetVersion }

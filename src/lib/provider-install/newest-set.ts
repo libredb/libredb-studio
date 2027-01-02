@@ -13,13 +13,19 @@
  * - A version that was read and cannot be understood is `refused` at once, with its rules: the store answered, and asking
  *   again changes nothing. A store that does not answer and a version that cannot be read are two answers, since only
  *   the first ends by itself.
+ * - A store that lacks a setting of its own is `unreadable` after the first attempt, since no later one finds it.
  */
 import { enabledProvidersListed } from "@/lib/db/enabled-providers";
 import { governanceEnabled } from "@/lib/governance/config";
 import { logger } from "@/lib/logger";
 import { getStorageProvider } from "@/lib/storage/factory";
 import { getStorageProviderType } from "@/lib/storage/provider-type";
-import { ProviderSetRowError, type ProviderSetStore, type ProviderSetVersion } from "@/lib/storage/types";
+import {
+  ProviderSetRowError,
+  type ProviderSetStore,
+  type ProviderSetVersion,
+  StoreSettingMissingError,
+} from "@/lib/storage/types";
 import { type NewestSet, readStoredSet } from "./stored-set";
 
 /**
@@ -107,6 +113,9 @@ export async function readNewestSet(deps: NewestSetDependencies = NEWEST_SET_DEP
       }
       lastError = error instanceof Error ? error.message : String(error);
       logger.warn("The server store could not be read at start", { route: ROUTE, attempt, error: lastError });
+      if (error instanceof StoreSettingMissingError) {
+        return { kind: "unreadable", attempts: attempt, sentence: `the server store cannot be read: ${lastError}` };
+      }
       const pause = timer(deps, pauseMs);
       // oxlint-disable-next-line no-await-in-loop -- the pause between two attempts.
       const ended = await Promise.race([pause.over.then(() => "again" as const), bound.over]);

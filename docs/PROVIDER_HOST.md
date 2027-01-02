@@ -248,7 +248,8 @@ A desired set that names no package installs nothing, and the screen says so ins
 The pods of a fresh install can start before the store accepts connections, as they do beside the chart's bundled PostgreSQL, so the boot waits for the store before it gives up on it.
 The start waits for the store for 35 seconds in all, a read that hangs included: attempts at 0, 1, 3, 7, 15, 23 and 31 seconds.
 Each failed read is logged at warn with its attempt and error.
-After that every engine is in use, and with the installer on the failure is `install-store-unreadable`, naming the bound, the attempts and the last error.
+After that no saved choice is known, so every engine is in use unless `LIBREDB_ENABLED_PROVIDERS` names them, and with the installer on the failure is `install-store-unreadable`, naming the bound, the attempts and the last error.
+A store that lacks a setting of its own, such as PostgreSQL without `STORAGE_POSTGRES_URL`, is not waited for.
 A version that was read and cannot be understood is not asked for again.
 The bound fits the chart's startup budget with the screen on, at least 180 seconds: the 35-second wait plus the installer's 120-second deadline is 155 seconds, which leaves 25 seconds for the rest of the server's boot.
 The start does not wait for the replica's own report, and after a store that did not answer the first one is written 60 seconds later.
@@ -263,6 +264,7 @@ A boot prunes the rows not seen for 24 hours.
 A server that shuts down gracefully stops its timer, waits for a report still being written, and writes its row once more as `stopped`, keeping the set version and digest it ran, with no detail.
 The rollout view still lists a stopped row and never counts it: a restart is required only while a replica seen in the last ten minutes, and not stopped, runs another digest than the desired one, and the restart cost counts the same replicas.
 A replica killed without its shutdown (a lost node, `SIGKILL`, an out-of-memory kill) leaves its last row as it was, so it counts as running, and keeps "restart required" on, until it is ten minutes unseen.
+Every copy on one store needs the same installer setting: one without the installer follows no set that holds packages alone, so beside copies with it the rollout would go on asking for a restart.
 
 The child's heap is bounded at 256 MiB and its run at 120 seconds, killed with its process group past that, each more than twice the peak measured over the 38 installable packages of catalog 1.1.0.
 A server that stops while the installer runs kills its process group too.
