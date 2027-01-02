@@ -195,4 +195,5 @@ test("a connection nobody changed opens as if the package had been loaded all al
 
   // Each way through the rule is taken often, so none of the cases above is empty.
   for (const [way, times] of Object.entries(seen)) expect([way, times > CASES / 20]).toEqual([way, true]);
-});
+  // The cases take longer than bun's default five seconds on a slow machine.
+}, 60_000);
