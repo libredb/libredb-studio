@@ -59,7 +59,7 @@ import { parseHostUri, tlsModeAfterScheme, withDeclaredTls, type HostUriResult }
 import { newLocalId } from "@/lib/ids";
 import { type ClientCatalog, engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
-import { unusedPasteSentence } from "@/lib/catalog/engines-not-in-use";
+import { unusedPaste } from "@/lib/catalog/engines-not-in-use";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { enginePresentation } from "@/lib/engine-presentation";
 import type { WriteReach } from "@/lib/db/write-reach";
@@ -309,6 +309,8 @@ const TARGET_SCOPED_FIELDS = (Object.keys(TARGET_SCOPED) as (keyof ConnectionFor
 );
 
 interface UseConnectionFormProps {
+  /** Whether the dialog offers to add an engine that is not in use, so that no sentence sends the person to somebody. */
+  canAddEngines?: boolean;
   isOpen: boolean;
   onClose: () => void;
   onConnect: (conn: DatabaseConnection) => void;
@@ -710,6 +712,7 @@ export function useConnectionForm({
   onTestConnection,
   onReadConnectionImport,
   onReadConnectionPaste,
+  canAddEngines = false,
 }: UseConnectionFormProps) {
   const engineCatalog = useEngineCatalog();
   /** The formats the Paste URL box reads, from the page's catalog, for its hint and its refusal alike. */
@@ -741,6 +744,8 @@ export function useConnectionForm({
     message: string;
     latency?: number;
     fixStatement?: string;
+    /** The engine not in use a pasted address is for. */
+    unusedEngine?: string;
   } | null>(null);
   const [pasteInput, setPasteInput] = useState("");
   const [showPasteInput, setShowPasteInput] = useState(false);
@@ -1586,9 +1591,9 @@ export function useConnectionForm({
     (parsed: ParsedConnection | null) => {
       if (!parsed) {
         // An address of an engine that is on the server and not in use is named, and fills no other engine's form.
-        const named = unusedPasteSentence(engineCatalog.notInUse ?? [], pasteInput);
+        const named = unusedPaste(engineCatalog.notInUse ?? [], pasteInput, canAddEngines);
         if (named !== null) {
-          setTestResult({ tone: "warning", message: named });
+          setTestResult({ tone: "warning", message: named.sentence, unusedEngine: named.engine });
           return;
         }
         setTestResult({
@@ -1675,6 +1680,7 @@ export function useConnectionForm({
     },
     [
       engineCatalog,
+      canAddEngines,
       pasteInput,
       pasteFormats,
       name,

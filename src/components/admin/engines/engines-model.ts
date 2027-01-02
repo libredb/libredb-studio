@@ -28,7 +28,7 @@ export const isTicked = (answer: EnginesAnswer, ticks: Ticks, row: EngineRow) =>
   ticks[row.package] ?? isTickedAtFirst(answer, row);
 
 /** Whether `row` is in use in the newest version: every one before the first choice. */
-const isInSaved = (answer: EnginesAnswer, row: EngineRow) =>
+export const isInSaved = (answer: EnginesAnswer, row: EngineRow) =>
   answer.saved === null || isTickedAtFirst({ ...answer, access: { writable: true } }, row);
 
 const ids = (engines: readonly EngineOfRow[]) => engines.map(({ id }) => id);

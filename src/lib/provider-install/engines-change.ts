@@ -1,8 +1,8 @@
 /**
  * The save of Admin, Engines, POST /api/admin/engines (docs/PROVIDER_HOST.md, "Choosing the engines"): the packages to
- * have in use, or the version to go back to. Either is a new version of the provider set, written over the version the
- * page was drawn from and no other, so of two saves from one version the second is refused. It applies at the next
- * start of each running copy, and nothing here restarts one.
+ * have in use, one package to have in use beside those of the newest version, or the version to go back to. Each is a new
+ * version of the provider set, written over the version the page was drawn from and no other, so of two saves from one
+ * version the second is refused. It applies at the next start of each running copy, and nothing here restarts one.
  *
  * Every save and every refusal is an audit event, which says how many engines change and never names a connection.
  */
@@ -25,6 +25,7 @@ import {
 } from "./engines-screen";
 import { type ReadOnlyAccess, readOnlySentence } from "./engines-sentences";
 import {
+  addedChoice,
   backSubject,
   type ChoiceContent,
   enginesOf,
@@ -46,9 +47,9 @@ const MOST_NAMES = 512;
 /** The most bytes of a body the route reads: that many names at their longest. */
 export const ENGINES_BODY_MAX_BYTES = 128 * 1024;
 
-/** What a body asks for: the packages to have in use, or the version to go back to. */
+/** What a body asks for: the packages to have in use, one more package, or the version to go back to. */
 type EnginesRequest = { readonly from: number } & (
-  { readonly inUse: readonly string[] } | { readonly restore: number }
+  { readonly inUse: readonly string[] } | { readonly add: string } | { readonly restore: number }
 );
 
 const isVersion = (value: unknown): value is number =>
@@ -63,9 +64,10 @@ const areNames = (value: unknown): value is string[] =>
 /** The request in `read`, or null where it is not one. */
 function readRequest(read: BoundedJson): EnginesRequest | null {
   if (!read.ok || !isJsonObject(read.body) || Object.keys(read.body).length !== 2) return null;
-  const { from, inUse, restore } = read.body;
+  const { from, inUse, add, restore } = read.body;
   if (!isVersion(from)) return null;
   if (areNames(inUse)) return { from, inUse };
+  if (typeof add === "string") return { from, add };
   return isVersion(restore) ? { from, restore } : null;
 }
 
@@ -114,6 +116,24 @@ function savedContent(inUse: readonly string[], { rows, versions }: EnginesReadi
     return invalid(400, "choice-unknown", error);
   }
   return savedChoice(new Set(inUse), rows, newest);
+}
+
+const unchanged = (version: number) =>
+  invalid(400, "choice-unchanged", `Version ${version} already has these engines in use.`);
+
+/** What adding the package `name` writes over the newest version, or why it writes nothing. */
+function addedContent(name: string, { rows, versions, packages }: EnginesReading): ChoiceContent | Refusal {
+  const row = rows.find((candidate) => candidate.package === name);
+  if (row === undefined || row.state === "refused") {
+    return invalid(400, "choice-unknown", `No provider package that can be added has the name ${name}.`);
+  }
+  const [newest] = versions;
+  // Without a choice every engine is in use, and a choice of this one alone would take the others out of it.
+  if (!newest?.content?.choice) return invalid(400, "choice-unchanged", "Every engine is in use already.");
+  const content = addedChoice(name, newest.content);
+  const count = (entries: ChoiceContent["choice"]) => enginesOf(entries, packages).types.length;
+  // A package of the operator's is in use without an entry, and one that only says so is no version of its own.
+  return count(content.choice) === count(newest.content.choice) ? unchanged(newest.version) : content;
 }
 
 /** The version `version` of the store, null where it holds none. */
@@ -176,7 +196,9 @@ async function change(request: EnginesRequest, user: string, deps: EnginesDepend
 
   const content = isRestore
     ? await restoredContent(request.restore, store, reading)
-    : savedContent(request.inUse, reading);
+    : "add" in request
+      ? addedContent(request.add, reading)
+      : savedContent(request.inUse, reading);
   if (content instanceof Refusal) return content;
   if (!hasUsableEngine(content, reading)) {
     const error = isRestore
@@ -185,9 +207,7 @@ async function change(request: EnginesRequest, user: string, deps: EnginesDepend
     return invalid(400, "choice-empty", error);
   }
   const written = choiceDocument(content);
-  if (newest?.content && newest.row.digest === written.digest) {
-    return invalid(400, "choice-unchanged", `Version ${newest.version} already has these engines in use.`);
-  }
+  if (newest?.content && newest.row.digest === written.digest) return unchanged(newest.version);
   // Read back as the next start reads it, so nothing is stored that it would refuse.
   const refused = readStoredSet(written);
   if (Array.isArray(refused)) {
@@ -243,7 +263,7 @@ export async function changeEngines(read: BoundedJson, user: string, deps: Engin
   if (request === null) {
     audit(user, ROUTE, { reason: "engine_choice_invalid" });
     const status = read.ok ? 400 : read.status;
-    const error = "The body must be { from, inUse } or { from, restore }, as API_DOCS states.";
+    const error = "The body must be { from, inUse }, { from, add } or { from, restore }, as API_DOCS states.";
     return { status, body: { error, reason: "invalid-body" } };
   }
   try {

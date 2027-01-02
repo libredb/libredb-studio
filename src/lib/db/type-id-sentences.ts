@@ -55,10 +55,15 @@ export function unavailableTypeSentence(typeId: string, codes: readonly string[]
   return `The connection type ${quoteTypeId(typeId)} is served by a provider package this LibreDB Studio refused when it started (${codes.join(", ")}), so no provider can open it; the server's log names the package and why.`;
 }
 
+/** That the engine named `name` is here and not offered, without who can change that. */
+export function notInUseFact(name: string): string {
+  return `${name} is on this server and not in use.`;
+}
+
 /**
  * The refusal of a connection whose `type` names an engine that is on the server and not in use, by the display name
  * `name` its manifest declares. One sentence for every surface.
  */
 export function notInUseTypeSentence(name: string): string {
-  return `${name} is on this server and not in use. An administrator can add it.`;
+  return `${notInUseFact(name)} An administrator can add it.`;
 }

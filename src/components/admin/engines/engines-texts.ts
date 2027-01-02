@@ -27,7 +27,7 @@ import {
 const NAMES_LISTED = 5;
 
 const engines = (count: number) => `${count} ${count === 1 ? "engine" : "engines"}`;
-const connectionsText = (count: number) => `${count} ${count === 1 ? "connection" : "connections"}`;
+export const connectionsText = (count: number) => `${count} ${count === 1 ? "connection" : "connections"}`;
 
 /** `names` one after the other, and how many more there are. */
 function listed(names: readonly string[]): string {
@@ -37,7 +37,7 @@ function listed(names: readonly string[]): string {
 }
 
 /** The same as a sentence says them: "a, b and c". */
-function joined(names: readonly string[]): string {
+export function joined(names: readonly string[]): string {
   const more = names.length - NAMES_LISTED;
   return new Intl.ListFormat("en-GB").format(more > 0 ? [...names.slice(0, NAMES_LISTED), `${more} more`] : [...names]);
 }

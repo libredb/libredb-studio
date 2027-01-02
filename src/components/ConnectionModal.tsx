@@ -161,6 +161,14 @@ export interface ConnectionModalProps {
   onReadConnectionPaste?: (type: string, text: string) => Promise<ServerPasteAnswer>;
 }
 
+/** Draws the engines not in use with what adds one: below the cards, and under a pasted address of one. */
+export interface UnusedEnginesSlot {
+  readonly list: (query: string) => ReactNode;
+  readonly pasted: (engine: string) => ReactNode;
+  /** What a screen reader hears of both, drawn once. */
+  readonly announcements: ReactNode;
+}
+
 /**
  * The dialog's props in Studio's own pages: the published props and the AI access panel (#3632). The published
  * `ConnectionModal` (src/workspace/library-components.tsx) declares `ConnectionModalProps` alone and hands no panel, so
@@ -173,6 +181,10 @@ export interface StudioConnectionModalProps extends ConnectionModalProps {
    * app's shell (src/components/studio/StudioOverlays.tsx) passes one.
    */
   aiAccessPanel?: (form: ConnectionForm, editConnection: DatabaseConnection | null) => ReactNode;
+  /** What the app draws of the engines not in use for an administrator; absent for everybody else. */
+  unusedEngines?: UnusedEnginesSlot;
+  /** The text the engine search opens with. */
+  initialSearch?: string;
 }
 
 export function ConnectionModal({
@@ -185,6 +197,8 @@ export function ConnectionModal({
   onReadConnectionImport,
   onReadConnectionPaste,
   aiAccessPanel,
+  unusedEngines,
+  initialSearch,
 }: StudioConnectionModalProps) {
   const isMobile = useIsMobile();
   const engineCatalog = useEngineCatalog();
@@ -196,6 +210,7 @@ export function ConnectionModal({
     onTestConnection,
     onReadConnectionImport,
     onReadConnectionPaste,
+    canAddEngines: unusedEngines !== undefined,
   });
   const {
     // Connection fields
@@ -425,7 +440,10 @@ export function ConnectionModal({
             type={type}
             locked={isEditMode}
             onChoose={chooseEngine}
+            unusedList={unusedEngines?.list}
+            initialQuery={initialSearch}
           />
+          {unusedEngines?.announcements}
 
           {type !== null && (
             <ChosenEngineForm
@@ -505,6 +523,7 @@ export function ConnectionModal({
                       {testResult.message}
                     </p>
                     {testResult.fixStatement !== undefined && <FixStatement statement={testResult.fixStatement} />}
+                    {testResult.unusedEngine !== undefined && unusedEngines?.pasted(testResult.unusedEngine)}
                   </div>
                 </div>
               </motion.div>

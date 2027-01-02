@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { EngineNotInUse } from "@/lib/catalog/client-catalog";
-import { unusedPasteSentence, unusedSearchSentence } from "@/lib/catalog/engines-not-in-use";
+import { unusedPaste, unusedSearchSentence } from "@/lib/catalog/engines-not-in-use";
 
 /**
  * What the connection dialog says of an engine that is on the server and not in use, when a search or a pasted address
@@ -55,38 +55,60 @@ describe("unusedSearchSentence", () => {
     );
   });
 
+  test("leaves to the list below it what the server says by now, where the person can add one", () => {
+    expect(unusedSearchSentence([KAFKA, SNOWFLAKE], "kafka", true)).toBe("Apache Kafka is on this server.");
+    expect(unusedSearchSentence([KAFKA, SNOWFLAKE], "redpanda", true)).toBe(
+      "Redpanda is opened with Apache Kafka, which is on this server.",
+    );
+    expect(unusedSearchSentence(HIVE_TO_SPARK.slice(0, 2), "apache", true)).toBe(
+      "On this server: Apache Hive, Apache Ignite.",
+    );
+    expect(unusedSearchSentence(HIVE_TO_SPARK, "apache", true)).toBe(
+      "On this server: Apache Hive, Apache Ignite, Apache Impala and 2 more.",
+    );
+    expect(unusedSearchSentence([KAFKA], "zzz", true)).toBeNull();
+  });
+
   test("answers null where it finds none, and where every engine is in use", () => {
     expect(unusedSearchSentence([KAFKA, SNOWFLAKE], "zzz")).toBeNull();
     expect(unusedSearchSentence([], "kafka")).toBeNull();
   });
 });
 
-describe("unusedPasteSentence", () => {
+describe("unusedPaste", () => {
   const unused = [ACME, ACME_JDBC, KAFKA, SNOWFLAKE];
   const named = (name: string) =>
     `This address is for ${name}, which is on this server and not in use. An administrator can add it.`;
 
   test("names the engine whose address the text starts as, whatever the case of its scheme", () => {
-    expect(unusedPasteSentence(unused, "snowflake://acct/db")).toBe(named("Snowflake"));
-    expect(unusedPasteSentence(unused, "  SNOWFLAKE://a")).toBe(named("Snowflake"));
+    expect(unusedPaste(unused, "snowflake://acct/db")?.sentence).toBe(named("Snowflake"));
+    expect(unusedPaste(unused, "  SNOWFLAKE://a")?.sentence).toBe(named("Snowflake"));
   });
 
   test("the longest prefix decides between two engines", () => {
-    expect(unusedPasteSentence([engine("j", "Any Java", [], ["jdbc:"]), ACME_JDBC], "jdbc:acme://h/db")).toBe(
+    expect(unusedPaste([engine("j", "Any Java", [], ["jdbc:"]), ACME_JDBC], "jdbc:acme://h/db")?.sentence).toBe(
       named("Acme Java"),
     );
-    expect(unusedPasteSentence([engine("w", "Acme Wide", [], ["acmestore:"]), ACME], "AcmeStore://user:pass@h")).toBe(
+    expect(unusedPaste([engine("w", "Acme Wide", [], ["acmestore:"]), ACME], "AcmeStore://user:pass@h")?.sentence).toBe(
       named("Acme Store"),
     );
   });
 
+  test("says which engine it names, and leaves the rest to the line below it where the person can add it", () => {
+    expect(unusedPaste(unused, "acmestore://h", true)).toEqual({
+      engine: "acme",
+      sentence: "This address is for Acme Store, which is on this server.",
+    });
+    expect(unusedPaste(unused, "acmefoo://h", true)).toBeNull();
+  });
+
   test("never names an engine by http:// or https:// alone, nor by a bare host", () => {
     for (const text of ["HTTPS://x", "https://x.snowflakecomputing.com", "http://x", "x.snowflakecomputing.com"]) {
-      expect({ text, sentence: unusedPasteSentence(unused, text) }).toEqual({ text, sentence: null });
+      expect({ text, sentence: unusedPaste(unused, text)?.sentence ?? null }).toEqual({ text, sentence: null });
     }
   });
 
   test("answers null where every engine is in use", () => {
-    expect(unusedPasteSentence([], "snowflake://a")).toBeNull();
+    expect(unusedPaste([], "snowflake://a")).toBeNull();
   });
 });

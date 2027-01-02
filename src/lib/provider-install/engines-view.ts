@@ -310,6 +310,13 @@ export function savedChoice(
 }
 
 /**
+ * What adding `name` writes over `newest`, a version with a choice: its entries as they are, and `name` in use. A package
+ * the choice does not name keeps having no entry.
+ */
+export const addedChoice = (name: string, newest: SetVersionContent): ChoiceContent =>
+  choiceOver(newest, entriesOf(newest).set(name, true));
+
+/**
  * What going back to `version` writes, 0 for the time before the first. A version with a choice brings its entries, and a
  * package it does not name keeps its newest one. Any other brings every package on the server into use. The packages to
  * install stay those of `newest`, what the newest version that can be read holds (`newestContent`); where none can, null,

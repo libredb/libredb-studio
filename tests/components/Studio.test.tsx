@@ -10,6 +10,8 @@ import { plantedClientCatalog, publishedPlantedClientCatalog } from "../helpers/
 import { plantedEngineId } from "../helpers/generator-engine";
 import { plantedSqlEngine, withBacktickSqlWriting } from "../helpers/planted-sql-engine";
 import { withSqlWritingFacts } from "../helpers/package-catalog";
+import { IDLE, IDLE_SENTENCE, withNotInUse } from "../helpers/engine-not-in-use";
+import { engineOfRow, enginesAnswer, savedVersion, unusedRow } from "../helpers/engines-page-ui";
 import React from "react";
 // What `lazyRetry` throws when a split view's chunk never arrives, so the fixtures below fail the way production does.
 import { ChunkLoadError } from "@/lib/lazy";
@@ -3478,6 +3480,72 @@ describe("Studio", () => {
 
     expect(mockSetActiveConnection).toHaveBeenCalledWith(unknown);
     expect(queryByTestId("connections-list")).not.toBeNull();
+  });
+
+  const idle = { ...pgConn, id: "i1", type: IDLE.id, name: "Events" };
+  /** The server has the engine of `idle` and a choice without it. */
+  function answeringIdle(): void {
+    const engines = [engineOfRow(IDLE.id, { name: IDLE.name, inUse: false })];
+    globalThis.fetch = mock(async (url: string, init?: RequestInit) =>
+      String(url).endsWith("/api/admin/engines")
+        ? Response.json(enginesAnswer([unusedRow(IDLE.id, { saved: false, engines })], savedVersion(1)))
+        : originalFetch(url, init),
+    ) as unknown as typeof fetch;
+  }
+
+  test("an administrator's pick of a connection of an engine not in use opens New Connection at that engine", async () => {
+    answeringIdle();
+    connMgrOverride = { connections: [pgConn, idle] };
+    const { queryByTestId } = render(<Studio />, { catalog: withNotInUse(defaultClientCatalog()) });
+    act(() => (capturedMobileNavProps.onTabChange as (tab: string) => void)("database"));
+
+    const surfaces = {
+      sidebar: () => capturedSidebarProps,
+      "mobile header": () => capturedMobileHeaderProps,
+      "mobile list": () => capturedConnectionsListProps,
+      palette: () => capturedCommandPaletteProps,
+    };
+    for (const [surface, props] of Object.entries(surfaces)) {
+      mockToast.mockClear();
+      mockSetActiveConnection.mockClear();
+      act(() => void (props().onSelectConnection as (c: unknown) => void)(idle));
+      await waitFor(() => expect({ surface, calls: mockToast.mock.calls.length }).toEqual({ surface, calls: 1 }));
+      expect(mockSetActiveConnection).not.toHaveBeenCalled();
+      expect(queryByTestId("connections-list")).not.toBeNull();
+      const [[params]] = mockToast.mock.calls as [[{ action: { label: string; onClick: () => void } }]];
+      const { action } = params;
+      expect(action.label).toBe("Add engine");
+      act(() => action.onClick());
+      expect(capturedConnectionModalProps).toMatchObject({ isOpen: true, initialSearch: "Acme Idle" });
+      expect(capturedConnectionModalProps.unusedEngines).toBeDefined();
+      act(() => (capturedConnectionModalProps.onClose as () => void)());
+      expect(queryByTestId("connection-modal")).toBeNull();
+    }
+
+    act(() => (capturedSidebarProps.onAddConnection as () => void)());
+    expect(capturedConnectionModalProps.isOpen).toBe(true);
+    expect(capturedConnectionModalProps.initialSearch).toBeUndefined();
+  });
+
+  test("with custom connections off, such a pick offers no dialog", async () => {
+    answeringIdle();
+    connMgrOverride = { customConnections: false, connections: [pgConn, idle] };
+    render(<Studio />, { catalog: withNotInUse(defaultClientCatalog()) });
+    act(() => void (capturedSidebarProps.onSelectConnection as (c: unknown) => void)(idle));
+    await waitFor(() => expect(mockToast).toHaveBeenCalledTimes(1));
+    const [[{ description, action }]] = mockToast.mock.calls as unknown as [
+      [{ description: string; action?: unknown }],
+    ];
+    expect(description).toBe(`Events: ${IDLE_SENTENCE}`);
+    expect(action).toBeUndefined();
+  });
+
+  test("a user's connection dialog is handed nothing that adds an engine", () => {
+    authOverride = { isAdmin: false };
+    render(<Studio />, { catalog: withNotInUse(defaultClientCatalog()) });
+    act(() => (capturedSidebarProps.onAddConnection as () => void)());
+    expect(capturedConnectionModalProps.isOpen).toBe(true);
+    expect(capturedConnectionModalProps.unusedEngines).toBeUndefined();
   });
 
   /*

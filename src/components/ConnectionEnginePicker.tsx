@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactElement, type Ref, useImperativeHandle, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, type Ref, useImperativeHandle, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { EngineLocation } from "@libredb/provider-sdk/manifest";
 import { Input } from "@/components/ui/input";
@@ -37,6 +37,8 @@ export function ConnectionEnginePicker({
   type,
   locked,
   onChoose,
+  unusedList,
+  initialQuery = "",
 }: {
   readonly ref?: Ref<ConnectionEnginePickerHandle>;
   readonly engines: ConnectionForm["dbTypes"];
@@ -47,10 +49,14 @@ export function ConnectionEnginePicker({
   readonly locked: boolean;
   /** Called only with an engine other than the chosen one. */
   readonly onChoose: (type: string) => void;
+  /** Draws the engines not in use for somebody who can add one, all or those the search text finds. */
+  readonly unusedList?: (query: string) => ReactNode;
+  /** The search text the dialog opens with. */
+  readonly initialQuery?: string;
 }): ReactElement {
   /** Whether Change opened the list under the chosen engine's row. */
   const [reopened, setReopened] = useState(false);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const pickerRef = useRef<HTMLDivElement | null>(null);
   const rowRef = useRef<HTMLDivElement | null>(null);
   const changeRef = useRef<HTMLButtonElement | null>(null);
@@ -167,7 +173,8 @@ export function ConnectionEnginePicker({
           {/* Mounted while the list is, and empty until nothing matches, so a screen reader announces the sentence. */}
           <output className="text-xs text-fg-muted">
             {query !== "" && matches.length === 0
-              ? (unusedSearchSentence(unused, query) ?? `No engine or compatible product matches "${query}".`)
+              ? (unusedSearchSentence(unused, query, unusedList !== undefined) ??
+                `No engine or compatible product matches "${query}".`)
               : ""}
           </output>
         </>
@@ -210,6 +217,7 @@ export function ConnectionEnginePicker({
           </div>
         </fieldset>
       ))}
+      {listed && unusedList?.(query)}
     </div>
   );
 }
