@@ -8,13 +8,27 @@
  * and the sentences that say why one is not come from `engineRefusal` in `@/lib/catalog/client-catalog`;
  * this module only names the record they refuse.
  */
-import { type ClientCatalog, engineRefusal } from "@/lib/catalog/client-catalog";
+import { type ClientCatalog, type EngineRefusal, engineRefusal } from "@/lib/catalog/client-catalog";
 import type { DatabaseConnection } from "@/lib/types";
 
 /** A notice's title and the line under it, as `useToast` and sonner take them. */
 export interface UnavailableNotice {
   readonly title: string;
   readonly description: string;
+}
+
+/** The title of a notice, and of a page, that refuses a connection or a saved query of an engine not in use. */
+export const ENGINE_NOT_IN_USE_TITLE = "Engine not in use";
+
+/** Why a record is refused, as a notice reads it: the catalog's refusal, or the connection dialog's of a field's value. */
+interface RecordRefusal {
+  readonly reason: EngineRefusal["reason"] | "declared-value-not-text";
+  readonly sentence: string;
+}
+
+/** The title of the notice of `refusal`, `otherwise` unless the engine is on the server and not in use. */
+function noticeTitle(refusal: RecordRefusal, otherwise: string): string {
+  return refusal.reason === "not-in-use" ? ENGINE_NOT_IN_USE_TITLE : otherwise;
 }
 
 function noticeName(name: unknown, fallback: string): string {
@@ -62,31 +76,42 @@ export function savedConnectionNotice(
 ): UnavailableNotice | null {
   const saved = list.find((connection) => connection.id === savedId);
   const refusal = saved === undefined ? null : engineRefusal(catalog, saved.type);
-  return saved === undefined || refusal === null ? null : unavailableConnectionNotice(saved, refusal.sentence);
+  return saved === undefined || refusal === null ? null : unavailableConnectionNotice(saved, refusal);
 }
 
 /**
  * The notice that refuses a pick of a connection whose type names no provider: its name, or "This connection" for a
- * record whose name is missing, empty or not text, and the refusal's `sentence`. The editor's connection hook and the
- * pickers outside the editor raise the same notice.
+ * record whose name is missing, empty or not text, and the sentence of `refusal`, under a title of its own for an
+ * engine not in use. The editor's connection hook and the pickers outside the editor raise the same notice.
  */
 export function unavailableConnectionNotice(
   connection: { readonly name?: unknown },
-  sentence: string,
+  refusal: RecordRefusal,
 ): UnavailableNotice {
   return {
-    title: "Connection unavailable",
-    description: `${noticeName(connection.name, "This connection")}: ${sentence}`,
+    title: noticeTitle(refusal, "Connection unavailable"),
+    description: `${noticeName(connection.name, "This connection")}: ${refusal.sentence}`,
   };
 }
 
 /**
- * The notice that refuses a pick of a saved query whose `connectionType` names no provider: its name, or "This saved
- * query" for a record whose name is missing, empty or not text, and the refusal's `sentence`.
+ * The line that says why a saved query is refused: its name, or "This saved query" for a record whose name is missing,
+ * empty or not text, and `sentence`.
  */
-export function unavailableSavedQueryNotice(query: { readonly name?: unknown }, sentence: string): UnavailableNotice {
+export function savedQueryRefusalLine(query: { readonly name?: unknown }, sentence: string): string {
+  return `${noticeName(query.name, "This saved query")}: ${sentence}`;
+}
+
+/**
+ * The notice that refuses a pick of a saved query whose `connectionType` names no provider: `savedQueryRefusalLine`
+ * with the sentence of `refusal`, under a title of its own for an engine not in use.
+ */
+export function unavailableSavedQueryNotice(
+  query: { readonly name?: unknown },
+  refusal: RecordRefusal,
+): UnavailableNotice {
   return {
-    title: "Saved query unavailable",
-    description: `${noticeName(query.name, "This saved query")}: ${sentence}`,
+    title: noticeTitle(refusal, "Saved query unavailable"),
+    description: savedQueryRefusalLine(query, refusal.sentence),
   };
 }

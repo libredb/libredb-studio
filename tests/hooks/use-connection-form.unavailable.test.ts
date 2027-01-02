@@ -66,6 +66,7 @@ describe("useConnectionForm and an edit target whose type names no provider (FND
       reason: "unknown",
       typeId: "acmefoo",
       sentence: unknownTypeSentence("acmefoo"),
+      word: "Unavailable",
     });
     // The form keeps a new connection's state, which names no engine.
     expect(result.current.type).toBeNull();
@@ -143,6 +144,7 @@ describe("useConnectionForm and an edit target of a provider package's engine", 
       typeId: "acmeseedgone",
       codes: [PLANTED_REFUSAL_CODE],
       sentence: unavailableTypeSentence("acmeseedgone", [PLANTED_REFUSAL_CODE]),
+      word: "Unavailable",
     });
     expect(result.current.type).toBeNull();
     expect(result.current.host).toBe("localhost");

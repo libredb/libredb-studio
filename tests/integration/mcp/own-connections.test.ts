@@ -50,7 +50,7 @@ import type { DatabaseConnection } from "@/lib/types";
 import { servingCommittedPackages } from "../../helpers/committed-package-catalog";
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import { connectClient, handlerServe, testAuthInfo } from "../../helpers/mcp-harness";
-import { craftedCatalog } from "../../helpers/package-catalog";
+import { craftedCatalog, leavingOut } from "../../helpers/package-catalog";
 
 pinMcpTestEnvironment();
 
@@ -321,6 +321,16 @@ describe("a ticked connection that fails a check is listed with its sentence", (
     const { owner, own } = await ownListed(ada);
 
     expect(owner.unavailable(own)).toContain("acmefoo");
+    expect(own).toMatchObject({ id: "own:c1", managed: false });
+  });
+
+  test("a stored record of an engine that is not in use is listed with the sentence that names the engine", async () => {
+    serving(leavingOut(servingCommittedPackages("provider-postgres", "provider-kafka"), "kafka"));
+    await store("ada@example.com", [pg("c1", "ada-db", { mcp: true, type: "kafka" })]);
+
+    const { owner, own } = await ownListed(ada);
+
+    expect(owner.unavailable(own)).toBe("Apache Kafka is on this server and not in use. An administrator can add it.");
     expect(own).toMatchObject({ id: "own:c1", managed: false });
   });
 });

@@ -622,7 +622,7 @@ describe("control 3.1: resealStore while an engine a stored connection names is 
     const refusal = await refusalOf(resealStore(store, NOW));
 
     expect(refusal).toMatchObject({ unopened: ["alice o1 password", "alice p1 password"], unserved: [MONGO, ELASTIC] });
-    const keyRefusal = new ResealRefused(["alice o1 password", "alice p1 password"], []).message;
+    const keyRefusal = new ResealRefused(["alice o1 password", "alice p1 password"], [], []).message;
     expect((refusal as Error).message).toBe(`${keyRefusal} ${UNSERVED_SENTENCE(`${MONGO}; ${ELASTIC}`)}`);
     expect(keyRefusal).toStartWith(
       "2 version 1 value(s) do not open under the key in use: alice o1 password, alice p1 password. The re-seal rolled back",
@@ -698,6 +698,43 @@ describe("control 3.1: resealStore over a connection whose package is on the ser
         expect(read.connections[0] as unknown).toMatchObject(typed);
       });
     }
+  });
+
+  test("where a named engine is on the server and not in use, the refusal says that it has to be in use for this start, and how", async () => {
+    const second = admittedFor("acme-idle", admittedManifest("acmeidle"));
+    const idle = (...unused: (typeof pkg)[]) =>
+      composeServerCatalog(unused, unused.includes(pkg) ? [] : refused, register, [], () => false);
+    const sealedBy = (type: string, id: string) =>
+      connection(id, { type, plannedRoute: "route-a", password: sealVersionOne(randomUUID()) });
+    const messageOver = (catalog: ReturnType<typeof composeServerCatalog>, ...list: unknown[]) =>
+      withCatalogInPlaceOf(fileCatalog, catalog, async () => {
+        const store = storeOf(...list);
+        const refusal = await resealStore(store, NOW).then(
+          () => null,
+          (error: unknown) => error,
+        );
+        expect(refusal).toBeInstanceOf(ResealRefused);
+        expect(store.marker).toBeUndefined();
+        return (refusal as Error).message;
+      });
+    const WAY_ON = "or those connections are deleted;";
+
+    const one = await messageOver(idle(pkg), sealedBy(ENGINE, "a1"), sealedBy(ENGINE, "a2"), sealedBy("acmefoo", "f1"));
+    expect(one).toContain(
+      `acmeaway is on this server and not in use: it has to be in use for this start, named in LIBREDB_ENABLED_PROVIDERS where that list decides, and can be left out again once the store is re-sealed. Start again with STORAGE_ENCRYPTION_RESEAL still set`,
+    );
+    const two = await messageOver(idle(pkg, second), sealedBy(ENGINE, "a1"), sealedBy("acmeidle", "i1"));
+    expect(two).toContain(
+      `acmeaway, acmeidle are on this server and not in use: they have to be in use for this start, named in LIBREDB_ENABLED_PROVIDERS where that list decides, and can be left out again once the store is re-sealed. Start again with`,
+    );
+    for (const message of [one, two]) expect(message).toContain(WAY_ON);
+
+    const none = await messageOver(idle(second), sealedBy(ENGINE, "a1"), sealedBy("acmefoo", "f1"));
+    expect(none).not.toContain("in use:");
+    expect(none).not.toContain("LIBREDB_ENABLED_PROVIDERS");
+    expect(none).toContain(
+      "and the next save of that connection list drops it. Start again with STORAGE_ENCRYPTION_RESEAL still set once every engine named is served",
+    );
   });
 
   test("a version 1 value of it beside a field nested too deep to bind stops the re-seal too", async () => {

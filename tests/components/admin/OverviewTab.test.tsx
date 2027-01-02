@@ -60,8 +60,8 @@ mock.module("next/link", () => ({
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { waitFor, act, cleanup, fireEvent } from "@testing-library/react";
-import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
-import { plantedClientCatalog, publishedClientCatalog } from "../../helpers/planted-client-catalog";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { publishedClientCatalog, publishedPlantedClientCatalog } from "../../helpers/planted-client-catalog";
 import React from "react";
 
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
@@ -232,8 +232,8 @@ describe("OverviewTab", () => {
   });
 
   test("the empty state counts the served catalog's external engines, a package's included, and names the previewed engines it serves", async () => {
-    const bundled = cardFacts(bundledClientCatalog());
-    const catalog = plantedClientCatalog(["acmeview"]).client;
+    const bundled = cardFacts(publishedClientCatalog());
+    const catalog = publishedPlantedClientCatalog(["acmeview"]).client;
     const { queryByText } = await renderEmptyState(catalog);
     const { count, preview, hidden } = cardFacts(catalog);
 
@@ -258,6 +258,28 @@ describe("OverviewTab", () => {
     expect(hidden).toBe(before.hidden);
     expect(queryByText(`${count} DB Types`)).not.toBeNull();
     expect(queryByText(`${preview.join(", ")}, +${hidden} more`)).not.toBeNull();
+  });
+
+  test("the empty state names every engine in use while they are few, in the catalog's order, and never begins with a comma", async () => {
+    const published = publishedClientCatalog();
+    const external = published.engines.filter((engine) => engine.client.location === "external");
+    const others = external.filter(({ id }) => !DB_TYPES_PREVIEW.includes(id));
+    const names = (engines: ClientCatalog["engines"]) => engines.map(({ client }) => client.displayName).join(", ");
+    const few = [others[0], ...external.filter(({ id }) => id === DB_TYPES_PREVIEW[0])];
+    const most = DB_TYPES_PREVIEW.length;
+    for (const [engines, label, description] of [
+      [[], "0 DB Types", ""],
+      [others.slice(0, 1), "1 DB Type", names(others.slice(0, 1))],
+      [few, "2 DB Types", names(few)],
+      [others.slice(0, 6), "6 DB Types", names(others.slice(0, 6))],
+      [others.slice(0, most), `${most} DB Types`, names(others.slice(0, most))],
+      [others.slice(0, most + 2), `${most + 2} DB Types`, `${names(others.slice(0, most))}, +2 more`],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one render at a time: each is unmounted before the next.
+      const { getByText, unmount } = await renderEmptyState({ ...published, engines });
+      expect(getByText(label).nextElementSibling?.textContent).toBe(description);
+      unmount();
+    }
   });
 
   test("shows hero section when connections exist", async () => {
@@ -1076,6 +1098,10 @@ describe("OverviewTab", () => {
       });
       await waitFor(() => {
         expect(queryByText("no open session")).not.toBeNull();
+        // Billed compute is another reason of a row that was not checked, and not this one's.
+        expect(
+          queryByText("Not checked: this connection resumes billed compute, so Studio does not poll it."),
+        ).toBeNull();
       });
 
       await act(async () => {

@@ -10,7 +10,7 @@ import { format } from "date-fns";
 import { downloadText } from "@/lib/export/download";
 import { jsonText } from "@/lib/export/json";
 import { parseSavedQueries } from "@/lib/saved-query-import";
-import { unavailableSavedQueryNotice } from "@/lib/connection-availability";
+import { savedQueryRefusalLine } from "@/lib/connection-availability";
 import { engineRefusal } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { toast } from "sonner";
@@ -185,9 +185,7 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger, so
           : `Added ${result.imported}.`;
       if (refused.length > 0) {
         // An entry whose type names no provider is left out by itself and named with its reason (FND-1).
-        const notImported = refused
-          .map((entry) => unavailableSavedQueryNotice(entry, entry.error.message).description)
-          .join(" ");
+        const notImported = refused.map((entry) => savedQueryRefusalLine(entry, entry.error.message)).join(" ");
         setImportRefusals(`${added} Not imported: ${notImported}`);
       } else if (result.collisions.length > 0) {
         toast("Import finished with ID conflicts", { description: added });
@@ -360,7 +358,8 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger, so
                           className="px-1.5 py-0.5 rounded bg-fill text-[0.625rem] font-medium text-fg-muted"
                           title={refusal.sentence}
                         >
-                          Unavailable<span className="sr-only">: {refusal.sentence}</span>
+                          {refusal.word}
+                          <span className="sr-only">: {refusal.sentence}</span>
                         </span>
                       )}
                       {q.tags?.map((tag) => (

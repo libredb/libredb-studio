@@ -28,7 +28,7 @@ import { servedResourceKinds } from "@/lib/seed/resource-discovery-kinds";
 import { buildExport, LIMITS } from "../../../docker/discover-kubernetes.mjs";
 import { servingCommittedPackages, withCatalogInPlaceOf } from "../../helpers/committed-package-catalog";
 import { declaredExporterRows } from "../../helpers/kubernetes-discovery/declared-rows";
-import { admittedFor, admittedManifest, withResourceDiscovery } from "../../helpers/package-catalog";
+import { admittedFor, admittedManifest, leavingOut, withResourceDiscovery } from "../../helpers/package-catalog";
 import { publishedPackagesAdmitted } from "../../helpers/planted-client-catalog";
 
 const NOW = "2026-10-28T08:00:00.000Z";
@@ -788,6 +788,71 @@ describe("parseKubernetesDiscoveryExport", () => {
     expect(
       refusal(secret({ name: "orders-app", problem: "reserved_name", reservedBy: { kind: "cnpg", name: "Keeper" } })),
     ).toBe("the file does not match the export schema at databases.0.secret.reservedBy.name (invalid_format)");
+  });
+
+  it("reads a file that names a kind of an engine not in use as the one that reserves a Secret, beside its other rows", async () => {
+    const reserved = database({
+      resource: { metadata: { namespace: "team-a", name: "billing" } },
+      secret: { name: "billing-app", problem: "reserved_name", reservedBy: { kind: "mongo", name: "keeper" } },
+    });
+    const file = document({ databases: [database(), mongoDatabase(), reserved] });
+    await withCatalogInPlaceOf(
+      () => fileCatalog,
+      leavingOut(fileCatalog, "mongodb"),
+      () => {
+        const read = parse(file);
+        if (!read.ok) throw new Error(read.reason);
+        const [orders, catalog, billing] = read.value.databases;
+        expect<unknown>(orders).toEqual(database());
+        // The row of the engine itself keeps its names and no value of its Secret, as an unserved kind's does.
+        expect(JSON.stringify(catalog)).not.toContain(PASSWORD);
+        expect(catalog?.kind).toBe("mongo");
+        expect(billing?.secret.reservedBy).toMatchObject({
+          kind: { kind: "MongoDBCommunity", label: "MongoDB Community" },
+          name: "keeper",
+        });
+      },
+    );
+  });
+
+  it("reads the same row with one kind served and with none", async () => {
+    const widgets = composeServerCatalog(
+      [
+        admittedFor(
+          "acme-widgets",
+          admittedManifest("acmewidgets", withResourceDiscovery({ connection: "acmeConnect", kinds: [GADGET_KIND] })),
+          { bundled: true },
+        ),
+        admittedFor(
+          "acme-idle",
+          admittedManifest("acmeidle", withResourceDiscovery({ connection: "acmeConnect", kinds: [WIDGET_KIND] })),
+          { bundled: true },
+        ),
+      ],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    const row = {
+      kind: "gadget",
+      resource: { metadata: { namespace: "team-a", name: "orders" } },
+      secret: { name: "orders-orders", problem: "reserved_name", reservedBy: { kind: "widget", name: "keeper" } },
+    };
+    for (const [catalog, by] of [
+      [leavingOut(widgets, "acmeidle"), { kind: { kind: "Widget", label: "Acme Widget Operator" }, name: "keeper" }],
+      // With no kind served every row keeps its names alone.
+      [leavingOut(widgets, "acmeidle", "acmewidgets"), undefined],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one catalog is installed at a time.
+      const read = await withCatalogInPlaceOf(
+        () => fileCatalog,
+        catalog,
+        () => parse(document({ databases: [row] })),
+      );
+      if (!read.ok) throw new Error(read.reason);
+      const reservedBy = read.value.databases[0]?.secret.reservedBy;
+      if (by === undefined) expect(reservedBy).toBeUndefined();
+      else expect(reservedBy).toMatchObject(by);
+    }
   });
 
   // MongoDB Community names a user's Secret <name>-<db>-<user> after normalizing it, which discovery does not compute.

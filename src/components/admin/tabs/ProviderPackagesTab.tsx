@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { EnginesInUseLines } from "@/components/admin/providers/EnginesInUseLines";
 import { ProviderInstallScreen } from "@/components/admin/providers/ProviderInstallScreen";
 import { ProviderInstallStatus } from "@/components/admin/providers/ProviderInstallStatus";
 import { Badge } from "@/components/ui/badge";
@@ -59,7 +60,8 @@ type Read = ProviderPackagesResponse | { readonly failure: string } | null;
  * digest, its state with each engine id it serves that is reserved for another package, the code and rule of its
  * refusal, its grant source with the grant members its grants loosen, and whether it holds a native addon. Read once:
  * boot decides them once per process, and again after a provider set version is applied. A failed read is shown with its status, never as
- * an empty list.
+ * an empty list. Above the table, where the deployment's list decides the engines in use, the lines that say so
+ * (`EnginesInUseLines`).
  *
  * Below them, the provider install screen (src/components/admin/providers/): in off mode the reason it is read-only,
  * with no install control; in store mode the catalog, the plans, the rollout and the history.
@@ -120,6 +122,7 @@ export function ProviderPackagesTab() {
             {`${admitted} admitted, ${read.packages.length - admitted} refused`}
           </p>
         </div>
+        <EnginesInUseLines choice={read.choice} packages={read.packages} />
         <div className="rounded-xl border border-hairline bg-panel overflow-x-auto">
           <Table>
             <TableHeader>

@@ -207,7 +207,7 @@ export function QuerySafetyDialog({
   const typeRefusal = databaseType === undefined ? null : engineRefusal(catalog, databaseType);
   const engine = databaseType === undefined ? undefined : (engineOf(catalog, databaseType) ?? undefined);
   const refusalNotice =
-    typeRefusal === null ? null : unavailableConnectionNotice({ name: connectionName }, typeRefusal.sentence);
+    typeRefusal === null ? null : unavailableConnectionNotice({ name: connectionName }, typeRefusal);
 
   /**
    * Whether the client-side reading that opened this dialog could not resolve part

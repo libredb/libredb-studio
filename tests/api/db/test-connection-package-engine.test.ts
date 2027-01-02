@@ -281,6 +281,7 @@ beforeAll(() => {
     ]),
     unavailable: composed.unavailable,
     unloadedFieldClasses: composed.unloadedFieldClasses,
+    notInUse: composed.notInUse,
   });
 });
 afterAll(forgetServerCatalog);

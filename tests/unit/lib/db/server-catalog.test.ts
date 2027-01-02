@@ -24,13 +24,19 @@ import {
 import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
 import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
-import { DatabaseConfigError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
+import {
+  DatabaseConfigError,
+  EngineNotInUseError,
+  ProviderUnavailableError,
+  UnknownProviderError,
+} from "@/lib/db/errors";
 import {
   beginServerCatalogBoot,
   endServerCatalogBootUnfinished,
   type EngineRecord,
   forgetServerCatalog,
   installServerCatalog,
+  notInUseEngines,
   serverCatalogBooting,
   serverCatalogBootUnfinished,
   serverCatalogInstalled,
@@ -61,6 +67,7 @@ import {
   catalogConflictRefusal,
   type CatalogConflictRule,
 } from "@/lib/provider-host/provider-refusals";
+import { forgetEngineChoice, recordEngineChoice } from "@/lib/provider-host/engine-choice";
 import type { DatabaseConnection } from "@/lib/types";
 import {
   composeCalls,
@@ -3843,5 +3850,135 @@ describe("the connection fields of a package that is on the server and not loade
     const catalog = composeServerCatalog([], [], STUDIO_GRANT_REGISTER, [first, second, other]);
 
     expect([...catalog.unloadedFieldClasses.keys()]).toEqual(["acmeonce"]);
+  });
+});
+
+describe("an engine of an admitted package that is not in use", () => {
+  afterEach(() => forgetEngineChoice());
+
+  /** A package of the engines `acmeone` and `acmetwo`, the second changed by `edit`, each with two entries of products. */
+  const pairOf = (edit: (engine: EditableEngine) => void = () => undefined, bundled = true) =>
+    admittedFor(
+      "acme-pair",
+      admittedManifest("acmeone", undefined, [], (manifest) => {
+        withStateDirectory("acme-pair-state", "ACME_PAIR_ROOT")(manifest);
+        const second = { ...structuredClone(manifest.engines[0] as EditableEngine), id: "acmetwo" } as EditableEngine;
+        (second as Record<string, unknown>).displayName = "Acme Two";
+        edit(second);
+        manifest.engines.push(second);
+        const compatibility = manifest.compatibility as Record<string, unknown>[];
+        compatibility.push({ ...structuredClone(compatibility[0]), engine: "acmetwo", product: "Acme Two" });
+        withDeclaredRelative(manifest, "acmetwo", { product: "Acme Cousin", tested: ["1.0"] });
+      }),
+      { bundled },
+    );
+  const onlyOne = (id: string) => id === "acmeone";
+  const composed = (pkg: AdmittedForCatalog, inUse?: (engine: string) => boolean) =>
+    composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER, [], inUse);
+
+  test("has no record, is known by its name, and every open of it is refused with one sentence", () => {
+    const catalog = composed(pairOf(withUrlForm({ schemes: [["acmetwo", 5000, null]] })), onlyOne);
+    expect([...catalog.engines.keys()]).toEqual(["acmeone"]);
+    expect([...catalog.notInUse.values()]).toEqual([
+      {
+        id: "acmetwo",
+        name: "Acme Two",
+        location: "external",
+        products: ["Acme Cousin"],
+        pastePrefixes: ["acmetwo://"],
+        stateDirectory: { name: "acme-pair-state", environment: "ACME_PAIR_ROOT" },
+        discovery: null,
+        resourceDiscovery: null,
+      },
+    ]);
+
+    expect([...notInUseEngines()]).toEqual([]);
+    installServerCatalog(catalog);
+    expect(notInUseEngines()).toBe(catalog.notInUse);
+    expect(serverEngine("acmetwo")).toEqual({ kind: "not-in-use", id: "acmetwo", name: "Acme Two" });
+    const refusal = thrown(() => servedEngineRecord("acmetwo"));
+    expect(refusal).toBeInstanceOf(EngineNotInUseError);
+    expect((refusal as EngineNotInUseError).typeId).toBe("acmetwo");
+    expect((refusal as Error).message).toBe("Acme Two is on this server and not in use. An administrator can add it.");
+    expect(servedEngineRefusal("acmetwo")?.message).toBe((refusal as Error).message);
+  });
+
+  test("is refused with the list's own sentence where the list names no engine this server knows", () => {
+    installServerCatalog(composed(pairOf(), () => false));
+    recordEngineChoice({ source: "variable", types: [], unknown: ["nosuch"] });
+    const refusal = servedEngineRefusal("acmetwo");
+    expect(refusal).toBeInstanceOf(DatabaseConfigError);
+    expect(refusal).not.toBeInstanceOf(EngineNotInUseError);
+    expect(refusal?.message).toStartWith('LIBREDB_ENABLED_PROVIDERS names "nosuch", which names no engine');
+  });
+
+  test("keeps the classes of its connection fields, as its record would hold them", () => {
+    const pkg = pairOf(
+      withDeclaredFields([
+        { name: "plannedRoute", class: "identity", cacheKey: false },
+        { name: "tenantToken", class: "secret", cacheKey: true },
+      ]),
+    );
+    const served = composed(pkg).engines.get("acmetwo")?.grants.connectionFieldClasses;
+    expect(served).toHaveLength(2);
+    const unused = composed(pkg, onlyOne);
+    expect([...unused.unloadedFieldClasses] as unknown).toEqual([["acmetwo", served]]);
+
+    // A package of the same id that was not loaded does not take its place.
+    const copy = admittedFor("acme-copy", admittedManifest("acmetwo"));
+    const beside = composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER, [copy], onlyOne);
+    expect([...beside.unloadedFieldClasses] as unknown).toEqual([["acmetwo", served]]);
+  });
+
+  test("names the starts of an address that are its own, a catch-all's among them, and no generic transport scheme", () => {
+    const prefixes = (edit: (engine: EditableEngine) => void) =>
+      composed(pairOf(edit), onlyOne).notInUse.get("acmetwo")?.pastePrefixes;
+    const reading = (claims: readonly string[], catchAll: boolean) => (engine: EditableEngine) => {
+      engine.connection.connectionString = {
+        scheme: "acmetwo",
+        paste: { reader: "pasteReader", ...(catchAll ? { catchAll } : {}), formats: ["acme://"], claims: [...claims] },
+      };
+    };
+    expect(prefixes(reading(["acme://", "http://", "https://"], true))).toEqual(["acme://"]);
+    expect(prefixes(reading(["acme://", "jdbc:acme:"], false))).toEqual(["acme://", "jdbc:acme:"]);
+    expect(
+      prefixes(
+        withUrlForm({
+          schemes: [
+            ["acmetwo", 5000, null],
+            ["acmetwo+tls", 5001, "require"],
+          ],
+        }),
+      ),
+    ).toEqual(["acmetwo://", "acmetwo+tls://"]);
+    expect(prefixes((engine) => delete engine.connection.connectionString)).toEqual([]);
+  });
+
+  test("keeps its state directory only where Studio ships its package, as a served engine does", () => {
+    const stateOf = (bundled: boolean) =>
+      composed(pairOf(undefined, bundled), onlyOne).notInUse.get("acmetwo")?.stateDirectory;
+    expect(stateOf(true)).toEqual({ name: "acme-pair-state", environment: "ACME_PAIR_ROOT" });
+    expect(stateOf(false)).toBeNull();
+  });
+
+  test("does not exist where every engine is in use, and changes no record of the others", () => {
+    const pkg = pairOf();
+    const every = composed(pkg);
+    expect([...every.notInUse]).toEqual([]);
+    expect([...every.engines.keys()]).toEqual(["acmeone", "acmetwo"]);
+    const some = composed(pkg, onlyOne).engines.get("acmeone");
+    expect(JSON.stringify(some)).toBe(JSON.stringify(every.engines.get("acmeone")));
+  });
+
+  test("is a host defect where a refused package names it too", () => {
+    expect(() =>
+      composeServerCatalog(
+        [pairOf()],
+        [{ name: "acme-x", version: "1.0.0", engines: ["acmetwo"], code: "PROVIDER_LOAD_FAILED" }],
+        STUDIO_GRANT_REGISTER,
+        [],
+        onlyOne,
+      ),
+    ).toThrow("composeServerCatalog: an engine of an admitted package is also named by a refused package's lock entry");
   });
 });

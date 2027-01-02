@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { storage } from "@/lib/storage";
 import { useAllConnections } from "@/hooks/use-all-connections";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
-import { engineOf } from "@/lib/catalog/client-catalog";
+import { engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
 import { enginePresentation, UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
 import { formatBytes } from "@libredb/provider-sdk/values";
 import { type DatabaseConnection, type QueryHistoryItem, ENVIRONMENT_COLORS, ENVIRONMENT_LABELS } from "@/lib/types";
@@ -302,10 +302,9 @@ export function OverviewTab({ user }: OverviewTabProps) {
     return { total, successful, failed, successRate, avgTime, byDay };
   }, [history, now]);
 
-  // A `not-checked` row was sent nothing (its provider resumes billed compute, or an auto-refresh found no open
-  // session for it), so it is neither
-  // healthy nor unhealthy and stays out of the score's denominator. A fleet of only such rows has
-  // no score: null, read as N/A, since 0% would rate it critical.
+  // A `not-checked` row was sent nothing (its provider resumes billed compute, an auto-refresh found no open session
+  // for it, or its engine is not in use), so it is neither healthy nor unhealthy and stays out of the score's
+  // denominator. A fleet of only such rows has no score: null, read as N/A, since 0% would rate it critical.
   const healthScore = useMemo(() => {
     if (fleetHealth.length === 0) return 0;
     const checked = fleetHealth.filter((h) => h.status !== "not-checked");
@@ -765,11 +764,12 @@ function FleetHealthSection({
           {fleetHealth.map((item) => {
             const colors = getStatusColor(item.status);
             // An item whose type no served engine has (FND-1, or an engine only refused packages name) draws the
-            // unavailable icon and the Unavailable marker in the latency slot, since nothing was dialled; its `error` is
-            // the server's refusal, which names the type and no package, and is the marker's tooltip. A served engine,
-            // a provider package's included, draws its presentation's icon and colour.
+            // unavailable icon and the refusal's word in the latency slot, since nothing was dialled; its `error` is
+            // the server's refusal, which names the type and no package, and is the marker's tooltip. One of an engine
+            // not in use is no error, so its tooltip and its line are the browser's own refusal. A served engine, a
+            // provider package's included, draws its presentation's icon and colour.
             const engine = engineOf(engineCatalog, item.type);
-            const known = engine !== null;
+            const refusal = engineRefusal(engineCatalog, item.type);
             const look = engine === null ? null : enginePresentation(engine);
             const Icon = look === null ? UNAVAILABLE_CONNECTION_ICON : look.icon;
             const iconClass = look === null ? "w-3.5 h-3.5 text-fg-muted" : `w-3.5 h-3.5 ${look.color}`;
@@ -829,7 +829,7 @@ function FleetHealthSection({
                 </div>
 
                 <div className="flex items-center gap-3 text-xs text-fg-muted">
-                  {known ? (
+                  {refusal === null ? (
                     <span className="font-mono text-fg-tertiary">
                       {item.status === "error"
                         ? "timeout"
@@ -840,8 +840,8 @@ function FleetHealthSection({
                           : `${item.latencyMs}ms`}
                     </span>
                   ) : (
-                    <span className="font-medium text-fg-muted" title={item.error}>
-                      Unavailable
+                    <span className="font-medium text-fg-muted" title={item.error ?? refusal.sentence}>
+                      {refusal.word}
                     </span>
                   )}
                   {item.databaseSize && (
@@ -863,10 +863,13 @@ function FleetHealthSection({
                     {item.error}
                   </div>
                 )}
-                {item.status === "not-checked" && (
+                {item.status === "not-checked" && item.reason === undefined && (
                   <div className="text-fg-muted text-xs mt-1.5">
                     Not checked: this connection resumes billed compute, so Studio does not poll it.
                   </div>
+                )}
+                {item.reason === "not-in-use" && refusal !== null && (
+                  <div className="text-fg-muted text-xs mt-1.5">{refusal.sentence}</div>
                 )}
               </motion.a>
             );
@@ -1243,18 +1246,20 @@ function EmptyState() {
   // The served catalog's external engines, a provider package's included, counted and previewed.
   const engineCatalog = useEngineCatalog();
   const externalEngines = engineCatalog.engines.filter((engine) => engine.client.location === "external");
-  const previewEngineLabels = DB_TYPES_PREVIEW.flatMap((id) => {
-    const engine = engineOf(engineCatalog, id);
-    return engine === null ? [] : [engine.client.displayName];
-  });
-  const hiddenEngineCount = externalEngines.length - previewEngineLabels.length;
-  const dbTypesDescription =
-    previewEngineLabels.join(", ") + (hiddenEngineCount > 0 ? `, +${hiddenEngineCount} more` : "");
+  const picked = DB_TYPES_PREVIEW.flatMap((id) => externalEngines.filter((engine) => engine.id === id));
+  // All of them while they are no more than the preview holds, and the catalog's first where none is hand-picked.
+  const few = externalEngines.length <= DB_TYPES_PREVIEW.length;
+  const previewed = few || picked.length === 0 ? externalEngines.slice(0, DB_TYPES_PREVIEW.length) : picked;
+  const hiddenEngineCount = externalEngines.length - previewed.length;
+  const dbTypesDescription = [
+    ...previewed.map((engine) => engine.client.displayName),
+    ...(hiddenEngineCount > 0 ? [`+${hiddenEngineCount} more`] : []),
+  ].join(", ");
 
   const features = [
     {
       icon: Database,
-      label: `${externalEngines.length} DB Types`,
+      label: `${externalEngines.length} ${externalEngines.length === 1 ? "DB Type" : "DB Types"}`,
       description: dbTypesDescription,
     },
     {

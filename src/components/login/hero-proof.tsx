@@ -3,6 +3,9 @@ import type { LoginCatalogFacts } from "@/lib/catalog/client-catalog";
 import { LIVE_CHANNELS, LIVE_PLATFORMS } from "@/lib/distribution/channels.generated";
 import { DEPLOY_GROUP_LABELS, DEPLOY_GROUP_ORDER } from "@/lib/distribution/deploy-groups";
 
+/** The word beside a count of engines: a server can have one in use. */
+const engineNoun = (count: number): string => (count === 1 ? "engine" : "engines");
+
 /**
  * The two permissions a person gives the agent, under the names of its permission menu, for `agentExecutionEngines`
  * engines it reads.
@@ -24,7 +27,10 @@ import { DEPLOY_GROUP_LABELS, DEPLOY_GROUP_ORDER } from "@/lib/distribution/depl
 function agentPermissions(agentExecutionEngines: number): readonly { label: string; detail: string }[] {
   return [
     { label: PERMISSIONS["suggest-only"].name, detail: "drafts one statement, runs nothing" },
-    { label: PERMISSIONS["read-data"].name, detail: `runs read-only on ${agentExecutionEngines} engines` },
+    {
+      label: PERMISSIONS["read-data"].name,
+      detail: `runs read-only on ${agentExecutionEngines} ${engineNoun(agentExecutionEngines)}`,
+    },
   ];
 }
 
@@ -60,7 +66,7 @@ export function heroClaims(
       // offers - marked as embedded so the reader can see why the pills outnumber the claim
       // by exactly one.
       value: catalog.databaseEngines,
-      unit: "database engines",
+      unit: `database ${engineNoun(catalog.databaseEngines)}`,
       detail: "one client, one workspace, every one of them",
     },
     {

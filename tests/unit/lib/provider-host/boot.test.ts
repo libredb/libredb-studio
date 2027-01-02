@@ -30,9 +30,12 @@ import { HELD_EDITOR_LANGUAGES } from "@/lib/db/held-editor-languages";
 import { templateGenerators } from "@/lib/db/query-generators/request-template";
 import {
   forgetServerCatalog,
+  notInUseEngines,
   serverCatalogBooting,
   serverCatalogBootUnfinished,
   serverCatalogInstalled,
+  servedEngineRefusal,
+  servedEngines,
   serverEngine,
 } from "@/lib/db/server-catalog";
 import * as compose from "@/lib/db/server-catalog-compose";
@@ -46,6 +49,7 @@ import {
   bootAdmission,
   PROVIDER_IMPORT_DEADLINE_MS,
 } from "@/lib/provider-host/boot";
+import { engineChoice, forgetEngineChoice } from "@/lib/provider-host/engine-choice";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { forgetPackageDirectories, packagesInStack } from "@/lib/provider-host/package-directories";
 import { type ProviderPackageState, providerPackageStates } from "@/lib/provider-host/package-states";
@@ -102,6 +106,7 @@ const scratch = scratchDirectory("libredb-boot-");
 let counter = 0;
 const originalDirectory = process.env.LIBREDB_PROVIDERS_DIR;
 const originalBundledDirectory = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+const originalEnabled = process.env.LIBREDB_ENABLED_PROVIDERS;
 
 afterAll(() => {
   removeScratch(scratch);
@@ -109,12 +114,17 @@ afterAll(() => {
 
 beforeEach(() => {
   forgetServerCatalog();
+  forgetEngineChoice();
+  delete process.env.LIBREDB_ENABLED_PROVIDERS;
   forgetProvidersDirectory();
   delete process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
 });
 
 afterEach(() => {
   forgetServerCatalog();
+  forgetEngineChoice();
+  if (originalEnabled === undefined) delete process.env.LIBREDB_ENABLED_PROVIDERS;
+  else process.env.LIBREDB_ENABLED_PROVIDERS = originalEnabled;
   forgetProvidersDirectory();
   if (originalDirectory === undefined) delete process.env.LIBREDB_PROVIDERS_DIR;
   else process.env.LIBREDB_PROVIDERS_DIR = originalDirectory;
@@ -198,7 +208,7 @@ function writePackages(providers: string, specs: readonly Spec[]): Written[] {
     const pkg = {
       name,
       version: "1.0.0",
-      engines: [id],
+      engines: manifest.engines.map((engine) => engine.id as string),
       entry,
       files: {
         [MANIFEST_FILE_NAME]: `${JSON.stringify(manifest, null, 2)}\n`,
@@ -2170,5 +2180,163 @@ describe("how the connection fields of a package boot verified and did not load 
     expect(storedFieldClasses(served.id)?.classes).toEqual(classes("secret") as never);
     expect(servedBy(away.id)).toBe("unavailable");
     expect(storedFieldClasses(away.id)?.classes).toEqual(classes("identity") as never);
+  });
+});
+
+describe("the engines the server's list puts in use", () => {
+  const THROWS = 'throw new Error("planted");';
+  const IN_USE = "Engines in use";
+  const UNKNOWN = "LIBREDB_ENABLED_PROVIDERS names engines this server does not have";
+  const NONE = "LIBREDB_ENABLED_PROVIDERS names no engine this server has, so no connection can be opened";
+
+  /** Boots over the directories under `listed` and answers the lines of the choice, each with its level. */
+  async function boot(listed: string | undefined, bundled: string, operator?: string, admit = admitProvidersAtBoot) {
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    if (operator === undefined) delete process.env.LIBREDB_PROVIDERS_DIR;
+    else process.env.LIBREDB_PROVIDERS_DIR = operator;
+    if (listed !== undefined) process.env.LIBREDB_ENABLED_PROVIDERS = listed;
+    const logs = spyLogs();
+    try {
+      expect(await admit(MODULE_MCP_TOOLS)).toBe(true);
+      const ours = ([message]: unknown[]) => [IN_USE, UNKNOWN, NONE].includes(message as string);
+      return {
+        info: logs.info.mock.calls.filter(ours) as unknown[][],
+        warn: logs.warn.mock.calls.filter(ours) as unknown[][],
+        error: logs.error.mock.calls.filter(ours) as unknown[][],
+      };
+    } finally {
+      logs.restore();
+    }
+  }
+
+  const QUIET = { info: [], warn: [], error: [] };
+  const route = "provider-boot";
+
+  test.each([undefined, "  "])("with the variable %p every engine is in use, and no line is logged", async (listed) => {
+    const bundled = freshProviders();
+    const [one] = writePackages(bundled, [{}]) as [Written];
+    expect(await boot(listed, bundled)).toEqual(QUIET);
+    expect(engineChoice()).toEqual({ source: "none" });
+    expect([...servedEngines().keys()]).toEqual([one.id]);
+    expect([...notInUseEngines().keys()]).toEqual([]);
+  });
+
+  test("a list names one engine of a package of two, a package it leaves out stays known, and an unknown entry is logged", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const second = `acmesecond${++counter}`;
+    const [pair, left] = writePackages(bundled, [
+      {
+        manifest: (manifest) => {
+          const engine = structuredClone(manifest.engines[0]) as Record<string, unknown>;
+          manifest.engines.push({ ...engine, id: second, displayName: "Acme Second" } as never);
+          const compatibility = manifest.compatibility as Record<string, unknown>[];
+          compatibility.push({ ...structuredClone(compatibility[0]), engine: second });
+        },
+      },
+      {},
+    ]) as [Written, Written];
+    const [own] = writePackages(operator, [{}]) as [Written];
+
+    const lines = await boot(`${pair.id}, acmetypo ,${own.id}`, bundled, operator);
+
+    expect(engineChoice()).toEqual({ source: "variable", types: [pair.id, own.id], unknown: ["acmetypo"] });
+    expect([...servedEngines().keys()].sort()).toEqual([pair.id, own.id].sort());
+    expect([...notInUseEngines().keys()].sort()).toEqual([second, left.id].sort());
+    expect(lines).toEqual({
+      info: [
+        [IN_USE, { route, source: "variable", inUse: [pair.id, own.id], notInUse: [...notInUseEngines().keys()] }],
+      ],
+      warn: [[UNKNOWN, { route, unknown: ["acmetypo"] }]],
+      error: [],
+    });
+    expect(servedEngineRefusal(second)?.message).toBe(
+      "Acme Second is on this server and not in use. An administrator can add it.",
+    );
+  });
+
+  test("a list of unknown entries alone serves nothing, logs one error and refuses an open by the list", async () => {
+    const bundled = freshProviders();
+    const [one] = writePackages(bundled, [{}]) as [Written];
+    expect(await boot("postgre,mongo", bundled)).toEqual({
+      ...QUIET,
+      error: [[NONE, undefined, { route, unknown: ["postgre", "mongo"] }]],
+    });
+    expect([servedEngines().size, servedBy(one.id)]).toEqual([0, "not-in-use"]);
+    expect(servedEngineRefusal(one.id)?.message).toStartWith('LIBREDB_ENABLED_PROVIDERS names "postgre"');
+  });
+
+  test("an engine of a refused package is known: it is named in the line, and answers with its package's refusal", async () => {
+    const bundled = freshProviders();
+    const [one, gone, changed] = writePackages(bundled, [{}, { source: THROWS }, {}]) as [Written, Written, Written];
+    // Its lock entry no longer matches, so the lock's read refuses it before any import.
+    fs.appendFileSync(path.join(bundled, changed.name, "1.0.0", "dist", "index.mjs"), " ");
+
+    expect(await boot(`${one.id},${gone.id},${changed.id}`, bundled)).toEqual({
+      ...QUIET,
+      info: [[IN_USE, { route, source: "variable", inUse: [one.id], notInUse: [], refused: [gone.id, changed.id] }]],
+    });
+    expect(engineChoice()).toEqual({ source: "variable", types: [one.id, gone.id, changed.id], unknown: [] });
+    expect([servedBy(gone.id), servedBy(changed.id)]).toEqual(["unavailable", "unavailable"]);
+  });
+
+  test("a list whose every known engine is of a refused package logs the error with both, and the rest is not in use", async () => {
+    const bundled = freshProviders();
+    const [one, gone] = writePackages(bundled, [{}, { source: THROWS }]) as [Written, Written];
+    expect(await boot(`${gone.id},postgre`, bundled)).toEqual({
+      ...QUIET,
+      error: [[NONE, undefined, { route, unknown: ["postgre"], refused: [gone.id] }]],
+    });
+    expect(servedEngineRefusal(one.id)?.message).toContain("not in use. An administrator can add it.");
+    expect(servedBy(gone.id)).toBe("unavailable");
+  });
+
+  test("the VS Code backend's boot reads no list: every engine is in use, whatever the variable holds", async () => {
+    const bundled = freshProviders();
+    const [one] = writePackages(bundled, [{}]) as [Written];
+    expect(await boot("postgre", bundled, undefined, admitBundledProvidersAtBoot)).toEqual(QUIET);
+    expect(engineChoice()).toEqual({ source: "none" });
+    expect(servedBy(one.id)).toBe(one.name);
+  });
+
+  test("where the installed set's lock is refused, the choice is the second admission's, over the bundled packages alone", async () => {
+    const bundled = freshProviders();
+    const [one] = writePackages(bundled, [{}]) as [Written];
+    const installed = freshProviders();
+    fs.writeFileSync(path.join(installed, "providers.lock.json"), "{");
+    adoptInstalledProvidersDirectory(installed);
+    recordProviderInstallOutcome({
+      bootedAt: "2026-12-15T00:00:00.000Z",
+      served: { version: 7, digest: "c".repeat(64), directory: installed },
+      failure: null,
+    });
+    try {
+      expect(await boot(`${one.id},acmeinstalled`, bundled)).toEqual({
+        info: [[IN_USE, { route, source: "variable", inUse: [one.id], notInUse: [] }]],
+        warn: [[UNKNOWN, { route, unknown: ["acmeinstalled"] }]],
+        error: [],
+      });
+    } finally {
+      forgetProviderInstallOutcome();
+    }
+    expect(engineChoice()).toEqual({ source: "variable", types: [one.id], unknown: ["acmeinstalled"] });
+  });
+
+  test("an admission that is handed no list answers no narrowing choice, as the scripts that admit every package read it", async () => {
+    const bundled = freshProviders();
+    writePackages(bundled, [{}]);
+    process.env.LIBREDB_ENABLED_PROVIDERS = "postgre";
+    const logs = spyLogs();
+    try {
+      const answer = await bootAdmission(
+        { bundled, operator: null },
+        PROVIDER_IMPORT_DEADLINE_MS,
+        STUDIO_GRANT_REGISTER,
+        MODULE_MCP_TOOLS,
+      );
+      expect(answer.read && answer.choice).toEqual({ source: "none" });
+    } finally {
+      logs.restore();
+    }
   });
 });

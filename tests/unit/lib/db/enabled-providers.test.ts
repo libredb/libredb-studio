@@ -33,6 +33,7 @@ const {
   setEnabledProviders,
 } = await import("@/lib/db/enabled-providers");
 const { assertProviderEnabled } = await import("@/lib/db/open-check");
+const { forgetEngineChoice, recordEngineChoice } = await import("@/lib/provider-host/engine-choice");
 const {
   beginServerCatalogBoot,
   endServerCatalogBootUnfinished,
@@ -387,6 +388,48 @@ describe("an entry naming an engine the installed catalog serves", () => {
     forgetServerCatalog();
     beginServerCatalogBoot();
     expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["libredb"] });
+  });
+});
+
+describe("a recorded choice, the server's reading of the variable made once at its start", () => {
+  beforeEach(() => installServerCatalog(CATALOG));
+  afterEach(() => {
+    forgetServerCatalog();
+    forgetEngineChoice();
+    forgetEnabledProviders();
+  });
+
+  test("an entry no engine has is left out of the list and refuses no other", () => {
+    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres,nosuch";
+    recordEngineChoice({ source: "variable", types: ["postgres"], unknown: ["nosuch"] });
+    expect(enabledProviderTypes()).toEqual(["postgres"]);
+  });
+
+  test("with no entry known every open is refused with the sentence naming the first", () => {
+    recordEngineChoice({ source: "variable", types: [], unknown: ["nosuch", "another"] });
+    expect(() => enabledProviderTypes()).toThrow(
+      'LIBREDB_ENABLED_PROVIDERS names "nosuch", which names no engine this LibreDB Studio knows, from an admitted provider package or from a refused one. List the ids of served engines, separated by commas.',
+    );
+    expect(readEnabledProviders().kind).toBe("refused");
+  });
+
+  test("with no entry at all every open is refused with the sentence for a list of none", () => {
+    recordEngineChoice({ source: "variable", types: [], unknown: [] });
+    expect(() => enabledProviderTypes()).toThrow(
+      "LIBREDB_ENABLED_PROVIDERS is set but lists no connection type id. Leave it unset to enable every provider.",
+    );
+  });
+
+  test("a choice that narrows nothing enables every engine, and the variable is not read again", () => {
+    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres";
+    recordEngineChoice({ source: "none" });
+    expect(enabledProviderTypes()).toBeNull();
+  });
+
+  test("the in-process set is asked before the record", () => {
+    setEnabledProviders(["libredb"]);
+    recordEngineChoice({ source: "none" });
+    expect(enabledProviderTypes()).toEqual(["libredb"]);
   });
 });
 

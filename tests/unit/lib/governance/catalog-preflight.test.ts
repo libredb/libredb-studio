@@ -13,7 +13,7 @@ import { forgetServerCatalog, installServerCatalog, type ServerCatalog } from "@
 import { verifyGovernanceCatalogAtBoot } from "@/lib/governance/preflight";
 import { servingCommittedPackages } from "../../../helpers/committed-package-catalog";
 import { GOVERNED_ENGINE, governedCatalog } from "../../../helpers/governance/planted-engine";
-import { withMetadataEndpoint } from "../../../helpers/package-catalog";
+import { leavingOut, withMetadataEndpoint } from "../../../helpers/package-catalog";
 
 /** The planted package's metadata endpoint opt-in: a name of the operator package, not of any committed one. */
 const PLANTED_OPT_IN = "ACMEGOV_SERVER_IDENTITY";
@@ -107,6 +107,16 @@ describe("control 3.40: governance/preflight verifyGovernanceCatalogAtBoot", () 
     process.env.GOVERNANCE_ALLOWED_ENGINES = `${GOVERNED_ENGINE},acmegone`;
     const run = runCheck(SERVED_AND_REFUSED);
     expect(run).toEqual({ passed: true, exitCalls: [], banner: "", problems: [] });
+  });
+
+  test("an allowed engine that is on the server and not in use passes, and an unknown one beside it is still named", () => {
+    const catalog = leavingOut(governedCatalog([{ id: GOVERNED_ENGINE }, { id: "acmeidle" }]), "acmeidle");
+    process.env.GOVERNANCE_ALLOWED_ENGINES = `${GOVERNED_ENGINE},acmeidle`;
+    expect(runCheck(catalog)).toEqual({ passed: true, exitCalls: [], banner: "", problems: [] });
+    process.env.GOVERNANCE_ALLOWED_ENGINES = `${GOVERNED_ENGINE},acmeidle,acmetypo`;
+    expect(runCheck(catalog).problems).toEqual([
+      `GOVERNANCE_ALLOWED_ENGINES must name engines of the installed provider packages: ${unknownTypeSentence("acmetypo")}`,
+    ]);
   });
 
   test("a served package's metadata endpoint opt-in set to true stops a governance boot, naming the variable", () => {

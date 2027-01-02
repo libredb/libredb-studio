@@ -4,8 +4,9 @@
  *
  * ./type-id re-exports the absent, malformed, unknown and untyped capabilities sentences and refuses with them; the
  * server's engine catalog (./server-catalog) refuses an engine only refused packages name
- * with `unavailableTypeSentence`; the browser's engine catalog store (src/lib/catalog/client-catalog.ts) refuses
- * with the same five against the catalog the server serves; and the VS Code extension's host refuses a profile whose
+ * with `unavailableTypeSentence`, and one that is on the server and not in use with `notInUseTypeSentence`; the
+ * browser's engine catalog store (src/lib/catalog/client-catalog.ts) refuses
+ * with the same six against the catalog the server serves; and the VS Code extension's host refuses a profile whose
  * type is absent or not text with the first two, and draws one its backend's engines/list does not list unavailable
  * with `unknownTypeSentence`. This module imports only the one-line quoting, so a module the browser or the extension's
  * host loads states the sentences without loading the closed union or any generated table.
@@ -52,4 +53,12 @@ export function unknownTypeSentence(typeId: string): string {
  */
 export function unavailableTypeSentence(typeId: string, codes: readonly string[]): string {
   return `The connection type ${quoteTypeId(typeId)} is served by a provider package this LibreDB Studio refused when it started (${codes.join(", ")}), so no provider can open it; the server's log names the package and why.`;
+}
+
+/**
+ * The refusal of a connection whose `type` names an engine that is on the server and not in use, by the display name
+ * `name` its manifest declares. One sentence for every surface.
+ */
+export function notInUseTypeSentence(name: string): string {
+  return `${name} is on this server and not in use. An administrator can add it.`;
 }

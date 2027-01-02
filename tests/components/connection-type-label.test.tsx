@@ -15,6 +15,7 @@ import {
 } from "@/lib/db/type-id-sentences";
 import { PACKAGE_ENGINE_ICON } from "@/lib/engine-presentation";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { IDLE, IDLE_SENTENCE, withNotInUse } from "../helpers/engine-not-in-use";
 import {
   PLANTED_REFUSAL_CODE,
   plantedClientCatalog,
@@ -87,6 +88,15 @@ describe("ConnectionTypeLabel", () => {
       unmount();
     }
   });
+});
+
+test("an engine not in use is marked Not in use, with the sentence for a mouse and a screen reader", () => {
+  const { container } = render(<ConnectionTypeLabel type={IDLE.id} />, {
+    catalog: withNotInUse(plantedClientCatalog([]).client),
+  });
+  expect(container.querySelector("[title]")?.getAttribute("title")).toBe(IDLE_SENTENCE);
+  expect(container.textContent).toBe(`Not in use: ${IDLE_SENTENCE}`);
+  cleanup();
 });
 
 describe("UnavailableTypeMarker", () => {

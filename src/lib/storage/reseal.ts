@@ -1,3 +1,4 @@
+import { serverEngine } from "@/lib/db/server-catalog";
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { RESEALED_STATE, resealConnections, storedList, type UnservedValueShape } from "./connection-secrets";
 import { isVersionOneEnvelope, openSecret, requireStorageEncryptionKey, sealSecret } from "./encryption";
@@ -97,18 +98,20 @@ const UNSERVED_SHAPE_WORDS: Record<UnservedValueShape, string> = {
  * The re-seal refused to retire version 1, because version 1 values do not open under the key in use (`unopened`, as
  * the report would name them; empty under `leaveUnopened`), or because connections of an engine the server does not
  * serve hold values only their engine can seal as v2 (`unserved`, one text per connection naming its owner, its id, its
- * stored type and each such value by path and shape, never a value). It threw inside the provider's transaction, so the
- * rows, the factors and the marker are as they were. The message says each cause that holds, the key's first.
+ * stored type and each such value by path and shape, never a value; `notInUse`, the ids of those engines that are on
+ * this server and not in use, which the message says how to go on for). It threw inside the provider's transaction, so
+ * the rows, the factors and the marker are as they were. The message says each cause that holds, the key's first.
  */
 export class ResealRefused extends Error {
   constructor(
     readonly unopened: string[],
     readonly unserved: string[],
+    readonly notInUse: readonly string[],
   ) {
     super(
       [
         ...(unopened.length === 0 ? [] : [unopenedSentence(unopened)]),
-        ...(unserved.length === 0 ? [] : [unservedSentence(unserved)]),
+        ...(unserved.length === 0 ? [] : [unservedSentence(unserved, notInUse)]),
       ].join(" "),
     );
     this.name = "ResealRefused";
@@ -119,8 +122,18 @@ function unopenedSentence(unopened: string[]): string {
   return `${unopened.length} version 1 value(s) do not open under the key in use: ${unopened.join(", ")}. The re-seal rolled back and version 1 is not retired, because the key in use is likely not the one that sealed them, and once version 1 is retired that key could not open them again. Start with the key that sealed them (STORAGE_ENCRYPTION_KEY, or JWT_SECRET when it is unset), or set STORAGE_ENCRYPTION_RESEAL=leave-unopened to retire version 1 and leave them as they are (docs/STORAGE.md, Re-sealing the store).`;
 }
 
-function unservedSentence(unserved: string[]): string {
-  return `${unserved.length} connection(s) of an engine this server does not serve hold values the re-seal cannot seal as version 2: ${unserved.join("; ")}. The re-seal rolled back and version 1 is not retired, because only a connection's engine says which of its fields are credentials and what its sealed values are bound to, and once version 1 is retired a version 1 or unsealed value among them is refused as retired even after its engine is served again, and the next save of that connection list drops it. Start again with STORAGE_ENCRYPTION_RESEAL still set once every engine named is served (the provider-boot lines of this start name each provider package this server refused, and why) or those connections are deleted; STORAGE_ENCRYPTION_RESEAL=leave-unopened does not retire version 1 over them. To start without re-sealing, remove STORAGE_ENCRYPTION_RESEAL: version 1 stays accepted and nothing is lost (docs/STORAGE.md, Re-sealing the store).`;
+/**
+ * How a start goes on over engines that are on this server and not in use, or nothing where there is none: that they have
+ * to be in use comes first, and the list that puts them there is named as one place that decides it.
+ */
+function notInUseSentence(engines: readonly string[]): string {
+  if (engines.length === 0) return "";
+  const [are, they] = engines.length === 1 ? ["is", "it has"] : ["are", "they have"];
+  return ` ${engines.join(", ")} ${are} on this server and not in use: ${they} to be in use for this start, named in LIBREDB_ENABLED_PROVIDERS where that list decides, and can be left out again once the store is re-sealed.`;
+}
+
+function unservedSentence(unserved: string[], notInUse: readonly string[]): string {
+  return `${unserved.length} connection(s) of an engine this server does not serve hold values the re-seal cannot seal as version 2: ${unserved.join("; ")}. The re-seal rolled back and version 1 is not retired, because only a connection's engine says which of its fields are credentials and what its sealed values are bound to, and once version 1 is retired a version 1 or unsealed value among them is refused as retired even after its engine is served again, and the next save of that connection list drops it.${notInUseSentence(notInUse)} Start again with STORAGE_ENCRYPTION_RESEAL still set once every engine named is served (the provider-boot lines of this start name each provider package this server refused, and why) or those connections are deleted; STORAGE_ENCRYPTION_RESEAL=leave-unopened does not retire version 1 over them. To start without re-sealing, remove STORAGE_ENCRYPTION_RESEAL: version 1 stays accepted and nothing is lost (docs/STORAGE.md, Re-sealing the store).`;
 }
 
 /**
@@ -177,6 +190,7 @@ export async function resealStore(
   const refused: string[] = [];
   const unread: string[] = [];
   const unserved: string[] = [];
+  const notInUse = new Set<string>();
 
   const connections = (owner: string, data: string): string | null => {
     let list: unknown;
@@ -218,6 +232,8 @@ export async function resealStore(
         const [{ id, type }] = result.unserved;
         const values = result.unserved.map(({ path, shape }) => `${path} (${UNSERVED_SHAPE_WORDS[shape]})`).join(", ");
         unserved.push(`${owner} ${idText(id)} (${idText(type)}): ${values}`);
+        const engine = serverEngine(type);
+        if (engine.kind === "not-in-use") notInUse.add(engine.id);
       }
       if (result.resealed > 0) changed = true;
       return result.connections[0];
@@ -255,7 +271,7 @@ export async function resealStore(
 
   const beforeRetire = (): void => {
     const unopened = options.leaveUnopened ? [] : unopenedVersionOne;
-    if (unopened.length > 0 || unserved.length > 0) throw new ResealRefused(unopened, unserved);
+    if (unopened.length > 0 || unserved.length > 0) throw new ResealRefused(unopened, unserved, [...notInUse]);
   };
 
   const result = await provider.rewriteStoredCredentials(

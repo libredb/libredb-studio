@@ -51,6 +51,37 @@ describe("login hero props", () => {
     }
   });
 
+  test("the claims count one engine in the singular, and none and two in the plural", () => {
+    const claimsOf = (count: number) => {
+      const claims = heroClaims({ ...FACTS, databaseEngines: count, agentExecutionEngines: count });
+      const engines = claims.find(({ key }) => key === "engines");
+      return [
+        `${engines?.value} ${engines?.unit}`,
+        claims
+          .find(({ key }) => key === "agent")
+          ?.detail.split(": ")
+          .at(-1),
+      ];
+    };
+    expect(claimsOf(0)).toEqual(["0 database engines", "runs read-only on 0 engines"]);
+    expect(claimsOf(1)).toEqual(["1 database engine", "runs read-only on 1 engine"]);
+    expect(claimsOf(2)).toEqual(["2 database engines", "runs read-only on 2 engines"]);
+  });
+
+  test("the wire-compatible line is not drawn without a name, and counts one in the singular", () => {
+    for (const variant of ["desktop", "mobile"] as const) {
+      const { container, rerender } = render(<WireCompatibleLine variant={variant} names={[]} />);
+      expect(container.innerHTML).toBe("");
+      rerender(<WireCompatibleLine variant={variant} names={["Acme Wire One"]} />);
+      expect(container.textContent).toBe("Plus 1 wire-compatible engine, measured on a live instance: Acme Wire One.");
+      rerender(<WireCompatibleLine variant={variant} names={FACTS.wireCompatibleNames} />);
+      expect(container.textContent).toBe(
+        "Plus 2 wire-compatible engines, each measured on a live instance: Acme Wire One, Acme Wire Two.",
+      );
+      cleanup();
+    }
+  });
+
   test("the hero and the wire-compatible line reach neither the grant reader nor the bundled engine lists", () => {
     for (const entry of ["src/components/login/hero-proof.tsx", "src/components/login/wire-compatible-line.tsx"]) {
       const { modules, unresolved } = valueImportClosure(entry);

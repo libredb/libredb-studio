@@ -10,7 +10,9 @@
  *
  * Detection reads the image repository first; the env match applies only to an image CapRover built itself
  * (img-captain-*), because many client apps carry the same keys, and the loader lists such a match only after a TCP
- * probe answers. A container two engines both claim, by image or by env, is skipped with a reason naming them, never
+ * probe answers. An image no served engine recognises is then compared with the images of the engines that are on this
+ * server and not in use (`notInUseEngines`), so such a database is skipped with the sentence saying so; an env key alone
+ * never names one, for the reason above. A container two engines both claim, by image or by env, is skipped with a reason naming them, never
  * given to one of them: a second package cannot take another engine's services silently.
  *
  * Every connection is built here with its access fields forced in code: managed, the admin role, no MCP opt-in, no
@@ -27,7 +29,8 @@ import { absentReading } from "@libredb/provider-sdk/absent-readings";
 import type { EngineDiscovery } from "@libredb/provider-sdk/manifest";
 import { admitted } from "@/lib/db/admitted";
 import { composeFormEntry } from "@/lib/db/connection-compose";
-import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
+import { type EngineRecord, notInUseEngines, servedEngines } from "@/lib/db/server-catalog";
+import { notInUseTypeSentence } from "@/lib/db/type-id-sentences";
 import { readPackageDiscoveredConnection } from "@/lib/provider-host/package-functions";
 import type { DiscoveredService } from "./discovery-export";
 import { isSeedConnection, LiteralSeedEntrySchema, type SeedFileConnection } from "./types";
@@ -45,16 +48,16 @@ export interface EngineMatch {
 }
 
 /**
- * What detection made of a service: a match, a skip with its reason where several engines claim it, or null where no
- * served engine recognises it, which the loader ignores without counting it as skipped.
+ * What detection made of a service: a match, a skip with its reason where several engines claim it or its engine is not
+ * in use, or null where no engine recognises it, which the loader ignores without counting it as skipped.
  */
 export type Detection = { ok: true; match: EngineMatch } | { ok: false; reason: string } | null;
 
 /** The repository prefix of an image CapRover built from a template's dockerfileLines. */
 const BUILT_IMAGE_PREFIX = "img-captain-";
 
-/** One variant a served engine's discovery declares. */
-interface ServedVariant {
+/** One variant an engine's discovery declares. */
+interface DeclaredVariant {
   readonly engine: string;
   readonly label: string;
   readonly images: readonly string[];
@@ -67,14 +70,16 @@ function discoveryOf(record: EngineRecord): EngineDiscovery | undefined {
 }
 
 /**
- * Every variant the served engines' discoveries declare, in catalog order, each engine's in manifest order: the one
+ * Every variant the discoveries of `engines` declare, in their order, each engine's in manifest order: the one
  * composer of the authored discovery, so a variant that leaves its images or its env match out reads as listing no
  * image or matching no env key (`absentReading`).
  */
-function servedVariants(): ServedVariant[] {
-  return [...servedEngines().values()].flatMap((record) =>
-    (discoveryOf(record)?.variants ?? []).map((variant) => ({
-      engine: record.id,
+function variantsOf(
+  engines: Iterable<{ readonly id: string; readonly discovery: EngineDiscovery | null | undefined }>,
+): DeclaredVariant[] {
+  return [...engines].flatMap(({ id, discovery }) =>
+    (discovery?.variants ?? []).map((variant) => ({
+      engine: id,
       label: variant.label,
       images: variant.images ?? absentReading("engines[].discovery.variants[].images"),
       envMatch: variant.envMatch ?? absentReading("engines[].discovery.variants[].envMatch"),
@@ -99,7 +104,7 @@ export function parseImageRepository(image: string): string {
 }
 
 /** The first variant of each engine among `variants`, in their order. */
-function firstOfEachEngine(variants: readonly ServedVariant[]): ServedVariant[] {
+function firstOfEachEngine(variants: readonly DeclaredVariant[]): DeclaredVariant[] {
   const engines = new Set<string>();
   return variants.filter((variant) => {
     if (engines.has(variant.engine)) return false;
@@ -112,10 +117,13 @@ function firstOfEachEngine(variants: readonly ServedVariant[]): ServedVariant[] 
  * The served engine variant `service` is: the variant that lists its image repository, else, on an image CapRover
  * built, the first variant in order whose env match key the service's environment holds (an empty value counts as
  * held, so the mapping names the missing value). A service two engines both claim is skipped with a reason naming
- * them.
+ * them, and one no served engine recognises whose image an engine not in use lists, with that engine's sentence. An
+ * image CapRover built is named after its app, so no engine not in use is looked up by it.
  */
 export function detectEngine(service: DiscoveredService): Detection {
-  const variants = servedVariants();
+  const variants = variantsOf(
+    [...servedEngines().values()].map((record) => ({ id: record.id, discovery: discoveryOf(record) })),
+  );
   const repository = parseImageRepository(service.image);
   const byImage = firstOfEachEngine(variants.filter((variant) => variant.images.includes(repository)));
   if (byImage.length > 1) {
@@ -126,7 +134,7 @@ export function detectEngine(service: DiscoveredService): Detection {
     return { ok: true, match: { engine: byImage[0].engine, label: byImage[0].label, via: "image" } };
 
   const lastSegment = repository.slice(repository.lastIndexOf("/") + 1);
-  if (!lastSegment.startsWith(BUILT_IMAGE_PREFIX)) return null;
+  if (!lastSegment.startsWith(BUILT_IMAGE_PREFIX)) return notInUseByImage(repository);
   const byEnv = firstOfEachEngine(
     variants.filter((variant) => variant.envMatch !== null && Object.hasOwn(service.env, variant.envMatch)),
   );
@@ -136,6 +144,17 @@ export function detectEngine(service: DiscoveredService): Detection {
   }
   if (byEnv.length === 1) return { ok: true, match: { engine: byEnv[0].engine, label: byEnv[0].label, via: "env" } };
   return null;
+}
+
+/**
+ * The skip of a service whose image `repository` an engine on this server lists that is not in use, the first in catalog
+ * order, or null where none does. It reads the manifests alone: no package is called for an engine no one uses.
+ */
+function notInUseByImage(repository: string): Detection {
+  const unused = [...notInUseEngines().values()].find((engine) =>
+    variantsOf([engine]).some((variant) => variant.images.includes(repository)),
+  );
+  return unused === undefined ? null : { ok: false, reason: notInUseTypeSentence(unused.name) };
 }
 
 /**

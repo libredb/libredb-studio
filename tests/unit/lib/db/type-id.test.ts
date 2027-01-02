@@ -8,6 +8,7 @@ import { quoteTypeId, typeIdRefusal, unknownTypeSentence } from "@/lib/db/type-i
 import {
   ABSENT_TYPE_SENTENCE,
   MALFORMED_TYPE_SENTENCE,
+  notInUseTypeSentence,
   UNTYPED_CAPABILITIES_SENTENCE,
 } from "@/lib/db/type-id-sentences";
 
@@ -49,6 +50,12 @@ describe("typeIdRefusal", () => {
     expect(refusal?.sentence).not.toContain("CANARY");
     expect(MALFORMED_TYPE_SENTENCE).toBe(
       "This connection's type is not text, so it is not a type id, and no provider in this LibreDB Studio can open it.",
+    );
+  });
+
+  test("the sentence of an engine not in use names it and who can add it", () => {
+    expect(notInUseTypeSentence("Apache Kafka")).toBe(
+      "Apache Kafka is on this server and not in use. An administrator can add it.",
     );
   });
 

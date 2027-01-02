@@ -11,6 +11,7 @@ import {
   CommandItem,
   CommandShortcut,
 } from "@/components/ui/command";
+import { UnavailableTypeMarker } from "@/components/connection-type-label";
 import {
   Table2,
   Play,
@@ -32,11 +33,17 @@ import { pathKey } from "@/lib/db/object-path";
 import { offersSchemaDiagram, type ProviderCapabilities, type ProviderLabels } from "@/lib/db/types";
 import { entityWords, rowNoun } from "@/lib/db/entity-words";
 import { storage } from "@/lib/storage";
-import { engineOf, engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
+import { type EngineRefusal, engineOf, engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { enginePresentation, UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { unavailableSavedQueryNotice } from "@/lib/connection-availability";
 import { useToast } from "@/hooks/use-toast";
+
+/**
+ * What a search matches a marked row by: its name and the marker's word. cmdk would otherwise read the row's whole text,
+ * the marker's sentence for a screen reader in it, and find the row by words nobody sees there.
+ */
+const markedRowText = (name: string | undefined, { word }: EngineRefusal): string => `${name ?? ""} ${word}`;
 
 interface CommandPaletteProps {
   connections: DatabaseConnection[];
@@ -212,20 +219,20 @@ export function CommandPalette({
           <CommandGroup heading="Connections">
             {connections.map((conn) => {
               // A connection whose type no served engine has (FND-1, or an engine only refused packages name) is
-              // listed with the unavailable icon and the refusal, and a pick of it reaches onSelectConnection, which
-              // refuses it by name.
+              // listed with the unavailable icon and the refusal's word, and a pick of it reaches onSelectConnection,
+              // which refuses it by name.
               const engine = engineOf(engineCatalog, conn.type);
               const refusal = engine === null ? engineRefusal(engineCatalog, conn.type) : null;
               const Icon = engine === null ? UNAVAILABLE_CONNECTION_ICON : enginePresentation(engine).icon;
               return (
-                <CommandItem key={conn.id} onSelect={() => runAction(() => onSelectConnection(conn))}>
+                <CommandItem
+                  key={conn.id}
+                  value={refusal === null ? undefined : markedRowText(conn.name, refusal)}
+                  onSelect={() => runAction(() => onSelectConnection(conn))}
+                >
                   <Icon className="w-3.5 h-3.5" />
                   <span>{conn.name}</span>
-                  {refusal !== null && (
-                    <span className="ml-auto text-xs text-fg-muted font-medium" title={refusal.sentence}>
-                      Unavailable
-                    </span>
-                  )}
+                  <UnavailableTypeMarker type={conn.type} className="ml-auto text-fg-muted" />
                   {activeConnection?.id === conn.id && (
                     <span className="ml-auto text-xs text-success font-medium">Active</span>
                   )}
@@ -261,11 +268,12 @@ export function CommandPalette({
               return (
                 <CommandItem
                   key={sq.id}
+                  value={refusal === null ? undefined : markedRowText(sq.name, refusal)}
                   onSelect={() =>
                     runAction(() =>
                       refusal === null
                         ? onLoadSavedQuery(sq.query)
-                        : toast({ ...unavailableSavedQueryNotice(sq, refusal.sentence), variant: "destructive" }),
+                        : toast({ ...unavailableSavedQueryNotice(sq, refusal), variant: "destructive" }),
                     )
                   }
                 >
@@ -276,9 +284,7 @@ export function CommandPalette({
                       {sq.query.length > 40 ? sq.query.substring(0, 40) + "..." : sq.query}
                     </span>
                   ) : (
-                    <span className="ml-auto text-xs text-fg-muted font-medium" title={refusal.sentence}>
-                      Unavailable
-                    </span>
+                    <UnavailableTypeMarker type={sq.connectionType} className="ml-auto text-fg-muted" />
                   )}
                 </CommandItem>
               );

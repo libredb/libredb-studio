@@ -817,6 +817,22 @@ describe("control 3.45: core refuses a file in a declared state directory", () =
     });
   });
 
+  test("the state directory of an engine that is on the server and not in use is reserved as a served one's is", async () => {
+    const idle = admittedFor(
+      "acme-idle",
+      admittedManifest("acmeidle", undefined, [], withStateDirectory(DECLARED.name, STATE_VARIABLE)),
+      { bundled: true },
+    );
+    const { notInUse } = composeServerCatalog([idle], [], STUDIO_GRANT_REGISTER, [], () => false);
+    await withCatalog(Object.freeze({ ...FILED, notInUse }), () => {
+      const elsewhere = path.join(scratch, "idle-state");
+      process.env[STATE_VARIABLE] = elsewhere;
+      for (const file of [path.join(defaultRoot(), "x.db"), elsewhere, path.join(elsewhere, "x.db")]) {
+        expectStateRefusal(file, refusalOf(connection("libredb", { database: file })), "libredb");
+      }
+    });
+  });
+
   test("a file in a declared state directory is refused, and Studio's own files keep their sentences", async () => {
     const originalProviders = process.env.LIBREDB_PROVIDERS_DIR;
     const providers = path.join(scratch, "state-providers", "providers");

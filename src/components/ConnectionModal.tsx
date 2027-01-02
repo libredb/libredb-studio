@@ -238,7 +238,7 @@ export function ConnectionModal({
    * the shells' pickers use; null for every other target and in create mode.
    */
   const editNotice =
-    editRefusal === null ? null : unavailableConnectionNotice({ name: editConnection?.name }, editRefusal.sentence);
+    editRefusal === null ? null : unavailableConnectionNotice({ name: editConnection?.name }, editRefusal);
 
   /**
    * Whether the server's names can be listed for this connection: not where a host answers Test Connection itself and
@@ -360,9 +360,18 @@ export function ConnectionModal({
                     Parse
                   </Button>
                 </div>
-                <p data-testid="paste-formats" className="text-xs text-fg-muted">
-                  Supports: {pasteFormats}
-                </p>
+                {pasteFormats !== "" && (
+                  <p data-testid="paste-formats" className="text-xs text-fg-muted">
+                    Supports: {pasteFormats}
+                  </p>
+                )}
+                {/*
+                  The result box below is no live region, so what a paste answers other than a filled form is heard
+                  here. Mounted with the paste box and empty until then, so a screen reader announces the sentence.
+                */}
+                <output data-testid="paste-answer" className="sr-only">
+                  {testResult !== null && testResult.tone !== "success" ? testResult.message : ""}
+                </output>
               </div>
             </motion.div>
           )}
@@ -412,6 +421,7 @@ export function ConnectionModal({
           <ConnectionEnginePicker
             ref={pickerRef}
             engines={dbTypes}
+            unused={engineCatalog.notInUse ?? []}
             type={type}
             locked={isEditMode}
             onChoose={chooseEngine}

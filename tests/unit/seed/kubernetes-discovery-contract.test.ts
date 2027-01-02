@@ -13,7 +13,13 @@ import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import type { ProviderFunction } from "@libredb/provider-sdk/calls";
 import golden from "../../fixtures/kubernetes-discovery-golden.json";
 import { servingBundledCommittedPackagesWithFunctions } from "../../helpers/committed-package-catalog";
-import { admittedFor, admittedManifest, withCatalog, withResourceDiscovery } from "../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  leavingOut,
+  withCatalog,
+  withResourceDiscovery,
+} from "../../helpers/package-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
@@ -485,6 +491,21 @@ describe("control 3.34, 3.35: mapKubernetesDatabase", () => {
     } finally {
       logged.mockRestore();
     }
+  });
+
+  it("a database of a kind of an engine not in use is skipped with the sentence that names the engine", async () => {
+    forgetServerCatalog();
+    const entry = {
+      kind: "mongo",
+      resource: { metadata: { namespace: "team-m", name: "catalog" } },
+      secret: { name: "catalog-admin-appuser" },
+    };
+    const result = await withCatalog(leavingOut(SERVED, "mongodb"), () => mapKubernetesDatabase(entry));
+    expect(result).toEqual({
+      ok: false,
+      key: "team-m/catalog",
+      reason: "MongoDB is on this server and not in use. An administrator can add it.",
+    });
   });
 
   it("a database of a kind two engines declare is refused, naming both engines", async () => {

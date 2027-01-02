@@ -29,7 +29,7 @@ const firestorePort = Number(process.env.E2E_FIRESTORE_PORT ?? 3013);
 const firestoreStubPort = Number(process.env.E2E_FIRESTORE_STUB_PORT ?? 3014);
 
 // unknown-provider-seed.spec.ts gets a sixth server process, whose seed file holds an entry whose type names no
-// provider: see the chromium-unknown-provider-seed project for why.
+// provider, and shares it with engines-in-use.spec.ts: see the chromium-unknown-provider-seed project for why.
 const unknownSeedPort = Number(process.env.E2E_UNKNOWN_SEED_PORT ?? 3015);
 
 // The specs that drive an answer of the agent get a seventh server process, whose model is the stand-in they start on a
@@ -88,10 +88,10 @@ export default defineConfig({
       // spec, the oxia, databend, snowflake, spark, s3, kubernetes, rabbitmq and mqtt provider specs, the firestore dialog spec and
       // the unknown-provider connection spec run under their own projects below, against the second server, passkey.spec.ts,
       // totp-enrolment-qr.spec.ts and storage-mode-read.spec.ts against the third,
-      // launch.spec.ts against the fourth, the firestore browse spec against the fifth and the unknown-provider seed spec
-      // against the sixth, the agent's specs against the seventh, and admin-settings.spec.ts against the eighth.
+      // launch.spec.ts against the fourth, the firestore browse spec against the fifth, the unknown-provider seed spec and
+      // engines-in-use.spec.ts against the sixth, the agent's specs against the seventh, and admin-settings.spec.ts against the eighth.
       testIgnore:
-        /(?:offline-editor|base-path|kafka-provider|etcd-provider|neo4j-provider|milvus-provider|qdrant-provider|weaviate-provider|influxdb-providers|mtconnect-provider|modbus-provider|oxia-provider|databend-provider|snowflake-provider|spark-provider|s3-provider|kubernetes-provider|firestore-connection|firestore-provider|rabbitmq-provider|mqtt-provider|unknown-provider-connection|unknown-provider-seed|agent-(?:answer|ask|box|history|last-answer|new-tab|window)|passkey|totp-enrolment-qr|storage-mode-read|masking-policy|launch|admin-settings)\.spec\.ts/,
+        /(?:offline-editor|base-path|kafka-provider|etcd-provider|neo4j-provider|milvus-provider|qdrant-provider|weaviate-provider|influxdb-providers|mtconnect-provider|modbus-provider|oxia-provider|databend-provider|snowflake-provider|spark-provider|s3-provider|kubernetes-provider|firestore-connection|firestore-provider|rabbitmq-provider|mqtt-provider|unknown-provider-connection|unknown-provider-seed|engines-in-use|agent-(?:answer|ask|box|history|last-answer|new-tab|window)|passkey|totp-enrolment-qr|storage-mode-read|masking-policy|launch|admin-settings)\.spec\.ts/,
     },
     {
       // Every other spec in this suite signs in as the same shared user@libredb.org account
@@ -265,10 +265,11 @@ export default defineConfig({
     {
       // unknown-provider-seed.spec.ts reads a seed file that holds an entry whose type names no provider (FND-1). A seed
       // file is the server's own, and every spec on a shared server would list its entries and could pick one as its
-      // default connection, so this spec has a server of its own and no other spec shares it.
+      // default connection, so this spec has a server of its own. engines-in-use.spec.ts shares it: that server alone
+      // names the engines in use, the one the seed file opens among them.
       name: "chromium-unknown-provider-seed",
       use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${unknownSeedPort}` },
-      testMatch: /unknown-provider-seed\.spec\.ts/,
+      testMatch: /(?:unknown-provider-seed|engines-in-use)\.spec\.ts/,
     },
     {
       // The specs that drive an answer of the agent need a server with a model, and no other server here has one: with
@@ -444,6 +445,8 @@ export default defineConfig({
         PORT: String(unknownSeedPort),
         STORAGE_SQLITE_PATH: "./data-e2e-unknown-seed/libredb-storage.db",
         SEED_CONFIG_PATH: "./e2e/fixtures/unknown-provider-seed-connections.json",
+        // The engines in use, for engines-in-use.spec.ts: the seed file's SQLite and one more.
+        LIBREDB_ENABLED_PROVIDERS: "sqlite,postgres",
         RATE_LIMIT_QUERY_MAX: "10000",
         LIBREDB_EMBEDDED_SAMPLE: "false",
         SQLITE_EMBEDDED_SAMPLE: "false",

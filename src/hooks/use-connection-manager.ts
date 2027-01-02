@@ -21,7 +21,7 @@ import { storage } from "@/lib/storage";
 import type { UnavailableSample } from "@/lib/seed/types";
 import { logger } from "@/lib/logger";
 import { startManagedListRefresh } from "@/lib/connection-refresh";
-import { type ClientCatalog, engineRefusal } from "@/lib/catalog/client-catalog";
+import { type ClientCatalog, type EngineRefusal, engineRefusal } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
 import { readOwner } from "@/lib/connection-read-target";
@@ -560,8 +560,8 @@ export function useConnectionManager(storageReady = false) {
    * calls it.
    */
   const refuseUnavailable = useCallback(
-    (connection: DatabaseConnection, sentence: string) => {
-      toast({ ...unavailableConnectionNotice(connection, sentence), variant: "destructive" });
+    (connection: DatabaseConnection, refusal: EngineRefusal) => {
+      toast({ ...unavailableConnectionNotice(connection, refusal), variant: "destructive" });
     },
     [toast],
   );
@@ -585,7 +585,7 @@ export function useConnectionManager(storageReady = false) {
     (next: DatabaseConnection | null, catalog?: string): boolean => {
       const refusal = next === null ? null : engineRefusal(engineCatalog, next.type);
       if (next !== null && refusal !== null) {
-        refuseUnavailable(next, refusal.sentence);
+        refuseUnavailable(next, refusal);
         return false;
       }
       pendingLinkIdRef.current = null;
@@ -906,7 +906,7 @@ export function useConnectionManager(storageReady = false) {
         // Listed now but no provider can open it: decided at once by name, as the first load decides it (FND-1).
         const refusal = engineRefusal(engineCatalog, linked.type);
         if (refusal === null) setActiveConnection(linked);
-        else refuseUnavailable(linked, refusal.sentence);
+        else refuseUnavailable(linked, refusal);
         return;
       }
       if (Date.now() < firstLoadAnsweredAt + (firstLoadCacheHint ?? 0)) return;
@@ -955,7 +955,7 @@ export function useConnectionManager(storageReady = false) {
       }
       if (selectable.some((c) => c.id === active.id)) return;
       setActiveConnection(selectable[0] ?? null);
-      if (refreshed !== undefined && refusal !== null) refuseUnavailable(refreshed, refusal.sentence);
+      if (refreshed !== undefined && refusal !== null) refuseUnavailable(refreshed, refusal);
       else toast({ title: "Connection removed", description: `${active.name} is no longer available.` });
     };
 
@@ -998,7 +998,7 @@ export function useConnectionManager(storageReady = false) {
       const linkRefusal = linked === undefined ? null : engineRefusal(engineCatalog, linked.type);
       // A link naming a connection the list shows but no provider can open is decided now, by name, and the default
       // selection below applies: waiting for a refresh would only repeat the answer (FND-1).
-      if (linked !== undefined && linkRefusal !== null) refuseUnavailable(linked, linkRefusal.sentence);
+      if (linked !== undefined && linkRefusal !== null) refuseUnavailable(linked, linkRefusal);
       if (linked !== undefined && linkRefusal === null) {
         setActiveConnection(linked);
         return;
@@ -1017,7 +1017,7 @@ export function useConnectionManager(storageReady = false) {
       // silence, even when nothing else can be opened. A link naming that same connection has already said so above.
       const savedListed = savedId && savedId !== linkedId ? listed.find((c) => c.id === savedId) : undefined;
       const savedRefusal = savedListed === undefined ? null : engineRefusal(engineCatalog, savedListed.type);
-      if (savedListed !== undefined && savedRefusal !== null) refuseUnavailable(savedListed, savedRefusal.sentence);
+      if (savedListed !== undefined && savedRefusal !== null) refuseUnavailable(savedListed, savedRefusal);
       if (selectable.length === 0) return;
       const saved = savedId ? selectable.find((c: DatabaseConnection) => c.id === savedId) : null;
       setActiveConnection(saved ?? selectable[0]);

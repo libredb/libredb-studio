@@ -46,6 +46,7 @@ import {
   admittedFor,
   admittedManifest,
   type EditableEngine,
+  leavingOut,
   manifestGrants,
   packageRow,
   plantedPresentation,
@@ -425,6 +426,36 @@ describe("served client catalog", () => {
     const order = new ClientCatalogOrderError("The client catalog was");
     const unfinished = new ClientCatalogBootUnfinishedError("The client catalog was");
     expect([order.name, unfinished.name]).toEqual(["ClientCatalogOrderError", "ClientCatalogBootUnfinishedError"]);
+  });
+
+  test("with every engine in use the answer has the two lists it always had, and its text is theirs alone", async () => {
+    await withCatalog(publishedServerCatalog(), () => {
+      const { catalog, text } = servedClientCatalog();
+      expect(Object.keys(catalog)).toEqual(["engines", "unavailable"]);
+      expect(text).toBe(
+        canonicalJsonText({ engines: catalog.engines, unavailable: catalog.unavailable }, "client catalog"),
+      );
+    });
+  });
+
+  test("the engines not in use follow in the picker's order, each with its name, its products and its paste starts alone", async () => {
+    const published = publishedServerCatalog();
+    await withCatalog(leavingOut(published, "sqlite", "postgres", "kafka"), () => {
+      const { catalog, text } = servedClientCatalog();
+      expect(Object.keys(catalog)).toEqual(["engines", "unavailable", "notInUse"]);
+      expect(catalog.engines).toHaveLength(published.engines.size - 3);
+      // The external engines by name, then the embedded one.
+      expect(catalog.notInUse?.map(({ name }) => name)).toEqual(["Apache Kafka", "PostgreSQL", "SQLite"]);
+      for (const engine of catalog.notInUse ?? []) {
+        expect(Object.keys(engine).sort()).toEqual(["id", "name", "pastePrefixes", "products"]);
+        expect(engine.products).toEqual(
+          published.engines.get(engine.id)?.relatives.map(({ product }) => product) ?? [],
+        );
+      }
+      expect(catalog.notInUse?.[1]?.pastePrefixes).toContain("postgres://");
+      expect([Object.isFrozen(catalog.notInUse), Object.isFrozen(catalog.notInUse?.[0])]).toEqual([true, true]);
+      expect(readClientCatalog(JSON.parse(text))).toEqual(JSON.parse(JSON.stringify(catalog)));
+    });
   });
 
   test("a package engine's declared grammar facts are served only where its record reviews them", () => {

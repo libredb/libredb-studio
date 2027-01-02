@@ -75,6 +75,7 @@ import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import {
   savedConnectionNotice,
   shownConnection,
+  ENGINE_NOT_IN_USE_TITLE,
   unavailableConnectionNotice,
   type UnavailableNotice,
 } from "@/lib/connection-availability";
@@ -592,7 +593,7 @@ export function OperationsTab() {
     // nothing, with the notice the editor raises for the same pick (FND-1).
     const refusal = conn === undefined ? null : engineRefusal(engineCatalog, conn.type);
     if (conn !== undefined && refusal !== null) {
-      toast({ ...unavailableConnectionNotice(conn, refusal.sentence), variant: "destructive" });
+      toast({ ...unavailableConnectionNotice(conn, refusal), variant: "destructive" });
       return;
     }
     if (conn) setShownId(conn.id);
@@ -873,7 +874,9 @@ export function OperationsTab() {
         <div className="flex items-center">{connectionPicker}</div>
         <div className="flex flex-col items-center justify-center p-12 text-center">
           <Database className="h-12 w-12 text-fg-faint mb-4" />
-          <h3 className="text-lg font-semibold text-fg-secondary mb-2">Connection Unavailable</h3>
+          <h3 className="text-lg font-semibold text-fg-secondary mb-2">
+            {selectedRefusal.reason === "not-in-use" ? ENGINE_NOT_IN_USE_TITLE : "Connection Unavailable"}
+          </h3>
           <p className="text-fg-muted text-sm">{selectedRefusal.sentence}</p>
         </div>
       </div>

@@ -2,10 +2,10 @@
  * What the browser reads of the engines the server serves: the answer of `GET /api/engines` (src/app/api/engines/route.ts)
  * and the engine facts the login page draws; the server composes both from the served records
  * (src/lib/catalog/served-client-catalog.ts). Shared by the server and the browser: besides type imports, it loads only
- * the refusal sentences (src/lib/db/type-id-sentences.ts) and the two errors a refusal is raised as
+ * the refusal sentences (src/lib/db/type-id-sentences.ts) and the three errors a refusal is raised as
  * (src/lib/db/errors.ts, which loads only the API error codes), so a module the browser loads may import it.
  *
- * Both lists are ordered arrays rather than objects keyed by id: the order is stated by the data, and no lookup a browser
+ * Every list is an ordered array rather than an object keyed by id: the order is stated by the data, and no lookup a browser
  * makes can meet an `Object.prototype` key.
  *
  * It is also the browser's engine catalog store: the page holds the catalog the route answered
@@ -16,7 +16,8 @@
  * - `engineOf` answers the served engine a value names;
  * - `engineRefusal` is the one client type gate on the served engines: null for an engine the catalog serves;
  *   otherwise the refusal and its sentence, the FND-1 sentences of ./type-id for an absent, malformed or
- *   unknown value, and the server's own sentence for an engine only refused packages name, which names no package;
+ *   unknown value, and the server's own sentence for an engine that is not in use and for one only refused packages
+ *   name, which names no package;
  * - `servedEngine` answers the served engine a value names, raising any other value as the server raises it for the
  *   same value;
  * - `connectionEngineRefusal` is the gate of a published component a host hands a connection's type and capabilities.
@@ -24,12 +25,18 @@
  * `"constructor"` is unknown rather than answered by `Object.prototype`.
  */
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import { ProviderUnavailableError, type TypeIdRefusal, UnknownProviderError } from "@/lib/db/errors";
+import {
+  EngineNotInUseError,
+  ProviderUnavailableError,
+  type TypeIdRefusal,
+  UnknownProviderError,
+} from "@/lib/db/errors";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import type { ShowcaseEntry } from "./login-showcase";
 import {
   ABSENT_TYPE_SENTENCE,
   MALFORMED_TYPE_SENTENCE,
+  notInUseTypeSentence,
   UNTYPED_CAPABILITIES_SENTENCE,
   unavailableTypeSentence,
   unknownTypeSentence,
@@ -245,10 +252,25 @@ export interface UnavailableEngine {
   readonly codes: readonly string[];
 }
 
-/** The answer of `GET /api/engines`: every served engine in the catalog's order, then the unavailable ids in its order. */
+/**
+ * An engine that is on the server and not in use, as a list and a search name it: its display name, the compatible
+ * products its package declares, and the starts of an address that are its own.
+ */
+export interface EngineNotInUse {
+  readonly id: string;
+  readonly name: string;
+  readonly products: readonly string[];
+  readonly pastePrefixes: readonly string[];
+}
+
+/**
+ * The answer of `GET /api/engines`: every served engine in the catalog's order, the unavailable ids in its order, and
+ * the engines not in use in the picker's order, a member left out where every engine is in use.
+ */
 export interface ClientCatalog {
   readonly engines: readonly ClientEngine[];
   readonly unavailable: readonly UnavailableEngine[];
+  readonly notInUse?: readonly EngineNotInUse[];
 }
 
 /** What the login page draws of the catalog, composed on the server (`loginCatalogFacts`). */
@@ -266,20 +288,32 @@ export interface LoginCatalogFacts {
   readonly showcase: readonly ShowcaseEntry[];
 }
 
-/** Why `engineRefusal` refuses a value: one of the three FND-1 reasons, or an engine only refused packages name. */
+/**
+ * Why `engineRefusal` refuses a value, with the `word` a list shows beside a connection of it: one of the three FND-1
+ * reasons, an engine only refused packages name, or an engine that is on the server and not in use.
+ */
 export type EngineRefusal =
-  | TypeIdRefusal
+  | (TypeIdRefusal & { readonly word: "Unavailable" })
+  | {
+      readonly reason: "not-in-use";
+      readonly typeId: string;
+      readonly name: string;
+      readonly sentence: string;
+      readonly word: "Not in use";
+    }
   | {
       readonly reason: "unavailable";
       readonly typeId: string;
       readonly codes: readonly string[];
       readonly sentence: string;
+      readonly word: "Unavailable";
     };
 
-/** A catalog's engines by id, served and unavailable. */
+/** A catalog's engines by id, served, unavailable and not in use. */
 interface CatalogIndex {
   readonly served: ReadonlyMap<string, ClientEngine>;
   readonly unavailable: ReadonlyMap<string, UnavailableEngine>;
+  readonly notInUse: ReadonlyMap<string, EngineNotInUse>;
 }
 
 /** Each catalog's index, built on its first lookup; a catalog is never changed once read. */
@@ -288,17 +322,18 @@ const INDEXES = new WeakMap<ClientCatalog, CatalogIndex>();
 /**
  * `catalog`'s index.
  *
- * @throws {Error} For an id the catalog names twice, or both served and unavailable: a host defect.
+ * @throws {Error} For an id the catalog names twice, in one list or in two: a host defect.
  */
 function indexOf(catalog: ClientCatalog): CatalogIndex {
   const known = INDEXES.get(catalog);
   if (known !== undefined) return known;
   const served = new Map<string, ClientEngine>();
   const unavailable = new Map<string, UnavailableEngine>();
+  const notInUse = new Map<string, EngineNotInUse>();
   const named = (id: string): void => {
-    if (served.has(id) || unavailable.has(id)) {
+    if (served.has(id) || unavailable.has(id) || notInUse.has(id)) {
       throw new Error(
-        `The engine catalog names ${JSON.stringify(id)} more than once, served or unavailable: a host defect, since the server's composition refuses either.`,
+        `The engine catalog names ${JSON.stringify(id)} more than once, served, unavailable or not in use: a host defect, since the server's composition refuses it.`,
       );
     }
   };
@@ -310,7 +345,11 @@ function indexOf(catalog: ClientCatalog): CatalogIndex {
     named(engine.id);
     unavailable.set(engine.id, engine);
   }
-  const index = { served, unavailable };
+  for (const engine of catalog.notInUse ?? []) {
+    named(engine.id);
+    notInUse.set(engine.id, engine);
+  }
+  const index = { served, unavailable, notInUse };
   INDEXES.set(catalog, index);
   return index;
 }
@@ -323,9 +362,9 @@ export function engineOf(catalog: ClientCatalog, value: unknown): ClientEngine |
 /**
  * null for an id `catalog` serves; otherwise why it is refused, in this order: absent (undefined, null or ""),
  * malformed (not a string), unavailable (an id only refused packages name, with its codes and the server's sentence),
- * unknown.
+ * not in use (with its name and the server's sentence), unknown.
  *
- * @throws {Error} For a catalog that names an id twice, or both served and unavailable: a host defect.
+ * @throws {Error} For a catalog that names an id twice, in one list or in two: a host defect.
  */
 export function engineRefusal(catalog: ClientCatalog, value: unknown): EngineRefusal | null {
   return engineOf(catalog, value) === null ? unservedRefusal(catalog, value) : null;
@@ -337,28 +376,45 @@ export function engineRefusal(catalog: ClientCatalog, value: unknown): EngineRef
  */
 function unservedRefusal(catalog: ClientCatalog, value: unknown): EngineRefusal {
   if (value === undefined || value === null || value === "")
-    return { reason: "absent", sentence: ABSENT_TYPE_SENTENCE };
-  if (typeof value !== "string") return { reason: "malformed", sentence: MALFORMED_TYPE_SENTENCE };
-  const unavailable = indexOf(catalog).unavailable.get(value);
+    return { reason: "absent", sentence: ABSENT_TYPE_SENTENCE, word: "Unavailable" };
+  if (typeof value !== "string") return { reason: "malformed", sentence: MALFORMED_TYPE_SENTENCE, word: "Unavailable" };
+  const index = indexOf(catalog);
+  const unavailable = index.unavailable.get(value);
   if (unavailable !== undefined) {
     return {
       reason: "unavailable",
       typeId: value,
       codes: unavailable.codes,
       sentence: unavailableTypeSentence(value, unavailable.codes),
+      word: "Unavailable",
     };
   }
-  return { reason: "unknown", typeId: value, sentence: unknownTypeSentence(value) };
+  const unused = index.notInUse.get(value);
+  if (unused !== undefined) {
+    const { name } = unused;
+    return { reason: "not-in-use", typeId: value, name, sentence: notInUseTypeSentence(name), word: "Not in use" };
+  }
+  return { reason: "unknown", typeId: value, sentence: unknownTypeSentence(value), word: "Unavailable" };
 }
 
 /**
  * The error `refusal` is raised as: `ProviderUnavailableError` for an engine only refused packages name, with its id
- * and codes, as the server raises it; otherwise `UnknownProviderError`, as the closed union's gate raises it.
+ * and codes, as the server raises it; `EngineNotInUseError` for one not in use, as the server raises it; otherwise
+ * `UnknownProviderError`, as the closed union's gate raises it. A reason without an error here does not compile.
  */
-export function engineRefusalError(refusal: EngineRefusal): UnknownProviderError | ProviderUnavailableError {
-  return refusal.reason === "unavailable"
-    ? new ProviderUnavailableError(refusal.sentence, refusal.typeId, refusal.codes)
-    : new UnknownProviderError(refusal);
+export function engineRefusalError(
+  refusal: EngineRefusal,
+): UnknownProviderError | ProviderUnavailableError | EngineNotInUseError {
+  switch (refusal.reason) {
+    case "unavailable":
+      return new ProviderUnavailableError(refusal.sentence, refusal.typeId, refusal.codes);
+    case "not-in-use":
+      return new EngineNotInUseError(refusal.name, refusal.typeId);
+    case "absent":
+    case "malformed":
+    case "unknown":
+      return new UnknownProviderError(refusal);
+  }
 }
 
 /**
@@ -370,7 +426,8 @@ export function engineRefusalError(refusal: EngineRefusal): UnknownProviderError
  *
  * @throws {UnknownProviderError} For an absent, malformed or unknown value, with the FND-1 sentence.
  * @throws {ProviderUnavailableError} For an id only refused packages name, with the server's sentence and codes.
- * @throws {Error} For a catalog that names an id twice, or both served and unavailable: a host defect.
+ * @throws {EngineNotInUseError} For an engine that is not in use, with the server's sentence.
+ * @throws {Error} For a catalog that names an id twice, in one list or in two: a host defect.
  */
 export function servedEngine(catalog: ClientCatalog, value: unknown): ClientEngine {
   const engine = engineOf(catalog, value);
@@ -405,7 +462,9 @@ export function connectionEngineRefusal(
   capabilities: unknown,
 ): EngineRefusal | null {
   if (databaseType === undefined) {
-    return capabilities === undefined ? null : { reason: "absent", sentence: UNTYPED_CAPABILITIES_SENTENCE };
+    return capabilities === undefined
+      ? null
+      : { reason: "absent", sentence: UNTYPED_CAPABILITIES_SENTENCE, word: "Unavailable" };
   }
   return engineRefusal(catalog, databaseType);
 }
@@ -423,19 +482,26 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Whether `value` is an array of texts. */
+function isTexts(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((member) => typeof member === "string");
+}
+
 /**
  * The body of GET /api/engines as a `ClientCatalog`, the same object: it checks what the store reads (an object with an
  * `engines` and an `unavailable` array, each engine an object with a string `id` and a `client` and a `grants` object,
- * each unavailable engine an object with a string `id` and an array of string `codes`, no id twice) and never the
- * client facts, which the server's census holds.
+ * each unavailable engine an object with a string `id` and an array of string `codes`, and, where the body has a
+ * `notInUse`, an array of objects with a string `id` and `name` and arrays of string `products` and `pastePrefixes`, no
+ * id twice) and never the client facts, which the server's census holds.
  *
  * @throws {ClientCatalogShapeError} Naming the first member that is not as the store reads it.
  */
 export function readClientCatalog(body: unknown): ClientCatalog {
   if (!isObject(body)) throw new ClientCatalogShapeError("is not an object");
-  const { engines, unavailable } = body;
+  const { engines, unavailable, notInUse = [] } = body;
   if (!Array.isArray(engines)) throw new ClientCatalogShapeError("has no engines array");
   if (!Array.isArray(unavailable)) throw new ClientCatalogShapeError("has no unavailable array");
+  if (!Array.isArray(notInUse)) throw new ClientCatalogShapeError("has a notInUse that is not an array");
   const ids = new Set<string>();
   const named = (id: string): void => {
     if (ids.has(id)) throw new ClientCatalogShapeError(`names ${JSON.stringify(id)} twice`);
@@ -451,10 +517,18 @@ export function readClientCatalog(body: unknown): ClientCatalog {
   unavailable.forEach((engine: unknown, at) => {
     if (!isObject(engine)) throw new ClientCatalogShapeError(`unavailable engine ${at} is not an object`);
     if (typeof engine.id !== "string") throw new ClientCatalogShapeError(`unavailable engine ${at} has no string id`);
-    const { codes } = engine;
-    if (!Array.isArray(codes) || !codes.every((code) => typeof code === "string")) {
+    if (!isTexts(engine.codes)) {
       throw new ClientCatalogShapeError(`unavailable engine ${at} has no array of string codes`);
     }
+    named(engine.id);
+  });
+  notInUse.forEach((engine: unknown, at) => {
+    const refuse = (reason: string) => new ClientCatalogShapeError(`engine ${at} not in use ${reason}`);
+    if (!isObject(engine)) throw refuse("is not an object");
+    if (typeof engine.id !== "string") throw refuse("has no string id");
+    if (typeof engine.name !== "string") throw refuse("has no string name");
+    if (!isTexts(engine.products)) throw refuse("has no array of string products");
+    if (!isTexts(engine.pastePrefixes)) throw refuse("has no array of string pastePrefixes");
     named(engine.id);
   });
   return body as unknown as ClientCatalog;

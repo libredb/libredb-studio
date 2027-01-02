@@ -290,7 +290,7 @@ So is every path in the state directory an engine's manifest declares, both unde
 An engine whose manifest declares a state directory keeps it under that name in that directory, created by its provider package on that engine's first open, unless the variable the engine names holds an absolute path elsewhere; with the default location, a read-only working directory then refuses that open.
 `LIBREDB_PROVIDERS_DIR` and `LIBREDB_BUNDLED_PROVIDERS_DIR` are read only to refuse those directories as connection targets: the library loads the provider packages it carries and reads no providers directory.
 `DB_HTTP_BLOCK_PRIVATE_HOSTS` decides whether the dials Studio guards may reach a private address, as control 0.6 of [SECURITY_CONTROLS.md](./SECURITY_CONTROLS.md#controls) and its [known limits](./SECURITY_CONTROLS.md#known-limits) describe.
-`LIBREDB_ENABLED_PROVIDERS` narrows which carried engines an open may use, as [`.env.example`](../.env.example) describes, and an entry in it that names no carried engine refuses every open.
+`LIBREDB_ENABLED_PROVIDERS` narrows which carried engines an open may use: ids separated by commas, unset for all, and an entry that names no carried engine refuses every open.
 A variable of your own with one of these names changes what Studio refuses or reaches.
 A carried provider package also reads the variables its own document names, its driver can read its own, and `describeSchema`, `createLLMProvider` and `getDefaultProvider` read the `LLM_*` variables of [`.env.example`](../.env.example).
 The admission logs each admitted package once at info, and each of these settings but `LIBREDB_ENABLED_PROVIDERS` is logged once at info when an open first reads it.

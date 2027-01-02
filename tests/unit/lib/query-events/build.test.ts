@@ -243,6 +243,7 @@ function installEngines({ declare, row, grants = {}, statementGrammar = {}, func
     engines,
     unavailable: composed.unavailable,
     unloadedFieldClasses: composed.unloadedFieldClasses,
+    notInUse: composed.notInUse,
   });
 }
 

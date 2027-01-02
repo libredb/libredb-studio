@@ -5,7 +5,9 @@ import { flushSync } from "react-dom";
 import type { EngineLocation } from "@libredb/provider-sdk/manifest";
 import { Input } from "@/components/ui/input";
 import type { ConnectionForm } from "@/hooks/use-connection-form";
+import type { EngineNotInUse } from "@/lib/catalog/client-catalog";
 import { type EngineMatch, searchEngines } from "@/lib/catalog/engine-search";
+import { unusedSearchSentence } from "@/lib/catalog/engines-not-in-use";
 import { cn } from "@/lib/utils";
 
 type PickerEngine = ConnectionForm["dbTypes"][number];
@@ -24,18 +26,22 @@ export interface ConnectionEnginePickerHandle {
 
 /**
  * The connection dialog's engine picker: the engines the page's catalog serves, grouped by location under a search,
- * with a prompt while a new connection names no engine. Once an engine is chosen one row names it in place of the
- * list, so its form starts on screen, and `Change` opens the list again under the row.
+ * with a prompt while a new connection names no engine, or a line saying that there is none to choose. Once an engine is
+ * chosen one row names it in place of the list, so its form starts on screen, and `Change` opens the list again under
+ * the row.
  */
 export function ConnectionEnginePicker({
   ref,
   engines,
+  unused,
   type,
   locked,
   onChoose,
 }: {
   readonly ref?: Ref<ConnectionEnginePickerHandle>;
   readonly engines: ConnectionForm["dbTypes"];
+  /** The engines on the server that are not in use: a search that finds no other is answered with their names. */
+  readonly unused: readonly EngineNotInUse[];
   readonly type: string | null;
   /** An existing connection's engine cannot change: the row alone. */
   readonly locked: boolean;
@@ -112,7 +118,7 @@ export function ConnectionEnginePicker({
     <div ref={pickerRef} data-testid="connection-engine-picker" className="space-y-3">
       {type === null && (
         <p id="engine-prompt" className="text-xs text-fg-muted">
-          Choose the engine this connection is for.
+          {engines.length === 0 ? "No engine is in use on this server." : "Choose the engine this connection is for."}
         </p>
       )}
       {chosen !== undefined && (
@@ -160,7 +166,9 @@ export function ConnectionEnginePicker({
           />
           {/* Mounted while the list is, and empty until nothing matches, so a screen reader announces the sentence. */}
           <output className="text-xs text-fg-muted">
-            {query !== "" && matches.length === 0 ? `No engine or compatible product matches "${query}".` : ""}
+            {query !== "" && matches.length === 0
+              ? (unusedSearchSentence(unused, query) ?? `No engine or compatible product matches "${query}".`)
+              : ""}
           </output>
         </>
       )}

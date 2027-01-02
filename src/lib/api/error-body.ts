@@ -11,6 +11,7 @@ import { errorKind, errorOutcome } from "@/lib/db/error-record";
 import {
   DatabaseError,
   DatabaseConfigError,
+  EngineNotInUseError,
   FacetNotOfferedError,
   PackageEngineUnsupportedError,
   ProviderUnavailableError,
@@ -63,8 +64,8 @@ export interface DatabaseErrorLog {
     /** On a `PROVIDER_UNKNOWN` refusal only: whether the type was absent, not text, or named no provider. */
     readonly reason?: TypeIdRefusal["reason"];
     /**
-     * On an `unknown` refusal, a `PROVIDER_UNAVAILABLE` and a `PACKAGE_ENGINE_UNSUPPORTED` answer: the type, quoted by
-     * `quoteTypeId` so it stays one line in the log.
+     * On an `unknown` refusal, a `PROVIDER_UNAVAILABLE`, an `ENGINE_NOT_IN_USE` and a `PACKAGE_ENGINE_UNSUPPORTED`
+     * answer: the type, quoted by `quoteTypeId` so it stays one line in the log.
      */
     readonly type?: string;
     /** On a `PROVIDER_UNAVAILABLE` answer only: the codes the packages naming the engine were refused with. */
@@ -142,6 +143,16 @@ function classifiedAnswer(error: unknown): DatabaseErrorAnswer | null {
         message: "Provider unavailable",
         context: { type: quoteTypeId(error.typeId), codes: error.codes },
       },
+    };
+  }
+
+  // --- DB: EngineNotInUseError ---
+  // Before the DatabaseConfigError branch it subclasses: the engine is on the server and an administrator can put it in
+  // use. At info, since nothing is wrong with the connection or the server.
+  if (error instanceof EngineNotInUseError) {
+    return {
+      body: { error: error.message, code: ApiErrorCode.ENGINE_NOT_IN_USE, statusCode: 400 },
+      log: { level: "info", message: "Engine not in use", context: { type: quoteTypeId(error.typeId) } },
     };
   }
 

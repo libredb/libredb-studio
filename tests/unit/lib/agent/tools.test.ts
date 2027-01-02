@@ -109,6 +109,7 @@ import {
 import { secretForms } from "@/lib/db/utils/server-text";
 import { byteBudgetSentence, measureRowBytes, rowBudgetSentence, TIME_BUDGET_PREFIX } from "@/lib/db/read-only-budget";
 import { typeIdRefusal, unknownTypeSentence } from "@/lib/db/type-id";
+import { notInUseTypeSentence } from "@/lib/db/type-id-sentences";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
@@ -3785,9 +3786,10 @@ describe("control 3.43: runReadQueryTool, a database error is repairable, bounde
    * provider-local subclass is invisible; and the vacuity guard is the length
    * assertion below, which is what saves the walk if the module is ever stubbed.
    *
-   * Every class in the module but one takes `(message, provider?)`, which is what makes
-   * the generic construction below sound. The exception, `UnknownProviderError`, takes the
-   * refusal `typeIdRefusal` answers, so `BUILT_FROM` builds it from a real one. The
+   * Every class in the module but two takes `(message, provider?)`, which is what makes
+   * the generic construction below sound. Of the exceptions, `UnknownProviderError` takes the
+   * refusal `typeIdRefusal` answers, so `BUILT_FROM` builds it from a real one, and
+   * `EngineNotInUseError` takes the engine's name and words the message itself. The
    * generic construction asserts that the message it passed is the message it got, so a
    * future class whose first argument is not the message fails loudly here; it then gets
    * a `BUILT_FROM` entry of its own. A class whose second argument is not the provider
@@ -3839,6 +3841,8 @@ describe("control 3.43: runReadQueryTool, a database error is repairable, bounde
       // A DatabaseConfigError: every provider package naming the connection's engine was refused when the server
       // started, which no statement can change.
       ProviderUnavailableError: "propagates",
+      // A DatabaseConfigError: the connection's engine is on the server and not in use, which no statement can change.
+      EngineNotInUseError: "propagates",
       // This Studio opens no session on an engine of a provider package yet, which no statement can change.
       PackageEngineUnsupportedError: "propagates",
       // Core's stand-in for a provider error whose text held a credential, built only where an error leaves a path for a
@@ -3872,22 +3876,20 @@ describe("control 3.43: runReadQueryTool, a database error is repairable, bounde
       Object.keys(EXPECTED).length,
     );
 
-    /** The classes whose constructor does not take `(message, provider?)`, each built from a real argument. */
-    const BUILT_FROM: Readonly<Record<string, () => Error>> = {
-      UnknownProviderError: () => {
-        const refusal = typeIdRefusal("probe");
-        if (refusal === null) throw new Error('"probe" is not expected to be a type id');
-        return new errorModule.UnknownProviderError(refusal);
-      },
+    /** The classes whose constructor does not take `(message, provider?)`, each built from a real argument, and its message. */
+    const BUILT_FROM: Readonly<Record<string, readonly [error: () => Error, message: string]>> = {
+      UnknownProviderError: [
+        () => new errorModule.UnknownProviderError(typeIdRefusal("probe")),
+        unknownTypeSentence("probe"),
+      ],
+      EngineNotInUseError: [() => new errorModule.EngineNotInUseError("Probe", "probe"), notInUseTypeSentence("Probe")],
     };
 
     for (const [name, Kind] of subclasses) {
       const verdict = EXPECTED[name];
-      const build = BUILT_FROM[name];
-      const error = build === undefined ? new Kind("probe", "postgres") : build();
-      expect(error.message, `${name} was not built from what its constructor takes`).toBe(
-        build === undefined ? "probe" : unknownTypeSentence("probe"),
-      );
+      const [build, message] = BUILT_FROM[name] ?? [() => new Kind("probe", "postgres"), "probe"];
+      const error = build();
+      expect(error.message, `${name} was not built from what its constructor takes`).toBe(message);
 
       // The session's open first, where the verdict is universal: nothing that
       // failed before the statement was sent is a statement the model could repair.

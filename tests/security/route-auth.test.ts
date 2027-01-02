@@ -511,6 +511,8 @@ describe("control 0.3: routes that reach a provider require a session", () => {
       "the settings of this server from the process environment, the readers' constants, the installed catalog and the boot's record of generated secrets; names a provider module, because it reads the served engines' declarations and the model client's default constants, and calls neither; reads the app's own storage backend through the settings service, and the operator's seed sources for a warning, without opening a connection of either",
     "@/lib/provider-host/package-states":
       "the provider package states boot recorded, held in a process global; imports nothing at run time and runs no package code",
+    "@/lib/provider-host/engine-choice":
+      "what boot recorded of the engines in use, held in a process global; imports nothing at run time and reaches no provider",
     "@/lib/passkey/sign-in": "passkey sign-in against the app's own account store; no user database or LLM provider",
     "@/lib/passkey/webauthn": "WebAuthn verification through @simplewebauthn/server; computation only",
     "@/lib/openshift-auth/config":

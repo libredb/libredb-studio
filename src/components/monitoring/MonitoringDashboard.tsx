@@ -43,6 +43,7 @@ import { ConnectionTypeLabel } from "@/components/connection-type-label";
 import {
   savedConnectionNotice,
   shownConnection,
+  ENGINE_NOT_IN_USE_TITLE,
   unavailableConnectionNotice,
   type UnavailableNotice,
 } from "@/lib/connection-availability";
@@ -206,7 +207,7 @@ export function MonitoringDashboard({ isEmbedded = false }: MonitoringDashboardP
     const picked = allConns.find((c) => c.id === connectionId);
     const refusal = picked === undefined ? null : engineRefusal(engineCatalog, picked.type);
     if (picked !== undefined && refusal !== null) {
-      toast({ ...unavailableConnectionNotice(picked, refusal.sentence), variant: "destructive" });
+      toast({ ...unavailableConnectionNotice(picked, refusal), variant: "destructive" });
       return;
     }
     setChosenId(connectionId);
@@ -350,7 +351,9 @@ export function MonitoringDashboard({ isEmbedded = false }: MonitoringDashboardP
         // A selected connection has no offer exactly when its type is refused.
         <div className="flex flex-col items-center justify-center flex-1 gap-4 text-muted-foreground">
           <Database strokeWidth={1.5} className="h-12 w-12" />
-          <h2 className="text-lg font-medium">Connection Unavailable</h2>
+          <h2 className="text-lg font-medium">
+            {selectedRefusal?.reason === "not-in-use" ? ENGINE_NOT_IN_USE_TITLE : "Connection Unavailable"}
+          </h2>
           <p className="text-xs">{selectedRefusal?.sentence}</p>
         </div>
       ) : offersNoPanel ? (

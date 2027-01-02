@@ -13,6 +13,7 @@ import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "@libredb/provider-sdk/sql"
 import { STAND_IN_TYPE, standInClientCatalog } from "../helpers/stand-in-vocabulary";
 import { isDangerousQuery } from "../helpers/browser-gate-by-type";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { IDLE, IDLE_SENTENCE, IDLE_TITLE, withNotInUse } from "../helpers/engine-not-in-use";
 import { render as renderOutsideCatalog } from "@testing-library/react";
 import { ProviderUnavailableError } from "@/lib/db/errors";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
@@ -2517,6 +2518,24 @@ describe("QuerySafetyDialog and the page's engine catalog", () => {
     );
     expect(within(dialog).getByRole("button", { name: "Execute Query" }).hasAttribute("disabled")).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("an engine not in use draws the notice under its own title", () => {
+    render(
+      <QuerySafetyDialog
+        isOpen
+        query="SELECT 1"
+        schemaContext=""
+        databaseType={IDLE.id}
+        connectionName="Events"
+        onClose={() => {}}
+        onProceed={() => {}}
+      />,
+      { catalog: withNotInUse(plantedClientCatalog([]).client) },
+    );
+    const dialog = screen.getByRole("alertdialog", { name: "Query Safety Check" });
+    expect(within(dialog).queryByText(IDLE_TITLE)).not.toBeNull();
+    expect(screen.getByTestId("query-safety-refusal").textContent).toBe(`Events: ${IDLE_SENTENCE}`);
   });
 
   test("the published QuerySafetyDialog reads the library's catalog with no host provider", () => {

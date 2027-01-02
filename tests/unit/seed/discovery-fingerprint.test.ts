@@ -24,7 +24,7 @@ import {
   parseImageRepository,
 } from "@/lib/seed/discovery-fingerprint";
 import { LiteralSeedConfigSchema, type SeedConnection } from "@/lib/seed/types";
-import { admittedFor, admittedManifest } from "../../helpers/package-catalog";
+import { admittedFor, admittedManifest, leavingOut } from "../../helpers/package-catalog";
 
 function service(
   image: string,
@@ -519,5 +519,50 @@ describe("two engines that declare one container", () => {
     );
     const svc = service("img-captain-db1:3", { [secondKey]: randomUUID(), [firstKey]: randomUUID() });
     expect(detectEngine(svc)).toEqual({ ok: true, match: { engine: id, label: "First", via: "env" } });
+  });
+});
+
+describe("an engine that is on the server and not in use", () => {
+  const SENTENCE = "Acme Idle is on this server and not in use. An administrator can add it.";
+  const image = `acme-${hex()}/db`;
+  const ownKey = `ACME_${hex().toUpperCase()}`;
+  let called: number;
+
+  /** A package of engine `id`, drawn as "Acme Idle", that lists `images` and matches `envMatch`. */
+  const recognising = (id: string, images: readonly string[], envMatch: string) => {
+    const planted = plantedPackage(id, [{ label: "Acme", images, envMatch }], [envMatch], () => {
+      called += 1;
+      return { kind: "not-matched" };
+    });
+    const manifest = { ...planted.manifest, engines: [{ ...planted.manifest.engines[0], displayName: "Acme Idle" }] };
+    return { ...planted, manifest } as AdmittedForCatalog;
+  };
+  const installBoth = (idle: AdmittedForCatalog, used: AdmittedForCatalog) =>
+    installServerCatalog(leavingOut(composeServerCatalog([idle, used], [], STUDIO_GRANT_REGISTER), "acmeidle"));
+
+  beforeEach(() => {
+    called = 0;
+  });
+  afterEach(() => forgetServerCatalog());
+
+  it("is named by its image, and none of its package's functions is called", () => {
+    installBoth(recognising("acmeidle", [image], ownKey), recognising("acmeused", ["acme-used/db"], "ACME_USED"));
+    expect(detectEngine(service(`docker.io/${image}:7`))).toEqual({ ok: false, reason: SENTENCE });
+    expect(called).toBe(0);
+  });
+
+  it("is not named by an environment key alone, which apps that are no such database hold too", () => {
+    installBoth(recognising("acmeidle", [image], ownKey), recognising("acmeused", ["acme-used/db"], "ACME_USED"));
+    expect(detectEngine(service("img-captain-web1:4", { [ownKey]: randomUUID() }))).toBeNull();
+  });
+
+  it("gives way to an engine in use that lists the same image, or whose key a built image holds", () => {
+    const built = "img-captain-db1";
+    installBoth(recognising("acmeidle", [image, built], ownKey), recognising("acmeused", [image], "ACME_USED"));
+    expect(matchOf(service(image)).engine).toBe("acmeused");
+    expect(matchOf(service(`${built}:4`, { ACME_USED: randomUUID() }))).toMatchObject({
+      engine: "acmeused",
+      via: "env",
+    });
   });
 });

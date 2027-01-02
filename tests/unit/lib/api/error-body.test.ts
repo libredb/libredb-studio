@@ -15,6 +15,7 @@ import {
   CutValueRefusal,
   DatabaseConfigError,
   DatabaseError,
+  EngineNotInUseError,
   FacetNotOfferedError,
   OffsetUnsupportedError,
   PackageEngineUnsupportedError,
@@ -288,6 +289,18 @@ const ROWS: readonly Row[] = [
     },
   },
   {
+    name: "an EngineNotInUseError answers 400 ENGINE_NOT_IN_USE with its sentence and logs the quoted type at info",
+    error: new EngineNotInUseError("Acme Idle", "acmeidle"),
+    body: {
+      error: "Acme Idle is on this server and not in use. An administrator can add it.",
+      code: ApiErrorCode.ENGINE_NOT_IN_USE,
+      statusCode: 400,
+      kind: "config",
+      outcome: "unknown",
+    },
+    log: { level: "info", message: "Engine not in use", context: { type: '"acmeidle"' } },
+  },
+  {
     name: "a PackageEngineUnsupportedError answers 501 PACKAGE_ENGINE_UNSUPPORTED with its sentence and logs the quoted type",
     error: new PackageEngineUnsupportedError("not served yet", "acmeserved"),
     body: {
@@ -335,6 +348,7 @@ describe("databaseErrorBody", () => {
       new DatabaseError("failed", "postgres"),
       new DatabaseConfigError("bad config", "postgres"),
       new UnknownProviderError({ reason: "absent", sentence: "no type" }),
+      new EngineNotInUseError("Acme Idle", "acmeidle"),
       new FacetNotOfferedError("not offered", "mysql", "maintenance", "vacuum"),
       new ConnectionError("lost", "postgres"),
       new TransactionLostError("lost", "postgres"),

@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { type ClientCatalog, engineRefusal, engineRefusalError } from "@/lib/catalog/client-catalog";
-import type { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import type { SavedQuery } from "@/lib/types";
 
 // This schema loads in the browser. Even Zod's caught eval-capability probe
@@ -23,12 +22,13 @@ const savedQuerySchema = z.object({
 
 /**
  * An entry of a backup that is not imported because its `connectionType` names no engine this Studio serves, is
- * missing or empty, or is not text (`UnknownProviderError`), or names an engine only refused packages name
- * (`ProviderUnavailableError`, with the server's sentence, which names no package).
+ * missing or empty, or is not text (`UnknownProviderError`), names an engine only refused packages name
+ * (`ProviderUnavailableError`, with the server's sentence, which names no package), or names an engine that is not in
+ * use (`EngineNotInUseError`).
  */
 export interface RefusedSavedQuery {
   readonly name: string;
-  readonly error: UnknownProviderError | ProviderUnavailableError;
+  readonly error: ReturnType<typeof engineRefusalError>;
 }
 
 /** What a backup imports, and the entries it leaves out, both in file order. */
@@ -45,7 +45,8 @@ export interface SavedQueryBackup {
  * entry whose `connectionType` names no served engine, such as an engine of another Studio, or is missing, empty or
  * not text, is not imported: it is answered in `refused` with the `UnknownProviderError` that gives the reason (FND-1).
  * An entry whose `connectionType` names an engine only refused packages name is answered with the
- * `ProviderUnavailableError` the server raises for it, its codes and its sentence. The rest of the backup is imported.
+ * `ProviderUnavailableError` the server raises for it, its codes and its sentence, and one of an engine that is not in
+ * use with the `EngineNotInUseError`. The rest of the backup is imported.
  * An entry with any other invalid field refuses the whole backup.
  *
  * @throws {SyntaxError} When the text is not JSON.

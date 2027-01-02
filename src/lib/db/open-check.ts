@@ -113,7 +113,9 @@ function sets(connection: EngineConnection, field: string): boolean {
  * membership of the record's id: `LIBREDB_ENABLED_PROVIDERS` and the in-process list the VS Code backend sets both hold
  * engine ids of admitted provider packages; the variable may also name an engine only refused packages
  * name, which has no record to reach this check, since its connection is refused as unavailable first. No set refuses
- * nothing; a variable with an entry that names no engine the catalog knows raises the reader's `DatabaseConfigError`.
+ * nothing. A variable no open can be decided by raises the reader's `DatabaseConfigError`: under the choice a server's
+ * boot recorded, one that names no engine of this server, and in a process without one, one with any entry that names
+ * no engine the catalog knows.
  */
 export function assertProviderEnabled(engine: EngineRecord): void {
   const enabled = enabledProviderTypes();

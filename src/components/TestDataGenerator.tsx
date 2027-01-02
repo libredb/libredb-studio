@@ -279,7 +279,7 @@ export function TestDataGenerator({
   const engine =
     typeRefusal !== null || databaseType === undefined ? undefined : servedEngine(engineCatalog, databaseType);
   // This dialog takes no connection name, so the notice names "This connection".
-  const typeNotice = typeRefusal === null ? null : unavailableConnectionNotice({}, typeRefusal.sentence);
+  const typeNotice = typeRefusal === null ? null : unavailableConnectionNotice({}, typeRefusal);
 
   // The failed read that left the object's columns unknown: no statement is written from it, and none is asked for.
   const readFailure = typeNotice === null && tableSchema === null ? schemaError : null;

@@ -15,6 +15,7 @@ import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { forgetServerCatalog } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { admitProvidersAtBoot } from "@/lib/provider-host/boot";
+import { engineChoice, forgetEngineChoice, recordEngineChoice } from "@/lib/provider-host/engine-choice";
 import { forgetProviderPackageStates } from "@/lib/provider-host/package-states";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import {
@@ -141,6 +142,7 @@ afterAll(() => {
   forgetServerCatalog();
   forgetProvidersDirectory();
   forgetProviderPackageStates();
+  forgetEngineChoice();
   if (originalDirectory === undefined) delete process.env.LIBREDB_PROVIDERS_DIR;
   else process.env.LIBREDB_PROVIDERS_DIR = originalDirectory;
   if (originalBundledDirectory === undefined) delete process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
@@ -271,8 +273,22 @@ describe("GET /api/admin/providers", () => {
           nativeAddon: false,
         },
       ],
+      choice: { source: "none" },
       install: { mode: "off", unavailable: "install-local-storage" },
     });
+  });
+
+  test("the body holds the choice the server's start recorded, and null where it recorded none", async () => {
+    const recorded = engineChoice();
+    const choiceOf = async () => (await parseResponseJSON<ProviderPackagesResponse>(await GET(request()))).choice;
+    try {
+      recordEngineChoice({ source: "variable", types: ["acmeadmina"], unknown: ["postgre"] });
+      expect(await choiceOf()).toEqual({ source: "variable", types: ["acmeadmina"], unknown: ["postgre"] });
+      forgetEngineChoice();
+      expect(await choiceOf()).toBeNull();
+    } finally {
+      if (recorded !== null) recordEngineChoice(recorded);
+    }
   });
 
   test("in store mode, install names the desired version, the set this replica serves and its boot's failure", async () => {

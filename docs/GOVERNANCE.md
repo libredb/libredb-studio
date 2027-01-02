@@ -78,7 +78,7 @@ Nothing in the governance source can switch it on or off.
 | `GOVERNANCE_POSTGRES_SCHEMA` | `bridge` | The schema of the contract, a lowercase identifier of at most 63 characters. |
 | `GOVERNANCE_REFRESH_MS` | `30000` | How often Studio reloads when no notification arrives, from 1000 to 600000 milliseconds. |
 | `GOVERNANCE_MAX_STALENESS_MS` | `120000` | How old the snapshot may grow while reloads fail, from `GOVERNANCE_REFRESH_MS` to 3600000 milliseconds. A refresh interval above 120000 needs this raised with it. |
-| `GOVERNANCE_ALLOWED_ENGINES` | none, required | The connection type ids Studio admits, separated by commas. A row of any other engine is skipped as `ENGINE_NOT_ALLOWED`. |
+| `GOVERNANCE_ALLOWED_ENGINES` | none, required | The connection type ids Studio admits, separated by commas. A row of any other engine is skipped as `ENGINE_NOT_ALLOWED`. It may name an engine that is not in use; its rows are skipped as `PROVIDER_UNKNOWN`. |
 | `GOVERNANCE_INSTANCE_ID` | none, required | This instance's id, as the next section describes. |
 | `GOVERNANCE_PRIVATE_KEYS_FILE` | none, required | The path of the keyring file that holds Studio's private keys, as [keyring](#keyring) describes. |
 
@@ -543,7 +543,7 @@ Studio checks each `bridge.connections_v1` row in order and skips a row with a c
    A write envelope that does not open, or whose record fails, keeps the row with read access only.
 
 A row reports only its first fault, checked in this order: the id, the engine, the definition, the read envelope with the record merged from it, then the write envelope with its record.
-Within the engine, one no admitted package serves is reported before one that opens a file on the host or keeps a single handle per file, and that before one outside `GOVERNANCE_ALLOWED_ENGINES`.
+Within the engine, one this server does not serve is reported before one that opens a file on the host or keeps a single handle per file, and that before one outside `GOVERNANCE_ALLOWED_ENGINES`.
 Within the definition, a credential key of [sealed credentials](#sealed-credentials-lsb1), `agentUser`, `agentPassword`, `sshTunnel`, `ssl.clientKey` or a credential key of the row's engine is reported as `DEFINITION_HAS_SECRET` before any other key is checked; any other key the engine's entry does not list, such as `ssl.clientCert`, `queryTimeout` or `readOnly`, is `DEFINITION_INVALID`.
 The exception is a definition that names no database where step 3 asks for one: it is reported as `SERVER_LEVEL_NOT_ALLOWED` before any of its keys is checked.
 A skip at the write level, one that carries `"level": "write"`, is the only one whose row stays admitted, with read access only; every other skip leaves the row out.
@@ -554,7 +554,7 @@ A skip at the write level, one that carries `"level": "write"`, is the only one 
 | `WRITE_SECRET_UNOPENABLE` | The write envelope did not open, so the row is kept with read access only. |
 | `DEFINITION_INVALID` | The id, a definition key or a value is not one the contract admits. |
 | `DEFINITION_HAS_SECRET` | The definition carries a credential, which belongs in an envelope. |
-| `PROVIDER_UNKNOWN` | No admitted provider package serves the engine, such as a misspelt engine, one only a refused package names, or one no installed package serves. |
+| `PROVIDER_UNKNOWN` | The server does not serve the engine: a misspelt one, one only a refused package names, one that is not in use, or one no installed package has. |
 | `ENGINE_UNSUPPORTED` | The engine opens a file on Studio's host or keeps a single handle per file, which governance never serves. |
 | `ENGINE_NOT_ALLOWED` | The engine is outside `GOVERNANCE_ALLOWED_ENGINES`. |
 | `SERVER_LEVEL_NOT_ALLOWED` | A definition names no database in any field that selects its engine's, or its engine names no such field. |

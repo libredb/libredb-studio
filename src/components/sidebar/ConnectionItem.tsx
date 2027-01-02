@@ -155,7 +155,7 @@ export const ConnectionItem = React.memo(function ConnectionItem({
               title={refusal.sentence}
               className="text-[0.5rem] font-medium px-1.5 py-0.5 rounded-sm shrink-0 bg-fill text-fg-muted"
             >
-              Unavailable
+              {refusal.word}
               <span className="sr-only">: {refusal.sentence}</span>
             </span>
           )}

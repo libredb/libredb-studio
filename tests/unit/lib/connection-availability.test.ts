@@ -13,11 +13,22 @@ import {
   publishedPlantedClientCatalog,
 } from "../../helpers/planted-client-catalog";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
+import type { EngineRefusal } from "@/lib/catalog/client-catalog";
+import { IDLE, IDLE_SENTENCE, IDLE_TITLE, withNotInUse } from "../../helpers/engine-not-in-use";
 
 /** The published catalog, the one GET /api/engines answers for the distribution's packages. */
 const PUBLISHED = publishedClientCatalog();
 
 const SENTENCE = 'No provider for the connection type "acmefoo" is installed in this LibreDB Studio.';
+const REFUSAL: EngineRefusal = { reason: "unknown", typeId: "acmefoo", sentence: SENTENCE, word: "Unavailable" };
+/** The refusal of an engine that is on the server and not in use. */
+const IDLE_REFUSAL: EngineRefusal = {
+  reason: "not-in-use",
+  typeId: IDLE.id,
+  name: IDLE.name,
+  sentence: IDLE_SENTENCE,
+  word: "Not in use",
+};
 
 const orders: DatabaseConnection = {
   id: "pg",
@@ -118,11 +129,19 @@ describe("savedConnectionNotice (FND-1)", () => {
     });
     expect(GONE_SENTENCE).toContain(PLANTED_REFUSAL_CODE);
   });
+
+  test("names a saved connection of an engine not in use under a title of its own", () => {
+    const idle = { ...orders, id: "i", name: "Events", type: IDLE.id } as unknown as DatabaseConnection;
+    expect(savedConnectionNotice(withNotInUse(PUBLISHED), [orders, idle], "i")).toEqual({
+      title: IDLE_TITLE,
+      description: `Events: ${IDLE_SENTENCE}`,
+    });
+  });
 });
 
 describe("unavailableConnectionNotice (FND-1)", () => {
   test("names the connection and gives the reason", () => {
-    expect(unavailableConnectionNotice(unknown, SENTENCE)).toEqual({
+    expect(unavailableConnectionNotice(unknown, REFUSAL)).toEqual({
       title: "Connection unavailable",
       description: `Acme: ${SENTENCE}`,
     });
@@ -133,7 +152,7 @@ describe("unavailableConnectionNotice (FND-1)", () => {
     ["empty", { name: "" }],
     ["not text", { name: 5 }],
   ])('calls a connection whose name is %s "This connection"', (_label, connection) => {
-    expect(unavailableConnectionNotice(connection, SENTENCE)).toEqual({
+    expect(unavailableConnectionNotice(connection, REFUSAL)).toEqual({
       title: "Connection unavailable",
       description: `This connection: ${SENTENCE}`,
     });
@@ -142,7 +161,7 @@ describe("unavailableConnectionNotice (FND-1)", () => {
 
 describe("unavailableSavedQueryNotice (FND-1)", () => {
   test("names the saved query and gives the reason", () => {
-    expect(unavailableSavedQueryNotice({ name: "Acme report" }, SENTENCE)).toEqual({
+    expect(unavailableSavedQueryNotice({ name: "Acme report" }, REFUSAL)).toEqual({
       title: "Saved query unavailable",
       description: `Acme report: ${SENTENCE}`,
     });
@@ -153,9 +172,22 @@ describe("unavailableSavedQueryNotice (FND-1)", () => {
     ["empty", { name: "" }],
     ["not text", { name: ["Acme"] }],
   ])('calls a saved query whose name is %s "This saved query"', (_label, query) => {
-    expect(unavailableSavedQueryNotice(query, SENTENCE)).toEqual({
+    expect(unavailableSavedQueryNotice(query, REFUSAL)).toEqual({
       title: "Saved query unavailable",
       description: `This saved query: ${SENTENCE}`,
+    });
+  });
+});
+
+describe("the notices of an engine not in use", () => {
+  test("a connection and a saved query of one are refused under the title that says so", () => {
+    expect(unavailableConnectionNotice({ name: "Events" }, IDLE_REFUSAL)).toEqual({
+      title: IDLE_TITLE,
+      description: `Events: ${IDLE_SENTENCE}`,
+    });
+    expect(unavailableSavedQueryNotice({ name: "Topics" }, IDLE_REFUSAL)).toEqual({
+      title: IDLE_TITLE,
+      description: `Topics: ${IDLE_SENTENCE}`,
     });
   });
 });

@@ -26,6 +26,7 @@
  * A refusal names a field, a key or a Secret, never a value: the values are database passwords.
  */
 import { createHash } from "node:crypto";
+import { notInUseTypeSentence } from "@/lib/db/type-id-sentences";
 import type {
   KubernetesDiscoveredDatabase,
   KubernetesDiscoveredResource,
@@ -149,7 +150,7 @@ interface ProblemContext {
   readonly secret: string;
   readonly key: string | undefined;
   /** The listed resource of the row's namespace whose spec reserves the Secret's name, with its served kind's record. */
-  readonly reservedBy: { readonly kind: ServedResourceKind; readonly name: string } | undefined;
+  readonly reservedBy: KubernetesDiscoveredDatabase["secret"]["reservedBy"];
 }
 
 /** The user a per-user problem names: the row's user, or the resource for a row per resource. */
@@ -240,10 +241,13 @@ export function mapKubernetesDatabase(
   const kind = served.kinds.get(entry.kind);
   if (kind === undefined) {
     // The export's parser keeps only the names of an entry of a kind no one serves, so the key has no user.
+    const key = kubernetesIdKey(namespace, name);
+    const unused = served.unused.get(entry.kind);
+    if (unused !== undefined) return { ok: false, key, reason: notInUseTypeSentence(unused.engine) };
     const engines = served.contested.get(entry.kind);
     return {
       ok: false,
-      key: kubernetesIdKey(namespace, name),
+      key,
       reason:
         engines === undefined
           ? `no admitted provider package declares the resource kind ${entry.kind}`

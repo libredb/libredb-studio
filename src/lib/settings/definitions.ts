@@ -340,7 +340,7 @@ const DEFINITIONS = {
   LIBREDB_ENABLED_PROVIDERS: {
     group: "policy",
     label: "Enabled engines",
-    help: "The database engines this server may open; unset, it may open all of them.",
+    help: "The engines this server uses; unset, every engine.",
     class: "public",
   },
   AUTH_SESSION_TTL_SECONDS: {
