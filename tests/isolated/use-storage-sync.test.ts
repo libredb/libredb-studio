@@ -1850,6 +1850,38 @@ describe("useStorageSync", () => {
       expect(record()).toEqual(["connections", "connections:s31"]);
     });
 
+    test.each([
+      ["records", () => false, ["history", "connections", "connections:s31"]],
+      ["holds in the copy alone", (value: string) => value.includes("history"), ["connections", "connections:s31"]],
+    ] as const)(
+      "%s what was changed before such a load is held, where the browser may refuse the record too",
+      async (_, refusesRecord, recorded) => {
+        heldCopy();
+        await load();
+        await change([PG, S3]);
+        save([PG, PG2]);
+        refuseRecord(refusesRecord);
+        const setItem = localStorage.setItem;
+        localStorage.setItem = (name: string, value: string) => {
+          if (name === "libredb_connections") throw new DOMException("quota exceeded", "QuotaExceededError");
+          setItem.call(localStorage, name, value);
+        };
+        let answerPull = () => {};
+        pullReleased = new Promise<void>((resolve) => (answerPull = resolve));
+
+        const loading = load();
+        await waitFor(() => expect(order).toEqual(["pull"]));
+        act(() => {
+          window.dispatchEvent(new CustomEvent("libredb-storage-change", { detail: { collection: "history" } }));
+        });
+        answerPull();
+        const held = await loading;
+
+        expect(held.current.hold).toEqual({ reason: "failed", error: "quota exceeded", storageFull: true });
+        expect(record()).toEqual(recorded);
+      },
+    );
+
     test("is what a full browser holds a load for: a page with none recorded stays open and saves", async () => {
       heldCopy();
       keepInBrowser([PG]);

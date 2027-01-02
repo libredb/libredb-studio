@@ -284,7 +284,7 @@ export function useStorageSync(): StorageSyncState {
   );
 
   // ── Hold the copy for good: a step of opening it threw, and the same step would throw again ──
-  // Writes nothing to the browser copy, so it cannot throw the way the step just did.
+  // The browser may refuse the write of the record the way it refused that step, so nothing here waits on it.
   const failStart = useCallback(
     (err: unknown) => {
       const failed: StorageHold = {
@@ -295,6 +295,12 @@ export function useStorageSync(): StorageSyncState {
       holdRef.current = failed.reason;
       shownHoldRef.current = failed;
       clearTimers();
+      try {
+        // A change that waited for its push is recorded as one made under the hold is, since this page sends it no more.
+        addUnsavedCollections(Array.from(pendingCollectionsRef.current));
+      } catch (refusal) {
+        logger.error("StorageSync could not record the changes to send at the next load", refusal);
+      }
       setSyncError(notRecordedRef.current);
       setHold(failed);
       logger.error("StorageSync could not open this browser's copy", err);
