@@ -16,7 +16,7 @@ import type { DatabaseConnection, SSHTunnelConfig, SSLConfig } from "@/lib/types
  * A record may also hold connection fields its engine declares for itself (`connection.declaredFields` of its
  * declaration or manifest), which core's maps below do not name. Every walk here therefore takes the classes Studio
  * grants the record's engine (`DeclaredFieldClasses`, resolved by the caller through `storedFieldClasses` in
- * src/lib/db/stored-field-classes.ts), or null where the server serves no record of the record's type. A root key is
+ * src/lib/db/stored-field-classes.ts), or null where it has none (an engine the server does not serve). A root key is
  * read as core's maps classify it, a key the engine declares at its granted class, and any other key is not walked,
  * as before declared fields existed: a connection in memory carries members no store holds (a governed connection's
  * `access`), which are no credential. The store reads a stored record more strictly (`storedRecordClasses`): there, any
@@ -240,7 +240,9 @@ function declaredClassOf(classes: DeclaredFieldClasses, key: string): DeclaredFi
  */
 function rootSecretKeys(record: Record<string, unknown>, classes: DeclaredFieldClasses | null): string[] {
   if (classes === null) return CONNECTION_SECRET_KEYS;
-  const others = Object.keys(record).filter((key) => !isCoreField(key) && declaredClassOf(classes, key) === "secret");
+  // Gone through once: the classes of a stored record name each of its text fields, which are as many as a client sends.
+  const secret = new Set(classes.filter((declared) => declared.class === "secret").map(({ field }) => field));
+  const others = Object.keys(record).filter((key) => !isCoreField(key) && secret.has(key));
   return [...CONNECTION_SECRET_KEYS, ...others];
 }
 

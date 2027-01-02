@@ -280,6 +280,7 @@ beforeAll(() => {
       ],
     ]),
     unavailable: composed.unavailable,
+    unloadedFieldClasses: composed.unloadedFieldClasses,
   });
 });
 afterAll(forgetServerCatalog);

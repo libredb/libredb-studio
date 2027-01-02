@@ -751,7 +751,11 @@ function declaredFieldNames(engine: string, requested: ConnectionFieldRequest): 
  * order, frozen: the requested class where it is `secret`, or where the row lists the field with that same class, and
  * `secret` otherwise and where no row exists.
  */
-function grantedFieldClasses(engine: string, requested: unknown, records: ClaimRecords): readonly GrantedFieldClass[] {
+function grantedFieldClasses(
+  engine: string,
+  requested: unknown,
+  records: Pick<ClaimRecords, "connectionFieldClasses">,
+): readonly GrantedFieldClass[] {
   if (!isDeclaredFieldList(requested)) refused(engine, "connection.declaredFields", requested);
   const row = rowOf<readonly RegisterConnectionFieldClass[], readonly RegisterConnectionFieldClass[]>(
     records.connectionFieldClasses,
@@ -1086,6 +1090,25 @@ function rowRecords(engine: string, grants: RegisterGrants, declaredNames: reado
     catalogReadCommandShaped: one(grants.catalogReadCommandShaped),
     connectionFieldClasses: one(grants.connectionFieldClasses),
   });
+}
+
+/**
+ * The class Studio grants each field engine `engine` declares for itself against `row`, as `grantEngineClaims` grants it,
+ * with no other member of the row read: for an engine that is not served, whose other grants nothing uses, so a fault in
+ * one of them is no reason to stop a start.
+ *
+ * @throws {Error} Naming the engine and the value, for a list of declared fields that is not one.
+ */
+export function grantConnectionFieldClasses(
+  engine: string,
+  connectionFields: ConnectionFieldRequest,
+  row: RegisterRow | null,
+): readonly GrantedFieldClass[] {
+  return grantedFieldClasses(
+    engine,
+    connectionFields.declaredFields,
+    row === null ? NO_ROW : { connectionFieldClasses: { [engine]: row.grants.connectionFieldClasses } },
+  );
 }
 
 /**

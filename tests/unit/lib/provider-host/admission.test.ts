@@ -34,6 +34,7 @@ import {
   admitPackage,
   hostManifestValidator,
   type PackageAdmission,
+  readVerifiedManifest,
   registerAdmission,
 } from "@/lib/provider-host/admission";
 import { HOST_CONTRACT } from "@/lib/provider-host/admission-record";
@@ -1127,6 +1128,56 @@ describe("before the import", () => {
         fs.chmodSync(manifest, 0o644);
       }
     });
+  });
+});
+
+describe("the manifest of a verified package, read without an import", () => {
+  const read = (pkg: VerifiedPackage) =>
+    readVerifiedManifest(pkg, { validator: VALIDATOR, heldNames: STUDIO_HELD_NAMES });
+
+  test("a package whose entry writes a global, and one whose entry throws, answer their manifest and run nothing", () => {
+    const own = names();
+    const key = `libredb-read-${randomUUID()}`;
+    const manifest = manifestFor(own.id);
+    const writing = write({
+      ...own,
+      manifest,
+      source: `globalThis[Symbol.for(${JSON.stringify(key)})] = true;\n${entrySource(manifest, own.sentinel)}`,
+    });
+    const answer = read(verified(writing));
+    expect(answer).toEqual({ read: true, manifest: writing.manifest as never });
+    expect(answer.read && Object.isFrozen(answer.manifest.engines[0])).toBe(true);
+    expect(Symbol.for(key) in globalThis).toBe(false);
+    expect(fs.existsSync(own.sentinel)).toBe(false);
+
+    const throwing = write({ source: 'throw new Error("the entry ran");\n' });
+    expect(read(verified(throwing))).toEqual({ read: true, manifest: throwing.manifest as never });
+  });
+
+  test("a manifest the validator refuses answers that refusal, and one changed since its lock was read a digest mismatch", () => {
+    const own = names();
+    const manifest = manifestFor(own.id);
+    manifest.unknownMember = true;
+    const invalid = read(verified(write({ ...own, manifest })));
+    expect(invalid.read ? "read" : [invalid.refusal.name, invalid.refusal.code]).toEqual([
+      own.name,
+      "PROVIDER_SCHEMA_INVALID",
+    ]);
+
+    const written = write();
+    const pkg = verified(written);
+    fs.appendFileSync(path.join(written.directory, MANIFEST_FILE_NAME), " ");
+    const changed = read(pkg);
+    expect(changed.read ? "read" : [changed.refusal.code, changed.refusal.rule]).toEqual([
+      "PROVIDER_DIGEST_MISMATCH",
+      "digest-differs",
+    ]);
+  });
+
+  test("an error that is no refusal is thrown on", () => {
+    expect(() =>
+      readVerifiedManifest(verified(write()), { validator: UNREACHABLE_VALIDATOR, heldNames: STUDIO_HELD_NAMES }),
+    ).toThrow("the schema validator ran");
   });
 });
 

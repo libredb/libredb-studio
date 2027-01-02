@@ -43,7 +43,7 @@ function grantingNoneCatalog(): ServerCatalog {
     LEGACY_FILE.id,
     Object.freeze({ ...LEGACY_FILE, grants: Object.freeze({ ...LEGACY_FILE.grants, opensLocalFile: false }) }),
   );
-  return { engines, unavailable: new Map() };
+  return { engines, unavailable: new Map(), unloadedFieldClasses: new Map() };
 }
 
 /** `read`'s answer with `catalog` installed, forgotten again whatever `read` does. */

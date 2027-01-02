@@ -851,7 +851,12 @@ Anywhere else it is left out of the answer and named in the server log, never re
 
 So an edit made in Studio seals the credentials again, because the browser sends them with the edit.
 An edit made outside Studio to an identity field, a row copied to another owner, or a value copied to another connection leaves the value unreadable until the user enters it again.
-A connection whose engine the server does not serve, because its provider package is missing or refused, is returned exactly as stored, and a save of it keeps its sealed values as they were.
+A connection whose engine the server does not serve keeps what the store has: it is returned as stored, and a save keeps its sealed values.
+Where the engine's provider package passed its lock entry and has a manifest this Studio accepts, the server knows how that package stores its fields, so a new connection of it is sealed like any other.
+One that was deleted and that a page still open saves again is a new one.
+A stored one is read and saved like any other when everything sealed in it opens that way, and it opens once the engine is served.
+One that another version of the package stored otherwise stays as it is stored, and opens when a version that stores its fields that way is served again.
+So does one that holds no sealed value and text in a field of its engine's own, while the store still accepts values stored unsealed: that text may be a credential.
 
 A secret setting of the deployment opens only under its own name and for its own destination: the provider and the address it was typed for, where an empty address stands for the provider's own.
 Two spellings of one address are the same: the letter case of the host, a default port and slashes at the end do not count.

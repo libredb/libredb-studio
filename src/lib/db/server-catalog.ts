@@ -175,7 +175,7 @@ import type { HostEndpointScheme } from "@libredb/provider-sdk/net";
 import type { HostReading } from "./connection-field-rules";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
-import type { EngineGrants } from "@/lib/db/claim-grants";
+import type { EngineGrants, GrantedFieldClass } from "@/lib/db/claim-grants";
 import type { HostPaging } from "@/lib/db/host-paging";
 import type { ReadQueryForms } from "@/lib/sql/read-query-forms";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
@@ -594,10 +594,16 @@ export interface DeclaredRelative {
   readonly notes: readonly string[];
 }
 
-/** The composed catalog: every engine's record, and the codes of the refused packages naming the others. */
+/** The composed catalog: every engine's record, and what the server knows of the engines it does not serve. */
 export interface ServerCatalog {
   readonly engines: ReadonlyMap<string, EngineRecord>;
+  /** The codes of the refused packages naming each engine no admitted package serves. */
   readonly unavailable: ReadonlyMap<string, readonly string[]>;
+  /**
+   * How the connection fields of an engine are stored whose package is on the server and was not loaded, as the engine's
+   * record would grant them (`EngineGrants.connectionFieldClasses`), so its connections are saved and read back.
+   */
+  readonly unloadedFieldClasses: ReadonlyMap<string, readonly GrantedFieldClass[]>;
 }
 
 /** What the server knows of a connection's type. */
@@ -635,6 +641,14 @@ const NO_UNAVAILABLE_ENGINES: ReadonlyMap<string, readonly string[]> = new Map()
  */
 export function unavailableEngines(): ReadonlyMap<string, readonly string[]> {
   return installed()?.unavailable ?? NO_UNAVAILABLE_ENGINES;
+}
+
+/**
+ * The classes of the connection fields of engine `id`, whose package is on the server and was not loaded, or undefined
+ * for any other engine, a served one among them, and with nothing installed.
+ */
+export function unloadedFieldClasses(id: string): readonly GrantedFieldClass[] | undefined {
+  return installed()?.unloadedFieldClasses.get(id);
 }
 
 /** What the server knows of `value`, a connection's type as a client or a store gave it. */

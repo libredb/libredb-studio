@@ -174,7 +174,7 @@ describe("POST /api/db/statement/analyze on a provider package's engine", () => 
   test("the analysis of a package engine whose dialect is its own runs the target its record's Monaco id selects", async () => {
     // The admitted catalog with the reviewed engine's record copy stating a dialect, a tab type and a Monaco id of its
     // own, each generated here: no other served record states them, so only the record's own tab type can answer it.
-    const admitted = { engines: servedEngines(), unavailable: unavailableEngines() };
+    const admitted = { engines: servedEngines(), unavailable: unavailableEngines(), unloadedFieldClasses: new Map() };
     const monacoId = `m-${randomUUID()}` as EditorLanguage;
     const crafted = withEngineRecord(admitted, REVIEWED.engine, (engine) => ({
       ...engine,

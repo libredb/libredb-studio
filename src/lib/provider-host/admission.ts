@@ -70,7 +70,8 @@
  * package's name, with no `await` between the check and the registration. So the loader's registry and the server's
  * engine catalog name the same packages.
  *
- * No step before the import runs any of the package's code. A package refused after its import has run its top level,
+ * No step before the import runs any of the package's code. `readVerifiedManifest(pkg, options)` runs steps 1 to 3 alone
+ * and answers the manifest, for a package that is not served. A package refused after its import has run its top level,
  * is never registered and serves no engine. The entry module is read by the runtime's loader, not by admission, so a
  * change to it after the lock's read is not seen; the providers directory must be writable only by the operator.
  * Admission grants no claim: every claim of its engines is read at its restrictive value where no register row
@@ -386,6 +387,28 @@ export async function admitPackage(pkg: VerifiedPackage, options: AdmissionOptio
       refusal: error.refusal,
       ...(error.cause === undefined ? {} : { cause: error.cause }),
     });
+  }
+}
+
+/** The manifest of a package its lock verified, read without an import, or why it cannot be read. */
+export type VerifiedManifest =
+  | { readonly read: true; readonly manifest: ProviderManifest }
+  | { readonly read: false; readonly refusal: PackageRefusal };
+
+/**
+ * The manifest of `pkg`, which its lock read verified, by steps 1 to 3 of the admission alone, with the lock's digest
+ * vouching for it and none of the package's code run; or the refusal of the first of those steps it fails. Boot reads
+ * it of a package it does not serve, for how the connection fields of its engines are stored (./boot).
+ */
+export function readVerifiedManifest(
+  pkg: VerifiedPackage,
+  options: Pick<AdmissionOptions, "validator" | "heldNames">,
+): VerifiedManifest {
+  try {
+    return Object.freeze({ read: true, manifest: admitManifest(pkg, options.validator, options.heldNames) });
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    return Object.freeze({ read: false, refusal: error.refusal });
   }
 }
 

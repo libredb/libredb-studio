@@ -19,9 +19,14 @@ function shown(value: unknown): string | null {
   return typeof value !== "string" || value.trim() === "" ? null : quoted(value);
 }
 
-/** The field paths `paths` as a sentence lists them, each cut and on one line: one may be a name the client chose. */
+/** `text` cut and on one line, without quotes: an engine id or a field path may be a name the client chose. */
+export function shownText(text: string): string {
+  return quoted(text).slice(1, -1);
+}
+
+/** The field paths `paths` as a sentence lists them, each as `shownText` shows it. */
 export function shownPaths(paths: readonly string[]): string {
-  return paths.map((path) => quoted(path).slice(1, -1)).join(", ");
+  return paths.map(shownText).join(", ");
 }
 
 /**

@@ -309,7 +309,11 @@ async function withPackageCatalog<T>(body: () => Promise<T>): Promise<T> {
           },
         },
       );
-      packageCatalog = Object.freeze({ engines: servedEngines(), unavailable: new Map() });
+      packageCatalog = Object.freeze({
+        engines: servedEngines(),
+        unavailable: new Map(),
+        unloadedFieldClasses: new Map(),
+      });
     } else {
       installServerCatalog(packageCatalog);
     }

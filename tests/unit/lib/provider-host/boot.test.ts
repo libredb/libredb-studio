@@ -36,6 +36,7 @@ import {
   serverEngine,
 } from "@/lib/db/server-catalog";
 import * as compose from "@/lib/db/server-catalog-compose";
+import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { logger } from "@/lib/logger";
 import { McpCatalogBootUnfinishedError, mcpStatementSurface } from "@/lib/mcp/tools/statement-arms";
 import * as admission from "@/lib/provider-host/admission";
@@ -70,6 +71,7 @@ import {
   manifestGrants,
   packageRow,
   rawManifest,
+  withDeclaredFields,
   withStateDirectory,
   withStatementLanguageData,
   withSqlWritingFacts,
@@ -140,6 +142,8 @@ interface Spec {
   readonly files?: Readonly<Record<string, string>>;
   /** The integrity its lock entry holds as a `registry` entry; a `local` entry where left out. */
   readonly integrity?: string;
+  /** Its entry, in place of `dist/index.mjs`. */
+  readonly entry?: string;
   /** The package's name, in place of the case's own. */
   readonly name?: string;
   /** The reserved engine ids its lock entry hands to it. */
@@ -185,6 +189,8 @@ function writePackages(providers: string, specs: readonly Spec[]): Written[] {
     const manifest = rawManifest(id);
     spec.engine?.(manifest.engines[0] as Record<string, Record<string, unknown>>);
     spec.manifest?.(manifest);
+    const entry = spec.entry ?? "dist/index.mjs";
+    (manifest.runtime as Record<string, unknown>).entry = entry;
     if (spec.manifestGrants !== undefined) {
       const { grants } = packageRow({ name, version: "1.0.0", digest: "" }, id, spec.manifestGrants);
       (manifest.engines[0] as Record<string, unknown>).grants = { grants: manifestGrants(grants) };
@@ -193,9 +199,10 @@ function writePackages(providers: string, specs: readonly Spec[]): Written[] {
       name,
       version: "1.0.0",
       engines: [id],
+      entry,
       files: {
         [MANIFEST_FILE_NAME]: `${JSON.stringify(manifest, null, 2)}\n`,
-        "dist/index.mjs": spec.source ?? entrySource(manifest, spec.edit),
+        [entry]: spec.source ?? entrySource(manifest, spec.edit),
         ...spec.files,
       },
     };
@@ -1978,5 +1985,190 @@ describe("boot admission", () => {
     expect(order).toEqual(packages.map(({ name }) => name).sort());
     expect(deadlines).toEqual([10_000, 10_000, 10_000]);
     expect(most).toBe(1);
+  });
+});
+
+describe("how the connection fields of a package boot verified and did not load are stored", () => {
+  const THROWS = 'throw new Error("not loaded");\n';
+  const fields = (engine: Record<string, Record<string, unknown>>) =>
+    withDeclaredFields([
+      { name: "plannedRoute", class: "identity", cacheKey: false },
+      { name: "tenantToken", class: "secret", cacheKey: true },
+    ])(engine as EditableEngine);
+  const ROUTE_GRANTED = { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] } as const;
+  const classes = (route: "identity" | "secret") => [
+    { field: "plannedRoute", class: route },
+    { field: "tenantToken", class: "secret" },
+  ];
+
+  /** Boots over the two directories with the log silenced, and answers the lines it logged at warn and at error. */
+  async function boot(bundled: string, operator: string): Promise<string[]> {
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      return [...logs.warn.mock.calls, ...logs.error.mock.calls].map(([message]) => message);
+    } finally {
+      logs.restore();
+    }
+  }
+
+  test("is read of a package whose entry throws, under its lock's grants or its bundled manifest's, and its engine stays unavailable", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [shipped] = writePackages(bundled, [{ engine: fields, source: THROWS, manifestGrants: ROUTE_GRANTED }]) as [
+      Written,
+    ];
+    // An operator package's own manifest grants loosen nothing.
+    const [granted, ungranted] = writePackages(operator, [
+      { engine: fields, source: THROWS, grants: ROUTE_GRANTED },
+      { engine: fields, source: THROWS, manifestGrants: ROUTE_GRANTED },
+    ]) as [Written, Written];
+
+    const lines = await boot(bundled, operator);
+
+    for (const pkg of [shipped, granted, ungranted]) {
+      expect(servedBy(pkg.id)).toBe("unavailable");
+      expect(lines.filter((line) => line.includes(pkg.name))).toEqual([
+        `${named("PROVIDER_LOAD_FAILED", pkg)}its entry threw while it was imported`,
+      ]);
+    }
+    expect(storedFieldClasses(shipped.id)?.classes).toEqual(classes("identity") as never);
+    expect(storedFieldClasses(granted.id)?.classes).toEqual(classes("identity") as never);
+    expect(storedFieldClasses(ungranted.id)?.classes).toEqual(classes("secret") as never);
+  });
+
+  test("is read where another grant of the package could not be, which stops no start: its engine is not served", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    writePackages(bundled, [{}]);
+    const agentCredential = { form: "secret", supersededBy: ["misspelt"] } as const;
+    const [away] = writePackages(operator, [
+      { engine: fields, source: THROWS, grants: { ...ROUTE_GRANTED, agentCredential } },
+    ]) as [Written];
+
+    await boot(bundled, operator);
+
+    expect(servedBy(away.id)).toBe("unavailable");
+    expect(storedFieldClasses(away.id)?.classes).toEqual(classes("identity") as never);
+  });
+
+  test("is named at boot where an operator's grant loosens it, as that one claim, for each package not loaded", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    writePackages(bundled, [{ engine: fields, source: THROWS, manifestGrants: ROUTE_GRANTED }]);
+    const alias = `acmealias${randomUUID().replaceAll("-", "").slice(0, 8)}`;
+    const aliased = (engine: Record<string, Record<string, unknown>>) => {
+      fields(engine);
+      engine.editor.fenceAliases = [alias];
+    };
+    // No other grant of a package that is not served is in force, or read: a field it names may not exist.
+    const agentCredential = { form: "secret", supersededBy: ["misspelt"] } as const;
+    const [threw, ruled] = writePackages(operator, [
+      { engine: fields, source: THROWS, grants: { ...ROUTE_GRANTED, agentCredential, agentExecution: true } },
+      { engine: aliased, grants: ROUTE_GRANTED },
+      { engine: aliased },
+      { engine: fields, source: THROWS },
+    ]) as [Written, Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      const named = logs.warn.mock.calls.filter(([message]) => message === LOOSENED).map(([, context]) => context);
+      expect(named).toEqual(
+        [threw, ruled].map(({ name, id }) => ({
+          route: "provider-boot",
+          package: `${name} 1.0.0`,
+          engine: id,
+          claim: "connectionFieldClasses",
+        })),
+      );
+    } finally {
+      logs.restore();
+    }
+  });
+
+  test("is read of a package a set rule refuses, bundled or the operator's", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const aliased = () => {
+      const alias = `acmealias${randomUUID().replaceAll("-", "").slice(0, 8)}`;
+      return (engine: Record<string, Record<string, unknown>>) => {
+        fields(engine);
+        engine.editor.fenceAliases = [alias];
+      };
+    };
+    const [shared, added] = [aliased(), aliased()];
+    const shipped = writePackages(bundled, [
+      { engine: shared, manifestGrants: ROUTE_GRANTED },
+      { engine: shared, manifestGrants: ROUTE_GRANTED },
+    ]);
+    const operators = writePackages(operator, [
+      { engine: added, grants: ROUTE_GRANTED },
+      { engine: added, grants: ROUTE_GRANTED },
+    ]);
+
+    await boot(bundled, operator);
+
+    for (const { id } of [...shipped, ...operators]) {
+      expect(servedBy(id)).toBe("unavailable");
+      expect(storedFieldClasses(id)?.classes).toEqual(classes("identity") as never);
+    }
+  });
+
+  test("is not read of a package whose files differ from its lock entry, at the lock's read or later, nor from a manifest the validator refuses", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const changedLater = `acme-boot-later-${randomUUID().slice(0, 8)}`;
+    const scope = path.join(operator, changedLater, "1.0.0", "package.json");
+    writePackages(bundled, [
+      {
+        source: `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(scope)}, " ");\n${THROWS}`,
+      },
+    ]);
+    const [changed, later, invalid] = writePackages(operator, [
+      { engine: fields, grants: ROUTE_GRANTED },
+      { name: changedLater, entry: "dist/index.js", engine: fields, grants: ROUTE_GRANTED },
+      { engine: fields, manifest: (manifest) => void (manifest.unknownMember = true) },
+    ]) as [Written, Written, Written];
+    fs.appendFileSync(path.join(operator, changed.name, "1.0.0", "dist", "index.mjs"), " ");
+
+    const lines = await boot(bundled, operator);
+
+    const codes = new Map([
+      [changed, "PROVIDER_DIGEST_MISMATCH"],
+      [later, "PROVIDER_DIGEST_MISMATCH"],
+      [invalid, "PROVIDER_SCHEMA_INVALID"],
+    ]);
+    for (const [pkg, code] of codes) {
+      expect(lines.filter((line) => line.includes(pkg.name)).map((line) => line.split(":")[0])).toEqual([code]);
+      expect(servedBy(pkg.id)).toBe("unavailable");
+      expect(storedFieldClasses(pkg.id)).toBeNull();
+    }
+  });
+
+  test("is never what an operator's copy says of a bundled package's engine, whether the bundled one is served or not loaded", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [served, away] = writePackages(bundled, [
+      { engine: fields },
+      { engine: fields, source: THROWS, manifestGrants: ROUTE_GRANTED },
+    ]) as [Written, Written];
+    const open = { connectionFieldClasses: [{ field: "tenantToken", class: "public" }] } as const;
+    const publicToken = (engine: Record<string, Record<string, unknown>>) =>
+      withDeclaredFields([{ name: "tenantToken", class: "public", cacheKey: false }])(engine as EditableEngine);
+    writePackages(operator, [
+      { id: served.id, engine: publicToken, grants: open },
+      { id: away.id, engine: publicToken, grants: open, source: THROWS },
+    ]);
+
+    await boot(bundled, operator);
+
+    expect(servedBy(served.id)).toBe(served.name);
+    expect(storedFieldClasses(served.id)?.classes).toEqual(classes("secret") as never);
+    expect(servedBy(away.id)).toBe("unavailable");
+    expect(storedFieldClasses(away.id)?.classes).toEqual(classes("identity") as never);
   });
 });

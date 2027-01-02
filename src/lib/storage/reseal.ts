@@ -1,5 +1,5 @@
 import { storedFieldClasses } from "@/lib/db/stored-field-classes";
-import { resealConnections, type UnservedValueShape } from "./connection-secrets";
+import { RESEALED_STATE, resealConnections, storedList, type UnservedValueShape } from "./connection-secrets";
 import { isVersionOneEnvelope, openSecret, requireStorageEncryptionKey, sealSecret } from "./encryption";
 import { type AccountFactorField, accountBinding, connectionBindingProblem } from "./envelope-binding";
 import type { ServerStorageProvider, StoredFactorRow } from "./types";
@@ -20,7 +20,8 @@ import type { DatabaseConnection } from "@/lib/types";
  * by retirement, so they are always left as they are and named. A value that is not text, or a
  * version 1 or unsealed value beside a v2 value of its record, is left as it is and named, and so is a connection whose
  * engine the server does not serve that holds a field core does not classify, each such field named `engine-unserved`
- * (./connection-secrets.ts). Such a connection is read by place and shape alone, and when it holds a value retiring
+ * (./connection-secrets.ts, whose rule leaves out one whose every sealed value is v2 and opens under the classes of its
+ * package that was not loaded). Such a connection is read by place and shape alone, and when it holds a value retiring
  * version 1 would change (a version 1 envelope, an unsealed core secret, or text in a field only its engine classifies)
  * the whole run is refused by name (`ResealRefused`) whatever `leaveUnopened` says: only its engine can seal that value
  * as v2, and once version 1 is retired it would read as retired even after its engine is served again. Each
@@ -193,7 +194,10 @@ export async function resealStore(
     const next = list.map((element: unknown, index) => {
       if (
         !isConnectionRecord(element) ||
-        connectionBindingProblem(element, storedFieldClasses(element.type)) !== null
+        connectionBindingProblem(
+          element,
+          storedList(owner, [element], RESEALED_STATE, storedFieldClasses).classes(element),
+        ) !== null
       ) {
         unread.push(`${owner} connections[${index}]`);
         return element;

@@ -87,7 +87,7 @@ function assertAgentCredentialNotSuperseded(conn: SeedFileConnection): void {
  * connection but must not hold its credentials, as `withoutSecretFields` (src/lib/storage/secret-fields.ts) walks it.
  */
 export function withoutListedSecrets(connection: ManagedConnection): ManagedConnection {
-  return withoutSecretFields(connection, storedFieldClasses(connection.type));
+  return withoutSecretFields(connection, storedFieldClasses(connection.type)?.classes ?? null);
 }
 
 /**

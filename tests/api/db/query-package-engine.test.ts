@@ -1919,6 +1919,7 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     installServerCatalog({
       engines: new Map([...composeServerCatalog([], [], STUDIO_GRANT_REGISTER).engines, ...engines]),
       unavailable: new Map([["acmeqgone", Object.freeze(["PROVIDER_LOAD_FAILED"])]]),
+      unloadedFieldClasses: new Map(),
     });
     const gone = await post({ connection: connectionOf("acmeqgone"), sql: "SELECT 1" });
     expect([gone.status, gone.body.code]).toEqual([503, "PROVIDER_UNAVAILABLE"]);

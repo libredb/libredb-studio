@@ -97,6 +97,7 @@ A bundled package keeps its name, and only the other one is refused; two bundled
 Where a bundled package states a query dialect, a tab type or an editor language, only a package that states it otherwise is refused.
 The packages the rules keep are registered, and the server's engine catalog is composed from them and installed before any request is served.
 A connection's `type` then names an engine that is served, one that is unavailable because only refused packages name it (its connections fail naming the refusal codes), or one Studio does not know.
+Of a package that passed its lock entry, has a manifest this Studio accepts and was then refused, the catalog keeps one thing: how each connection field it declares is stored, so its connections can be saved ([Where a sealed value opens](STORAGE.md#where-a-sealed-value-opens)).
 `LIBREDB_ENABLED_PROVIDERS` narrows which served engines this server may open ([`.env.example`](../.env.example)).
 
 A lock refused as a whole, the bundled one or the operator's, a directory that is set but missing among them, stops the boot with exit 1 and a line naming the lock and the rule, and no catalog is installed.
@@ -113,6 +114,7 @@ Where a grant comes from depends on the directory a package was admitted from:
 
 So a grant serves only the artifact its lock entry pins.
 A lock written without `--grants` grants nothing, and each claim an operator's grant loosens is logged at boot by package, engine and claim name.
+Of a package that was not loaded only the grant of how its connection fields are stored is in force, so only that claim is logged.
 In a checkout, `bun run providers:key -- --dir <absolute artifact directory>` prints the keys a grant row names a package and its engines by, so nobody hashes a package or a grammar by hand ([`scripts/providers-key.ts`](../scripts/providers-key.ts)).
 
 ## What a package's code is handed

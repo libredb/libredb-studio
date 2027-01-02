@@ -404,7 +404,7 @@ afterEach(() => forgetServerCatalog());
 /** What today's store answers for `record`: its identity, its digest, what a read omits, and each value read. */
 function readBack(record: CorpusRecord) {
   const stored = record.stored as unknown as DatabaseConnection;
-  const classes = storedFieldClasses(stored.type);
+  const classes = storedFieldClasses(stored.type)?.classes ?? null;
   const identity = canonicalJson(identityFields(stored, classes));
   const read = decryptConnections(CORPUS.owner, [stored], "v1-retired", storedFieldClasses);
   const opened = read.connections[0] as DatabaseConnection;
@@ -739,7 +739,10 @@ describe("the stored-record corpus of the base", () => {
           omitted: [],
           opened: record.plaintextSha256,
         });
-        const storedReadable = withoutSecretFields(record.stored as never, storedFieldClasses(record.stored.type));
+        const storedReadable = withoutSecretFields(
+          record.stored as never,
+          storedFieldClasses(record.stored.type)?.classes ?? null,
+        );
         expect({ id, readable: answer.readable }).toEqual({ id, readable: storedReadable });
       }
     },
