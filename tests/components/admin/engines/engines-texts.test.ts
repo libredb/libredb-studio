@@ -8,6 +8,7 @@ import {
   headingText,
   missingTexts,
   neutralTexts,
+  noticeText,
   proposalText,
   rowTexts,
   savedText,
@@ -374,6 +375,46 @@ test("what stands beside the names of a row", () => {
   expect(rowTexts(enginesAnswer([engineRow("kafka"), second]), second, counts)).toEqual(cannot);
 });
 
+describe("what the other sections say where nobody chose", () => {
+  const kafka = engineRow("kafka", { proposed: true });
+  const lite = engineRow("lite", { proposed: true, samples: true });
+  const own = engineRow("own", { proposed: true, origin: "operator" });
+  const connections = { ...noConnections, stored: storedConnections("kafka", 1) };
+  const only = "Every engine is in use on this server. You can keep only the ones you need";
+
+  test.each([
+    [
+      "a connection's engine and a sample's",
+      [kafka, lite, engineRow("hive")],
+      { connections },
+      `${only}: Studio proposes 2.`,
+    ],
+    [
+      "a package of the operator's beside them",
+      [kafka, own, engineRow("hive")],
+      { connections },
+      `${only}: Studio proposes 2.`,
+    ],
+    ["no connection, samples only", [lite, engineRow("hive")], {}, `${only}.`],
+    ["a connection of an engine that is not here", [engineRow("hive")], { connections }, `${only}.`],
+    ["a saved choice", [kafka], { connections, ...savedVersion(1) }, null],
+    [
+      "a page that cannot save",
+      [kafka],
+      { connections, access: { writable: false, reason: "governance" } as const },
+      null,
+    ],
+    [
+      "a start that did not read the store",
+      [kafka],
+      { connections, running: { source: "store-unreadable", version: null } as const },
+      null,
+    ],
+  ])("%s", (_when, rows, extra, text) => {
+    expect(noticeText(enginesAnswer(rows, extra))).toBe(text);
+  });
+});
+
 test("how many engines are shown", () => {
   const rows = [engineRow("kafka"), engineRow("hive")];
   expect(shownText(rows, rows, false)).toBe("2 engines");
@@ -426,5 +467,20 @@ describe("a line of the history", () => {
     [5, [], [], null, "5 engines."],
   ])("%d engines", (count, added, removed, from, text) => {
     expect(line(count, added, removed, from)).toBe(text);
+  });
+
+  test("the list a new server begins with, whatever was added to it since the time before", () => {
+    const back = { comes: [], goes: [] };
+    const first = {
+      version: 1,
+      action: "begin",
+      author: "LibreDB Studio",
+      createdAt: AT,
+      added: [],
+      removed: ids(89),
+      from: null,
+      back,
+    } as const;
+    expect(versionText({ ...first, engines: 6 }, 95)).toBe("6 engines, the list a new server begins with.");
   });
 });

@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 import { logger } from "@/lib/logger";
 import * as createdBy from "@/lib/storage/created-by";
+import * as firstVersion from "@/lib/storage/first-version";
 import { RETIRED_IN_STORE_WARNING, withCredentialEncryption } from "@/lib/storage/encrypting-provider";
 import { SQLiteStorageProvider } from "@/lib/storage/providers/sqlite";
 import { type StoredAccount, type StoredCredentialRewrite, StoredConnectionsUnreadable } from "@/lib/storage/types";
@@ -153,11 +154,16 @@ describe("SQLiteStorageProvider credential envelope", () => {
     expect(meta(fresh).map((row) => (row as { key: string }).key)).toEqual(["credential_envelope", "created_by"]);
   });
 
-  test("a start that ends between the two rows leaves no store, and the next one creates it", async () => {
+  const STOP = () => {
+    throw new Error("stopped");
+  };
+
+  test.each([
+    ["the version that created it", () => spyOn(createdBy, "creatingVersion").mockImplementation(STOP)],
+    ["the first choice of engines", () => spyOn(firstVersion, "firstVersion").mockImplementation(STOP)],
+  ])("a start that ends before %s leaves no store, and the next one creates it", async (_row, stop) => {
     const fresh = join(dir, "fresh.db");
-    const stopped = spyOn(createdBy, "creatingVersion").mockImplementation(() => {
-      throw new Error("stopped");
-    });
+    const stopped = stop();
     const ended = new SQLiteStorageProvider(fresh);
     try {
       await expect(ended.initialize()).rejects.toThrow("stopped");
@@ -170,6 +176,26 @@ describe("SQLiteStorageProvider credential envelope", () => {
     await withStudioVersion("9.8.7", () => next.initialize());
     await next.close();
     expect(meta(fresh)).toHaveLength(2);
+  });
+
+  test("a store initialize creates from nothing holds the first choice of engines, once, and one that exists gets none", async () => {
+    const fresh = join(dir, "fresh.db");
+    const older = join(dir, "older.db");
+    const open = async (file: string) => {
+      const both = [new SQLiteStorageProvider(file), new SQLiteStorageProvider(file)];
+      await Promise.all(both.map((each) => each.initialize()));
+      const sets = await both[0]!.listProviderSetVersions();
+      await Promise.all(both.map((each) => each.close()));
+      return sets.map(({ version, author, action, subject }) => [version, author, action, subject]);
+    };
+    expect(await open(older)).toEqual([]);
+    firstVersion.recordFirstVersion({ document: "{}", digest: "0".repeat(64) });
+    try {
+      const first = [[1, "LibreDB Studio", "begin", "first list"]];
+      expect([await open(fresh), await open(fresh), await open(older)]).toEqual([first, first, []]);
+    } finally {
+      firstVersion.recordFirstVersion(null);
+    }
   });
 
   test("a store of a version that wrote no created_by row gets none", async () => {

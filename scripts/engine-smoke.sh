@@ -99,7 +99,7 @@ check_absent() { # check_absent <description> <haystack> <needle>
 
 # Isolate the launcher cache and force the zero-config path: HOME points into
 # the temp dir and no auth/storage env leaks in from the CI job environment.
-LAUNCH_ENV=(env -u JWT_SECRET -u ADMIN_PASSWORD -u USER_PASSWORD -u AUTH_BOOTSTRAP -u STORAGE_PROVIDER -u STORAGE_SQLITE_PATH -u HOSTNAME "HOME=$WORK")
+LAUNCH_ENV=(env -u JWT_SECRET -u ADMIN_PASSWORD -u USER_PASSWORD -u AUTH_BOOTSTRAP -u STORAGE_PROVIDER -u STORAGE_SQLITE_PATH -u HOSTNAME -u LIBREDB_ENABLED_PROVIDERS -u SEED_CONFIG_PATH "HOME=$WORK")
 
 start_server() { # start_server <log> <port> [extra env KEY=VALUE...]
   local log=$1 port=$2
@@ -123,14 +123,8 @@ login() { # login <base-url> <password> <cookie-jar> -> body
 }
 
 # ------------------------------------------------------------------------------
-# Server 1: zero-config boot, login, embedded sample, sqlite connection tier.
+# Server 1: every engine in use, zero-config login, embedded sample, sqlite connection tier.
 # ------------------------------------------------------------------------------
-LOG="$WORK/studio.log"
-start_server "$LOG" "$PORT"
-SERVER_PID=$!
-wait_health "$BASE" "$LOG"
-echo "PASS: health 200 on Node $(node --version)"
-
 # Every provider package the payload bundles is admitted at boot, on this tier.
 # The payload's providers lock (providers/providers.lock.json, written by
 # scripts/bundled-providers.ts) must list every package
@@ -150,6 +144,16 @@ if [ -z "$LOCK_PATH" ]; then
   exit 1
 fi
 LOCK_JSON=$(tar -xzOf "$TARBALL" "$LOCK_PATH")
+# A new server begins with a short list of engines and loads those alone, so this
+# one names every engine of the lock: the checks below are about every package.
+ENGINES=$(printf '%s' "$LOCK_JSON" | node -e 'let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => console.log(JSON.parse(s).entries.flatMap((e) => e.engines).join(",")));')
+LOG="$WORK/studio.log"
+start_server "$LOG" "$PORT" "LIBREDB_ENABLED_PROVIDERS=$ENGINES"
+SERVER_PID=$!
+wait_health "$BASE" "$LOG"
+echo "PASS: health 200 on Node $(node --version)"
+
+# The admission line of each lock entry.
 LOCK_COUNT=$(printf '%s' "$LOCK_JSON" | node -e 'let s = ""; process.stdin.on("data", (c) => (s += c)).on("end", () => console.log(JSON.parse(s).entries.length));')
 LIST_COUNT=$(node -e 'import(require("node:url").pathToFileURL(process.argv[1]).href).then(({ bundledList }) => { const read = bundledList(process.argv[2]); if (!read.ok) throw new Error(read.refusal); console.log(read.packages.length); })' "$ROOT_DIR/scripts/bundled-set.mjs" "$ROOT_DIR")
 if [ "$LOCK_COUNT" = "$LIST_COUNT" ]; then
@@ -275,6 +279,10 @@ STORAGE_BODY=$(curl -s -b "$WORK/cookies2.txt" -X PUT "$STORAGE_BASE/api/storage
   -H "Content-Type: application/json" -d '{"data":[]}')
 
 check "server-side SQLite storage works" "$STORAGE_BODY" '"ok":true'
+
+# This server names no engine, so it began with the list of distribution/first-engines.json.
+check "a new server begins with its first list of engines" \
+  "$(curl -s -b "$WORK/cookies2.txt" "$STORAGE_BASE/api/admin/engines")" '"running":{"source":"stored","version":1}'
 
 if [ "$FAILURES" -gt 0 ]; then
   echo "==> engine-smoke FAILED (${FAILURES} assertion(s)) for tier ${TIER}" >&2

@@ -11,6 +11,7 @@ import { closeSync, fstatSync, openSync, readFileSync, writeFileSync } from "nod
 import type { Transaction } from "@libredb/libredb";
 import { accountFromRow, type AccountRow } from "../account-row";
 import { CREATED_BY_KEY, creatingVersion } from "../created-by";
+import { firstVersion } from "../first-version";
 import {
   ACCOUNTS,
   type DocumentTable,
@@ -258,6 +259,8 @@ export class LibreDBStorageProvider implements SealableStorageProvider {
         if (!neverWritten(tx)) return;
         retireVersionOne(tx);
         STORAGE_META.put(tx, { key: CREATED_BY_KEY, value: creatingVersion(), updated_at: new Date().toISOString() });
+        const first = firstVersion();
+        if (first !== null) appendSetVersion(tx, first);
       });
     } catch (error) {
       logger.error("LibreDB storage initialization failed", error, { ...LOG, path: this.file });

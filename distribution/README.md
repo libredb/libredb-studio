@@ -11,6 +11,7 @@ How a user installs Studio through each channel is [docs/DISTRIBUTION.md](../doc
 | [`bundled-providers.json`](bundled-providers.json) | The packages an image variant ships without their native files |
 | [`bundled-review.json`](bundled-review.json) | Every bundled engine's composed grants and confirmation records, written by `bun run bundled:review` and held by [tests/unit/write-confirmation-set.test.ts](../tests/unit/write-confirmation-set.test.ts) |
 | [`reserved-engines.json`](reserved-engines.json) | The engine ids each LibreDB provider package had in the published catalog, by the package's name after `prefix`, written by `bun run engines:reserved` from the pinned `@libredb/provider-catalog` and held by [tests/unit/reserved-engines.test.ts](../tests/unit/reserved-engines.test.ts) |
+| [`first-engines.json`](first-engines.json) | The provider packages in use on a new server, by the package's name after `prefix` ([docs/PROVIDER_HOST.md, "The engines a new server begins with"](../docs/PROVIDER_HOST.md#the-engines-a-new-server-begins-with)) |
 | [`sample-order.json`](sample-order.json) | The order of the built-in sample connections ([docs/SEED_CONNECTIONS.md, "Built-in Sample Connections"](../docs/SEED_CONNECTIONS.md#built-in-sample-connections)) |
 | [`showcase-order.json`](showcase-order.json) | The order of the login page's engine showcase ([docs/ui/login-page.md, "Changing the engine and channel lists"](../docs/ui/login-page.md#changing-the-engine-and-channel-lists)) |
 

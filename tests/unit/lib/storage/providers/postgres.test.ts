@@ -63,6 +63,7 @@ import {
   servingSingleEnginePackages,
   singleEngineConnection,
 } from "../../../../helpers/single-engine-fields";
+import { recordFirstVersion } from "@/lib/storage/first-version";
 import { withStudioVersion } from "../../../../helpers/studio-version";
 import {
   AccountWriteConflict,
@@ -1063,6 +1064,33 @@ describe("PostgresStorageProvider", () => {
     const calls = mockQuery.mock.calls as unknown[][];
     expect(calls[at(PRESENCE)][1]).toEqual([BACKED_UP]);
     expect(calls[at("INSERT INTO storage_meta")][1]).toEqual(["credential_envelope", "v2", "created_by", "9.8.7"]);
+  });
+
+  test("initialize writes the first choice of engines in the transaction that creates the store, and none into one that exists", async () => {
+    const write = "INSERT INTO provider_set_versions";
+    const answer = (present: string[]) => async (sql: string) => {
+      if (sql.includes(PRESENCE)) return { rows: present.map((table_name) => ({ table_name })) };
+      if (sql.includes("COALESCE(MAX(version), 0)")) return { rows: [{ version: 0 }] };
+      return { rows: sql.startsWith(write) ? [{ version: 1, created_at: new Date() }] : [] };
+    };
+    recordFirstVersion({ document: "{}", digest: "0".repeat(64) });
+    try {
+      mockQuery.mockImplementation(answer(["user_storage"]) as never);
+      await provider.initialize();
+      expect(statements().some((statement) => statement.includes(write))).toBe(false);
+      await provider.close();
+      mockQuery.mockClear();
+      mockQuery.mockImplementation(answer([]) as never);
+      await new PostgresStorageProvider("postgres://localhost/test").initialize();
+      const sql = statements();
+      const at = (needle: string) => sql.findIndex((statement) => statement.includes(needle));
+      const order = [at("BEGIN"), at("pg_advisory_xact_lock"), at("INSERT INTO storage_meta"), at(write), at("COMMIT")];
+      expect(order[0]).toBeGreaterThan(-1);
+      expect([...order].sort((a, b) => a - b)).toEqual(order);
+    } finally {
+      recordFirstVersion(null);
+      mockQuery.mockImplementation(async () => ({ rows: [] }));
+    }
   });
 
   test("initialize records no row on a store whose tables existed before, so version 1 stays accepted there", async () => {

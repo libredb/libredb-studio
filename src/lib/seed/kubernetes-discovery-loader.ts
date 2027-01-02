@@ -73,7 +73,8 @@ type Skipped = {
   readonly reason: string;
 };
 
-function discoveryPath(): string | undefined {
+/** The path of the Kubernetes discovery's export, undefined while it is off. */
+export function kubernetesDiscoveryPath(): string | undefined {
   return process.env.SEED_KUBERNETES_DISCOVERY_PATH?.trim() || undefined;
 }
 
@@ -126,7 +127,7 @@ const source = createDiscoverySource<
   KubernetesDiscoveryStatus
 >({
   route: ROUTE,
-  path: discoveryPath,
+  path: kubernetesDiscoveryPath,
   maxAgeMs,
   maxAgeVariable: "SEED_KUBERNETES_DISCOVERY_MAX_AGE_MS",
   maxBytes: KUBERNETES_DISCOVERY_FILE_MAX_BYTES,

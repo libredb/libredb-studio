@@ -427,6 +427,8 @@ Its version number is the Marketplace's own and is not comparable with a release
 
 ## Zero-config first run
 
+A start that creates its server store begins with a few engines in use; an administrator adds the others under **Admin, Engines** and restarts Studio ([PROVIDER_HOST.md](PROVIDER_HOST.md#the-engines-a-new-server-begins-with)).
+
 When `JWT_SECRET` is not set, and under local sign-in when `ADMIN_PASSWORD` is not set, the server generates the missing one on its first start, keeps it in `<data dir>/auth-bootstrap.json` (mode 0600) and prints the admin password once:
 
 ```

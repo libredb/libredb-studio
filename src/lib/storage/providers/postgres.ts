@@ -5,6 +5,7 @@
 
 import { accountFromRow, type AccountRow } from "../account-row";
 import { CREATED_BY_KEY, creatingVersion } from "../created-by";
+import { firstVersion } from "../first-version";
 import {
   assertLegacyKey,
   claimOfOffer,
@@ -391,6 +392,8 @@ export class PostgresStorageProvider implements SealableStorageProvider {
             CREATED_BY_KEY,
             creatingVersion(),
           ]);
+          const first = firstVersion();
+          if (first !== null) await this.appendSetVersion(client, first);
         }
         // The indexes under the same lock, for the same reason: two sessions creating one missing index at
         // once fail on a unique index of pg_class. Keyed by the name to_regclass() looks up, which carries the schema

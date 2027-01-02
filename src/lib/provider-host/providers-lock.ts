@@ -216,8 +216,19 @@ export function readBundledProvidersLock(directory: string): ProvidersLockRead {
   return readLock(directory, [], true);
 }
 
-/** `readProvidersLock`, and with `bundledLock` the bundled directory's rule that no entry holds a grant. */
-function readLock(directory: string, bundled: readonly BundledPackage[], bundledLock: boolean): ProvidersLockRead {
+/** A lock whose text was read and checked, before any file of its packages is. */
+type LockText =
+  | { readonly read: false; readonly refusal: LockRefusal }
+  | {
+      readonly read: true;
+      readonly providers: string;
+      readonly lockFile: string;
+      readonly entries: readonly LockEntry[];
+    };
+
+/** The text of a lock, with `bundledLock` under the bundled directory's rule that no entry holds a grant. */
+export function readLockText(directory: string, bundledLock: boolean): LockText {
+  const refused = (refusal: LockRefusal) => ({ read: false, refusal }) as const;
   let providers: string;
   try {
     providers = fs.realpathSync.native(directory);
@@ -248,8 +259,16 @@ function readLock(directory: string, bundled: readonly BundledPackage[], bundled
   if (granting !== -1) {
     return refused(lockRefusal(lockFile, "bundled-lock-grant", { pointer: `/entries/${granting}/grants` }));
   }
-  const collided = collisions(checked.entries, bundled);
-  const packages = [...checked.entries].sort(byName).map((entry) => {
+  return { read: true, providers, lockFile, entries: checked.entries };
+}
+
+/** `readProvidersLock`, and with `bundledLock` the bundled directory's rule that no entry holds a grant. */
+function readLock(directory: string, bundled: readonly BundledPackage[], bundledLock: boolean): ProvidersLockRead {
+  const text = readLockText(directory, bundledLock);
+  if (!text.read) return refused(text.refusal);
+  const { providers, lockFile, entries } = text;
+  const collided = collisions(entries, bundled);
+  const packages = [...entries].sort(byName).map((entry) => {
     const collision = collided.get(entry.name);
     if (collision !== undefined) return refusedPackage(entry, collision);
     return readPackage(providers, entry);

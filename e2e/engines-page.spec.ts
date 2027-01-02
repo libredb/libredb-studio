@@ -1,13 +1,15 @@
 /**
- * Admin, Engines on a server that keeps its data in SQLite and installs nothing: an administrator chooses two engines,
- * the restart loads them alone, and the way back brings every engine again. A choice applies at a start, so the test
- * starts a server of its own twice over one store.
+ * Admin, Engines on a new server that keeps its data in SQLite and installs nothing: it begins with a short list, an
+ * administrator chooses two engines, the restart loads them alone, and the way back brings every engine again. A choice
+ * applies at a start, so the test starts a server of its own twice over one store.
  */
 import { randomBytes, randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { startOwnStudio } from "./helpers/studio-server";
 
 const ADMIN = { email: "admin@engines.test", password: randomUUID() };
+/** What a new server offers, in the order of the picker. */
+const FIRST = ["MongoDB", "MySQL", "PostgreSQL", "Redis", "SQLite", "LibreDB"];
 const SERVER = {
   JWT_SECRET: randomBytes(36).toString("base64"),
   ADMIN_EMAIL: ADMIN.email,
@@ -16,6 +18,9 @@ const SERVER = {
   // The empty values keep out those the environment of the suite or a .env has.
   LIBREDB_ENABLED_PROVIDERS: "",
   LIBREDB_PROVIDER_INSTALL: "",
+  SEED_CONFIG_PATH: "",
+  SEED_DISCOVERY_PATH: "",
+  SEED_KUBERNETES_DISCOVERY_PATH: "",
 };
 
 async function signIn(page: Page, origin: string): Promise<void> {
@@ -47,7 +52,7 @@ async function offered(page: Page, origin: string): Promise<string[]> {
   return picker.locator("fieldset button").allInnerTexts();
 }
 
-test("a saved choice of two engines is what the next start loads, and the way back brings every engine", async ({
+test("a new server begins with its first engines, a saved choice of two is what the next start loads, and the way back brings every engine", async ({
   page,
 }, testInfo) => {
   test.setTimeout(180_000);
@@ -56,20 +61,25 @@ test("a saved choice of two engines is what the next start loads, and the way ba
   const first = await startOwnStudio(SERVER, directory);
   try {
     await signIn(page, first.origin);
+    expect(await offered(page, first.origin)).toEqual(FIRST);
+    // The others stand below the cards in one closed row, where an administrator can add them.
+    await expect(page.getByRole("button", { name: /^\d+ engines not in use$/ })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
     const card = await openEngines(page, first.origin);
-    await expect(card.getByText(/^Every engine is in use\./)).toBeVisible();
-    // Whatever is ticked for the samples, the choice is these two.
-    const proposed = card.getByRole("region", { name: "Ticked for you" }).getByRole("checkbox");
-    for (const box of await proposed.all()) await box.uncheck();
-    await card.getByRole("checkbox", { name: /^PostgreSQL/ }).check();
-    await card.getByRole("searchbox").fill("sqlite");
-    await card.getByRole("checkbox", { name: /^SQLite/ }).check();
-    await card.getByRole("searchbox").fill("");
+    await expect(card.getByText(/^6 of \d+ engines are in use\./)).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Earlier choices" }).getByText("6 engines, the list a new server begins with."),
+    ).toBeVisible();
+    for (const name of ["LibreDB", "MongoDB", "MySQL", "Redis"]) {
+      await card.getByRole("checkbox", { name: new RegExp(`^${name}`) }).uncheck();
+    }
     await expect(card.getByText(/^2 of \d+ engines ticked\./)).toBeVisible();
 
     const save = card.getByRole("button", { name: "Save" });
     await save.click();
-    const saved = "Version 1 is saved. Restart Studio to apply it; until then every engine is in use.";
+    const saved = "Version 2 is saved. Restart Studio to apply it; until then version 1 is in use.";
     await expect(card.getByRole("region", { name: "Waits for a restart" })).toContainText(saved);
     await expect(card.locator("[aria-live]").filter({ hasText: saved })).toBeVisible();
     await expect(save).toBeFocused();
@@ -96,7 +106,7 @@ test("a saved choice of two engines is what the next start loads, and the way ba
     await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
     await dialog.getByRole("button", { name: "Go back" }).click();
     await expect(earlier.locator("[aria-live]")).toHaveText(
-      "Version 2 is saved. Restart Studio to apply it; until then version 1 is in use.",
+      "Version 3 is saved. Restart Studio to apply it; until then version 2 is in use.",
     );
     await expect(earlier.getByRole("listitem").first()).toContainText(/Every engine\. \d+ added\./);
 

@@ -69,7 +69,8 @@ interface Candidate {
   probed: boolean;
 }
 
-function discoveryPath(): string | undefined {
+/** The path of the CapRover discovery's export, undefined while it is off. */
+export function discoveryPath(): string | undefined {
   return process.env.SEED_DISCOVERY_PATH?.trim() || undefined;
 }
 

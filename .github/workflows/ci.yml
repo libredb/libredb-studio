@@ -1319,13 +1319,14 @@ jobs:
           jq '.replicas' "$ANSWERS/rollout-boot.json"
           jq -e --arg old "$OLD_PODS" "$check" "$ANSWERS/rollout-boot.json"
 
-      - name: Store mode is on and no set is desired yet
+      - name: Store mode is on and the desired set is the first list, which installs nothing
         run: |
           set -euo pipefail
           curl -sf --max-time 30 -H "Cookie: $COOKIE" http://127.0.0.1:18080/api/admin/providers > "$ANSWERS/status-before.json"
           jq '.install' "$ANSWERS/status-before.json"
-          jq -e --arg name "$LIBSQL" '.install.mode == "store" and .install.desired == null
+          jq -e --arg name "$LIBSQL" '.install.mode == "store" and .install.desired.version == 1
             and ([.packages[] | select(.name == $name)] | length == 0)' "$ANSWERS/status-before.json"
+          echo "FIRST_DIGEST=$(jq -r '.install.desired.digest' "$ANSWERS/status-before.json")" >> "$GITHUB_ENV"
 
       - name: The catalog lists libSQL as installable and a bundled package as not
         run: |
@@ -1353,7 +1354,7 @@ jobs:
             and .restartCost.cases == [{"case": "rolling-possible", "recentReplicas": 2}]' "$ANSWERS/plan.json"
           echo "PLAN_ID=$(jq -r '.plan.id' "$ANSWERS/plan.json")" >> "$GITHUB_ENV"
 
-      - name: Apply appends set version 1
+      - name: Apply appends set version 2
         run: |
           set -euo pipefail
           status="$(curl -s --max-time 60 -o "$ANSWERS/apply.json" -w '%{http_code}' -X POST \
@@ -1361,18 +1362,18 @@ jobs:
             "http://127.0.0.1:18080/api/admin/providers/plans/$PLAN_ID/apply")"
           cat "$ANSWERS/apply.json"
           test "$status" = "200"
-          jq -e '.version == 1 and (.digest | test("^[0-9a-f]{64}$"))' "$ANSWERS/apply.json"
+          jq -e '.version == 2 and (.digest | test("^[0-9a-f]{64}$"))' "$ANSWERS/apply.json"
           echo "DIGEST=$(jq -r '.digest' "$ANSWERS/apply.json")" >> "$GITHUB_ENV"
 
-      - name: The rollout requires a restart, both replicas on no installed set
+      - name: The rollout requires a restart, both replicas on the first list
         run: |
           set -euo pipefail
           curl -sf --max-time 30 -H "Cookie: $COOKIE" http://127.0.0.1:18080/api/admin/providers/rollout > "$ANSWERS/rollout-before.json"
           jq '{desired, replicas, restartRequired}' "$ANSWERS/rollout-before.json"
-          jq -e --arg digest "$DIGEST" --arg pods "$OLD_PODS" '($pods | split(" ")) as $old
+          jq -e --arg digest "$DIGEST" --arg first "$FIRST_DIGEST" --arg pods "$OLD_PODS" '($pods | split(" ")) as $old
             | .desired.digest == $digest and .restartRequired == true
             and ([.replicas[] | select(.replica as $r | $old | index($r))
-                  | select(.recent and .state == "serving" and .runningDigest == null)] | length == 2)' "$ANSWERS/rollout-before.json"
+                  | select(.recent and .state == "serving" and .runningDigest == $first)] | length == 2)' "$ANSWERS/rollout-before.json"
 
       - name: Restart the deployment
         run: |

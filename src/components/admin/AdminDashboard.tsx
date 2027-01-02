@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useRef, useState } from "react";
 import { AdminLink, type AdminWay, AdminWayContext } from "@/components/admin/AdminLink";
 import { type EndedSession, endSession } from "@/components/admin/end-session";
+import { EnginesNotice } from "@/components/admin/engines/EnginesNotice";
 import { EngineTicksProvider, useEngineTicks } from "@/components/admin/engines/EngineTicks";
 import { LeaveConfirm } from "@/components/admin/settings/LeaveConfirm";
 import { SettingsDraftsProvider, useSettingsDrafts } from "@/components/admin/settings/SettingsDrafts";
@@ -227,7 +228,10 @@ function AdminFrame({ children }: AdminDashboardProps) {
         </div>
 
         {/* The bar of Engines sticks to the nearest box that could scroll, which has to be the window. */}
-        <div className={cn("flex-1", activeSection !== "providers" && "overflow-auto")}>{children}</div>
+        <div className={cn("flex-1", activeSection !== "providers" && "overflow-auto")}>
+          {activeSection !== "providers" && <EnginesNotice />}
+          {children}
+        </div>
       </div>
     </AdminWayContext.Provider>
   );

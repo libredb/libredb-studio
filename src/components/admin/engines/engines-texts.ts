@@ -2,7 +2,7 @@
  * Every sentence of Admin, Engines that counts or lists, written so that it is right for none, one and many. Each is in
  * the words of a person who runs the server: an engine is in use or not, comes into use or goes out of use.
  */
-import { canBeUsed, engineNames, enginesInUse, engineTotal } from "@/lib/provider-install/engine-counts";
+import { canBeUsed, engineNames, enginesInUse, engineTotal, enginesWhere } from "@/lib/provider-install/engine-counts";
 import type {
   EngineChange,
   EngineCopy,
@@ -91,6 +91,15 @@ export function proposalText(answer: EnginesAnswer): string {
 }
 
 export const BROWSERS_NOT_COUNTED = "Connections kept in a browser are not counted.";
+
+/** What a server that nobody chose for says on the other sections of Admin, or null where there is nothing to say. */
+export function noticeText(answer: EnginesAnswer): string | null {
+  const { access, running, saved, rows } = answer;
+  if (running.source !== "none" || !access.writable || saved !== null) return null;
+  const only = "Every engine is in use on this server. You can keep only the ones you need";
+  const count = enginesWhere(rows, ({ proposed }) => proposed).length;
+  return hasConnections(answer) && count > 0 ? `${only}: Studio proposes ${count}.` : `${only}.`;
+}
 
 const SOURCES: Readonly<Record<SeedSource, string>> = {
   seeds: "The operator's connections",
@@ -316,8 +325,9 @@ export function stopText(count: number): string {
 type ReadableVersion = Exclude<EngineVersion, { readonly unreadable: true }>;
 
 /** What a version has in use: "7 engines. 8 added." */
-export function versionText({ engines: count, added, removed, from }: ReadableVersion, total: number): string {
+export function versionText({ action, engines: count, added, removed, from }: ReadableVersion, total: number): string {
   const has = count === total ? "Every engine" : engines(count);
+  if (action === "begin") return `${has}, the list a new server begins with.`;
   if (from !== null && from > 0) return `${has}, as in version ${from}.`;
   const side = (names: readonly string[], verb: string) => {
     if (names.length === 0) return [];
