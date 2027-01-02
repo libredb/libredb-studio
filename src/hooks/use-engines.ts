@@ -17,18 +17,10 @@ import {
   withTick,
 } from "@/components/admin/engines/engines-model";
 import { savedText } from "@/components/admin/engines/engines-texts";
-import {
-  readScreenAnswer,
-  type ScreenFailure,
-  type ScreenRead,
-  unexpected,
-  unreachable,
-} from "@/components/admin/providers/screen-answer";
-import { appFetch } from "@/lib/config/base-path";
+import { isNotSaved, NOT_CONFIRMED, postEngines, requestEngines } from "@/components/admin/engines/engines-request";
+import type { ScreenRead } from "@/components/admin/providers/screen-answer";
 import type { EngineRow, EnginesAnswer, NewestVersion } from "@/lib/provider-install/engines-answer-types";
 import { readOnlySentence } from "@/lib/provider-install/engines-sentences";
-
-const PATH = "/api/admin/engines";
 
 export type EnginesView =
   | { readonly kind: "loading" }
@@ -48,23 +40,6 @@ export type EnginesNotice = { readonly at: AskedAt } & (
   | { readonly kind: "unread"; readonly sentence: string }
   | { readonly kind: "moved"; readonly newest: NewestVersion }
 );
-
-/** One request, its answer read. */
-async function request(init?: RequestInit): Promise<ScreenRead<EnginesAnswer>> {
-  try {
-    const read = await readScreenAnswer<EnginesAnswer>(await appFetch(PATH, init));
-    return read.ok && !Array.isArray(read.body.rows) ? { ok: false, failure: unexpected(read.status) } : read;
-  } catch (error) {
-    return { ok: false, failure: unreachable(error) };
-  }
-}
-
-/** Whether a change that failed this way was not saved: it was refused, or Studio says that it wrote nothing. */
-function isNotSaved({ status, nothingSaved }: ScreenFailure): boolean {
-  return nothingSaved === true || (status !== null && status >= 400 && status < 500);
-}
-
-const NOT_CONFIRMED = "Studio did not confirm the save, and the saved choice is as it was.";
 
 /** The newest version as a refused save names it. */
 function newestOf({ newest, saved }: EnginesAnswer): NewestVersion {
@@ -110,7 +85,7 @@ export function useEnginesState({ held, latest, hold }: EngineTicks) {
   /** Reads the page, and settles a change that was left open. `pressed` is what Save was pressed over, if it was. */
   const look = useCallback(
     async (at: AskedAt, pressed?: EnginesAnswer): Promise<ScreenRead<EnginesAnswer>> => {
-      const read = await request();
+      const read = await requestEngines();
       const open = unconfirmed.current;
       if (!read.ok) {
         const { sentence } = read.failure;
@@ -149,11 +124,7 @@ export function useEnginesState({ held, latest, hold }: EngineTicks) {
 
   async function change(over: EnginesAnswer, ask: EnginesAsk, at: AskedAt) {
     setNotice(null);
-    const read = await request({
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ from: over.newest, ...ask }),
-    });
+    const read = await postEngines({ from: over.newest, ...ask });
     if (read.ok) return landed({ ask, at, over }, read.body);
     const { failure } = read;
     if (failure.newest !== undefined) return setNotice({ at, kind: "moved", newest: failure.newest });
