@@ -146,6 +146,7 @@ import {
 import { rowBudgetIn } from "./context-snapshot";
 import { offersRefusalExamples } from "./models";
 import { cellOf } from "@/lib/export/csv";
+import { senderText } from "@/lib/session-activity";
 import type { ColumnSchema, QueryResult } from "@/lib/types";
 import { tableNames, type TableNames } from "./context/tables";
 import { inventoryNoun } from "./inventory-noun";
@@ -3868,6 +3869,7 @@ const CURATED_READINGS: Readonly<Record<CuratedOperationKind, CuratedReading>> =
       "clientAddr",
       "state",
       "query",
+      "statementSender",
       "duration",
       "durationMs",
       "waitEventType",
@@ -3884,6 +3886,7 @@ const CURATED_READINGS: Readonly<Record<CuratedOperationKind, CuratedReading>> =
           clientAddr: session.clientAddr ?? null,
           state: session.state,
           query: session.query,
+          statementSender: senderText(session) ?? null,
           duration: session.duration,
           durationMs: session.durationMs,
           waitEventType: session.waitEventType ?? null,

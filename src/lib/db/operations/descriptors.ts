@@ -224,7 +224,8 @@ const CURATED_OPERATION_READ_ID = "db.operations.read";
  *
  * The honest edge, stated rather than glossed: two of the readings carry TEXT that a
  * user wrote. `SlowQueryStats.query` and `ActiveSessionDetails.query` are statements,
- * and a statement can have literal values in it; `ActiveSessionDetails.user` is an
+ * and a statement can have literal values in it; `ActiveSessionDetails.sender` is what
+ * such a statement says of itself, and `ActiveSessionDetails.user` is an
  * identity. That is inherent to the question "which queries are slow" and cannot be
  * redacted without answering a different question, so it is declared here and in
  * `docs/AGENT.md` instead. Its own id lets an operator find these readings in the

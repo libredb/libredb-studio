@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { sessionActivityFigure } from "@/lib/session-activity";
+import { runsItsStatement, senderText, sessionActivityFigure } from "@/lib/session-activity";
 import type { SessionActivity } from "@/lib/db/types";
 
 const row = (activity?: SessionActivity) => ({ activity });
@@ -26,5 +26,32 @@ describe("sessionActivityFigure", () => {
     expect(sessionActivityFigure(sessions, "idle-in-transaction", false)).toBe("1");
     expect(sessionActivityFigure(sessions, "waiting", false)).toBe("1");
     expect(sessionActivityFigure(sessions, "other", false)).toBe("1");
+  });
+});
+
+describe("who a session's statement says sent it", () => {
+  const tags = [{ key: "application", value: "shop" }];
+  const sender = { name: "shop", part: "orders#show", tags };
+
+  test("a session that does not run names the sender of its last statement", () => {
+    expect(senderText({ activity: "idle", sender })).toBe("last statement: shop / orders#show");
+    expect(senderText({ activity: "idle-in-transaction", sender })).toBe("last statement: shop / orders#show");
+    expect(senderText({ activity: "other", sender })).toBe("last statement: shop / orders#show");
+  });
+
+  test("a session that runs or waits names the sender of the statement it runs", () => {
+    expect(senderText({ activity: "active", sender })).toBe("shop / orders#show");
+    expect(senderText({ activity: "waiting", sender })).toBe("shop / orders#show");
+  });
+
+  test("a session the engine did not classify is not said to run its statement", () => {
+    expect(runsItsStatement({})).toBe(false);
+    expect(senderText({ sender })).toBe("last statement: shop / orders#show");
+  });
+
+  test("a name or a part alone is the whole text, and a session without a sender has none", () => {
+    expect(senderText({ activity: "active", sender: { name: "shop", tags } })).toBe("shop");
+    expect(senderText({ activity: "active", sender: { part: "nightly-report", tags } })).toBe("nightly-report");
+    expect(senderText({ activity: "active" })).toBeUndefined();
   });
 });

@@ -89,6 +89,7 @@ Which engines a feature reaches is the engine's own declaration: the generated [
   Settings that stand in the environment are copied to Studio there, and the page lists the lines of the environment that can go afterwards.
   **History** lists the newest 20 versions of the saved settings with who changed what and when, and goes back to one after showing what that changes; a version never holds a key.
 - **Monitoring:** Overview, Performance, Queries, Sessions, Tables, Storage and Pool panels, each drawn where the engine reports it and named where it does not.
+  The session list names the application, page, job or tool that sent a statement, where the sending library wrote that into a comment of the statement and the engine's provider package reads it.
 - **Trends and thresholds:** live metric charts with healthy, warning and critical colours and a refresh interval from 5 to 60 seconds.
 - **Maintenance:** the maintenance operations the engine declares, each confirmed before it runs.
 - **Audit:** sign-ins, refusals, maintenance, object edits, schema migrations and agent and MCP operations, exported as CSV or JSON ([governance](GOVERNANCE.md)).

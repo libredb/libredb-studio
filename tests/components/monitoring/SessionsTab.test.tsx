@@ -6,7 +6,7 @@ import { mock, describe, test, expect, afterEach } from "bun:test";
 import React from "react";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { SessionsTab } from "@/components/monitoring/tabs/SessionsTab";
-import type { MonitoringData, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
+import type { ActiveSessionDetails, MonitoringData, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { publishedEngine } from "../../helpers/planted-client-catalog";
 import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
 
@@ -486,5 +486,132 @@ describe("session cards count the classified activity, not the engine's own word
     const result = cards(listedSession("Sleep"));
     expect(result).toMatchObject({ active: "N/A", idle: "N/A", inTx: "N/A", wait: "N/A" });
     expect(result.text).toContain("Sleep");
+  });
+});
+
+// The package reads the sender from the statement's own comment; the list only shows it, as text nobody verified.
+describe("who sent a session's statement", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  const session = (pid: number, more: Partial<ActiveSessionDetails> = {}): ActiveSessionDetails => ({
+    pid,
+    user: "app",
+    database: "db",
+    state: "active",
+    activity: "active",
+    query: `select ${pid}`,
+    duration: "1s",
+    durationMs: 1000,
+    ...more,
+  });
+  const agent: ActiveSessionDetails["sender"] = {
+    name: "support-agent",
+    part: "read_order",
+    tags: [
+      { key: "client.agent.id", value: "support-agent" },
+      { key: "tool.name", value: "read_order" },
+      { key: "trace_id", value: "0af7651916cd43dd" },
+    ],
+  };
+  const shop: ActiveSessionDetails["sender"] = {
+    name: "WarehouseShop",
+    part: "NightlyReportJob",
+    tags: [
+      { key: "application", value: "WarehouseShop" },
+      { key: "job", value: "NightlyReportJob" },
+    ],
+  };
+  const list = (...activeSessions: ActiveSessionDetails[]) =>
+    render(
+      <SessionsTab
+        data={{ ...makeData(), activeSessions }}
+        loading={false}
+        onKillSession={mock(async () => true)}
+        isAdmin
+        capabilities={postgresCaps}
+      />,
+    );
+  const rowTexts = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll("tbody tr"), (row) =>
+      Array.from(row.querySelectorAll("td"), (cell) => cell.textContent ?? ""),
+    );
+  const dialogText = (view: ReturnType<typeof render>, pid: number): string => {
+    fireEvent.click(view.getByRole("button", { name: `Terminate session ${pid}` }));
+    return view.getByRole("alertdialog").textContent ?? "";
+  };
+
+  test("no session has a sender: no column and no line, and the list is as it was", () => {
+    const { queryByText, container } = list(session(1), session(2, { state: "idle", activity: "idle" }));
+    expect(queryByText("Sender")).toBeNull();
+    expect(rowTexts(container).map((cells) => cells.length)).toEqual([7, 7]);
+  });
+
+  test("a sender's name and part stand in the column and on the line under the session, and a session without one has neither", () => {
+    const { getByText, container } = list(session(1, { sender: agent }), session(2));
+    expect(getByText("Sender").tagName).toBe("TH");
+    const [named, line, unnamed, ...rest] = rowTexts(container);
+    expect(rest).toEqual([]);
+    expect(named?.[3]).toStartWith("support-agentread_order");
+    expect(line).toHaveLength(1);
+    expect(line?.[0]).toStartWith("Sender: support-agent / read_order");
+    expect(unnamed).toHaveLength(8);
+    expect(unnamed?.[3]).toBe("");
+  });
+
+  test("an idle session says that the sender is its last statement's, in the column and on the line", () => {
+    const { container } = list(session(1, { state: "idle", activity: "idle", sender: shop }));
+    const [cells, line] = rowTexts(container);
+    expect(cells?.[3]).toStartWith("last statementWarehouseShopNightlyReportJob");
+    expect(line?.[0]).toStartWith("Sender: last statement: WarehouseShop / NightlyReportJob");
+  });
+
+  test("every tag is listed as it was written, with the words that nobody verified it", () => {
+    const { container } = list(session(1, { sender: agent }));
+    const said =
+      "client.agent.id: support-agent\ntool.name: read_order\ntrace_id: 0af7651916cd43dd\n\n" +
+      "Written in the statement by its sender. Not verified.";
+    const [cells, line] = rowTexts(container);
+    expect(cells?.[3]).toEndWith(said);
+    expect(line?.[0]).toEndWith(said);
+  });
+
+  test("a value with markup in it is text", () => {
+    const sender = { name: "<img src=x onerror=alert(1)>", tags: [{ key: "app", value: "<b>x</b>" }] };
+    const { container } = list(session(1, { sender }));
+    expect(container.querySelector("td img, td b")).toBeNull();
+    expect(rowTexts(container)[0]?.[3]).toContain("<img src=x onerror=alert(1)>");
+  });
+
+  test("the title and the cards count the sessions, never the lines", () => {
+    const { queryByText, getByTestId } = list(
+      session(1, { sender: agent }),
+      session(2, { state: "idle", activity: "idle", sender: shop }),
+    );
+    expect(queryByText("Sessions (2)")).not.toBeNull();
+    expect(getByTestId("session-stat-active").textContent).toBe("1");
+    expect(getByTestId("session-stat-idle").textContent).toBe("1");
+  });
+
+  test("the dialog names the sender, the application, and says that neither is verified", () => {
+    const view = list(session(1, { applicationName: "genai-toolbox/1.21.0", sender: agent }));
+    expect(dialogText(view, 1)).toContain(
+      "State: activeSender: support-agent / read_orderApplication name: genai-toolbox/1.21.0" +
+        "The statement names its sender itself, and this is not verified. " +
+        "The session may run another statement by now.This action",
+    );
+  });
+
+  test("the dialog of an idle session names the sender of its last statement, and no application where there is none", () => {
+    const view = list(session(1, { state: "idle", activity: "idle", sender: shop }));
+    const said = dialogText(view, 1);
+    expect(said).toContain("State: idleSender of its last statement: WarehouseShop / NightlyReportJobThe statement");
+    expect(said).not.toContain("Application name");
+  });
+
+  test("a session without a sender has the dialog it had", () => {
+    const view = list(session(1, { applicationName: "puma" }), session(2, { sender: agent }));
+    expect(dialogText(view, 1)).toContain("State: activeThis action will forcefully end the connection");
   });
 });

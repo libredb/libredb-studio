@@ -673,7 +673,7 @@ A statement language a provider package declares adds its own operations: `<lang
 Each is risk class R1, `data-read`, and needs no approval; the package's manifest names the language and its readings.
 
 `db.operations.read` is the curated reading of the `operations` workflow.
-A reading of the server's own sessions or slow statements returns other users' statement text and user names, which cannot be redacted without answering a different question.
+A reading of the server's own sessions or slow statements returns other users' statement text and user names, and with a session who its statement says sent it, which cannot be redacted without answering a different question.
 What the connection's login may see bounds it: give the connection an [agent credential](./SEED_CONNECTIONS.md#an-agent-credential) that cannot read other users' sessions where that matters.
 
 ## What the removed AI panels did that a run does not

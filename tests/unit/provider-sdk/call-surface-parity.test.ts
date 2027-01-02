@@ -1483,6 +1483,7 @@ describe("the call surface census", () => {
         state: "active",
         activity: "active",
         query: "select 1",
+        sender: { name: "shop", part: "orders#show", tags: [{ key: "application", value: "shop" }] },
         queryStart: new Date(1_700_000_001_000),
         duration: "1s",
         durationMs: 1000,

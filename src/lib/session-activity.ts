@@ -1,4 +1,4 @@
-import type { ActiveSessionDetails, SessionActivity } from "@/lib/db/types";
+import type { ActiveSessionDetails, SessionActivity, StatementSender } from "@/lib/db/types";
 
 /**
  * One summary card, counted from `activity`.
@@ -14,4 +14,21 @@ export function sessionActivityFigure(
 ): string {
   if (unavailable || sessions.some((session) => session.activity === undefined)) return "N/A";
   return String(sessions.filter((session) => session.activity === activity).length);
+}
+
+/** Whether the session runs the statement its row shows. Any other row, one without a class too, shows its last one. */
+export function runsItsStatement({ activity }: Pick<ActiveSessionDetails, "activity">): boolean {
+  return activity === "active" || activity === "waiting";
+}
+
+/** A sender's name and part on one line, or the one of them that is there. */
+export function senderLabel({ name, part }: StatementSender): string {
+  return [name, part].filter(Boolean).join(" / ");
+}
+
+/** Who the session's statement says sent it, on one line, or undefined where it names nobody. */
+export function senderText(session: Pick<ActiveSessionDetails, "activity" | "sender">): string | undefined {
+  if (session.sender === undefined) return undefined;
+  const sender = senderLabel(session.sender);
+  return runsItsStatement(session) ? sender : `last statement: ${sender}`;
 }
