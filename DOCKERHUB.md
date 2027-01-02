@@ -117,6 +117,7 @@ None of the three carries the application source.
 
 ## Supported databases
 
+A new server begins with a few widely used engines: to use another one, add it under **Admin, Engines** and run `docker restart libredb-studio`.
 Each engine is served by a provider package bundled into the image, and the embedded LibreDB store ships inside it, so a database with nothing to install is one connection away.
 The list of engines, with each one's connection fields, TLS modes, SSH tunnel, write reach and tested versions, and the compatible products that connect through an engine's wire protocol, is generated from those packages: [Database providers](https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md).
 

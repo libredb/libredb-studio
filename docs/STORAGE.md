@@ -273,6 +273,7 @@ Studio creates every table it needs.
 A [LibreDB](#libredb) store has collections in their place, under the same names, and needs none of this section's DDL.
 An operator who keeps the schema under their own control, or runs Studio as a role that owns none of the tables, creates them first with the DDL below, which is exactly what Studio creates (`tests/unit/lib/storage/documented-schema.test.ts` holds this).
 A store created this way holds no `created_by` row, and no `credential_envelope` row either, so run one re-sealing start on it ([Re-sealing the store](#re-sealing-the-store)) before setting `STORAGE_ENCRYPTION_REQUIRE_V2`.
+It holds no first choice of engines either, so every engine is in use.
 
 | Table | Holds |
 |-------|-------|
@@ -528,6 +529,7 @@ The provider set is the list of provider packages the whole deployment installs 
 Every server store creates the tables; local mode has no server store, so nothing can be installed or chosen there.
 
 - `provider_set_versions` only grows: each apply and each saved choice writes the version above the highest, and the highest is the one the deployment wants.
+  In a store a start creates from nothing, version 1 is the list a new server begins with ([PROVIDER_HOST.md](PROVIDER_HOST.md#the-engines-a-new-server-begins-with)), written in the transaction that creates the tables.
 - `provider_set_plans` holds candidate sets not yet applied; expired plans are deleted as new ones are written.
 - `provider_replicas` holds one row per server process whose start asked the store, by host name, with what it runs and its state; rows not seen for a day are deleted.
 
@@ -608,11 +610,13 @@ When several admin rows exist, Studio starts from `MASKING_POLICY_PATH` or the b
 The old per-user `masking_config` rows are no longer read.
 In `local` mode there is no server-side writable store, so the masking policy is read-only and comes from `MASKING_POLICY_PATH` (YAML or JSON, validated at boot) or the built-in defaults; a user's own on/off toggle preference stays in the browser (`libredb_masking_user_enabled`) and applies only when the policy enables masking and grants that role `canToggle`.
 A connection copied from a seed the account dismissed is not added again.
-A connection the server cannot store, because it does not serve its engine, stays in that browser, and the others move.
+The store is new, so the server begins with a few engines in use ([PROVIDER_HOST.md](PROVIDER_HOST.md#the-engines-a-new-server-begins-with)).
+A connection of another engine moves as well, its password sealed: it is marked Not in use, and opens once an administrator has added its engine under Admin, Engines and Studio has restarted.
+A connection of an engine no package on the server has stays in that browser, and the others move.
 
 Only the first account to sign in on that browser profile takes its local data.
 Switching back to `local` does not bring the server data into the browser; the rows stay in the server store until you switch again.
-No server store is copied into another either: after a change between `sqlite`, `libredb` and `postgres` the new store starts empty, with the accounts of the environment, and the old one keeps its rows.
+No server store is copied into another either: after a change between `sqlite`, `libredb` and `postgres` the new store starts empty, with the accounts of the environment and the engines a new server begins with, and the old one keeps its rows.
 
 ### An upgrade that switched to SQLite
 
@@ -623,6 +627,7 @@ An installation of theirs that kept its data in the browser moves as described a
 - `ADMIN_PASSWORD`, `USER_PASSWORD` and the TOTP secrets are read at the first start with an empty store only ([Accounts](#accounts)).
   If the store already existed, for example from the Homebrew service, its passwords count: set `ADMIN_PASSWORD_RESET=true` for one start to apply yours.
 - Keep `JWT_SECRET` the same between starts, or set `STORAGE_ENCRYPTION_KEY`: a new one makes the stored passwords unreadable ([Rotating a key](#rotating-a-key-invalidates-stored-credentials)).
+- The server begins with a few engines in use, and a connection of another one is marked Not in use: add its engine under Admin, Engines and restart Studio.
 - The data directory must be writable, or nobody can sign in.
 - A `STORAGE_ENCRYPTION_KEY` of fewer than 32 characters stops the start.
 

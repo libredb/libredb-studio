@@ -30,6 +30,7 @@ The other ways to run Studio are in [DISTRIBUTION.md](./DISTRIBUTION.md).
 
 Studio lists connections in this order: the seed file's, then the databases [CapRover discovery](#platform-discovery-caprover) finds, then those [Kubernetes discovery](#platform-discovery-kubernetes) finds, then the [built-in samples](#built-in-sample-connections).
 A discovered connection whose id the seed file declares is dropped and reported as skipped, with the reason "id taken by the seed file".
+A server whose store is created while a seed file or a discovery is configured has every engine in use, since those connections may be of any ([PROVIDER_HOST.md](PROVIDER_HOST.md#the-engines-a-new-server-begins-with)); configured later, they change no choice, and a connection of an engine not in use is marked so.
 
 ### Governance mode
 

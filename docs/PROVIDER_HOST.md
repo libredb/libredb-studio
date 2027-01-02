@@ -119,10 +119,10 @@ What decides is settled once at the start, by the first of these that holds:
 2. Under `GOVERNANCE_SOURCE` every engine is in use, and the page saves nothing.
 3. With browser storage (`STORAGE_PROVIDER` `local`) every engine is in use, since there is no store to keep a choice in.
 4. The newest version of the provider set in the server store, where it holds a choice.
-5. Otherwise every engine is in use.
+5. Otherwise every engine is in use: a store that existed before anybody chose, and a new one the next section leaves without a list.
 
 An administrator makes the choice under Admin, Engines, without the provider installer and without network access.
-Before the first one the page ticks the engines of the connections on the server, those of the samples and the packages of the operator's directory; connections kept in a browser are not counted, because the server does not know them.
+Where nobody chose yet the page ticks the engines of the connections on the server, those of the samples and the packages of the operator's directory; connections kept in a browser are not counted, because the server does not know them.
 A save takes effect when Studio restarts, and nothing in Studio restarts it.
 Until then the page says what is in use and what the restart changes, and names each running copy that still uses an earlier choice, from the rows the copies write ([Installing from the admin screen](#installing-from-the-admin-screen)).
 Connections of an engine that goes out of use stay saved and open again when it is back; the page names them, by the person who has them, before it saves, and asks as well where a list of connections could not be read.
@@ -154,7 +154,7 @@ An engine whose package was refused at the start cannot be changed on the page.
 Each save is written only over the version the page was drawn from, so of two administrators the second is told who saved first.
 
 Under Earlier choices the page lists the newest 20 versions that changed the engines in use, and goes back to one by writing it as a new version; the packages to install stay those of the newest version that can be read.
-The time before the first version is every engine.
+Before version 1 is every engine, also on a server that began with a list: going back to it is the way to have them all.
 
 When the store does not answer, or its newest version cannot be read, every engine is in use and the log says why at error, so a failure never looks like a choice.
 While the newest version cannot be read the page offers no ticks and the way back to every listed version that can.
@@ -162,6 +162,23 @@ While the newest version cannot be read the page offers no ticks and the way bac
 A Studio of 2.9.0 or older does not understand a choice.
 With the installer off it does not read the provider set, and every engine is in use.
 With the installer on it refuses the version and serves the packages it ships, without the ones the installer would have fetched, until the newer Studio runs again.
+
+### The engines a new server begins with
+
+A server store that a start creates from nothing gets its first choice, version 1, from Studio: the packages [`distribution/first-engines.json`](../distribution/first-engines.json) lists and every package of the operator's directory are in use, and the other packages Studio ships are not.
+The page shows it under Earlier choices with the author `LibreDB Studio`.
+To use another engine, tick it under Admin, Engines, save and restart Studio; nothing is downloaded.
+For every engine at once, go back to before version 1 there, or name the engines in `LIBREDB_ENABLED_PROVIDERS`.
+
+A new store gets no list, so that every engine is in use:
+
+- where `LIBREDB_ENABLED_PROVIDERS` or `GOVERNANCE_SOURCE` decides;
+- where the operator brings connections: a seed file at `SEED_CONFIG_PATH` or at its default path, `SEED_DISCOVERY_PATH` or `SEED_KUBERNETES_DISCOVERY_PATH`, a named file counting also while it is missing;
+- where the providers directories hold neither a listed package nor one of the operator's.
+
+A store that exists is never given a list: not by an upgrade, not when one of these is removed later, and not where somebody created the tables by hand.
+On such a server the other sections of Admin say that every engine is in use and lead to the choice, until somebody saves one or dismisses the line in that browser.
+A server that moves from browser storage has a new store, so it begins with the list too ([STORAGE.md](STORAGE.md#moving-from-local-to-server-storage)).
 
 ## Claims and grants
 
