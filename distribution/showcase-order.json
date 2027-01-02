@@ -25,6 +25,7 @@
     "hbase",
     "neo4j",
     "sparql",
+    "dgraph",
     "couchbase",
     "ignite",
     "couchdb",

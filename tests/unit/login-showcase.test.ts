@@ -109,6 +109,8 @@ describe("the login showcase", () => {
       "neo4j",
       // Behind Neo4j: the graph stores that are asked in the W3C's query language, read beside the graph database.
       "sparql",
+      // Behind the SPARQL stores: the graph database that is asked in a language of its own, DQL.
+      "dgraph",
       "couchbase",
       // Behind Couchbase: the other store a cluster keeps in memory.
       "ignite",

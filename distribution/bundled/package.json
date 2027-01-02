@@ -17,6 +17,7 @@
     "@libredb/provider-databend": "0.1.22",
     "@libredb/provider-databricks": "0.1.5",
     "@libredb/provider-db2": "0.1.23",
+    "@libredb/provider-dgraph": "0.1.0",
     "@libredb/provider-dicomweb": "0.1.0",
     "@libredb/provider-dremio": "0.1.4",
     "@libredb/provider-druid": "0.2.5",
