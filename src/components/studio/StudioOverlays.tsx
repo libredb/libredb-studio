@@ -31,8 +31,8 @@ import {
 // The connection modal owns `framer-motion` (its expandable fields animate in and out),
 // so it is split out of the shell's first load the same way the diagram is (X5). It is
 // mounted only while a connection modal is actually on screen.
-const ConnectionModal = React.lazy(
-  lazyRetry(() => import("@/components/ConnectionModal").then((m) => ({ default: m.ConnectionModal }))),
+const StudioConnectionModal = React.lazy(
+  lazyRetry(() => import("./StudioConnectionModal").then((m) => ({ default: m.StudioConnectionModal }))),
 );
 
 /**
@@ -54,6 +54,10 @@ interface StudioOverlaysProps {
   connectionModalOpen: boolean;
   editingConnection: DatabaseConnection | null;
   onCloseConnectionModal: () => void;
+  /** Whether the person can add an engine that is not in use. */
+  isAdmin: boolean;
+  /** The text the engine search of the dialog opens with. */
+  connectionSearch?: string;
   onConnectConnection: (connection: DatabaseConnection) => void;
   /** What the browser knows of whether Agent, Plan and MCP may use the user's own connections, for the AI access panel. */
   ownConnections: OwnConnectionsKnown;
@@ -101,6 +105,8 @@ export function StudioOverlays({
   connectionModalOpen,
   editingConnection,
   onCloseConnectionModal,
+  isAdmin,
+  connectionSearch,
   onConnectConnection,
   ownConnections,
   readMasking,
@@ -146,7 +152,9 @@ export function StudioOverlays({
         // the shell the way the dialog would have, and Close hands the shell back.
         <ChunkBoundary label="The connection dialog" className="fixed inset-0 z-50" onDismiss={onCloseConnectionModal}>
           <React.Suspense fallback={null}>
-            <ConnectionModal
+            <StudioConnectionModal
+              isAdmin={isAdmin}
+              initialSearch={connectionSearch}
               isOpen={connectionModalOpen}
               onClose={onCloseConnectionModal}
               onConnect={onConnectConnection}

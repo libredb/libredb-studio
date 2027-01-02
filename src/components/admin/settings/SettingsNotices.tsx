@@ -12,14 +12,22 @@ import { useShownAgain } from "./use-shown-again";
 
 const QUIET_BUTTON = "border-hairline-strong dark:border-hairline-strong text-fg-tertiary";
 
-export function LoadAgain({ isBusy, onClick }: { isBusy: boolean; onClick: () => void }) {
+export function LoadAgain({
+  isBusy,
+  onClick,
+  className,
+}: {
+  isBusy: boolean;
+  onClick: () => void;
+  className?: string;
+}) {
   return (
     <Button
       type="button"
       variant="outline"
       size="sm"
       aria-disabled={isBusy}
-      className={cn(QUIET_BUTTON, "aria-disabled:opacity-50")}
+      className={cn(QUIET_BUTTON, "aria-disabled:opacity-50", className)}
       onClick={onClick}
     >
       <RefreshCw aria-hidden className="size-3.5" />

@@ -2178,6 +2178,7 @@ export default function Studio() {
         connectionModalOpen={isConnectionModalOpen}
         editingConnection={editingConnection}
         onCloseConnectionModal={closeConnectionModal}
+        isAdmin={isAdmin}
         onConnectConnection={handleConnect}
         ownConnections={conn.ownConnections}
         readMasking={readMasking}

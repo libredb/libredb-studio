@@ -42,7 +42,7 @@ QueryEditor.displayName = "QueryEditor";
 export function ConnectionModal(props: ConnectionModalProps) {
   return (
     <EngineCatalogValue catalog={LIBRARY_CATALOG}>
-      <StudioConnectionModal {...props} aiAccessPanel={undefined} />
+      <StudioConnectionModal {...props} aiAccessPanel={undefined} unusedEngines={undefined} initialSearch={undefined} />
     </EngineCatalogValue>
   );
 }
