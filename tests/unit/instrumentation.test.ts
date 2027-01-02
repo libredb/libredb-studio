@@ -25,6 +25,7 @@ import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import * as bootInstall from "@/lib/provider-install/boot-install";
 import * as replicaReport from "@/lib/provider-install/replica-report";
 import * as resealAtBoot from "@/lib/storage/reseal-at-boot";
+import * as maskingPolicyService from "@/lib/masking-policy-service";
 import * as resumeSweep from "@/lib/agent/resume-sweep";
 import * as storedSettings from "@/lib/settings/stored";
 import { installedStoredSettings, installStoredSettings } from "@/lib/settings/stored";
@@ -1317,6 +1318,14 @@ describe("control 0.6: instrumentation register()", () => {
     process.env[PLANTED_SAMPLE_SWITCH] = "false";
   }
 
+  /**
+   * Keeps register() from opening the store in the background for the masking policy: nothing here waits for that, so
+   * the store's file would still be open when afterEach removes it, which Windows refuses with EBUSY.
+   */
+  function withoutMaskingPolicyInit() {
+    return spyOn(maskingPolicyService, "startMaskingPolicyInit").mockImplementation(async () => undefined);
+  }
+
   test("register() starts the stored settings after the re-seal and does not wait for the store", async () => {
     serverStore();
     const order: string[] = [];
@@ -1343,20 +1352,23 @@ describe("control 0.6: instrumentation register()", () => {
     }
   });
 
-  test("the resume sweep starts once the first read of the stored settings has ended, or was given up", async () => {
+  test("the sweep and the masking policy start once the first read of the stored settings has ended or was given up", async () => {
     serverStore();
     const firstRead = Promise.withResolvers<void>();
     const start = spyOn(storedSettings, "startStoredSettings").mockImplementation(() => firstRead.promise);
     const sweep = spyOn(resumeSweep, "startAgentResumeSweep").mockImplementation(() => undefined);
+    const policy = withoutMaskingPolicyInit();
     try {
       await register();
       expect(start).toHaveBeenCalledTimes(1);
       expect(sweep).not.toHaveBeenCalled();
+      expect(policy).not.toHaveBeenCalled();
       firstRead.resolve();
-      await waitFor(() => sweep.mock.calls.length === 1);
+      await waitFor(() => sweep.mock.calls.length === 1 && policy.mock.calls.length === 1);
     } finally {
       start.mockRestore();
       sweep.mockRestore();
+      policy.mockRestore();
     }
   });
 
@@ -1364,7 +1376,7 @@ describe("control 0.6: instrumentation register()", () => {
     ["with local storage", { STORAGE_PROVIDER: "local" }],
     ["with the switch off", { LIBREDB_STORED_SETTINGS: "false" }],
     ["under governance", { GOVERNANCE_SOURCE: "postgres" }],
-  ])("%s no stored settings are installed, and the resume sweep starts at once", async (_, environment) => {
+  ])("%s no stored settings are installed, and sweep and masking policy start at once", async (_, environment) => {
     serverStore();
     Object.assign(process.env, environment);
     const spies = [
@@ -1375,13 +1387,15 @@ describe("control 0.6: instrumentation register()", () => {
     ];
     const start = spyOn(storedSettings, "startStoredSettings");
     const sweep = spyOn(resumeSweep, "startAgentResumeSweep").mockImplementation(() => undefined);
+    const policy = withoutMaskingPolicyInit();
     try {
       await register();
       expect(start).not.toHaveBeenCalled();
       expect(installedStoredSettings()).toBeNull();
       expect(sweep).toHaveBeenCalledTimes(1);
+      expect(policy).toHaveBeenCalledTimes(1);
     } finally {
-      for (const spy of [...spies, start, sweep]) spy.mockRestore();
+      for (const spy of [...spies, start, sweep, policy]) spy.mockRestore();
     }
   });
 
