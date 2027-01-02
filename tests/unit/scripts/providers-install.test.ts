@@ -1592,18 +1592,39 @@ describe("a pack", () => {
     });
   });
 
-  test("a pack catalog older than the set's pin serves without a request when it has the row, and asks for a newer one when it has not", async () => {
+  test("a pack whose catalog is older than the one the set pins is not whole: the registry's newest is read, and --offline names both", async () => {
     const set = writeSet(REDIS_SET, CATALOG_1_3_1);
     const from = writePack({ catalog: packedCatalog(CATALOG_1_3_0), packages: [packedRedis("0.1.4")] });
+    const older = `providers:install: ${CATALOG_PACKAGE}@1.3.0: the pack's catalog is older than ${CATALOG_PACKAGE}@1.3.1, which the set was made with, so a withdrawal in between is not known`;
     const over = channel({ responses: registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.1") });
-    for (const flags of [[], ["--offline"]]) {
-      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
-      const result = await run(["--set", set, "--out", fresh("out"), "--from", from, ...flags], over);
-      expect([result.code, result.err, over.reads]).toEqual([0, [], []]);
-    }
+    const closed = await run(["--set", set, "--out", fresh("out"), "--from", from, "--offline"], over);
+    expect([closed.code, closed.err, over.reads]).toEqual([0, [], []]);
+    expect(closed.out.filter((line) => line.startsWith("providers:install:"))).toEqual([older]);
+    const open = await run(["--set", set, "--out", fresh("out"), "--from", from], over);
+    expect([open.code, open.err]).toEqual([0, []]);
+    expect(open.out).not.toContain(older);
+    expect(over.reads).toEqual([packumentOf(CATALOG_PACKAGE), tarballUrl(CATALOG_PACKAGE, "1.3.1")]);
+    // Nothing is said of a catalog as new as the pin.
+    const same = ["--set", writeSet(REDIS_SET, CATALOG_1_3_0), "--out", fresh("out"), "--from", from, "--offline"];
+    expect((await run(same, over)).out).not.toContainEqual(expect.stringContaining("is older than"));
+  });
+
+  test("a held version that the catalog the set pins withdraws is refused when the registry is asked", async () => {
+    const set = writeSet([{ name: REDIS, version: "0.1.1" }], CATALOG_1_3_1);
+    const from = writePack({ catalog: packedCatalog(CATALOG_1_3_0), packages: [packedRedis("0.1.1")] });
+    const over = channel({ responses: registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.1") });
+    expect((await run(["--set", set, "--out", fresh("out"), "--from", from], over)).err).toEqual([
+      `install-withdrawn: ${REDIS}@0.1.1: the catalog ${CATALOG_PACKAGE}@1.3.1 withdraws this version: superseded by 0.1.4 (advisory none)`,
+      "providers:install wrote nothing",
+    ]);
+  });
+
+  test("a pack whose catalog has no row of a package it holds is not whole either", async () => {
+    const set = writeSet(REDIS_SET);
     const rowless = catalogVersion("1.3.0", '{"schema":"libredb.provider-catalog/1","sequence":3,"packages":{}}');
-    const without = writePack({ catalog: packedCatalog(rowless), packages: [packedRedis("0.1.4")] });
-    const closed = await run(["--set", set, "--out", fresh("out"), "--from", without, "--offline"], over);
+    const from = writePack({ catalog: packedCatalog(rowless), packages: [packedRedis("0.1.4")] });
+    const over = channel({ responses: registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.1") });
+    const closed = await run(["--set", set, "--out", fresh("out"), "--from", from, "--offline"], over);
     expect([closed.code, closed.err, over.reads]).toEqual([
       1,
       [
@@ -1612,7 +1633,7 @@ describe("a pack", () => {
       ],
       [],
     ]);
-    const open = await run(["--set", set, "--out", fresh("out"), "--from", without], over);
+    const open = await run(["--set", set, "--out", fresh("out"), "--from", from], over);
     expect([open.code, open.err]).toEqual([0, []]);
     expect(over.reads).toEqual([packumentOf(CATALOG_PACKAGE), tarballUrl(CATALOG_PACKAGE, "1.3.1")]);
   });

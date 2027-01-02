@@ -43,10 +43,10 @@
  * sha512 of its archive is the integrity the set pins. A package needs no more: a catalog that is proven states that
  * integrity. What a pack does not hold is the registry's own signature and the trusted publisher, which are in the
  * packument; every rule of step 3 but these two is judged for a held package as for a fetched one. A pack that holds
- * every package and a proven catalog with a row of each makes no request. Otherwise the registry's newest catalog is
+ * every package and a proven catalog with a row of each, not older than the one the set pins, makes no request. Otherwise the registry's newest catalog is
  * read beside the pack's, the one of the higher sequence judges the whole set, and only the packages the pack does not
  * hold are fetched. Of a pack without a proven catalog the packages still count, and the catalogs are read as in step 2.
- * With `--offline` the registry is never asked, and what the pack does not give is refused: `install-pack-catalog` and
+ * With `--offline` the registry is never asked, a pack's catalog older than the pin is named, and what the pack does not give is refused: `install-pack-catalog` and
  * `install-not-kept`. A file that is no pack is `install-pack`.
  *
  * `--keep <file>` writes the pack of what the run used, the newest proven catalog and each package no rule refused, when
@@ -1027,6 +1027,16 @@ function packCatalogLine(prefix: string, version: string, refusals: readonly Ins
   return `${prefix}: ${CATALOG_PACKAGE}@${version}: ${unprovenSentence(refusals)}, ${ONLINE_CONSEQUENCE}`;
 }
 
+/** Whether `catalog` is older than the one a set pins. */
+function isOlder(catalog: VersionedCatalog, pin: ProviderSetPin): boolean {
+  return compareVersions(catalog.version, pin.version) < 0;
+}
+
+/** The line of a pack's catalog older than the one the set pins, in a run that asks no registry. */
+function olderCatalogLine(version: string, pinned: string): string {
+  return `${PREFIX}: ${CATALOG_PACKAGE}@${version}: the pack's catalog is older than ${CATALOG_PACKAGE}@${pinned}, which the set was made with, so a withdrawal in between is not known`;
+}
+
 /** What judging one set package found: its refusals, its staged files when it has none, and what its files state. */
 interface JudgedPackage {
   readonly refusals: InstallRefusal[];
@@ -1259,8 +1269,10 @@ class PackageSource {
   /**
    * The catalogs `wanted` is judged by. A proven catalog of a pack stands for the set's pin, since a newer catalog has
    * every row of an older one: it is all there is offline, and all that is needed when the pack holds every package and
-   * the catalog a row of each, so that a whole pack makes no request. Otherwise the registry's newest is read too, and
-   * a set that pins a newer catalog than both is refused, since the withdrawals of that one would stay unknown.
+   * the catalog a row of each, so that a whole pack makes no request. An older catalog than the pin may lack a
+   * withdrawal the set was made with, so a pack of one is not whole, and offline a line says so. Otherwise the
+   * registry's newest is read too, and a set that pins a newer catalog than both is refused, since the withdrawals of
+   * that one would stay unknown.
    * Without a proven one the registry gives the pinned and the newest.
    */
   async catalogs(pin: ProviderSetPin, wanted: readonly ProviderSetPackage[]): Promise<Catalogs> {
@@ -1268,14 +1280,19 @@ class PackageSource {
     if (registry === null) {
       // The command line takes --offline only beside --from.
       const { version, catalog } = pack as PackContent;
-      if (!("refusals" in catalog)) return soleCatalog(catalog.catalog);
+      if (!("refusals" in catalog)) {
+        if (isOlder(catalog.catalog, pin)) console.log(olderCatalogLine(version, pin.version));
+        return soleCatalog(catalog.catalog);
+      }
       return { pinned: null, newest: null, refusals: [packCatalogRefusal(version, catalog.refusals)] };
     }
     if (pack === null || "refusals" in pack.catalog) return readCatalogs(registry, pin, channel, trust, used);
     const proven = pack.catalog.catalog;
-    const isWhole = wanted.every(
-      ({ name, version }) => pack.held.has(name) && proven.catalog.packages[name]?.[version] !== undefined,
-    );
+    const isWhole =
+      !isOlder(proven, pin) &&
+      wanted.every(
+        ({ name, version }) => pack.held.has(name) && proven.catalog.packages[name]?.[version] !== undefined,
+      );
     if (isWhole) return soleCatalog(proven);
     const read = await newestCatalog(registry, proven, channel, trust, used);
     if (read === null) {
@@ -1284,7 +1301,7 @@ class PackageSource {
     }
     if ("refusals" in read) return { pinned: proven, newest: null, refusals: read.refusals };
     const catalogs = soleCatalog(read.catalog);
-    if (compareVersions(pin.version, read.catalog.version) <= 0) return catalogs;
+    if (!isOlder(read.catalog, pin)) return catalogs;
     const reason = `the set pins it, and the newest catalog of the registry and the pack is ${read.catalog.version}`;
     const rollback = { rule: "install-catalog-rollback", name: CATALOG_PACKAGE, version: pin.version, reason };
     return { ...catalogs, refusals: [rollback] };

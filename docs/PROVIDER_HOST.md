@@ -279,11 +279,12 @@ Where no other source is asked, a withdrawal after the pack was written is not k
 
 `--from <absolute file>` reads a pack, and the registry for the rest:
 
-- When the pack holds every package of the set and a proven catalog with a row of each, the run makes no request.
+- When the pack holds every package of the set and a proven catalog with a row of each, and that catalog is not older than the one the set pins, the run makes no request.
 - Otherwise the registry's newest catalog is read too, the one with the higher sequence judges every package of the set, and only the packages the pack does not hold are fetched, each named on standard output.
 - When the catalog is not proven, the run says why and reads the registry's catalogs as without a pack.
 
 `--offline`, only beside `--from`, never asks the registry: a catalog that is not proven is refused as `install-pack-catalog`, and a package the pack does not hold as `install-not-kept`.
+A pack's catalog older than the one the set pins is used, and one line names both versions, since a withdrawal in between is not known.
 
 `--keep <absolute file>` writes a new pack of the newest proven catalog and every package that no rule refused, when something in it came from the registry; the file must not exist.
 It is written before the child admission, and also when a registry read failed, with what was proven until then, so the next run with that file as `--from` asks for the rest alone.
