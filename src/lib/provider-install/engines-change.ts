@@ -20,6 +20,7 @@ import {
   EnginesStoreError,
   ofStore,
   readEngines,
+  readFurther,
   storeUnavailable,
 } from "./engines-screen";
 import { type ReadOnlyAccess, readOnlySentence } from "./engines-sentences";
@@ -27,6 +28,7 @@ import {
   backSubject,
   type ChoiceContent,
   enginesOf,
+  newestContent,
   type ReadVersion,
   readVersion,
   savedChoice,
@@ -133,13 +135,17 @@ async function versionOf(
   });
 }
 
-/** What going back to `version` writes over the newest version, or why it writes nothing. */
+/**
+ * What going back to `version` writes over the newest version, or why it writes nothing. Where the newest cannot be read
+ * it is written over the newest one that can, so that the packages that one installs are not lost.
+ */
 async function restoredContent(
   version: number,
   store: ProviderSetStore,
-  { packages, versions }: EnginesReading,
+  { packages, versions, areAll }: EnginesReading,
 ): Promise<ChoiceContent | Refusal> {
-  const newest = versions[0]?.content ?? null;
+  const read = await readFurther(store, { versions, areAll }, (so) => newestContent(so.versions) !== null);
+  const newest = newestContent(read.versions);
   if (version === 0) return wayBack(0, null, newest, packages);
   const line = await versionOf(store, version, versions);
   if (line === null) return invalid(404, "choice-version", `There is no version ${version}.`);

@@ -15,6 +15,10 @@ export type StoredSetRule = SetRule | "set-digest";
 
 export type StoredSetRefusal = DocumentRefusal<StoredSetRule>;
 
+/** Where in a document `refusal` is and what is wrong there: "at /packages/0: missing-key". */
+export const refusedPlace = ({ pointer, problem }: StoredSetRefusal): string =>
+  `at ${pointer === "" ? "/" : pointer}: ${problem}`;
+
 /** A stored set the reader admitted, with the digest it recomputed, which equals the row's. */
 export interface StoredSet {
   readonly set: SetVersionContent;

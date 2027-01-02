@@ -4,10 +4,11 @@
  *
  * The engines of a version are worked out over the packages of this server, as the start works them out
  * (`enginesOfEntries` in src/lib/provider-host/engine-choice.ts); a version without a choice has every engine in use.
+ * What a restart or a way back changes leaves the refused packages out, whose engines nothing brings into use.
  * Everything is counted in engines, never in packages, and an engine two packages name is one.
  */
 import { inPickerOrder } from "@/lib/catalog/engine-order";
-import { type EngineChoice, enginesOfEntries, type PackageOnServer } from "@/lib/provider-host/engine-choice";
+import { type EngineChoice, enginesOfEntries, inUse, type PackageOnServer } from "@/lib/provider-host/engine-choice";
 import type { ProviderPackageState } from "@/lib/provider-host/package-states";
 import type { ProviderSetHistoryRow, ProviderSetVersion, StoredReplica } from "@/lib/storage/types";
 import type { EngineCopy, EngineRow, EngineVersion } from "./engines-answer-types";
@@ -15,9 +16,6 @@ import { replicaFailure } from "./replica-report";
 import { RECENT_REPLICA_MS } from "./restart-cost";
 import type { EngineEntry, SetVersionContent } from "./set";
 import { readStoredSet } from "./stored-set";
-
-/** How many versions the page lists; one more is read, which the last of them is compared with. */
-export const HISTORY_LINES = 20;
 
 /** A version of the store as read: what it holds, or that it cannot be read. */
 export type ReadVersion =
@@ -33,6 +31,10 @@ export function readVersion(line: ProviderSetHistoryRow): ReadVersion {
     : { version: line.version, row: line.row, content: read.set };
 }
 
+/** What the newest of `versions` that can be read holds, null where none can. */
+export const newestContent = (versions: readonly ReadVersion[]): SetVersionContent | null =>
+  versions.find(({ content }) => content !== null)?.content ?? null;
+
 /** The engines a version puts in use here, and the packages it puts in use that are not here. */
 interface VersionEngines {
   readonly types: readonly string[];
@@ -40,7 +42,7 @@ interface VersionEngines {
 }
 
 /** The ids of every engine the packages name, each once. */
-export function everyEngine(packages: readonly PackageOnServer[]): string[] {
+function everyEngine(packages: readonly PackageOnServer[]): string[] {
   return [...new Set(packages.flatMap(({ engines }) => engines))];
 }
 
@@ -51,6 +53,12 @@ export function enginesOf(
 ): VersionEngines {
   return entries === null ? { types: everyEngine(packages), absent: [] } : enginesOfEntries(entries, packages);
 }
+
+const canBeUsed = ({ state }: ProviderPackageState) => state !== "refused";
+
+/** The engines `choice` has in use, of the packages that can be used. */
+export const enginesRunning = (choice: EngineChoice, packages: readonly ProviderPackageState[]): string[] =>
+  everyEngine(packages.filter(canBeUsed)).filter((engine) => inUse(choice, engine));
 
 /** Whether `a` and `b` hold the same ids. */
 function areSame(a: readonly string[], b: readonly string[]): boolean {
@@ -125,7 +133,7 @@ export interface CopyFacts {
   readonly replicas: readonly StoredReplica[];
   /** The versions read, newest first. */
   readonly versions: readonly ReadVersion[];
-  readonly packages: readonly PackageOnServer[];
+  readonly packages: readonly ProviderPackageState[];
   /** This process: its name in the store, what it decided at start and whether its boot install failed. */
   readonly own: { readonly name: string; readonly choice: EngineChoice; readonly installFailed: boolean };
   readonly now: Date;
@@ -163,8 +171,9 @@ function ownProblem({ source }: EngineChoice, installFailed: boolean): EngineCop
  */
 export function engineCopies({ replicas, versions, packages, own, now }: CopyFacts): EngineCopy[] {
   const [newest] = versions;
+  const usable = packages.filter(canBeUsed);
   const wanted =
-    newest === undefined ? everyEngine(packages) : newest.content && enginesOf(newest.content.choice, packages).types;
+    newest === undefined ? everyEngine(usable) : newest.content && enginesOf(newest.content.choice, usable).types;
   const isOther = (types: readonly string[]) => wanted !== null && !areSame(types, wanted);
   const copies = replicas
     .filter(({ state, seenAt }) => state !== "stopped" && now.getTime() - Date.parse(seenAt) <= RECENT_REPLICA_MS)
@@ -173,7 +182,7 @@ export function engineCopies({ replicas, versions, packages, own, now }: CopyFac
       const { problem, failedDigest } = problemOf(replica);
       const digest = replica.runningDigest ?? failedDigest;
       const followed = versions.find((line) => line.content !== null && line.row.digest === digest);
-      const { types } = enginesOf(followed?.content?.choice ?? null, packages);
+      const { types } = enginesOf(followed?.content?.choice ?? null, usable);
       const version = replica.runningVersion ?? (followed?.content?.choice ? followed.version : null);
       // What a version this server cannot read has in use is not known, only that it is another one.
       const isUnknown = followed === undefined && version !== null;
@@ -184,7 +193,7 @@ export function engineCopies({ replicas, versions, packages, own, now }: CopyFac
   const mine: EngineCopy = {
     name: own.name,
     version: choice.source === "stored" ? choice.version : null,
-    waits: isOther("types" in choice ? choice.types : everyEngine(packages)),
+    waits: isOther(enginesRunning(choice, packages)),
     problem: ownProblem(choice, installFailed),
     seenAt: now.toISOString(),
   };
@@ -206,9 +215,11 @@ function wentBackTo({ action, subject }: ProviderSetVersion): number | null {
 
 /** What the history is drawn from. */
 export interface HistoryFacts {
-  /** The newest versions, one more than are shown where there are as many. */
+  /** The newest versions. */
   readonly versions: readonly ReadVersion[];
-  readonly packages: readonly PackageOnServer[];
+  /** Whether no version is below them; otherwise the last of them is no line and only compared with. */
+  readonly areAll: boolean;
+  readonly packages: readonly ProviderPackageState[];
   readonly nameOf: (engine: string) => string;
   /** The engines this process has in use, which a way back is compared with where the newest version cannot be read. */
   readonly running: readonly string[];
@@ -216,28 +227,32 @@ export interface HistoryFacts {
 
 /**
  * The lines of the history, newest first. Each is compared with the version below it, and the first version with every
- * engine; over a version that cannot be read nothing was added or removed that anybody can say. A version the install
- * screen wrote is a line only where the engines in use changed.
+ * engine; over a version that cannot be read nothing was added or removed that anybody can say. A package that is not
+ * here is named only between two choices, since without one it was in use as every other. A version the install screen
+ * wrote is a line only where the engines in use changed.
  */
-export function engineHistory({ versions, packages, nameOf, running }: HistoryFacts): EngineVersion[] {
+export function engineHistory({ versions, areAll, packages, nameOf, running }: HistoryFacts): EngineVersion[] {
   const [newest] = versions;
-  const now = newest?.content ? enginesOf(newest.content.choice, packages).types : running;
-  return versions.slice(0, HISTORY_LINES).flatMap((line, index): EngineVersion[] => {
+  const usable = packages.filter(canBeUsed);
+  const base = newestContent(versions);
+  const now = newest?.content ? enginesOf(newest.content.choice, usable).types : running;
+  return versions.slice(0, areAll ? undefined : -1).flatMap((line, index): EngineVersion[] => {
     if (line.content === null) return [{ version: line.version, unreadable: true }];
     const { row, content, version } = line;
     const below = versions[index + 1];
     const mine = enginesOf(content.choice, packages);
     const before =
       below === undefined ? enginesOf(null, packages) : below.content && enginesOf(below.content.choice, packages);
+    const areChoices = content.choice !== null && (below?.content?.choice ?? null) !== null;
     const beyond = (a: VersionEngines, b: VersionEngines) => [
       ...a.types.filter((id) => !b.types.includes(id)).map(nameOf),
-      ...a.absent.filter((name) => !b.absent.includes(name)),
+      ...(areChoices ? a.absent.filter((name) => !b.absent.includes(name)) : []),
     ];
     const added = before === null ? [] : beyond(mine, before);
     const removed = before === null ? [] : beyond(before, mine);
     const isChoice = row.action === "choose" || row.action === "begin";
     if (!isChoice && added.length + removed.length === 0) return [];
-    const back = enginesOf(wayBack(version, content, newest?.content ?? null, packages).choice, packages).types;
+    const back = enginesOf(wayBack(version, content, base, packages).choice, usable).types;
     return [
       {
         version,
@@ -297,7 +312,8 @@ export function savedChoice(
 /**
  * What going back to `version` writes, 0 for the time before the first. A version with a choice brings its entries, and a
  * package it does not name keeps its newest one. Any other brings every package on the server into use. The packages to
- * install stay those of `newest`; where that cannot be read, null, they are those of the version gone back to.
+ * install stay those of `newest`, what the newest version that can be read holds (`newestContent`); where none can, null,
+ * they are those of the version gone back to.
  */
 export function wayBack(
   version: number,

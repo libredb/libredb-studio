@@ -5,6 +5,7 @@
  */
 import { logger } from "@/lib/logger";
 import { getDiscoveredConnections, getDiscoveryStatus } from "./discovery-loader";
+import type { DiscoveryState } from "./discovery-source";
 import { getKubernetesDiscoveredConnections, getKubernetesDiscoveryStatus } from "./kubernetes-discovery-loader";
 import { loadOperatorSources } from "./operator-loader";
 
@@ -36,8 +37,8 @@ async function operatorSeeds() {
   }
 }
 
-/** Whether what a discovery lists may be out of date or missing. */
-const isBehind = (status: { readonly state: string } | null) => status?.state === "error" || status?.state === "stale";
+/** Whether what a discovery lists may be out of date or missing, as it is before the first export. */
+const isBehind = (status: { readonly state: DiscoveryState } | null) => status !== null && status.state !== "ok";
 
 /** The connections of every source, and the sources that could not be read. */
 export async function seedEngines(): Promise<{

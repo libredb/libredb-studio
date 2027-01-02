@@ -1,4 +1,4 @@
-import { engineTotal, enginesWhere } from "@/lib/provider-install/engine-counts";
+import { canBeUsed, engineTotal, enginesWhere } from "@/lib/provider-install/engine-counts";
 import type {
   EngineChange,
   EngineCopy,
@@ -13,8 +13,8 @@ import type { SeedSource } from "@/lib/seed/seed-engines";
 /** What was ticked or unticked and is not saved, by package. */
 export type Ticks = Readonly<Record<string, boolean>>;
 
-/** Whether the page draws a tick for each engine: not where nobody can say what the newest version holds. */
-export const drawsTicks = ({ access }: EnginesAnswer) => access.writable || access.reason !== "choice-unreadable";
+/** Whether the newest version can be read. Where it cannot nobody can say what is chosen, and the page draws no tick. */
+export const isReadable = ({ access }: EnginesAnswer) => access.writable || access.reason !== "choice-unreadable";
 
 /** Whether `row` is ticked before anybody touched it: as saved, as proposed before the first save, or as it runs. */
 function isTickedAtFirst({ access, saved }: EnginesAnswer, row: EngineRow): boolean {
@@ -30,8 +30,6 @@ export const isTicked = (answer: EnginesAnswer, ticks: Ticks, row: EngineRow) =>
 /** Whether `row` is in use in the newest version: every one before the first choice. */
 const isInSaved = (answer: EnginesAnswer, row: EngineRow) =>
   answer.saved === null || isTickedAtFirst({ ...answer, access: { writable: true } }, row);
-
-const canBeUsed = ({ state }: EngineRow) => state !== "refused";
 
 const ids = (engines: readonly EngineOfRow[]) => engines.map(({ id }) => id);
 
@@ -57,6 +55,12 @@ export function countTicks(answer: EnginesAnswer, ticks: Ticks): TickCounts {
     },
     hasUsable: rows.some((row) => canBeUsed(row) && isOn(row)),
   };
+}
+
+/** Whether the ticks are something to save: the first choice whatever it changes, later a change, never without an engine. */
+export function isSomethingToSave(answer: EnginesAnswer, ticks: Ticks): boolean {
+  const { change, hasUsable } = countTicks(answer, ticks);
+  return hasUsable && (answer.saved === null || change.comes.length + change.goes.length > 0);
 }
 
 /** The packages a save sends: those that are ticked and that a person can change. */
@@ -174,6 +178,18 @@ export const unreadLists = ({ connections }: EnginesAnswer): UnreadLists => ({
   sources: connections.unreadableSources,
 });
 
+/**
+ * Whether a save that takes the engines `goes` out of use is asked about first: connections stop, or a list that could
+ * not be read may hold some.
+ */
+export function needsConfirmation(answer: EnginesAnswer, goes: readonly string[]): boolean {
+  const { owners, sources } = unreadLists(answer);
+  const isUnknown = owners.length + sources.length > 0;
+  return isUnknown
+    ? enginesWhere(answer.rows, (_row, { id, inUse }) => inUse && goes.includes(id)).length > 0
+    : stoppedConnections(answer, goes).length > 0;
+}
+
 /** What a person ticked over one version and did not save. */
 export interface HeldTicks {
   readonly ticks: Ticks;
@@ -189,9 +205,19 @@ const ticksOf = (answer: EnginesAnswer, isOn: (row: EngineRow) => boolean): Tick
 /** Every tick as it is drawn, by package. */
 const shownTicks = (answer: EnginesAnswer, ticks: Ticks) => ticksOf(answer, (row) => isTicked(answer, ticks, row));
 
+/** Every tick before anybody touched one, by package. */
+const firstTicks = (answer: EnginesAnswer) => ticksOf(answer, (row) => isTickedAtFirst(answer, row));
+
+/** `held` with every tick as it is drawn over `answer`: what Save was pressed for, whatever is proposed a moment later. */
+export const drawnTicks = (answer: EnginesAnswer, held: HeldTicks | null): HeldTicks => ({
+  ticks: shownTicks(answer, held?.ticks ?? {}),
+  version: held?.version ?? answer.newest,
+  baseline: held?.baseline ?? firstTicks(answer),
+});
+
 /** `ticks` held over `answer` from `version` on, or null where they change nothing of it. */
 function heldOver(answer: EnginesAnswer, ticks: Ticks, version: number): HeldTicks | null {
-  const baseline = ticksOf(answer, (row) => isTickedAtFirst(answer, row));
+  const baseline = firstTicks(answer);
   const changed = Object.entries(ticks).filter(([name, isOn]) => name in baseline && baseline[name] !== isOn);
   return changed.length === 0 ? null : { ticks: Object.fromEntries(changed), version, baseline };
 }
@@ -240,11 +266,14 @@ export function isSavedAs(answer: EnginesAnswer, from: number, ask: EnginesAsk):
   return line !== undefined && !("unreadable" in line) && line.from === ask.restore;
 }
 
-/** What going back to `version` changes, 0 being the time before the first, with every engine. */
+/**
+ * What going back to `version` changes, 0 being the time before the first, with every engine: against the newest
+ * version, or against what runs where that cannot be read.
+ */
 export function changeOfGoingBack(answer: EnginesAnswer, version: number): EngineChange {
   if (version === 0) {
-    const comes = enginesWhere(answer.rows, (row) => canBeUsed(row) && !isInSaved(answer, row));
-    return { comes: ids(comes), goes: [] };
+    const isOn = (row: EngineRow, { inUse }: EngineOfRow) => (isReadable(answer) ? isInSaved(answer, row) : inUse);
+    return { comes: ids(enginesWhere(answer.rows, (row, engine) => canBeUsed(row) && !isOn(row, engine))), goes: [] };
   }
   const line = answer.history.find((candidate) => candidate.version === version);
   return line === undefined || "unreadable" in line ? { comes: [], goes: [] } : line.back;

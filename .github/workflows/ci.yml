@@ -1303,7 +1303,7 @@ jobs:
           rm login-headers.txt
 
       # Each replica writes its row once its boot install and admission are done, which waits for the bundled Postgres
-      # (up to 30 s), so both rows exist before the plan counts the replicas for the restart cost.
+      # (up to 35 s), so both rows exist before the plan counts the replicas for the restart cost.
       - name: Both replicas report, serving with no failed install
         run: |
           set -euo pipefail

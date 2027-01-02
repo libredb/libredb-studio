@@ -3,6 +3,7 @@ import "../../../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { EnginesCard } from "@/components/admin/engines/EnginesCard";
 import { EngineTicksProvider } from "@/components/admin/engines/EngineTicks";
 import { useEngines } from "@/hooks/use-engines";
@@ -50,7 +51,13 @@ const down = (error: string, extra = {}) => ({
   json: { error, reason: "engines-store-unavailable", ...extra },
 });
 
-/** The page over the replies of its reads, the last of them repeated, and of its saves. */
+/** What a save is refused with where somebody saved version 5 first. */
+const movedBy = (author: string | null, createdAt: string | null = AT) => ({
+  status: 409,
+  json: { error: "moved", reason: "choice-moved", newest: { version: 5, author, createdAt } },
+});
+
+/** The page over the replies of its reads, the last of them repeated, and of its saves. A save reads once before it. */
 async function page(reads: readonly Reply[], saves: readonly Reply[] = []) {
   const sent: unknown[] = [];
   const count = { reads: 0 };
@@ -71,7 +78,19 @@ async function page(reads: readonly Reply[], saves: readonly Reply[] = []) {
       </>
     );
   }
-  const view = render(<Page />, { wrapper: EngineTicksProvider });
+  /** Admin, whose sections come and go inside what keeps the ticks. */
+  function Admin() {
+    const [isHere, setIsHere] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => setIsHere(!isHere)}>
+          Another section
+        </button>
+        {isHere && <Page />}
+      </>
+    );
+  }
+  const view = render(<Admin />, { wrapper: EngineTicksProvider });
   await waitFor(() => expect(view.queryByText("Reading the engines...")).toBeNull());
   const save = () => view.getByRole("button", { name: "Save" });
   return {
@@ -126,6 +145,41 @@ describe("before anybody chose", () => {
     expect(view.queryByRole("heading", { name: "Ticked for you" })).toBeNull();
     expect(view.getByText("Tick at least one engine.")).not.toBeNull();
     expect(isOff()).toBe(true);
+  });
+});
+
+describe("a list of connections that cannot be read", () => {
+  const unread = { connections: { ...noConnections, unreadableSources: ["seeds"] as const } };
+  const notice = "The operator's connections could not be read, so they are not counted here.";
+
+  test("is said after a choice too, and a save that takes an engine out of use is asked", async () => {
+    const { view, box, press, sent } = await page([{ json: chosen(unread) }], [{ json: savedFive(unread) }]);
+    expect(
+      within(view.getByRole("region", { name: "Connections that could not be read" })).getByText(notice),
+    ).not.toBeNull();
+    fireEvent.click(box("Hive"));
+    fireEvent.click(box("Kafka"));
+    await press("Save");
+    const dialog = await view.findByRole("alertdialog", { name: "Some connections may stop opening" });
+    expect(dialog.textContent).toContain(
+      "A connection of an engine that goes out of use no longer opens after the next restart.",
+    );
+    expect(dialog.textContent).toContain("The operator's connections could not be read.");
+    expect(sent).toEqual([]);
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Save" })));
+    expect(sent).toEqual([{ from: 4, inUse: ["@x/hive"] }]);
+  });
+
+  test("asks nothing of a save that only brings an engine into use, and says nothing where none can be made", async () => {
+    const { view, box, press, sent } = await page([{ json: chosen(unread) }], [{ json: savedFive(unread) }]);
+    fireEvent.click(box("Hive"));
+    await press("Save");
+    expect(view.queryByRole("alertdialog")).toBeNull();
+    expect(sent).toHaveLength(1);
+    cleanup();
+    const access = { writable: false, reason: "variable", savesWithout: true } as const;
+    const decided = await page([{ json: chosen({ ...unread, access }) }]);
+    expect(decided.view.queryByText(notice)).toBeNull();
   });
 });
 
@@ -184,6 +238,69 @@ describe("the ticks", () => {
     expect(isAsked()).toBe(false);
     remove();
   });
+
+  test("are let go of when the page is left, so that the browser cannot bring them back", async () => {
+    const { box, view } = await page([{ json: chosen() }]);
+    fireEvent.click(box("Hive"));
+    act(() => void window.dispatchEvent(new Event("pagehide")));
+    expect(view.getByText("No change.")).not.toBeNull();
+  });
+});
+
+describe("another section and back", () => {
+  const elsewhere = "Another section";
+
+  test("keeps the ticks, and says what somebody saved meanwhile", async () => {
+    const theirs = savedFive({ saved: { version: 5, author: "bob", createdAt: AT } });
+    const { view, box, press, isOff } = await page([{ json: chosen() }, { json: chosen() }, { json: theirs }]);
+    fireEvent.click(box(/^Kafka/));
+    await press(elsewhere);
+    expect(view.queryByRole("region", { name: "Engines" })).toBeNull();
+    await press(elsewhere);
+    expect(box(/^Kafka/).getAttribute("aria-checked")).toBe("false");
+    expect(view.queryByText(/^Not saved/)).toBeNull();
+    await press(elsewhere);
+    await press(elsewhere);
+    expect(view.getByText(/^Not saved\./).textContent).toContain("bob saved version 5");
+    expect(box(/^Kafka/).getAttribute("aria-checked")).toBe("false");
+    expect(isOff()).toBe(true);
+  });
+
+  test("while a save runs waits for its answer, and what was saved stays as it was ticked", async () => {
+    const { promise, resolve } = Promise.withResolvers<MockFetchResponse>();
+    const wider = { rows: [...chosen().rows, engineRow("own", { saved: true })], connections: noConnections };
+    const { view, box, press, sent, isOff, requests } = await page([{ json: chosen(wider) }], [() => promise]);
+    fireEvent.click(box("Hive"));
+    fireEvent.click(box("Kafka"));
+    await press("Save");
+    expect(sent).toEqual([{ from: 4, inUse: ["@x/hive", "@x/own"] }]);
+    await press(elsewhere);
+    await press(elsewhere);
+    // The page that came back shows the save on its way, and reads nothing between.
+    expect(isOff()).toBe(true);
+    expect(requests().reads).toBe(2);
+    expect(box("Hive").getAttribute("aria-checked")).toBe("true");
+    const rows = [unusedRow("hive", { saved: true }), engineRow("kafka", { saved: false }), wider.rows[2]];
+    await act(async () => resolve({ json: savedFive({ rows, connections: noConnections }) }));
+    expect(view.getAllByText(/^Version 5 is saved\./)).toHaveLength(2);
+    expect(box("Hive").getAttribute("aria-checked")).toBe("true");
+    expect(box("Kafka").getAttribute("aria-checked")).toBe("false");
+    expect(view.getByText("No change.")).not.toBeNull();
+    expect(requests()).toEqual({ reads: 2, saved: "1" });
+  });
+
+  test("says that a save was refused in the meantime, and keeps the ticks", async () => {
+    const { promise, resolve } = Promise.withResolvers<MockFetchResponse>();
+    const { view, box, press, isOff } = await page([{ json: chosen() }], [() => promise]);
+    fireEvent.click(box("Hive"));
+    await press("Save");
+    await press(elsewhere);
+    await act(async () => resolve(down("The server store did not answer.", { nothingSaved: true })));
+    await press(elsewhere);
+    expect(view.getByText("Not saved: The server store did not answer.")).not.toBeNull();
+    expect(box("Hive").getAttribute("aria-checked")).toBe("true");
+    expect(isOff()).toBe(false);
+  });
 });
 
 describe("a save", () => {
@@ -198,9 +315,9 @@ describe("a save", () => {
     expect(document.activeElement).toBe(save());
     expect(isOff()).toBe(true);
     expect(view.getByRole("region", { name: "Waits for a restart" }).textContent).toBe(`${text}Comes into use: Hive.`);
-    expect(view.queryByText(/engines are in use/)).toBeNull();
+    expect(view.queryByText(/engines? (is|are) in use\./)).toBeNull();
     expect(view.getByRole("heading", { name: "In use after the restart" })).not.toBeNull();
-    expect(requests()).toEqual({ reads: 1, saved: "1" });
+    expect(requests()).toEqual({ reads: 2, saved: "1" });
     // The next tick is a new change, so the line about the last one goes.
     fireEvent.click(box("Hive"));
     expect(view.getAllByText(text)).toHaveLength(1);
@@ -213,6 +330,75 @@ describe("a save", () => {
     await press("Save");
     expect(sent).toEqual([{ from: 0, inUse: ["@x/kafka"] }]);
     expect(view.getByText("Version 1 is saved. Nothing changes at the next restart.")).not.toBeNull();
+  });
+
+  test("with nothing to save sends nothing", async () => {
+    const { press, sent, requests } = await page([{ json: chosen() }]);
+    await press("Save");
+    expect(sent).toEqual([]);
+    expect(requests().reads).toBe(1);
+  });
+
+  test("names a connection made after the page was read, and one of an engine a search hides", async () => {
+    const own = engineRow("own", { saved: true });
+    const before = chosen({ rows: [...chosen().rows, own] });
+    const stored = [...connected.stored, ...storedConnections("own", 1, "bob")];
+    const now = { ...before, connections: { ...noConnections, stored } };
+    const { view, box, press, sent } = await page([{ json: before }, { json: now }], [{ json: savedFive() }]);
+    fireEvent.click(box("Own"));
+    fireEvent.change(view.getByRole("searchbox"), { target: { value: "kafka" } });
+    expect(view.queryByRole("checkbox", { name: /^Own/ })).toBeNull();
+    await press("Save");
+    const dialog = await view.findByRole("alertdialog", { name: "1 connection stops opening" });
+    expect(dialog.textContent).toContain("bobown 1 (Own)");
+    expect(sent).toEqual([]);
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Save" })));
+    expect(sent).toEqual([{ from: 4, inUse: ["@x/kafka"] }]);
+  });
+
+  test("before which the page cannot be read again is not made, and can be asked again", async () => {
+    const { view, box, press, sent, isOff } = await page([
+      { json: chosen() },
+      down("The server store did not answer."),
+    ]);
+    fireEvent.click(box("Hive"));
+    await press("Save");
+    expect(view.getByText("Not saved: The server store did not answer.")).not.toBeNull();
+    expect(box("Hive").getAttribute("aria-checked")).toBe("true");
+    expect(sent).toEqual([]);
+    expect(isOff()).toBe(false);
+  });
+
+  test("on a server that takes no choice any more is not made, and says why", async () => {
+    const decided = chosen({ access: { writable: false, reason: "variable", savesWithout: true } });
+    const { view, box, press, sent } = await page([{ json: chosen() }, { json: decided }]);
+    fireEvent.click(box("Hive"));
+    await press("Save");
+    expect(
+      view.getByText(/^Not saved: LIBREDB_ENABLED_PROVIDERS decides which engines are in use: 1 of 2\./),
+    ).not.toBeNull();
+    expect(sent).toEqual([]);
+    expect(view.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+
+  test("over a version that changed no tick, as an install, is made over that", async () => {
+    const installed = chosen({ newest: 5, saved: { version: 5, author: "bob", createdAt: AT } });
+    const { box, press, sent } = await page([{ json: chosen() }, { json: installed }], [{ json: savedFive() }]);
+    fireEvent.click(box("Hive"));
+    await press("Save");
+    expect(sent).toEqual([{ from: 5, inUse: ["@x/hive", "@x/kafka"] }]);
+  });
+
+  test("of what somebody else saved meanwhile sends nothing, and shows it", async () => {
+    const theirs = savedFive({ saved: { version: 5, author: "bob", createdAt: AT } });
+    const { view, box, press, sent, isOff } = await page([{ json: chosen() }, { json: theirs }]);
+    fireEvent.click(box("Hive"));
+    await press("Save");
+    expect(sent).toEqual([]);
+    expect(view.getByText("No change.")).not.toBeNull();
+    expect(view.getByRole("region", { name: "Waits for a restart" }).textContent).toContain("Version 5 is saved.");
+    expect(view.queryByText(/^Not saved/)).toBeNull();
+    expect(isOff()).toBe(true);
   });
 
   test("pressed twice is sent once", async () => {
@@ -239,35 +425,57 @@ describe("a save", () => {
     expect(box("Hive").getAttribute("aria-checked")).toBe("true");
     expect(isOff()).toBe(false);
     expect(document.activeElement).toBe(save());
-    expect(requests()).toEqual({ reads: 1, saved: "0" });
+    expect(requests()).toEqual({ reads: 2, saved: "0" });
   });
 
-  test("over somebody else's choice says whose it is, keeps the ticks, and Load again takes that choice", async () => {
-    const newest = { version: 5, author: "bob", createdAt: AT };
-    const moved = { status: 409, json: { error: "moved", reason: "choice-moved", newest } };
-    const theirs = savedFive({ saved: { version: 5, author: "bob", createdAt: AT } });
-    const { view, box, press, save, isOff } = await page([{ json: chosen() }, { json: theirs }], [moved]);
-    fireEvent.click(box("Hive"));
-    fireEvent.click(box(/^Kafka/));
+  // Found by the read before the save, or by the store because somebody was faster still.
+  test.each([
+    ["the page finds", true],
+    ["the store refuses", false],
+  ])(
+    "over somebody else's choice, which %s, says whose it is, keeps the ticks, and Load again takes that choice",
+    async (_who, isFoundBefore) => {
+      const theirs = { json: savedFive({ saved: { version: 5, author: "bob", createdAt: AT } }) };
+      const reads = isFoundBefore ? [{ json: chosen() }, theirs] : [{ json: chosen() }, { json: chosen() }, theirs];
+      const { view, box, press, save, sent, isOff } = await page(reads, [movedBy("bob")]);
+      fireEvent.click(box("Hive"));
+      fireEvent.click(box(/^Kafka/));
+      await press("Save");
+      if (!isFoundBefore) {
+        const dialog = await view.findByRole("alertdialog");
+        await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Save" })));
+      }
+      expect(sent).toHaveLength(isFoundBefore ? 0 : 1);
+      const said = view.getByText(/^Not saved\./);
+      expect(said.textContent).toBe(
+        `Not saved. bob saved version 5 at ${new Date(AT).toLocaleString()}, after this page was read. Load it, then make your change again.`,
+      );
+      expect(box(/^Kafka/).getAttribute("aria-checked")).toBe("false");
+      expect(isOff()).toBe(true);
+      await press("Load again");
+      expect(box(/^Kafka/).getAttribute("aria-checked")).toBe("true");
+      expect(view.queryByText(/^Not saved/)).toBeNull();
+      expect(document.activeElement).toBe(save());
+    },
+  );
+
+  test("of what the page proposed, over somebody else's first choice, is said to be too late too", async () => {
+    const theirs = enginesAnswer([{ ...hive, saved: true }, { ...kafka, saved: false }, lite], {
+      ...savedVersion(1, "bob"),
+      connections: connected,
+    });
+    const { view, press, sent, box } = await page([{ json: first }, { json: theirs }]);
     await press("Save");
-    const dialog = await view.findByRole("alertdialog");
-    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Save" })));
-    const said = view.getByText(/^Not saved\./);
-    expect(said.textContent).toBe(
-      `Not saved. bob saved version 5 at ${new Date(AT).toLocaleString()}, after this page was read. Load it, then make your change again.`,
-    );
-    expect(box(/^Kafka/).getAttribute("aria-checked")).toBe("false");
-    expect(isOff()).toBe(true);
-    await press("Load again");
+    expect(view.getByText(/^Not saved\./).textContent).toContain("bob saved version 1");
+    expect(sent).toEqual([]);
     expect(box(/^Kafka/).getAttribute("aria-checked")).toBe("true");
-    expect(view.queryByText(/^Not saved/)).toBeNull();
-    expect(document.activeElement).toBe(save());
+    await press("Load again");
+    expect(box(/^Kafka/).getAttribute("aria-checked")).toBe("false");
   });
 
   test("over somebody else's choice that cannot be loaded keeps the ticks and says why", async () => {
-    const newest = { version: 5, author: "bob", createdAt: AT };
-    const moved = { status: 409, json: { error: "moved", reason: "choice-moved", newest } };
-    const { view, box, press } = await page([{ json: chosen() }, down("The server store did not answer.")], [moved]);
+    const reads = [{ json: chosen() }, { json: chosen() }, down("The server store did not answer.")];
+    const { view, box, press } = await page(reads, [movedBy("bob")]);
     fireEvent.click(box("Hive"));
     await press("Save");
     await press("Load again");
@@ -276,9 +484,7 @@ describe("a save", () => {
   });
 
   test("over a version nobody can read names no author", async () => {
-    const newest = { version: 5, author: null, createdAt: null };
-    const moved = { status: 409, json: { error: "moved", reason: "choice-moved", newest } };
-    const { view, box, press } = await page([{ json: chosen() }], [moved]);
+    const { view, box, press } = await page([{ json: chosen() }], [movedBy(null, null)]);
     fireEvent.click(box("Hive"));
     await press("Save");
     expect(view.getByText(/^Not saved\./).textContent).toBe(
@@ -290,7 +496,7 @@ describe("a save", () => {
 describe("a save whose answer never came", () => {
   const lost = { status: 504, text: "<html>Gateway Timeout</html>" };
   async function saved(reads: readonly Reply[], reply: Reply = lost) {
-    const opened = await page([{ json: chosen() }, ...reads], [reply]);
+    const opened = await page([{ json: chosen() }, { json: chosen() }, ...reads], [reply]);
     fireEvent.click(opened.box("Hive"));
     await opened.press("Save");
     return opened;
@@ -299,7 +505,7 @@ describe("a save whose answer never came", () => {
   test("and landed is a save", async () => {
     const { view, requests, box } = await saved([{ json: savedFive() }]);
     expect(view.getAllByText(/^Version 5 is saved\. Restart Studio/)).toHaveLength(2);
-    expect(requests()).toEqual({ reads: 2, saved: "1" });
+    expect(requests()).toEqual({ reads: 3, saved: "1" });
     expect(box("Hive").getAttribute("aria-checked")).toBe("true");
     expect(view.getByText("No change.")).not.toBeNull();
   });

@@ -510,7 +510,14 @@ describe("an install plan", () => {
       {
         reason: "set-shape",
         error: "The next start would refuse the planned set: set-shape.",
-        refusals: [{ rule: "set-shape", pointer: "/choice", problem: "too-many" }],
+        refusals: [
+          {
+            rule: "set-shape",
+            pointer: "/choice",
+            problem: "too-many",
+            sentence: "the document at /choice: too-many",
+          },
+        ],
       },
     ]);
     expect(fake.requests.filter((request) => request.command === "install")).toEqual([]);

@@ -52,11 +52,13 @@ const answer = (extra: Partial<EnginesAnswer> = {}) =>
     ...extra,
   });
 
-async function page(shown: EnginesAnswer, replies: readonly MockFetchResponse[] = []) {
+/** The page over `shown`, or over one answer after the other with the last repeated. A way back reads once before it. */
+async function page(shown: EnginesAnswer | readonly MockFetchResponse[], replies: readonly MockFetchResponse[] = []) {
   const sent: unknown[] = [];
+  const reads = Array.isArray(shown) ? [...shown] : [{ json: shown }];
   mockGlobalFetch({
     "/api/admin/engines": async (request) => {
-      if (request.method === "GET") return { json: shown };
+      if (request.method === "GET") return reads.length > 1 ? reads.shift() : reads[0];
       sent.push(await request.json());
       return replies[sent.length - 1];
     },
@@ -160,7 +162,7 @@ describe("going back", () => {
     expect(sent).toEqual([{ from: 3, restore: 2 }]);
     const live = region().querySelector("[aria-live]");
     expect(live?.textContent).toBe("Version 4 is saved. Restart Studio to apply it; until then version 3 is in use.");
-    expect(document.activeElement).toBe(button);
+    await waitFor(() => expect(document.activeElement).toBe(button));
   });
 
   test("gives the keyboard to the heading where its own button is gone with the answer", async () => {
@@ -171,6 +173,67 @@ describe("going back", () => {
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Go back" })));
     expect(view.queryByRole("button", { name: "Go back to version 2" })).toBeNull();
     expect(document.activeElement).toBe(within(region()).getByRole("heading", { name: "Earlier choices" }));
+  });
+
+  test("is asked over what the server holds then: a connection made after the page was read is named", async () => {
+    const stored = [...connections.stored, ...storedConnections("kafka", 1, "zoe")];
+    const now = answer({ connections: { ...connections, stored } });
+    const { view, press } = await page([{ json: answer() }, { json: now }]);
+    await press("Go back to version 2");
+    const dialog = await view.findByRole("alertdialog");
+    expect(said(dialog)).toContain("5 connections stop opening.");
+    expect(said(dialog)).toContain("zoekafka 1 (Kafka)");
+  });
+
+  test("to a version that is the newest by then asks nothing, and the keyboard goes to the heading", async () => {
+    const now = answer({ ...savedVersion(4), history: [line(4), line(3), line(2), line(1)] });
+    const { view, press, region, offered } = await page([{ json: answer() }, { json: now }]);
+    await press("Go back to version 2");
+    expect(view.queryByRole("alertdialog")).toBeNull();
+    expect(offered()).toEqual(["Go back to before version 1"]);
+    expect(document.activeElement).toBe(within(region()).getByRole("heading", { name: "Earlier choices" }));
+  });
+
+  test("first settles a save nobody answered", async () => {
+    const quiet = { connections: { stored: [], unreadable: [], seeded: [], unreadableSources: [] } };
+    const saved = answer({ ...quiet, ...savedVersion(4), rows: [rows[0], unusedRow("hive", { saved: true })] });
+    const silent = { status: 503, json: { error: "The server store did not answer.", reason: "x" } };
+    const before = { json: answer(quiet) };
+    const { view, press, sent } = await page([before, before, silent, { json: saved }], [{ status: 504, text: "-" }]);
+    fireEvent.click(view.getByRole("checkbox", { name: "Hive" }));
+    await press("Save");
+    expect(view.getByText(/^Studio cannot tell whether the choice was saved/)).not.toBeNull();
+    await press("Go back to version 1");
+    // The save was there after all, and the way back is asked over it.
+    expect(view.getByText(/^Version 4 is saved\./)).not.toBeNull();
+    const dialog = await view.findByRole("alertdialog", { name: "Go back to version 1?" });
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Go back" })));
+    expect(sent).toEqual([
+      { from: 3, inUse: ["@x/kafka", "@x/hive"] },
+      { from: 4, restore: 1 },
+    ]);
+  });
+
+  test("before which the page cannot be read again asks nothing and says why", async () => {
+    const silent = { status: 503, json: { error: "The server store did not answer.", reason: "x" } };
+    const { view, press, region, sent } = await page([{ json: answer() }, silent]);
+    await press("Go back to version 2");
+    expect(view.queryByRole("alertdialog")).toBeNull();
+    expect(
+      within(region()).getByText("The engines could not be read again: The server store did not answer."),
+    ).not.toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  test("where a list cannot be read and no known connection stops, says what stops all the same", async () => {
+    const unread = { stored: [], unreadable: ["eve"], seeded: [], unreadableSources: [] };
+    const { view, press } = await page(answer({ connections: unread }));
+    await press("Go back to version 2");
+    const dialog = await view.findByRole("alertdialog", { name: "Go back to version 2?" });
+    expect(said(dialog)).toContain(
+      "Goes out of use: Kafka.A connection of an engine that goes out of use no longer opens after the next restart.",
+    );
+    expect(said(dialog)).toContain("The connections of eve could not be read.");
   });
 
   test("to every engine stops nothing and lists no connection; Cancel gives the keyboard back", async () => {
@@ -210,10 +273,12 @@ describe("going back", () => {
     const newest = { version: 4, author: "bob", createdAt: AT };
     const moved = { status: 409, json: { error: "moved", reason: "choice-moved", newest } };
     const { view, press, region } = await page(answer(), [moved]);
-    await press("Go back to version 1");
+    const button = await press("Go back to version 1");
     const dialog = await view.findByRole("alertdialog");
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Go back" })));
     expect(within(region()).getByText(/^Not saved\./).textContent).toContain("bob saved version 4");
+    // The dialog gives the keyboard back a moment after it has closed.
+    await waitFor(() => expect(document.activeElement).toBe(button));
     await press("Load again");
     expect(view.queryByText(/^Not saved/)).toBeNull();
     expect(document.activeElement).toBe(view.getByRole("heading", { name: "Earlier choices" }));
@@ -230,7 +295,12 @@ describe("going back", () => {
     const { view, offered, press } = await page(unread);
     expect(offered()).toEqual(["Go back to version 3", "Go back to before version 1"]);
     await press("Go back to version 3");
-    expect(said(await view.findByRole("alertdialog"))).toContain("The engines in use stay as they are.");
+    const dialog = await view.findByRole("alertdialog");
+    expect(said(dialog)).toContain("The engines in use stay as they are.");
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" })));
+    // This server still runs the version before it, without Hive.
+    await press("Go back to before version 1");
+    expect(said(await view.findByRole("alertdialog"))).toContain("Comes into use: Hive.");
   });
 });
 

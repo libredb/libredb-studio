@@ -2,11 +2,16 @@
 import { describe, expect, test } from "bun:test";
 import {
   canGoBackTo,
+  changeAtRestart,
   changeOfGoingBack,
+  closedEngines,
   countTicks,
+  drawnTicks,
   groupRows,
   hasMoved,
   isSavedAs,
+  isSomethingToSave,
+  needsConfirmation,
   searchRows,
   stoppedConnections,
   tickedPackages,
@@ -66,6 +71,22 @@ describe("what a save sends and changes", () => {
     const unticked = enginesAnswer([kafka, unusedRow("odd", { state: "refused" })]);
     expect(countTicks(unticked, { "@x/kafka": true }).change).toEqual({ comes: [], goes: [] });
   });
+
+  test("the first choice whatever it changes, later only a change, and never one without an engine", () => {
+    const first = enginesAnswer([engineRow("kafka", { proposed: true })]);
+    expect(isSomethingToSave(first, {})).toBe(true);
+    expect(isSomethingToSave(first, { "@x/kafka": false })).toBe(false);
+    expect(isSomethingToSave(chosen(), {})).toBe(false);
+    expect(isSomethingToSave(chosen(), { "@x/hive": true })).toBe(true);
+    expect(isSomethingToSave(chosen(), { "@x/kafka": false, "@x/own": false })).toBe(false);
+  });
+
+  test("a refused package neither waits for a restart nor for its engine to come into use", () => {
+    const stored = [...storedConnections("odd", 2), ...storedConnections("hive", 1)];
+    const answer = chosen({ connections: { stored, unreadable: [], seeded: [], unreadableSources: [] } });
+    expect(changeAtRestart(answer)).toEqual({ comes: [], goes: [] });
+    expect(closedEngines(answer)).toEqual([{ name: "Hive", count: 1 }]);
+  });
 });
 
 describe("the ticks that are held", () => {
@@ -105,6 +126,29 @@ describe("the ticks that are held", () => {
     const held = withTick(chosen(), null, hive, true);
     expect(ticksAfterRead(held, chosen(savedVersion(5)))).toMatchObject({ ticks: { "@x/hive": true }, version: 5 });
     expect(ticksAfterRead(held, chosen())).toMatchObject({ ticks: { "@x/hive": true }, version: 4 });
+  });
+
+  test("a press of Save keeps them as they were drawn, whatever is proposed by the time the page was read again", () => {
+    const proposing = (...proposed: string[]) =>
+      enginesAnswer(["kafka", "hive", "redis"].map((id) => engineRow(id, { proposed: proposed.includes(id) })));
+    const before = proposing("kafka", "redis");
+    expect(ticksAfterRead(drawnTicks(before, null), before)).toBeNull();
+    // Somebody removed the connection of one and made one of another.
+    expect(ticksAfterRead(drawnTicks(before, null), proposing("kafka", "hive"))).toMatchObject({
+      ticks: { "@x/redis": true, "@x/hive": false },
+      version: 0,
+    });
+    const held = withTick(before, null, before.rows[1], true);
+    expect(ticksAfterRead(drawnTicks(before, held), proposing("kafka"))).toMatchObject({
+      ticks: { "@x/redis": true, "@x/hive": true },
+    });
+    const theirs = (...saved: string[]) =>
+      enginesAnswer(
+        ["kafka", "hive", "redis"].map((id) => engineRow(id, { saved: saved.includes(id) })),
+        savedVersion(1, "bob"),
+      );
+    expect(hasMoved(ticksAfterRead(drawnTicks(before, null), theirs("hive")), theirs("hive"))).toBe(true);
+    expect(ticksAfterRead(drawnTicks(before, null), theirs("kafka", "redis"))).toBeNull();
   });
 
   test("are gone where nothing can be chosen any more, and where somebody saved the same", () => {
@@ -177,6 +221,14 @@ describe("the way back", () => {
     expect(offered(everything)).toEqual([2]);
   });
 
+  test("to every engine, where the newest version cannot be read, is told against what runs", () => {
+    const access = { writable: false, reason: "choice-unreadable" } as const;
+    expect(changeOfGoingBack(chosen({ access, saved: null, history }), 0)).toEqual({
+      comes: ["hive", "late"],
+      goes: [],
+    });
+  });
+
   test("to every one that can be read where the newest cannot, and to none where the page saves nothing", () => {
     const access = { writable: false, reason: "choice-unreadable" } as const;
     const unread = [{ version: 4, unreadable: true } as const, ...history.slice(1)];
@@ -218,4 +270,17 @@ test("the connections that stop are those of an engine in use now, by who has th
     { owner: null, connections: ["Events (Kafka)"] },
   ]);
   expect(stoppedConnections(answer, ["hive"])).toEqual([]);
+});
+
+test("a save is asked about where a connection stops, and where nobody can say that none does", () => {
+  const lists = { stored: storedConnections("kafka", 1), unreadable: [], seeded: [], unreadableSources: [] };
+  expect(needsConfirmation(chosen({ connections: lists }), ["kafka"])).toBe(true);
+  expect(needsConfirmation(chosen({ connections: lists }), ["own"])).toBe(false);
+  for (const unread of [{ unreadable: ["bob"] }, { unreadableSources: ["seeds"] as const }]) {
+    const answer = chosen({ connections: { ...lists, ...unread } });
+    expect(needsConfirmation(answer, ["own"])).toBe(true);
+    // Nothing goes, or only what has not been in use here.
+    expect(needsConfirmation(answer, [])).toBe(false);
+    expect(needsConfirmation(answer, ["hive"])).toBe(false);
+  }
 });

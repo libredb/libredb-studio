@@ -2,6 +2,7 @@
 
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { EnginesContext, useEnginesState } from "@/hooks/use-engines";
 import { onSessionEnded, reportSessionEnded } from "@/lib/config/base-path";
 import type { HeldTicks } from "./engines-model";
 
@@ -18,9 +19,9 @@ export interface EngineTicks {
 const EngineTicksContext = createContext<EngineTicks | null>(null);
 
 /**
- * Keeps the ticks of Admin, Engines for as long as Admin is open, also while another section is shown, and has the
- * browser ask before the page is closed over them. They are quickly made again, so an ended session drops them and goes
- * to sign in.
+ * Keeps the ticks of Admin, Engines and what the page reads and saves (`useEngines`) for as long as Admin is open, also
+ * while another section is shown, and has the browser ask before the page is closed over the ticks. They are quickly made
+ * again, so an ended session drops them and goes to sign in.
  */
 export function EngineTicksProvider({ children }: { children: ReactNode }) {
   const [held, setHeld] = useState<HeldTicks | null>(null);
@@ -53,8 +54,13 @@ export function EngineTicksProvider({ children }: { children: ReactNode }) {
     };
   }, [hasTicks, actions]);
 
-  const value = useMemo(() => ({ held, ...actions }), [held, actions]);
-  return <EngineTicksContext.Provider value={value}>{children}</EngineTicksContext.Provider>;
+  const ticks = useMemo(() => ({ held, ...actions }), [held, actions]);
+  const engines = useEnginesState(ticks);
+  return (
+    <EngineTicksContext.Provider value={ticks}>
+      <EnginesContext.Provider value={engines}>{children}</EnginesContext.Provider>
+    </EngineTicksContext.Provider>
+  );
 }
 
 /** What is ticked under Admin, Engines; only below `EngineTicksProvider`, which `AdminDashboard` renders. */

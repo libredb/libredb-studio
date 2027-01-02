@@ -125,7 +125,8 @@ An administrator makes the choice under Admin, Engines, without the provider ins
 Before the first one the page ticks the engines of the connections on the server, those of the samples and the packages of the operator's directory; connections kept in a browser are not counted, because the server does not know them.
 A save takes effect when Studio restarts, and nothing in Studio restarts it.
 Until then the page says what is in use and what the restart changes, and names each running copy that still uses an earlier choice, from the rows the copies write ([Installing from the admin screen](#installing-from-the-admin-screen)).
-Connections of an engine that goes out of use stay saved and open again when it is back; the page names them, by the person who has them, before it saves.
+Connections of an engine that goes out of use stay saved and open again when it is back; the page names them, by the person who has them, before it saves, and asks as well where a list of connections could not be read.
+A database of an engine not in use that discovery finds is not among the connections the page counts; the admin Overview lists it as skipped.
 A person is shown as the store files their rows: with OIDC or OpenShift sign-in that is `sub:` and an identifier.
 
 A choice is a version of the provider set in the form `libredb.provider-set/2`, which says of each package whether it is in use:
@@ -148,11 +149,11 @@ A package it names that is not on the server is skipped; the page and the log na
 An engine whose package was refused at the start cannot be changed on the page.
 Each save is written only over the version the page was drawn from, so of two administrators the second is told who saved first.
 
-Under Earlier choices the page lists the newest 20 versions that changed the engines in use, and goes back to one by writing it as a new version; the packages to install stay those of the newest.
+Under Earlier choices the page lists the newest 20 versions that changed the engines in use, and goes back to one by writing it as a new version; the packages to install stay those of the newest version that can be read.
 The time before the first version is every engine.
 
 When the store does not answer, or its newest version cannot be read, every engine is in use and the log says why at error, so a failure never looks like a choice.
-While the newest version cannot be read the page offers no ticks and the way back to every version that can.
+While the newest version cannot be read the page offers no ticks and the way back to every listed version that can.
 
 A Studio of 2.9.0 or older does not understand a choice.
 With the installer off it does not read the provider set, and every engine is in use.

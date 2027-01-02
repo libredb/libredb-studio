@@ -2,10 +2,11 @@
  * Every sentence of Admin, Engines that counts or lists, written so that it is right for none, one and many. Each is in
  * the words of a person who runs the server: an engine is in use or not, comes into use or goes out of use.
  */
-import { enginesInUse, engineTotal } from "@/lib/provider-install/engine-counts";
+import { canBeUsed, engineNames, enginesInUse, engineTotal } from "@/lib/provider-install/engine-counts";
 import type {
   EngineChange,
   EngineCopy,
+  EngineOfRow,
   EngineRow,
   EnginesAnswer,
   EngineVersion,
@@ -18,6 +19,7 @@ import {
   type GroupKind,
   type TickCounts,
   type UnreadLists,
+  unreadLists,
   waitingCopies,
 } from "./engines-model";
 
@@ -104,9 +106,11 @@ export function unreadTexts({ owners, sources }: UnreadLists): string[] {
   ];
 }
 
-/** The same where the page proposes engines by them. */
-export const missingTexts = (lists: UnreadLists) =>
-  unreadTexts(lists).map((text) => `${text.slice(0, -1)}, so their engines may be missing here.`);
+/** The same with what it leaves open on the page, which proposes engines by them before the first choice and counts them later. */
+export function missingTexts(answer: EnginesAnswer): string[] {
+  const effect = answer.saved === null ? "their engines may be missing here" : "they are not counted here";
+  return unreadTexts(unreadLists(answer)).map((text) => `${text.slice(0, -1)}, so ${effect}.`);
+}
 
 const comesText = (count: number) => `${count} ${count === 1 ? "comes" : "come"} into use`;
 const goesText = (count: number) => `${count} ${count === 1 ? "goes" : "go"} out of use`;
@@ -133,12 +137,6 @@ export function changeText({ comes, goes }: EngineChange, nameOf: (engine: strin
     ...side("Comes into use", ["comes into use", "come into use"], comes),
     ...side("Goes out of use", ["goes out of use", "go out of use"], goes),
   ].join(" ");
-}
-
-/** The display name of an engine of `rows`. */
-export function namesOf(rows: readonly EngineRow[]): (engine: string) => string {
-  const names = new Map(rows.flatMap((row) => row.engines.map(({ id, name }) => [id, name] as const)));
-  return (engine) => names.get(engine) ?? engine;
 }
 
 const runningText = ({ version }: EngineCopy) =>
@@ -198,7 +196,7 @@ export function waitingTexts(answer: EnginesAnswer): string[] {
   const first = isUnread
     ? "The saved choice could not be read when this server started, because its store did not answer for 35 seconds. Every engine is in use until Studio restarts."
     : savedText(answer);
-  const change = changeText(changeAtRestart(answer), namesOf(rows));
+  const change = changeText(changeAtRestart(answer), engineNames(rows));
   return [
     first,
     ...(change === "" ? [] : [change]),
@@ -270,18 +268,25 @@ export function neutralTexts(answer: EnginesAnswer): string[] {
 }
 
 /** Whether a package came with a later Studio than the saved choice, which says nothing of it. */
-const isNewRow = ({ saved, origin, state }: EngineRow) => saved === null && origin === "studio" && state !== "refused";
+const isNewRow = (row: EngineRow) => row.saved === null && row.origin === "studio" && canBeUsed(row);
+
+/** The engines of `row` whose connections stand beside it: one that a refused package names too is at the other. */
+function countedAt(row: EngineRow, rows: readonly EngineRow[]): readonly EngineOfRow[] {
+  if (canBeUsed(row)) return row.engines;
+  const usable = new Set(rows.filter(canBeUsed).flatMap(({ engines: held }) => held.map(({ id }) => id)));
+  return row.engines.filter(({ id }) => !usable.has(id));
+}
 
 /** What stands beside the names of a row, in the order a person asks: who needs it, what it is, why it cannot be used. */
 export function rowTexts(answer: EnginesAnswer, row: EngineRow, counts: ReadonlyMap<string, number>): string[] {
-  const connected = new Set(row.engines.map(({ id }) => id));
-  const count = [...connected].reduce((sum, id) => sum + (counts.get(id) ?? 0), 0);
+  const needed = new Set(countedAt(row, answer.rows).map(({ id }) => id));
+  const count = [...needed].reduce((sum, id) => sum + (counts.get(id) ?? 0), 0);
   const isPartly = row.engines.some(({ inUse }) => inUse);
   return [
-    ...(count > 0 ? [connectionsText(count)] : row.samples ? ["sample"] : []),
+    ...(count > 0 ? [connectionsText(count)] : row.samples && needed.size > 0 ? ["sample"] : []),
     ...(answer.saved !== null && isNewRow(row) ? ["new"] : []),
     ...(row.origin === "operator" ? ["not shipped with Studio"] : []),
-    ...(row.state === "refused" ? ["cannot be used, see Provider packages below"] : []),
+    ...(canBeUsed(row) ? [] : ["cannot be used, see Provider packages below"]),
     ...(isPartly ? row.engines.filter(({ inUse }) => !inUse).map(({ name }) => `${name} is not in use`) : []),
   ];
 }
@@ -292,13 +297,21 @@ export function shownText(rows: readonly EngineRow[], found: readonly EngineRow[
   return isSearch ? `${engineTotal(found)} of ${total}` : total;
 }
 
-/** The title of the confirmation. */
-export const stopTitle = (count: number) => `${connectionsText(count)} ${count === 1 ? "stops" : "stop"} opening`;
+/** The title of the confirmation for `count` connections, 0 where a list that could not be read may hold some. */
+export const stopTitle = (count: number) =>
+  count === 0
+    ? "Some connections may stop opening"
+    : `${connectionsText(count)} ${count === 1 ? "stops" : "stop"} opening`;
 
-export const stopText = (count: number) =>
-  count === 1
+/** What becomes of them. */
+export function stopText(count: number): string {
+  if (count === 0) {
+    return "A connection of an engine that goes out of use no longer opens after the next restart. It stays saved, and opens again when its engine is back in use.";
+  }
+  return count === 1
     ? "After the next restart it no longer opens. It stays saved, and opens again when its engine is back in use."
     : "After the next restart they no longer open. They stay saved, and open again when their engine is back in use.";
+}
 
 type ReadableVersion = Exclude<EngineVersion, { readonly unreadable: true }>;
 

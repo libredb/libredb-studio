@@ -18,19 +18,23 @@ import {
   type StoredConnectionEngines,
   type StoredReplica,
 } from "@/lib/storage/types";
-import type { EngineConnections, EnginesAccess, EnginesAnswer, EngineRow } from "./engines-answer-types";
+import { engineNames } from "./engine-counts";
+import type { EngineConnections, EnginesAccess, EnginesAnswer, EngineRow, EngineVersion } from "./engines-answer-types";
 import {
   type EngineNames,
   engineCopies,
   engineHistory,
   engineRows,
   enginesOf,
-  everyEngine,
-  HISTORY_LINES,
+  enginesRunning,
+  type HistoryFacts,
   type ReadVersion,
   readVersion,
 } from "./engines-view";
 import type { ScreenAnswer } from "./screen";
+
+/** How many versions the page lists. */
+const HISTORY_LINES = 20;
 
 /** What the answers read; the route passes the server's (./engines-dependencies.ts), a test its stand-ins. */
 export interface EnginesDependencies {
@@ -78,25 +82,61 @@ export function storeUnavailable(route: string, failure: unknown, error: string,
   return { status: 503, body: { error, reason: "engines-store-unavailable", ...extra } };
 }
 
-/** Everything one answer is worked out from, read at one time. */
-export interface EnginesReading {
+/** The newest versions of the store, read at one time. */
+export interface VersionsReading {
+  readonly versions: readonly ReadVersion[];
+  /** Whether the store holds no version below them. */
+  readonly areAll: boolean;
+}
+
+/** Everything one answer is worked out from. */
+export interface EnginesReading extends VersionsReading {
   readonly choice: EngineChoice;
   readonly packages: readonly ProviderPackageState[];
-  /** The newest versions, one more than the history shows. */
-  readonly versions: readonly ReadVersion[];
   readonly rows: readonly EngineRow[];
   readonly connections: EngineConnections;
 }
 
+async function readVersions(store: ProviderSetStore, count: number): Promise<VersionsReading> {
+  const history = await store.readProviderSetHistory(count);
+  return { versions: history.map(readVersion), areAll: history.length < count };
+}
+
+/** `read`, or as many more versions as it takes until they are `enough` or the store holds no more. */
+export async function readFurther(
+  store: ProviderSetStore,
+  read: VersionsReading,
+  isEnough: (read: VersionsReading) => boolean,
+): Promise<VersionsReading> {
+  if (read.areAll || isEnough(read)) return read;
+  return readFurther(store, await ofStore(() => readVersions(store, read.versions.length * 4)), isEnough);
+}
+
+/**
+ * The lines of the history. Most of what the install screen writes changes no engine, so versions are read until there
+ * are as many lines as the page lists.
+ */
+async function historyLines(
+  store: ProviderSetStore | null,
+  { versions, areAll }: VersionsReading,
+  facts: Omit<HistoryFacts, keyof VersionsReading>,
+): Promise<EngineVersion[]> {
+  const linesOf = (read: VersionsReading) => engineHistory({ ...facts, ...read });
+  const read = { versions, areAll };
+  const all = store === null ? read : await readFurther(store, read, (so) => linesOf(so).length >= HISTORY_LINES);
+  return linesOf(all).slice(0, HISTORY_LINES);
+}
+
+const NO_VERSIONS: VersionsReading = { versions: [], areAll: true };
 const NO_CONNECTIONS: StoredConnectionEngines = { connections: [], unreadable: [] };
 const NO_SEEDS = { engines: [], unreadable: [] };
 
 /** Reads the packages, the newest versions and the connections, and works out the rows of the page. */
 export async function readEngines(store: ProviderSetStore | null, deps: EnginesDependencies): Promise<EnginesReading> {
-  const [history, stored] = await ofStore(() =>
+  const [{ versions, areAll }, stored] = await ofStore(() =>
     store === null
-      ? Promise.all([[], NO_CONNECTIONS])
-      : Promise.all([store.readProviderSetHistory(HISTORY_LINES + 1), store.listConnectionEngines()]),
+      ? Promise.all([NO_VERSIONS, NO_CONNECTIONS])
+      : Promise.all([readVersions(store, HISTORY_LINES + 1), store.listConnectionEngines()]),
   );
   const seeded = governanceEnabled() ? NO_SEEDS : await deps.seeded();
   const connections: EngineConnections = {
@@ -107,7 +147,6 @@ export async function readEngines(store: ProviderSetStore | null, deps: EnginesD
     seeded: seeded.engines.map(({ id, name, type }) => ({ id, name, engine: type })),
     unreadableSources: seeded.unreadable,
   };
-  const versions = history.map(readVersion);
   const packages = deps.packageStates();
   const rows = engineRows({
     states: packages,
@@ -117,7 +156,7 @@ export async function readEngines(store: ProviderSetStore | null, deps: EnginesD
     connected: new Set([...connections.stored, ...connections.seeded].map(({ engine }) => engine)),
     sampled: new Set(deps.sampled()),
   });
-  return { choice: deps.choice(), packages, versions, rows, connections };
+  return { choice: deps.choice(), packages, versions, areAll, rows, connections };
 }
 
 /** Whether a choice can be saved now, and what keeps one from being saved. */
@@ -154,14 +193,19 @@ async function followedVersions(
 /** The body of GET /api/admin/engines; an {@link EnginesStoreError} where the store does not answer. */
 export async function enginesBody(deps: EnginesDependencies): Promise<EnginesAnswer> {
   const store = await ofStore(deps.store);
-  const { choice, packages, versions, rows, connections } = await readEngines(store, deps);
+  const reading = await readEngines(store, deps);
+  const { choice, packages, versions, rows, connections } = reading;
   const [newest] = versions;
   const access = accessOf(choice, newest);
   const isDecided = !access.writable && access.reason !== "choice-unreadable";
   const isListed = store !== null && !isDecided;
   const replicas = isListed ? await ofStore(() => store.listReplicas()) : [];
   const older = isListed ? await ofStore(() => followedVersions(store, replicas, versions)) : [];
-  const names = new Map(rows.flatMap(({ engines }) => engines.map(({ id, name }) => [id, name] as const)));
+  const history = await historyLines(store, reading, {
+    packages,
+    nameOf: engineNames(rows),
+    running: enginesRunning(choice, packages),
+  });
   const served = deps.served();
   const saved = newest?.content?.choice ? newest.row : null;
   return {
@@ -183,12 +227,7 @@ export async function enginesBody(deps: EnginesDependencies): Promise<EnginesAns
           now: deps.now(),
         })
       : [],
-    history: engineHistory({
-      versions,
-      packages,
-      nameOf: (id) => names.get(id) ?? id,
-      running: "types" in choice ? choice.types : everyEngine(packages),
-    }),
+    history,
     generatedSecrets: deps.generatedSecrets(),
   };
 }

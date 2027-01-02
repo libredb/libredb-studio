@@ -10,7 +10,7 @@ import type { EnginesAnswer } from "@/lib/provider-install/engines-answer-types"
 import { EngineRows } from "./EngineRows";
 import { EnginesConfirm } from "./EnginesConfirm";
 import { EnginesIntro, EnginesNotices, EnginesOutcome } from "./EnginesNotices";
-import { countTicks, searchRows, stoppedConnections } from "./engines-model";
+import { countTicks, isSomethingToSave, searchRows } from "./engines-model";
 import { barText, shownText } from "./engines-texts";
 
 const ENGINES_HEADING = "engines-heading";
@@ -127,7 +127,7 @@ function Choice({
           onCancel={() => setIsAsking(false)}
           onConfirm={() => {
             setIsAsking(false);
-            engines.save();
+            engines.saveAsked();
           }}
         />
       )}
@@ -146,25 +146,15 @@ function SaveBar({
   engines: Engines;
   answer: EnginesAnswer;
   keepFocus: (...ids: readonly string[]) => void;
-  /** Asks first, where the save stops a connection that opens today. */
+  /** Asks first, where the save stops a connection that opens today or may. */
   onAsk: () => void;
   isSaving: boolean;
 }) {
   const { ticks, running } = engines;
   const notice = engines.notice?.at === "card" ? engines.notice : null;
-  const counts = countTicks(answer, ticks);
-  const { comes, goes } = counts.change;
-  const isFirst = answer.saved === null;
-  const isChange = isFirst || comes.length + goes.length > 0;
-  // Over somebody else's choice and over one nobody can tell of the page is read first.
+  // Over somebody else's choice and over one nobody can tell of the person loads the page first.
   const isOpen = notice?.kind === "moved" || notice?.kind === "unknown";
-  const canSave = counts.hasUsable && isChange && running === null && !isOpen;
-
-  function save() {
-    if (!canSave) return;
-    if (stoppedConnections(answer, goes).length > 0) onAsk();
-    else engines.save();
-  }
+  const canSave = isSomethingToSave(answer, ticks) && running === null && !isOpen;
 
   function readAgain() {
     keepFocus(SAVE_BUTTON);
@@ -177,7 +167,7 @@ function SaveBar({
       <EnginesOutcome notice={notice} isBusy={running !== null} onReadAgain={readAgain} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p id={`${SAVE_BUTTON}-change`} className="min-w-0 text-sm break-words text-fg-secondary">
-          {barText(counts, isFirst)}
+          {barText(countTicks(answer, ticks), answer.saved === null)}
         </p>
         {/* Not `disabled`, so that the keyboard stays on it after a save. */}
         <Button
@@ -186,7 +176,7 @@ function SaveBar({
           aria-describedby={`${SAVE_BUTTON}-change`}
           aria-disabled={!canSave}
           className="h-11 w-full shrink-0 bg-brand-solid text-white hover:bg-brand-solid-hover aria-disabled:cursor-default aria-disabled:opacity-50 sm:h-9 sm:w-auto"
-          onClick={save}
+          onClick={() => canSave && engines.save(onAsk)}
         >
           {isSaving && <Spinner aria-hidden />}
           Save

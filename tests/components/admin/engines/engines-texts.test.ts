@@ -105,16 +105,23 @@ describe("why engines are ticked before anybody chose", () => {
     expect(proposalText(enginesAnswer(rows, extra))).toBe(sentence + end);
   });
 
-  test("names the lists that could not be read, one or many", () => {
-    expect(missingTexts({ owners: [], sources: [] })).toEqual([]);
-    expect(missingTexts({ owners: ["bob"], sources: ["seeds", "caprover-discovery", "kubernetes-discovery"] })).toEqual(
-      [
-        "The connections of bob could not be read, so their engines may be missing here.",
-        "The operator's connections could not be read, so their engines may be missing here.",
-        "The connections found by CapRover discovery could not be read, so their engines may be missing here.",
-        "The connections found by Kubernetes discovery could not be read, so their engines may be missing here.",
-      ],
-    );
+  test("names the lists that could not be read, one or many, and what of the page that leaves open", () => {
+    expect(missingTexts(enginesAnswer([kafka]))).toEqual([]);
+    const connections = {
+      ...noConnections,
+      unreadable: ["bob"],
+      unreadableSources: ["seeds", "caprover-discovery", "kubernetes-discovery"],
+    } as const;
+    expect(missingTexts(enginesAnswer([kafka], { connections }))).toEqual([
+      "The connections of bob could not be read, so their engines may be missing here.",
+      "The operator's connections could not be read, so their engines may be missing here.",
+      "The connections found by CapRover discovery could not be read, so their engines may be missing here.",
+      "The connections found by Kubernetes discovery could not be read, so their engines may be missing here.",
+    ]);
+    expect(missingTexts(enginesAnswer([kafka], { ...savedVersion(3), connections })).slice(0, 2)).toEqual([
+      "The connections of bob could not be read, so they are not counted here.",
+      "The operator's connections could not be read, so they are not counted here.",
+    ]);
     const owners = (count: number) => unreadTexts({ owners: ids(count), sources: [] })[0];
     expect(owners(2)).toBe("The connections of e1 and e2 could not be read.");
     expect(owners(5)).toBe("The connections of e1, e2, e3, e4 and e5 could not be read.");
@@ -199,6 +206,9 @@ describe("what waits for a restart", () => {
     expect(waitingTexts(silent)[0]).toBe(
       "The saved choice could not be read when this server started, because its store did not answer for 35 seconds. Every engine is in use until Studio restarts.",
     );
+    // Beside another copy the line of this one says it.
+    const several = { ...silent, copies: [...silent.copies, copy("b", { version: 5 })] };
+    expect(waitingTexts(several).slice(0, 1)).toEqual(["Version 5 is saved. 1 of 2 running copies of Studio uses it."]);
   });
 
   test("several copies: how many use it, and a line for each that does not", () => {
@@ -355,10 +365,13 @@ test("what stands beside the names of a row", () => {
   expect(texts(pair)).toEqual(["1 connection", "Right is not in use"]);
   expect(texts(unusedRow("hive"), savedVersion(1))).toEqual(["new"]);
   expect(texts(engineRow("own", { origin: "operator" }), savedVersion(1))).toEqual(["not shipped with Studio"]);
-  expect(texts(unusedRow("odd", { state: "refused", origin: "operator" }), savedVersion(1))).toEqual([
-    "not shipped with Studio",
-    "cannot be used, see Provider packages below",
-  ]);
+  const refused = { state: "refused", origin: "operator" } as const;
+  const cannot = ["not shipped with Studio", "cannot be used, see Provider packages below"];
+  expect(texts(unusedRow("odd", refused), savedVersion(1))).toEqual(cannot);
+  // Its connections are those of its engine, which stand at the package that can be used where there is one.
+  const second = unusedRow("second", { ...refused, samples: true, engines: [engineOfRow("kafka", { inUse: false })] });
+  expect(rowTexts(enginesAnswer([second]), second, counts)).toEqual(["12 connections", ...cannot]);
+  expect(rowTexts(enginesAnswer([engineRow("kafka"), second]), second, counts)).toEqual(cannot);
 });
 
 test("how many engines are shown", () => {
@@ -369,8 +382,15 @@ test("how many engines are shown", () => {
   expect(shownText(rows.slice(1), rows.slice(1), false)).toBe("1 engine");
 });
 
-test("the confirmation for one and for several", () => {
-  expect([stopTitle(1), stopTitle(4)]).toEqual(["1 connection stops opening", "4 connections stop opening"]);
+test("the confirmation for one, for several and for those nobody can name", () => {
+  expect([0, 1, 4].map(stopTitle)).toEqual([
+    "Some connections may stop opening",
+    "1 connection stops opening",
+    "4 connections stop opening",
+  ]);
+  expect(stopText(0)).toBe(
+    "A connection of an engine that goes out of use no longer opens after the next restart. It stays saved, and opens again when its engine is back in use.",
+  );
   expect(stopText(1)).toBe(
     "After the next restart it no longer opens. It stays saved, and opens again when its engine is back in use.",
   );

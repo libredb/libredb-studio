@@ -257,6 +257,29 @@ describe("POST /api/admin/engines: a way back", () => {
     expect(newest()).toMatchObject({ inUse: ["@x/alone", "@x/other"], row: { version: 4 } });
   });
 
+  test("over versions that cannot be read keeps the packages and entries of the newest one that can", async () => {
+    const pin = { name: REDIS, version: "0.1.4", integrity: integrity("R") };
+    const installed = [...entries("@x/alone", "@x/other"), { package: REDIS, inUse: true }];
+    store.versions.push({ ...choiceVersion(3, installed, [pin]), action: "install" });
+    const packages = [{ name: REDIS, version: "0.1.4" }];
+    const damaged = (version: number) => ({ ...choiceVersion(version, entries("@x/other")), digest: "0".repeat(64) });
+    store.versions.push(damaged(4));
+    const body = await save({ from: 4, restore: 1 });
+    expect(newest()).toMatchObject({ inUse: [REDIS, "@x/alone"], set: { packages }, row: { version: 5 } });
+    expect(body.saved).toMatchObject({ version: 5 });
+    // A newer Studio can have written many of them.
+    for (let version = 6; version <= 40; version++) store.versions.push(damaged(version));
+    await save({ from: 40, restore: 0 });
+    expect(newest()).toMatchObject({ set: { packages }, row: { version: 41, subject: "from before version 1" } });
+    expect(newest().inUse).toContain(REDIS);
+  });
+
+  test("over none that can be read takes those of the version gone back to", async () => {
+    store.versions.splice(0, 2, { ...choiceVersion(1, entries("@x/alone")), digest: "0".repeat(64) });
+    await save({ from: 1, restore: 0 });
+    expect(newest()).toMatchObject({ set: { packages: [], catalog: null }, row: { version: 2 } });
+  });
+
   test("says that a version is not there, or has no engine this server can use", async () => {
     expect(await refused({ from: 2, restore: 9 })).toMatchObject({
       status: 404,
@@ -329,9 +352,14 @@ describe("POST /api/admin/engines: what it does not take", () => {
 });
 
 describe("POST /api/admin/engines: a server that decides otherwise", () => {
-  const body = { from: 0, inUse: ["@x/alone"] };
+  /** The sentence a save is refused with, which a way back is refused with too. */
   const sentence = async () => {
-    const { error, ...rest } = await refused(body);
+    const [saving, goingBack] = [
+      await refused({ from: 0, inUse: ["@x/alone"] }),
+      await refused({ from: 0, restore: 0 }),
+    ];
+    expect(goingBack).toEqual(saving);
+    const { error, ...rest } = saving;
     expect(rest).toEqual({ status: 409, audit: "engine_choice_read_only", reason: "choice-read-only" });
     return error;
   };

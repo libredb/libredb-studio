@@ -17,6 +17,7 @@ import {
   mockEnginesRoute,
   OTHER,
   OWN,
+  packageOnServer,
   PAIR,
 } from "../../helpers/engines-page";
 import { auditLines, choiceVersion, FakeProviderSetStore, setVersion } from "../../helpers/provider-install-screen";
@@ -255,6 +256,49 @@ describe("GET /api/admin/engines: the running copies", () => {
     const response = await ask();
     expect(response.status).toBe(503);
   });
+});
+
+describe("GET /api/admin/engines: the history", () => {
+  const upgrade = (version: number, names = ["@x/alone"]) => ({
+    ...choiceVersion(version, entries(...names)),
+    action: "upgrade" as const,
+  });
+  const versionsOf = async () => (await answer()).history.map(({ version }) => version);
+
+  test("lists twenty lines, the last of them compared with the version below it", async () => {
+    for (let version = 1; version <= 21; version++) {
+      store.versions.push(choiceVersion(version, entries(version % 2 === 0 ? "@x/other" : "@x/alone")));
+    }
+    const { history } = await answer();
+    expect(history.map(({ version }) => version)).toEqual(Array.from({ length: 20 }, (_, index) => 21 - index));
+    expect(history.at(-1)).toMatchObject({ version: 2, added: ["Other"], removed: ["Alone"] });
+  });
+
+  test("reads on over versions that changed no engine, until there are twenty lines or no version is left", async () => {
+    store.versions.push(choiceVersion(1, entries("@x/other")), choiceVersion(2, entries("@x/alone")));
+    for (let version = 3; version <= 130; version++) store.versions.push(upgrade(version));
+    expect(await versionsOf()).toEqual([2, 1]);
+    for (let version = 131; version <= 149; version++) store.versions.push(choiceVersion(version, entries("@x/alone")));
+    // Nineteen of the newest and the second version: the first is one line too many.
+    expect(await versionsOf()).toEqual([...Array.from({ length: 19 }, (_, index) => 149 - index), 2]);
+  });
+
+  test("is empty where nobody ever chose, however many versions the install screen wrote", async () => {
+    for (let version = 1; version <= 40; version++) store.versions.push(setVersion(version, []));
+    expect(await versionsOf()).toEqual([]);
+  });
+});
+
+test("an engine a refused package names too has the name of the one that can be used", async () => {
+  const stranger = packageOnServer("@acme/stranger", ["alone"], { directory: "operator", state: "refused" });
+  store.versions.push(choiceVersion(1, entries("@x/pair")));
+  harness.deps = enginesDependencies(store, {
+    packageStates: () => [PAIR, ALONE, stranger],
+    // Its row stands above the one of the refused package, which has the id for a name.
+    served: () => new Map([["alone", { name: "A Lone", products: [] }]]),
+  });
+  const [line] = (await answer()).history;
+  expect(line).toMatchObject({ removed: ["A Lone"] });
 });
 
 describe("GET /api/admin/engines: the connections", () => {

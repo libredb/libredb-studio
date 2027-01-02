@@ -4,7 +4,6 @@ import type { EnginesNotice } from "@/hooks/use-engines";
 import type { EnginesAnswer } from "@/lib/provider-install/engines-answer-types";
 import { readOnlySentence } from "@/lib/provider-install/engines-sentences";
 import { cn } from "@/lib/utils";
-import { unreadLists } from "./engines-model";
 import { headingText, missingTexts, neutralTexts, type TonedText, variableTexts, waitingTexts } from "./engines-texts";
 
 const WARNING = "border-warning-tint/25 bg-warning-tint/10 text-warning";
@@ -40,8 +39,8 @@ export function EnginesNotices({ answer }: { answer: EnginesAnswer }) {
   const waiting = waitingTexts(answer);
   const neutral = neutralTexts(answer);
   // With a proposal it is said beside that.
-  const isProposing = access.writable && answer.saved === null;
-  const unread = isProposing && !answer.rows.some(({ proposed }) => proposed) ? missingTexts(unreadLists(answer)) : [];
+  const isProposing = answer.saved === null && answer.rows.some(({ proposed }) => proposed);
+  const unread = access.writable && !isProposing ? missingTexts(answer) : [];
   return (
     <>
       {!access.writable && access.reason === "choice-unreadable" && (

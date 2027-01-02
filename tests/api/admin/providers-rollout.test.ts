@@ -207,7 +207,21 @@ describe("GET /api/admin/providers/rollout", () => {
   test("a desired version the strict reader refuses is 409 with its rule, as the catalog and plans routes answer it", async () => {
     store.versions.push({ ...setVersion(1, []), digest: "0".repeat(64) });
     const res = await GET(request());
-    expect([res.status, (await res.json()).reason]).toEqual([409, "set-digest"]);
+    expect([res.status, await res.json()]).toEqual([
+      409,
+      {
+        reason: "set-digest",
+        error: "Set version 1 in the server store is refused: set-digest.",
+        refusals: [
+          {
+            rule: "set-digest",
+            pointer: "",
+            problem: "value-not-allowed",
+            sentence: "the document at /: value-not-allowed",
+          },
+        ],
+      },
+    ]);
   });
 
   test("a row this version of Studio does not understand is named, and the rows beside it stay", async () => {

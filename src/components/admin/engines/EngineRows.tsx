@@ -2,7 +2,7 @@ import { useId } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { EngineRow, EnginesAnswer } from "@/lib/provider-install/engines-answer-types";
 import { cn } from "@/lib/utils";
-import { connectionCounts, drawsTicks, groupRows, isTicked, type Ticks, unreadLists } from "./engines-model";
+import { connectionCounts, groupRows, isReadable, isTicked, type Ticks } from "./engines-model";
 import { GROUP_TITLES, missingTexts, proposalText, rowTexts } from "./engines-texts";
 
 /**
@@ -33,7 +33,7 @@ export function EngineRows({
         {kind === "proposed" && (
           <div className="space-y-1 text-xs break-words">
             <p className="text-fg-secondary">{proposalText(answer)}</p>
-            {missingTexts(unreadLists(answer)).map((text) => (
+            {missingTexts(answer).map((text) => (
               <p key={text} className="text-warning">
                 {text}
               </p>
@@ -46,7 +46,7 @@ export function EngineRows({
               <Row
                 row={row}
                 notes={[...rowTexts(answer, row, counts), found.get(row.package)].filter(isText)}
-                isOn={drawsTicks(answer) ? isTicked(answer, ticks, row) : null}
+                isOn={isReadable(answer) ? isTicked(answer, ticks, row) : null}
                 // What no save changes: a refused package, and everything where the choice is not made here.
                 isOff={!answer.access.writable || row.state === "refused"}
                 onTick={(isOn) => onTick(row, isOn)}

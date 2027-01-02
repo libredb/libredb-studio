@@ -77,7 +77,8 @@ test("a saved choice is a version of the set, so the packages are read again", a
   fireEvent.click(view.getByRole("checkbox", { name: "Hive" }));
   await act(async () => fireEvent.click(view.getByRole("button", { name: "Save" })));
   await waitFor(() => expect(reads("GET /api/admin/providers")).toBe(2));
-  expect(reads("GET /api/admin/engines")).toBe(1);
+  // At the opening and before the save.
+  expect(reads("GET /api/admin/engines")).toBe(2);
 });
 
 test("an applied plan is a version a save has to start from, so the choice is read again and the ticks stay", async () => {

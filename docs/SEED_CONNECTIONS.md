@@ -657,6 +657,7 @@ In openshift sign-in mode it is always on, and asks with the person's own token 
 
 A reviewed connection is one that names the Secret its credentials come from; only [Kubernetes discovery](#platform-discovery-kubernetes) sets that, and a seed file cannot.
 It is listed, and opened by any route, only for a session the review allows to `get` that Secret, admins included.
+The admin Overview and Admin, Engines still name it to every administrator, without a host or a credential.
 
 - The review is a SubjectAccessReview with `user` set to the ID token's `sub` and `groups` set to its `groups` claim at sign-in, and nothing else, which is the identity Rancher impersonates on a downstream cluster.
 - It never asserts a group that starts with `system:`: Rancher adds `system:authenticated` and `system:cattle:authenticated` to every request, and asserting them would allow a Rancher user with no role in the cluster.

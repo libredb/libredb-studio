@@ -15,8 +15,9 @@ import { stoppedConnections, unreadLists } from "./engines-model";
 import { BROWSERS_NOT_COUNTED, stopText, stopTitle, unreadTexts } from "./engines-texts";
 
 /**
- * Names the connections that stop opening when the engines `goes` go out of use, by the person who has them, before that
- * is saved. A way back gives its own title and says first what it changes.
+ * Names the connections that stop opening when the engines `goes` go out of use, by the person who has them, and the
+ * lists of connections that could not be read, before that is saved. A way back gives its own title and says first what
+ * it changes.
  */
 export function EnginesConfirm({
   answer,
@@ -40,6 +41,7 @@ export function EnginesConfirm({
   const stopped = stoppedConnections(answer, goes);
   const count = stopped.reduce((sum, { connections }) => sum + connections.length, 0);
   const unread = unreadTexts(unreadLists(answer));
+  const mayStop = count > 0 || (goes.length > 0 && unread.length > 0);
   return (
     <AlertDialog open onOpenChange={(open) => !open && onCancel()}>
       <AlertDialogContent
@@ -52,7 +54,7 @@ export function EnginesConfirm({
             <div className="space-y-1 break-words text-fg-tertiary">
               {children}
               {title !== undefined && count > 0 && <p>{`${stopTitle(count)}.`}</p>}
-              {count > 0 && <p>{stopText(count)}</p>}
+              {mayStop && <p>{stopText(count)}</p>}
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>

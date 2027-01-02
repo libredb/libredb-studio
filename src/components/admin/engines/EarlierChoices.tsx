@@ -4,17 +4,17 @@ import { useKeptFocus } from "@/components/admin/settings/use-kept-focus";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { Engines } from "@/hooks/use-engines";
-import { engineTotal } from "@/lib/provider-install/engine-counts";
+import { engineNames, engineTotal } from "@/lib/provider-install/engine-counts";
 import { EnginesConfirm } from "./EnginesConfirm";
 import { EnginesOutcome } from "./EnginesNotices";
 import { canGoBackTo, changeOfGoingBack } from "./engines-model";
-import { changeText, namesOf, versionText } from "./engines-texts";
+import { changeText, versionText } from "./engines-texts";
 
 const HEADING = "earlier-choices-heading";
 
 /** The choices saved so far, newest first, and the way back to each. Nothing is drawn before the first. */
 export function EarlierChoices({ engines }: { engines: Engines }) {
-  const { view, notice, running, readAgain, restore, hasTicks } = engines;
+  const { view, notice, running, readAgain, askToGoBack, goBack, hasTicks } = engines;
   const keepFocus = useKeptFocus(running !== null);
   const [asked, setAsked] = useState<number | null>(null);
   const [going, setGoing] = useState<number | null>(null);
@@ -23,11 +23,18 @@ export function EarlierChoices({ engines }: { engines: Engines }) {
   const { history, access, saved, rows } = answer;
   const isBusy = running !== null;
 
+  function ask(version: number) {
+    if (isBusy) return;
+    setGoing(version);
+    keepFocus(HEADING);
+    askToGoBack(version, () => setAsked(version));
+  }
+
   function lineOf(version: number) {
     return {
       isBusy,
       isGoing: running === "history" && going === version,
-      onGoBack: canGoBackTo(answer, version) ? () => !isBusy && setAsked(version) : null,
+      onGoBack: canGoBackTo(answer, version) ? () => ask(version) : null,
     };
   }
 
@@ -78,12 +85,13 @@ export function EarlierChoices({ engines }: { engines: Engines }) {
           onCancel={() => setAsked(null)}
           onConfirm={() => {
             setAsked(null);
-            setGoing(asked);
             keepFocus(HEADING);
-            restore(asked);
+            goBack(asked);
           }}
         >
-          <p>{changeText(changeOfGoingBack(answer, asked), namesOf(rows)) || "The engines in use stay as they are."}</p>
+          <p>
+            {changeText(changeOfGoingBack(answer, asked), engineNames(rows)) || "The engines in use stay as they are."}
+          </p>
           {hasTicks && <p>What you ticked and did not save is lost.</p>}
         </EnginesConfirm>
       )}

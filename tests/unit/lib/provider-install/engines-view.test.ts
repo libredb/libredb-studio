@@ -1,12 +1,12 @@
 /** What Admin, Engines draws and writes, worked out without a store or a server (src/lib/provider-install/engines-view.ts). */
 import { describe, expect, test } from "bun:test";
-import type { EngineChoice, PackageOnServer } from "@/lib/provider-host/engine-choice";
+import type { EngineChoice } from "@/lib/provider-host/engine-choice";
 import type { ProviderPackageState } from "@/lib/provider-host/package-states";
 import {
   engineCopies,
   engineHistory,
   engineRows,
-  HISTORY_LINES,
+  newestContent,
   type ReadVersion,
   readVersion,
   savedChoice,
@@ -110,10 +110,10 @@ describe("engineRows", () => {
 
 const read = (...rows: ProviderSetVersion[]): ReadVersion[] =>
   rows.toReversed().map((row) => readVersion({ version: row.version, row }));
-const packages: PackageOnServer[] = SERVER;
+const packages = SERVER;
 const nameOf = (id: string) => id.toUpperCase();
-const history = (versions: ReadVersion[], running: string[] = []) =>
-  engineHistory({ versions, packages, nameOf, running });
+const history = (versions: ReadVersion[], running: string[] = [], on: readonly ProviderPackageState[] = packages) =>
+  engineHistory({ versions, areAll: true, packages: on, nameOf, running });
 const PIN = [{ name: "@libredb/provider-redis", version: "0.1.4", integrity: integrity("R") }];
 
 describe("engineHistory", () => {
@@ -149,13 +149,40 @@ describe("engineHistory", () => {
     expect(history(read(setVersion(1, PIN)))).toEqual([]);
   });
 
-  test("lists twenty of twenty-one versions, the last compared with the one that is left out", () => {
-    const rows = Array.from({ length: HISTORY_LINES + 1 }, (_, index) =>
-      choiceVersion(index + 1, on(index % 2 === 0 ? "@x/alone" : "@x/other")),
-    );
-    const lines = history(read(...rows));
-    expect(lines).toHaveLength(HISTORY_LINES);
-    expect(lines.at(-1)).toMatchObject({ version: 2, added: ["OTHER"], removed: ["ALONE"] });
+  test("only compares with the last version read where more are below it, and with every engine where none is", () => {
+    const versions = read(choiceVersion(1, on("@x/alone")), choiceVersion(2, on("@x/other")));
+    const lines = engineHistory({ versions, areAll: false, packages, nameOf, running: [] });
+    expect(lines).toMatchObject([{ version: 2, added: ["OTHER"], removed: ["ALONE"] }]);
+    expect(history(versions)).toMatchObject([
+      { version: 2 },
+      { version: 1, removed: ["LEFT", "RIGHT", "OTHER", "OWN"] },
+    ]);
+  });
+
+  test("a package that is not here counts only between two choices: without one every engine was in use", () => {
+    const pinned = [...on("@x/alone"), { package: PIN[0]?.name as string, inUse: true }];
+    // The set installed it before anybody chose, and the choice keeps it.
+    expect(history(read(setVersion(1, PIN), choiceVersion(2, pinned, PIN)))[0]).toMatchObject({
+      version: 2,
+      added: [],
+      removed: ["LEFT", "RIGHT", "OTHER", "OWN"],
+    });
+    // The operator took a package away after the first choice.
+    const gone = [...on("@x/alone"), { package: "@acme/gone", inUse: true }];
+    expect(history(read(choiceVersion(1, gone)))[0]).toMatchObject({ added: [] });
+    expect(history(read(choiceVersion(1, on("@x/alone")), choiceVersion(2, pinned, PIN)))[0]).toMatchObject({
+      added: [PIN[0]?.name],
+    });
+  });
+
+  test("a way back brings no engine of a refused package into use", () => {
+    const states = [PAIR, ALONE, { ...OTHER, state: "refused" as const }, OWN];
+    const versions = read(choiceVersion(1, on("@x/alone", "@x/other")), choiceVersion(2, on("@x/alone", "@x/pair")));
+    expect(history(versions, [], states)[1]).toMatchObject({
+      version: 1,
+      engines: 2,
+      back: { comes: [], goes: ["left", "right"] },
+    });
   });
 
   test("reads the version a way back went to from its subject, 0 for before the first", () => {
@@ -182,6 +209,15 @@ describe("engineHistory", () => {
   test("compares a way back with what runs where the newest version cannot be read", () => {
     const lines = history([{ version: 2, content: null }, ...read(choiceVersion(1, on("@x/alone")))], ["other"]);
     expect(lines[1]).toMatchObject({ back: { comes: ["alone"], goes: ["other"] } });
+  });
+
+  test("a way back over a version that cannot be read keeps what the newest readable one says of other packages", () => {
+    const only = (name: string) => [{ package: name, inUse: true }];
+    const versions = [
+      { version: 3, content: null },
+      ...read(choiceVersion(1, only("@x/alone")), choiceVersion(2, on("@x/other"))),
+    ];
+    expect(history(versions, ["other"])[2]).toMatchObject({ version: 1, back: { comes: ["alone"], goes: [] } });
   });
 });
 
@@ -216,7 +252,8 @@ describe("engineCopies", () => {
     replicas: StoredReplica[],
     versions = read(one, two),
     choice: EngineChoice = stored(2, ["other", "alone"]),
-  ) => engineCopies({ replicas, versions, packages, own: { name: "b", choice, installFailed: false }, now: NOW });
+    on: readonly ProviderPackageState[] = packages,
+  ) => engineCopies({ replicas, versions, packages: on, own: { name: "b", choice, installFailed: false }, now: NOW });
 
   test("a copy on an earlier choice waits, one on the newest does not, and this process is always there", () => {
     const rows = [
@@ -245,6 +282,25 @@ describe("engineCopies", () => {
     expect(copies(rows, read(two, again)).map((copy) => copy.waits)).toEqual([false, false]);
     // Nobody chose: every engine is wanted, and a copy without a version has every engine.
     expect(copies([replica("a")], [], { source: "none" }).map((copy) => copy.waits)).toEqual([false, false]);
+  });
+
+  test("an engine of a refused package is nothing to wait for, since no restart brings it", () => {
+    const states = [PAIR, ALONE, { ...OTHER, state: "refused" as const }, OWN];
+    const all = choiceVersion(1, on("@x/alone", "@x/pair", "@acme/own"));
+    const waits = (versions: ReadVersion[], choice: EngineChoice) =>
+      copies([replica("a")], versions, choice, states).map((copy) => copy.waits);
+    // Every engine that can be used is ticked, while this server and the copy still run without a choice.
+    expect(waits(read(all), { source: "none" })).toEqual([false, false]);
+    expect(waits([], stored(1, ["left", "right", "alone", "own"]))).toEqual([false, false]);
+    expect(waits(read(all), stored(1, ["left", "right", "alone", "own", "other"]))).toEqual([false, false]);
+    expect(waits(read(choiceVersion(1, on("@x/alone"))), { source: "none" })).toEqual([true, true]);
+  });
+
+  test("a copy that follows a version this server cannot read waits for the newest, unless it follows that one", () => {
+    const rows = (version: number) => [replica("a", { runningVersion: version, runningDigest: "9".repeat(64) })];
+    const versions = [...read(two), { version: 1, content: null }];
+    expect(copies(rows(1), versions)[0]).toMatchObject({ name: "a", version: 1, waits: true });
+    expect(copies(rows(2), versions)[0]).toMatchObject({ name: "a", version: 2, waits: false });
   });
 
   test("says what kept a copy from the newest version", () => {
@@ -326,6 +382,14 @@ describe("savedChoice", () => {
   });
 });
 
+test("the newest content is that of the newest version that can be read, or none", () => {
+  const two = read(choiceVersion(1, on("@x/alone")), choiceVersion(2, on("@x/other")));
+  expect(newestContent(two)).toBe(two[0]?.content ?? null);
+  expect(newestContent([{ version: 3, content: null }, ...two])).toBe(two[0]?.content ?? null);
+  expect(newestContent([{ version: 1, content: null }])).toBeNull();
+  expect(newestContent([])).toBeNull();
+});
+
 describe("wayBack", () => {
   const contentOf = (row: ProviderSetVersion) => read(row)[0]?.content ?? null;
   const inUse = (content: { choice: readonly EngineEntry[] }) =>
@@ -347,7 +411,7 @@ describe("wayBack", () => {
     expect(inUse(wayBack(1, contentOf(setVersion(1, [])), newest, packages))).toEqual(every);
   });
 
-  test("keeps what the newest version installs, and takes that of the older one where the newest cannot be read", () => {
+  test("keeps what the newest version that can be read installs, or takes that of the older one where none can", () => {
     const old = contentOf(
       choiceVersion(1, on("@x/alone").concat({ package: PIN[0]?.name as string, inUse: false }), PIN),
     );
