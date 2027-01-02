@@ -23,9 +23,11 @@ import { engineText } from "@/lib/results/json-texts";
 import { cellOf, resolveColumns } from "./csv";
 import {
   buildResultExport,
+  INVALID_DATE_REASON,
   type ResultExportFile,
   type ResultExportFormat,
   type ResultExportSource,
+  skippedRow,
   type SqlExportFormat,
 } from "./result-export";
 
@@ -70,19 +72,35 @@ function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).length;
 }
 
-/** One row of the first value each column holds that is not null, a column no row holds a value of left out. */
+/** Whether `value` is a `Date` whose time value is `NaN` (which `JSON.stringify` would turn into `null`). */
+function isInvalidDate(value: unknown): boolean {
+  return value instanceof Date && Number.isNaN(value.getTime());
+}
+
+/** The first column whose cell in `row` is an invalid `Date`, in `fields` order, or `undefined` when none is. */
+function firstInvalidDateColumn(row: Record<string, unknown>, fields: readonly string[]): string | undefined {
+  for (const column of fields) {
+    if (isInvalidDate(cellOf(row, column))) return column;
+  }
+  return undefined;
+}
+
+/**
+ * One row of the first value each column holds that is neither nullish nor an invalid `Date` (which JSON would turn
+ * into `null`), built with `Object.fromEntries` so a column named `__proto__` is kept as an own property.
+ */
 function sampleRow(rows: readonly Record<string, unknown>[], columns: readonly string[]): Record<string, unknown> {
-  const sample: Record<string, unknown> = {};
+  const entries: [string, unknown][] = [];
   for (const column of columns) {
     for (const row of rows) {
       const value = cellOf(row, column);
-      if (value !== null && value !== undefined) {
-        sample[column] = value;
+      if (value !== null && value !== undefined && !isInvalidDate(value)) {
+        entries.push([column, value]);
         break;
       }
     }
   }
-  return sample;
+  return Object.fromEntries(entries);
 }
 
 /**
@@ -128,11 +146,19 @@ async function serverSqlExport(
   let firstRow = 0;
   const send = async (): Promise<void> => {
     texts.push((await writer.write({ ...base, rows: chunk, firstRow })).text);
-    firstRow += chunk.length;
     chunk = [];
     bytes = empty;
   };
-  for (const read of source.rows) {
+  for (const [rowIndex, read] of source.rows.entries()) {
+    const invalidColumn = firstInvalidDateColumn(read, fields);
+    if (invalidColumn !== undefined) {
+      if (chunk.length > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- flush rows before the skipped row so order is preserved.
+        await send();
+      }
+      texts.push(skippedRow(rowIndex, invalidColumn, INVALID_DATE_REASON, source.engine?.id));
+      continue;
+    }
     const row = sentRow(read);
     // A row's share of the body: its JSON and the comma before it.
     const share = utf8Bytes(JSON.stringify(row)) + 1;
@@ -141,10 +167,11 @@ async function serverSqlExport(
       // oxlint-disable-next-line no-await-in-loop -- each chunk is sent after the one before, in row order.
       await send();
     }
+    if (chunk.length === 0) firstRow = rowIndex;
     chunk.push(row);
     bytes += share;
   }
-  await send();
+  if (chunk.length > 0) await send();
   return sql(texts.join("\n"));
 }
 
