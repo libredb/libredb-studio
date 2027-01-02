@@ -272,17 +272,19 @@ The manual DDL below works in the schema once every table name in it, including 
 Studio creates every table it needs.
 A [LibreDB](#libredb) store has collections in their place, under the same names, and needs none of this section's DDL.
 An operator who keeps the schema under their own control, or runs Studio as a role that owns none of the tables, creates them first with the DDL below, which is exactly what Studio creates (`tests/unit/lib/storage/documented-schema.test.ts` holds this).
-A store created this way holds no `credential_envelope` row, so run one re-sealing start on it ([Re-sealing the store](#re-sealing-the-store)) before setting `STORAGE_ENCRYPTION_REQUIRE_V2`.
+A store created this way holds no `created_by` row, and no `credential_envelope` row either, so run one re-sealing start on it ([Re-sealing the store](#re-sealing-the-store)) before setting `STORAGE_ENCRYPTION_REQUIRE_V2`.
 
 | Table | Holds |
 |-------|-------|
-| `storage_meta` | Facts about the store itself: `credential_envelope` records that version 1 credentials are retired ([Re-sealing the store](#re-sealing-the-store)), and `masking_policy` holds the deployment-wide display masking policy |
+| `storage_meta` | Facts about the store itself: `credential_envelope` records that version 1 credentials are retired ([Re-sealing the store](#re-sealing-the-store)), `created_by` names the Studio version that created the store, and `masking_policy` holds the deployment-wide display masking policy |
 | `user_storage` | One row per user and collection, the collection as JSON; history keeps 500 entries, schema snapshots 50, the audit log 1000 |
 | `accounts` | Local email and password accounts ([Accounts](#accounts)) |
 | `passkey_users`, `passkey_credentials`, `passkey_spent_challenges` | Passkeys ([PASSKEYS.md](PASSKEYS.md)) |
 | `provider_set_versions`, `provider_set_plans`, `provider_replicas` | The deployment's provider set ([The provider set tables](#the-provider-set-tables)) |
 | `storage_owner_claims` | Whose the rows filed under an earlier key are ([The owner claims table](#the-owner-claims-table)) |
 | `settings_versions`, `settings_secrets` | The deployment's settings ([The settings tables](#the-settings-tables)) |
+
+Studio writes `created_by` once, together with the tables, because a store cannot be asked afterwards how old it is; a store that an earlier version created has no such row, and nothing reads it.
 
 ### SQLite tables
 

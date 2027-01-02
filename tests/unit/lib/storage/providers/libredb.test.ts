@@ -23,6 +23,7 @@ import {
   type StoredCredentialRewrite,
 } from "@/lib/storage/types";
 import { insideStore, openLibreDbStore } from "../../../../helpers/libredb-store";
+import { withStudioVersion } from "../../../../helpers/studio-version";
 
 // What the store contracts (libredb-contracts.test.ts) leave open, over a real file: the collections, the accounts, the
 // envelope state, the re-seal and the file itself.
@@ -294,13 +295,37 @@ describe("LibreDB storage: what is no order of the ids", () => {
 describe("LibreDB storage: the envelope state", () => {
   test("a store created from nothing records version 1 as retired, once, and keeps it", async () => {
     expect(await provider.readEnvelopeState()).toBe("v1-retired");
-    const marker = () => insideStore(store.file, (tx) => STORAGE_META.rows(tx));
+    const marker = () => insideStore(store.file, (tx) => STORAGE_META.get(tx, "credential_envelope"));
     const recorded = marker();
-    expect(recorded).toMatchObject([{ key: "credential_envelope", value: "v2" }]);
+    expect(recorded).toMatchObject({ value: "v2" });
     await provider.close();
     const again = await store.peer();
     expect(await again.readEnvelopeState()).toBe("v1-retired");
     expect(marker()).toEqual(recorded);
+  });
+
+  test("a store created from nothing names the version that created it, and a later one leaves that", async () => {
+    const fresh = await withStudioVersion("9.8.7", () => openLibreDbStore((each) => each));
+    try {
+      const rows = () => insideStore(fresh.file, (tx) => STORAGE_META.rows(tx));
+      const written = rows();
+      expect(written).toMatchObject([
+        { key: "created_by", value: "9.8.7" },
+        { key: "credential_envelope", value: "v2" },
+      ]);
+      await fresh.provider.close();
+      await withStudioVersion("10.0.0", () => fresh.peer());
+      expect(rows()).toEqual(written);
+    } finally {
+      await fresh.close();
+    }
+  });
+
+  test("a store of a version that wrote no created_by row gets none", async () => {
+    insideStore(store.file, (tx) => STORAGE_META.delete(tx, "created_by"));
+    await provider.close();
+    await store.peer();
+    expect(insideStore(store.file, (tx) => STORAGE_META.rows(tx))).toMatchObject([{ key: "credential_envelope" }]);
   });
 
   test("a store that existed without the record keeps none, so version 1 stays accepted", async () => {

@@ -63,6 +63,7 @@ import {
   servingSingleEnginePackages,
   singleEngineConnection,
 } from "../../../../helpers/single-engine-fields";
+import { withStudioVersion } from "../../../../helpers/studio-version";
 import {
   AccountWriteConflict,
   HIGHEST_SETTINGS_VERSION,
@@ -1044,8 +1045,8 @@ describe("PostgresStorageProvider", () => {
 
   const PRESENCE = "WHERE to_regclass(table_name) IS NOT NULL";
 
-  test("initialize decides inside the advisory lock that a store is created from nothing, and records v2 in the same transaction", async () => {
-    await provider.initialize();
+  test("initialize decides inside the advisory lock that a store is created from nothing, and records v2 and the version that created it in the same transaction", async () => {
+    await withStudioVersion("9.8.7", () => provider.initialize());
 
     const sql = statements();
     const at = (needle: string) => sql.findIndex((statement) => statement.includes(needle));
@@ -1061,7 +1062,7 @@ describe("PostgresStorageProvider", () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     const calls = mockQuery.mock.calls as unknown[][];
     expect(calls[at(PRESENCE)][1]).toEqual([BACKED_UP]);
-    expect(calls[at("INSERT INTO storage_meta")][1]).toEqual(["credential_envelope", "v2"]);
+    expect(calls[at("INSERT INTO storage_meta")][1]).toEqual(["credential_envelope", "v2", "created_by", "9.8.7"]);
   });
 
   test("initialize records no row on a store whose tables existed before, so version 1 stays accepted there", async () => {
