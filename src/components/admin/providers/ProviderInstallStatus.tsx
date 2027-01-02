@@ -68,7 +68,14 @@ export function ProviderInstallStatus({
       </p>
     );
   }
-  const { desired, served, failure, desiredIsEmpty, bundledInSet } = install;
+  const { desired, unreadable, served, failure, desiredIsEmpty, bundledInSet } = install;
+  if (unreadable !== undefined) {
+    return (
+      <p className="text-sm text-danger">
+        {`Version ${unreadable} cannot be read: a newer Studio wrote it, or it was changed by hand. Nothing can be installed over it. Go back to an earlier version under Engines above; while LIBREDB_ENABLED_PROVIDERS is set, remove it first.`}
+      </p>
+    );
+  }
   if (desired === null) {
     return <p className="text-sm text-fg-muted">No provider set is applied yet: Studio serves its bundled packages.</p>;
   }
@@ -76,8 +83,8 @@ export function ProviderInstallStatus({
   if (desiredIsEmpty) {
     serving =
       served === null
-        ? `Version ${desired.version} holds no package: Studio serves its bundled packages.`
-        : `Version ${desired.version} holds no package. This replica still runs version ${served.version} until it restarts, and then serves the bundled packages alone.`;
+        ? `Version ${desired.version} installs no package.`
+        : `Version ${desired.version} installs no package. This replica still runs version ${served.version} until it restarts.`;
   } else if (served === null) {
     serving = `This replica serves the bundled packages alone: restart it to install version ${desired.version}.`;
   } else if (served.version === desired.version) {

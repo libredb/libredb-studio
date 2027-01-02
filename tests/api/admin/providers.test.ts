@@ -400,6 +400,30 @@ describe("GET /api/admin/providers", () => {
     }
   });
 
+  test("in store mode, install names a newest version whose row cannot be read, and answers the packages beside it", async () => {
+    installStore.versions.push(setVersion(2, []));
+    installStore.damaged.add(2);
+    recordProviderInstallConfig({
+      directory: scratch,
+      grantsFile: null,
+      installer: "/opt/i.mjs",
+      bundledDirectory: "/app/p",
+    });
+    recordProviderInstallOutcome({ bootedAt: "", served: null, applied: null, failure: null });
+    try {
+      const res = await GET(request());
+      expect(res.status).toBe(200);
+      const body = await parseResponseJSON<ProviderPackagesResponse>(res);
+      expect(body.packages.length).toBeGreaterThan(0);
+      expect(body.install).toMatchObject({ mode: "store", desired: null, unreadable: 2, bundledInSet: [] });
+    } finally {
+      installStore.versions.length = 0;
+      installStore.damaged.clear();
+      forgetProviderInstallConfig();
+      forgetProviderInstallOutcome();
+    }
+  });
+
   test("in store mode before the boot install recorded its outcome, the route answers 500, never an empty state", async () => {
     recordProviderInstallConfig({
       directory: scratch,

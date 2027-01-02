@@ -210,6 +210,25 @@ describe("GET /api/admin/providers/rollout", () => {
     expect([res.status, (await res.json()).reason]).toEqual([409, "set-digest"]);
   });
 
+  test("a row this version of Studio does not understand is named, and the rows beside it stay", async () => {
+    store.versions.push(setVersion(1, []), setVersion(2, []), setVersion(3, []));
+    store.damaged.add(2);
+    const older = await GET(request());
+    expect(older.status).toBe(200);
+    const body = await older.json();
+    expect(body.versions.map(({ version }: { version: number }) => version)).toEqual([3, 1]);
+    expect(body.versions[0]).not.toHaveProperty("document");
+    expect(body.unreadableVersions).toEqual([2]);
+    store.damaged.add(3);
+    const newest = await GET(request());
+    expect(newest.status).toBe(409);
+    expect(await newest.json()).toMatchObject({
+      reason: "set-row",
+      error: "Set version 3 in the server store is refused: set-row.",
+      refusals: [{ rule: "set-row", sentence: 'the row holds the unknown action "borrow"' }],
+    });
+  });
+
   test("a store that cannot be read is 500 and logged, as every admin route answers an unexpected error", async () => {
     store.readDesiredProviderSet = async () => {
       throw new Error("connection refused");

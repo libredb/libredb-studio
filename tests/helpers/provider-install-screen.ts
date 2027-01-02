@@ -15,6 +15,7 @@ import type { ScreenDependencies } from "@/lib/provider-install/screen";
 import { choiceDocument, type EngineEntry, providerSetDigest } from "@/lib/provider-install/set";
 import {
   ProviderSetConflict,
+  ProviderSetRowError,
   type ProviderSetSave,
   type ProviderSetStore,
   type ProviderSetVersion,
@@ -177,23 +178,37 @@ export function choiceVersion(
   return { ...setVersion(version, packages, "choose"), ...choiceDocument({ catalog, packages: pinned, choice }) };
 }
 
+const UNKNOWN_ACTION = 'the row holds the unknown action "borrow"';
+
 /** An in-memory `ProviderSetStore` with the real stores' compare and set; `connections` its stored connections. */
 export class FakeProviderSetStore implements ProviderSetStore {
   readonly versions: ProviderSetVersion[] = [];
   readonly plans = new Map<string, StoredProviderPlan>();
   readonly replicas = new Map<string, StoredReplica>();
   connections: StoredConnectionEngines = { connections: [], unreadable: [] };
+  /** The versions whose row holds an action this build does not know, which the real stores refuse by name. */
+  readonly damaged = new Set<number>();
+
+  private readable<Row extends { version: number }>(row: Row): Row {
+    if (this.damaged.has(row.version)) throw new ProviderSetRowError(row.version, UNKNOWN_ACTION);
+    return row;
+  }
 
   async readDesiredProviderSet() {
-    return this.versions.at(-1) ?? null;
+    const row = this.versions.at(-1);
+    return row === undefined ? null : this.readable(row);
   }
 
   async listProviderSetVersions() {
-    return [...this.versions].reverse().map(({ document: _document, ...summary }) => summary);
+    return this.versions.toReversed().map((row) => {
+      const { document: _document, ...summary } = this.readable(row);
+      return summary;
+    });
   }
 
   async readProviderSetVersion(version: number) {
-    return this.versions.find((row) => row.version === version) ?? null;
+    const row = this.versions.find((held) => held.version === version);
+    return row === undefined ? null : this.readable(row);
   }
 
   async writeProviderPlan(plan: StoredProviderPlan, purgeExpiredBefore: string) {
@@ -228,7 +243,11 @@ export class FakeProviderSetStore implements ProviderSetStore {
     return this.versions
       .toReversed()
       .slice(0, limit)
-      .map((row) => ({ version: row.version, row }));
+      .map((row) =>
+        this.damaged.has(row.version)
+          ? { version: row.version, unreadable: UNKNOWN_ACTION }
+          : { version: row.version, row },
+      );
   }
 
   async reportReplica(row: StoredReplica) {

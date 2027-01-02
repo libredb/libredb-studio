@@ -123,6 +123,7 @@ export function ProviderInstallScreen({
         {rollout.kind === "ready" && (
           <ProviderSetHistory
             versions={rollout.answer.versions}
+            unreadableVersions={rollout.answer.unreadableVersions}
             desiredVersion={desired?.version ?? null}
             busy={busy}
             onRevert={revert}

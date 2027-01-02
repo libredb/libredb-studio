@@ -453,6 +453,23 @@ describe("an install plan", () => {
     expect([res.status, (await res.json()).reason]).toEqual([409, "set-digest"]);
   });
 
+  test("a version whose row cannot be read is refused by name, as the newest one and as the one to revert to", async () => {
+    store.versions.push(setVersion(1, []), setVersion(2, []));
+    store.damaged.add(1);
+    const revert = () => POST(post({ action: "revert", toVersion: 1 }));
+    const older = await revert();
+    expect([older.status, (await older.json()).error]).toEqual([
+      409,
+      "Set version 1 in the server store is refused: set-row.",
+    ]);
+    store.damaged.add(2);
+    const newest = await revert();
+    expect([newest.status, (await newest.json()).error]).toEqual([
+      409,
+      "Set version 2 in the server store is refused: set-row.",
+    ]);
+  });
+
   test("over a version that holds a choice the trial runs over the packages alone, and the plan keeps the choice", async () => {
     const entries = [
       { package: ACME, inUse: false },
