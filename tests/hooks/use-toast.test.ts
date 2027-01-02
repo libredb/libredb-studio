@@ -99,20 +99,25 @@ describe("useToast", () => {
     expect(Object.keys(options[1] as object)).toEqual(expect.arrayContaining(["action", "duration", "classNames"]));
   });
 
-  test("the button gives the keyboard up before its action runs, so a dialog the action opens keeps it", () => {
+  test.each([
+    ["the button, as Chromium leaves it", "button", "body"],
+    ["the toast around the button, as Safari on a Mac leaves it", "li", "body"],
+    ["something else on the page, which keeps it", "input", "input"],
+  ])("a toast's button pressed with the keyboard on %s: no toast has it when the action runs", (_on, holder, left) => {
     const { result } = renderHook(() => useToast());
-    const button = document.body.appendChild(document.createElement("button"));
-    const hadKeyboard: boolean[] = [];
-    const onClick = () => void hadKeyboard.push(document.activeElement === button);
+    const page = document.body.appendChild(document.createElement("div"));
+    page.innerHTML = '<input><ol data-sonner-toaster="true"><li tabindex="0"><button></button></li></ol>';
+    const had: string[] = [];
+    const onClick = () => void had.push(document.activeElement!.localName);
     act(() => void result.current.toast({ title: "Refused", action: { label: "Add Acme", onClick } }));
 
     const [[, options]] = mockToastSuccess.mock.calls as unknown as [
       [string, { action: { onClick: (event: { currentTarget: HTMLElement }) => void } }],
     ];
-    button.focus();
-    options.action.onClick({ currentTarget: button });
-    expect(hadKeyboard).toEqual([false]);
-    button.remove();
+    page.querySelector<HTMLElement>(holder)!.focus();
+    options.action.onClick({ currentTarget: page.querySelector("button")! });
+    expect(had).toEqual([left]);
+    page.remove();
   });
 
   test("handles missing description", () => {
