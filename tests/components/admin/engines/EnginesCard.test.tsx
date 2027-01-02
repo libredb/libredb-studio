@@ -53,7 +53,7 @@ const down = (error: string, extra = {}) => ({
 /** The page over the replies of its reads, the last of them repeated, and of its saves. */
 async function page(reads: readonly Reply[], saves: readonly Reply[] = []) {
   const sent: unknown[] = [];
-  const count = { reads: 0, changed: 0 };
+  const count = { reads: 0 };
   const answerWith = (reply: Reply) => (typeof reply === "function" ? reply() : reply);
   mockGlobalFetch({
     "/api/admin/engines": async (request) => {
@@ -64,8 +64,12 @@ async function page(reads: readonly Reply[], saves: readonly Reply[] = []) {
   });
   function Page() {
     const engines = useEngines();
-    count.changed = engines.changes;
-    return <EnginesCard engines={engines} />;
+    return (
+      <>
+        <EnginesCard engines={engines} />
+        <output>{engines.changes}</output>
+      </>
+    );
   }
   const view = render(<Page />, { wrapper: EngineTicksProvider });
   await waitFor(() => expect(view.queryByText("Reading the engines...")).toBeNull());
@@ -73,7 +77,7 @@ async function page(reads: readonly Reply[], saves: readonly Reply[] = []) {
   return {
     view,
     sent,
-    count,
+    requests: () => ({ reads: count.reads, saved: view.getByRole("status").textContent }),
     save,
     card: () => view.getByRole("region", { name: "Engines" }),
     box: (name: RegExp | string) => view.getByRole("checkbox", { name }),
@@ -184,7 +188,7 @@ describe("the ticks", () => {
 
 describe("a save", () => {
   test("sends the ticked packages over the version the page shows, says once what was saved and keeps the keyboard", async () => {
-    const { view, box, press, sent, save, count, isOff } = await page([{ json: chosen() }], [{ json: savedFive() }]);
+    const { view, box, press, sent, save, requests, isOff } = await page([{ json: chosen() }], [{ json: savedFive() }]);
     fireEvent.click(box("Hive"));
     await press("Save");
     expect(sent).toEqual([{ from: 4, inUse: ["@x/hive", "@x/kafka"] }]);
@@ -196,7 +200,7 @@ describe("a save", () => {
     expect(view.getByRole("region", { name: "Waits for a restart" }).textContent).toBe(`${text}Comes into use: Hive.`);
     expect(view.queryByText(/engines are in use/)).toBeNull();
     expect(view.getByRole("heading", { name: "In use after the restart" })).not.toBeNull();
-    expect(count).toEqual({ reads: 1, changed: 1 });
+    expect(requests()).toEqual({ reads: 1, saved: "1" });
     // The next tick is a new change, so the line about the last one goes.
     fireEvent.click(box("Hive"));
     expect(view.getAllByText(text)).toHaveLength(1);
@@ -212,11 +216,8 @@ describe("a save", () => {
   });
 
   test("pressed twice is sent once", async () => {
-    let answer = (_reply: MockFetchResponse) => {};
-    const waiting = new Promise<MockFetchResponse>((resolve) => {
-      answer = resolve;
-    });
-    const { box, save, press, sent, isOff } = await page([{ json: chosen() }], [() => waiting]);
+    const { promise, resolve } = Promise.withResolvers<MockFetchResponse>();
+    const { box, save, press, sent, isOff } = await page([{ json: chosen() }], [() => promise]);
     fireEvent.click(box("Hive"));
     // Both before the page is drawn again.
     await act(async () => {
@@ -225,20 +226,20 @@ describe("a save", () => {
     });
     await press("Save");
     expect(isOff()).toBe(true);
-    await act(async () => answer({ json: savedFive() }));
+    await act(async () => resolve({ json: savedFive() }));
     expect(sent).toHaveLength(1);
   });
 
   test("that is refused keeps every tick and can be asked again", async () => {
     const nothing = down("The server store did not answer, so nothing was saved.", { nothingSaved: true });
-    const { view, box, press, count, isOff, save } = await page([{ json: chosen() }], [nothing]);
+    const { view, box, press, requests, isOff, save } = await page([{ json: chosen() }], [nothing]);
     fireEvent.click(box("Hive"));
     await press("Save");
     expect(view.getByText("Not saved: The server store did not answer, so nothing was saved.")).not.toBeNull();
     expect(box("Hive").getAttribute("aria-checked")).toBe("true");
     expect(isOff()).toBe(false);
     expect(document.activeElement).toBe(save());
-    expect(count).toEqual({ reads: 1, changed: 0 });
+    expect(requests()).toEqual({ reads: 1, saved: "0" });
   });
 
   test("over somebody else's choice says whose it is, keeps the ticks, and Load again takes that choice", async () => {
@@ -285,9 +286,9 @@ describe("a save whose answer never came", () => {
   }
 
   test("and landed is a save", async () => {
-    const { view, count, box } = await saved([{ json: savedFive() }]);
+    const { view, requests, box } = await saved([{ json: savedFive() }]);
     expect(view.getAllByText(/^Version 5 is saved\. Restart Studio/)).toHaveLength(2);
-    expect(count).toEqual({ reads: 2, changed: 1 });
+    expect(requests()).toEqual({ reads: 2, saved: "1" });
     expect(box("Hive").getAttribute("aria-checked")).toBe("true");
     expect(view.getByText("No change.")).not.toBeNull();
   });

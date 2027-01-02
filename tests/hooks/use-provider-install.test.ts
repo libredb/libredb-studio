@@ -60,7 +60,7 @@ function reads(path: string): number {
 
 describe("useProviderInstall", () => {
   test("reads the catalog and the rollout once enabled, and nothing while disabled", async () => {
-    const { result, rerender } = renderHook(({ enabled }) => useProviderInstall(enabled, () => {}), {
+    const { result, rerender } = renderHook(({ enabled }) => useProviderInstall(enabled, 0, () => {}), {
       initialProps: { enabled: false },
     });
     expect(result.current.catalog).toEqual({ kind: "loading" });
@@ -76,7 +76,7 @@ describe("useProviderInstall", () => {
     route("GET /api/admin/providers/rollout", () => {
       throw new TypeError("Failed to fetch");
     });
-    const { result } = renderHook(() => useProviderInstall(true, () => {}));
+    const { result } = renderHook(() => useProviderInstall(true, 0, () => {}));
     await waitFor(() => expect(result.current.catalog.kind).toBe("failed"));
     await waitFor(() => expect(result.current.rollout.kind).toBe("failed"));
     expect(result.current.rollout.kind === "failed" ? result.current.rollout.failure.sentence : null).toBe(
@@ -105,7 +105,7 @@ describe("useProviderInstall", () => {
       entry.cleared = true;
     }) as unknown as typeof clearInterval;
     try {
-      const { unmount } = renderHook(() => useProviderInstall(true, () => {}));
+      const { unmount } = renderHook(() => useProviderInstall(true, 0, () => {}));
       await waitFor(() => expect(reads("/api/admin/providers/rollout")).toBe(1));
       const poll = intervals.find((entry) => entry.ms === 30_000);
       expect(poll).toBeDefined();
@@ -137,7 +137,7 @@ describe("useProviderInstall", () => {
     const set = mock(realSetInterval);
     globalThis.setInterval = set as unknown as typeof setInterval;
     try {
-      const { unmount } = renderHook(() => useProviderInstall(true, () => {}));
+      const { unmount } = renderHook(() => useProviderInstall(true, 0, () => {}));
       await waitFor(() => expect(reads("/api/admin/providers/rollout")).toBe(1));
       expect(set.mock.calls.some((call) => call[1] === 30_000)).toBe(false);
       unmount();
@@ -148,7 +148,7 @@ describe("useProviderInstall", () => {
 
   test("a plan answers the plan, and a downgrade to confirm with the packages named, a failure or a cancellation", async () => {
     route("POST /api/admin/providers/plans", () => json(201, planAnswer()));
-    const { result } = renderHook(() => useProviderInstall(true, () => {}));
+    const { result } = renderHook(() => useProviderInstall(true, 0, () => {}));
     const body = { action: "install", name: "@libredb/provider-redis", version: "0.1.4" } as const;
     let outcome: unknown;
     await act(async () => {
@@ -191,7 +191,7 @@ describe("useProviderInstall", () => {
           signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")));
         }),
     );
-    const { result } = renderHook(() => useProviderInstall(true, () => {}));
+    const { result } = renderHook(() => useProviderInstall(true, 0, () => {}));
     let pending!: Promise<unknown>;
     act(() => {
       pending = result.current.plan({ action: "revert", toVersion: 1 }, "version 1");
@@ -218,7 +218,7 @@ describe("useProviderInstall", () => {
       });
       return Promise.resolve(new Response(body, { status: 201, headers: { "content-type": "application/json" } }));
     });
-    const { result } = renderHook(() => useProviderInstall(true, () => {}));
+    const { result } = renderHook(() => useProviderInstall(true, 0, () => {}));
     let pending!: Promise<unknown>;
     act(() => {
       pending = result.current.plan({ action: "revert", toVersion: 1 }, "version 1");
@@ -241,7 +241,7 @@ describe("useProviderInstall", () => {
         );
       });
     });
-    const { result, unmount } = renderHook(() => useProviderInstall(true, () => {}));
+    const { result, unmount } = renderHook(() => useProviderInstall(true, 0, () => {}));
     let pending!: Promise<unknown>;
     act(() => {
       pending = result.current.plan({ action: "revert", toVersion: 1 }, "version 1");
@@ -257,7 +257,7 @@ describe("useProviderInstall", () => {
       json(200, { version: 2, digest: "d", action: "install", subject: "s", author: "admin", createdAt: "t" }),
     );
     const onApplied = mock(() => {});
-    const { result } = renderHook(() => useProviderInstall(true, onApplied));
+    const { result } = renderHook(() => useProviderInstall(true, 0, onApplied));
     await waitFor(() => expect(reads("/api/admin/providers/rollout")).toBe(1));
     let failure: unknown;
     await act(async () => {
@@ -280,7 +280,7 @@ describe("useProviderInstall", () => {
       json(410, { error: "The plan has expired.", reason: "plan-expired" }),
     );
     const onApplied = mock(() => {});
-    const { result } = renderHook(() => useProviderInstall(true, onApplied));
+    const { result } = renderHook(() => useProviderInstall(true, 0, onApplied));
     let failure: unknown;
     await act(async () => {
       failure = await result.current.apply(removal);

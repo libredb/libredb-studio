@@ -13,7 +13,7 @@ import { EnginesIntro, EnginesNotices, EnginesOutcome } from "./EnginesNotices";
 import { countTicks, searchRows, stoppedConnections } from "./engines-model";
 import { barText, shownText } from "./engines-texts";
 
-export const ENGINES_HEADING = "engines-heading";
+const ENGINES_HEADING = "engines-heading";
 const SAVE_BUTTON = "engines-save";
 
 /**

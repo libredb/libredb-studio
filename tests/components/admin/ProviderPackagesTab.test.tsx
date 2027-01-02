@@ -6,7 +6,6 @@ import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-libra
 import React from "react";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import type { ProviderPackagesResponse } from "@/app/api/admin/providers/route";
-import type { EngineChoice } from "@/lib/provider-host/engine-choice";
 import type { ProviderPackageState } from "@/lib/provider-host/package-states";
 import { ProviderPackagesTab } from "@/components/admin/tabs/ProviderPackagesTab";
 import { INSTALL_UNAVAILABLE_SENTENCES } from "@/lib/provider-install/screen-sentences";
@@ -54,10 +53,10 @@ const REFUSED_AT_LOCK: ProviderPackageState = {
   nativeAddon: null,
 };
 
-async function renderTab() {
+async function renderTab(onApplied = () => {}) {
   let result!: ReturnType<typeof render>;
   await act(async () => {
-    result = render(<ProviderPackagesTab />);
+    result = render(<ProviderPackagesTab changes={0} onApplied={onApplied} />);
   });
   return result;
 }
@@ -88,7 +87,7 @@ describe("ProviderPackagesTab", () => {
     // A package its lock entry names as `local` shows its directory alone.
     expect(admitted.getByTestId("provider-package-directory").textContent).toBe("Bundled");
     expect(admitted.getByText("acme, acmecloud")).not.toBeNull();
-    expect(admitted.getByText("Admitted")).not.toBeNull();
+    expect(admitted.getByTestId("provider-package-state").textContent).toBe("Admitted");
     // The digest shows its first 12 hex digits, the whole one in its title.
     const digest = admitted.getByTestId("provider-package-digest");
     expect(digest.textContent).toBe(`${DIGEST.slice(0, 19)}\u2026`);
@@ -104,7 +103,7 @@ describe("ProviderPackagesTab", () => {
     const refused = within(rows[1] as HTMLElement);
     // A package the provider installer fetched shows its registry source beside its directory.
     expect(refused.getByTestId("provider-package-directory").textContent).toBe("Operator (registry)");
-    expect(refused.getByText("Refused")).not.toBeNull();
+    expect(refused.getByTestId("provider-package-state").textContent).toBe("Refused");
     expect(refused.getByTestId("provider-package-refusal").textContent).toBe("PROVIDER_ID_COLLISION (bundled-package)");
     expect(refused.getByTestId("provider-package-digest").textContent).toBe("Not verified");
     expect(refused.getByTestId("provider-package-grants-summary").textContent).toBe("Lock entry, none loosened");
@@ -133,7 +132,10 @@ describe("ProviderPackagesTab", () => {
 
     const rows = (await findAllByTestId("provider-package-row")).map((row) => within(row));
     expect(getByTestId("provider-packages-summary").textContent).toBe("1 admitted, 1 not in use, 1 refused");
-    const badges = ["Admitted", "Not in use", "Refused"].map((label, index) => rows[index]?.getByText(label).className);
+    const states = rows.map((row) => within(row.getByTestId("provider-package-state")));
+    const badges = ["Admitted", "Not in use", "Refused"].map(
+      (label, index) => states[index]?.getByText(label).className,
+    );
     expect(new Set(badges).size).toBe(3);
     // Boot compares the grants of a package it imports alone, so nothing is said of what this one's loosen.
     expect(rows[1]?.getByTestId("provider-package-grants-summary").textContent).toBe("Manifest");
@@ -203,93 +205,50 @@ describe("ProviderPackagesTab", () => {
     expect(container.querySelector('[aria-busy="true"]')?.textContent).toBe("Loading provider packages");
   });
 
-  /** Each line about the engines in use, its tone and its text. */
-  async function linesFor(choice: EngineChoice | null | undefined) {
-    const packages = [
-      { ...ADMITTED, name: "one", engines: ["acme", "acmecloud"] },
-      { ...ADMITTED, name: "two", engines: ["acmestore"] },
-      { ...REFUSED_AT_LOCK, name: "three", engines: ["acmegone", "acmelost"] },
-      // Refused for an engine another package serves: it is one engine, and served.
-      REFUSED_AT_LOCK,
-    ];
+  test("a narrow window shows the state and the refusal under the name, since their columns are out of sight", async () => {
     mockGlobalFetch({
       "/api/admin/providers": {
-        json: { packages, choice, install: { mode: "off", unavailable: "install-switch-off" } },
+        json: {
+          packages: [ADMITTED, REFUSED_AT_LOCK],
+          choice: { source: "none" },
+          install: { mode: "off", unavailable: "install-switch-off" },
+        },
       },
     });
-    const { findAllByTestId, queryAllByTestId } = await renderTab();
-    await findAllByTestId("provider-package-row");
-    const lines = queryAllByTestId("engines-in-use-line").map((line) => [
-      line.getAttribute("data-tone"),
-      line.textContent,
-    ]);
-    cleanup();
-    return lines;
-  }
-  const listed = (types: string[], unknown: string[] = []) =>
-    linesFor({ source: "variable", types, unknown } satisfies EngineChoice);
-
-  test("says nothing of the engines in use where every engine is, or where the server answers no choice", async () => {
-    expect(await linesFor({ source: "none" })).toEqual([]);
-    expect(await linesFor(null)).toEqual([]);
-    // A server of an earlier version, answering beside this page while a deployment rolls out.
-    expect(await linesFor(undefined)).toEqual([]);
+    const { findAllByTestId } = await renderTab();
+    const names = (await findAllByTestId("provider-package-narrow")).map((line) => line.textContent);
+    expect(names).toEqual(["Admitted", "RefusedPROVIDER_ID_COLLISION (bundled-package)"]);
   });
 
-  test("says what decides the engines in use, and how many of this server's they are", async () => {
-    expect(await listed(["acme", "acmestore"])).toEqual([
-      [
-        "neutral",
-        "LIBREDB_ENABLED_PROVIDERS decides which engines are in use: 2 of 5. Change it in the environment of the server and restart Studio.",
-      ],
-    ]);
-  });
-
-  test("names the entries no package names, and how many others are in use", async () => {
-    const [, several] = await listed(["acme", "acmestore"], ["postgre", "mongo"]);
-    expect(several).toEqual([
-      "warning",
-      "LIBREDB_ENABLED_PROVIDERS names engines this server does not have: postgre, mongo. The other 2 are in use.",
-    ]);
-    const [, one] = await listed(["acme"], ["postgre"]);
-    expect(one).toEqual([
-      "warning",
-      "LIBREDB_ENABLED_PROVIDERS names an engine this server does not have: postgre. The other one is in use.",
-    ]);
-  });
-
-  test("names the listed engines whose package was refused, and does not count them", async () => {
-    expect(await listed(["acme", "acmegone", "acmelost"])).toEqual([
-      [
-        "neutral",
-        "LIBREDB_ENABLED_PROVIDERS decides which engines are in use: 1 of 5. Change it in the environment of the server and restart Studio.",
-      ],
-      ["warning", "Refused at start: acmegone, acmelost."],
-    ]);
-  });
-
-  test("says in one line that no connection can be opened, where the list names no engine that can be", async () => {
-    expect(await listed([], ["postgre", "mongo"])).toEqual([
-      [
-        "danger",
-        "LIBREDB_ENABLED_PROVIDERS names no engine this server has (postgre, mongo), so no connection can be opened. Correct it and restart Studio.",
-      ],
-    ]);
-    expect(await listed([])).toEqual([
-      [
-        "danger",
-        "LIBREDB_ENABLED_PROVIDERS is set and names no engine, so no connection can be opened. Correct it or unset it, and restart Studio.",
-      ],
-    ]);
-    expect(await listed(["acmegone"])).toEqual([
-      ["danger", "LIBREDB_ENABLED_PROVIDERS names no engine that can be opened. Refused at start: acmegone."],
-    ]);
-    expect(await listed(["acmegone"], ["postgre"])).toEqual([
-      [
-        "danger",
-        "LIBREDB_ENABLED_PROVIDERS names no engine that can be opened. Refused at start: acmegone. Not on this server: postgre.",
-      ],
-    ]);
+  test("a change saved elsewhere on the page reads the packages and the rollout again, and takes nothing away meanwhile", async () => {
+    const stub = mockScreenFetch();
+    try {
+      const body = {
+        packages: [ADMITTED],
+        choice: { source: "none" },
+        install: {
+          mode: "store",
+          desired: version(2),
+          served: { version: 2, digest: DIGEST_TWO },
+          failure: null,
+          desiredIsEmpty: false,
+          bundledInSet: [],
+        },
+      };
+      stub.route("GET /api/admin/providers", () => jsonResponse(200, body));
+      const view = await renderTab();
+      const heading = await view.findByRole("heading", { name: "Provider packages" });
+      const reads = (path: string) => stub.calls.filter((call) => call.path === path).length;
+      await waitFor(() => expect(reads("/api/admin/providers/rollout")).toBe(1));
+      await act(async () => view.rerender(<ProviderPackagesTab changes={1} onApplied={() => {}} />));
+      expect(reads("/api/admin/providers")).toBe(2);
+      expect(reads("/api/admin/providers/rollout")).toBe(2);
+      // The catalog is the registry's, and no choice changes it.
+      expect(reads("/api/admin/providers/catalog")).toBe(1);
+      expect(view.getByRole("heading", { name: "Provider packages" })).toBe(heading);
+    } finally {
+      stub.restore();
+    }
   });
 
   test("off mode says why the install screen is read-only and renders no install control", async () => {
@@ -329,11 +288,13 @@ describe("ProviderPackagesTab", () => {
       stub.route("POST /api/admin/providers/plans/00000000000000000000000000000001/apply", () =>
         jsonResponse(200, version(3)),
       );
-      const { findByRole, getByRole } = await renderTab();
+      let applied = 0;
+      const { findByRole, getByRole } = await renderTab(() => void applied++);
       fireEvent.click(await findByRole("button", { name: "Install @libredb/provider-redis 0.1.4" }));
       const dialog = await findByRole("dialog");
       fireEvent.click(within(dialog).getByRole("button", { name: "Apply the plan" }));
       await waitFor(() => expect(stub.calls.filter((call) => call.path === "/api/admin/providers").length).toBe(2));
+      expect(applied).toBe(1);
       expect(getByRole("heading", { name: "Provider packages" })).not.toBeNull();
     } finally {
       stub.restore();

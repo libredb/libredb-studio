@@ -37,7 +37,7 @@ export const ALONE = packageOnServer("@x/alone", ["alone"]);
 export const OTHER = packageOnServer("@x/other", ["other"]);
 export const OWN = packageOnServer("@acme/own", ["own"], { directory: "operator" });
 /** Five engines in four packages. */
-export const PACKAGES = [PAIR, ALONE, OTHER, OWN];
+const PACKAGES = [PAIR, ALONE, OTHER, OWN];
 
 /** An entry for each of {@link PACKAGES}, in use where `names` holds it. */
 export function entries(...names: string[]): EngineEntry[] {

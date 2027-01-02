@@ -22,10 +22,10 @@ import {
 } from "./engines-model";
 
 /** How many names a sentence lists before it counts. */
-export const NAMES_LISTED = 5;
+const NAMES_LISTED = 5;
 
 const engines = (count: number) => `${count} ${count === 1 ? "engine" : "engines"}`;
-export const connectionsText = (count: number) => `${count} ${count === 1 ? "connection" : "connections"}`;
+const connectionsText = (count: number) => `${count} ${count === 1 ? "connection" : "connections"}`;
 
 /** `names` one after the other, and how many more there are. */
 function listed(names: readonly string[]): string {

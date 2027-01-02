@@ -48,15 +48,18 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export function ProviderInstallScreen({
   bundledVersions,
   install,
+  changes,
   onApplied,
 }: {
   /** The version of each package Studio's bundled providers directory holds, by name. */
   bundledVersions: Readonly<Record<string, string>>;
   install: InstallStatus & { readonly mode: "store" };
+  /** How many choices of engines were saved on the page, each a version the rollout shows. */
+  changes: number;
   /** A set version was applied: the screen's state is read again. */
   onApplied: () => void;
 }) {
-  const controller = useProviderInstall(true, onApplied);
+  const controller = useProviderInstall(true, changes, onApplied);
   const [open, setOpen] = useState<Open | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const busy = controller.pending !== null || open !== null;

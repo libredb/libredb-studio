@@ -17,7 +17,7 @@ export type Ticks = Readonly<Record<string, boolean>>;
 export const drawsTicks = ({ access }: EnginesAnswer) => access.writable || access.reason !== "choice-unreadable";
 
 /** Whether `row` is ticked before anybody touched it: as saved, as proposed before the first save, or as it runs. */
-export function isTickedAtFirst({ access, saved }: EnginesAnswer, row: EngineRow): boolean {
+function isTickedAtFirst({ access, saved }: EnginesAnswer, row: EngineRow): boolean {
   if (!access.writable) return row.engines.some(({ inUse }) => inUse);
   if (saved === null) return row.proposed;
   // Without an entry a package of Studio came later and waits for a tick, and one of the operator's is in use.
@@ -187,8 +187,7 @@ const ticksOf = (answer: EnginesAnswer, isOn: (row: EngineRow) => boolean): Tick
   Object.fromEntries(answer.rows.filter(canBeUsed).map((row) => [row.package, isOn(row)]));
 
 /** Every tick as it is drawn, by package. */
-export const shownTicks = (answer: EnginesAnswer, ticks: Ticks) =>
-  ticksOf(answer, (row) => isTicked(answer, ticks, row));
+const shownTicks = (answer: EnginesAnswer, ticks: Ticks) => ticksOf(answer, (row) => isTicked(answer, ticks, row));
 
 /** `ticks` held over `answer` from `version` on, or null where they change nothing of it. */
 function heldOver(answer: EnginesAnswer, ticks: Ticks, version: number): HeldTicks | null {

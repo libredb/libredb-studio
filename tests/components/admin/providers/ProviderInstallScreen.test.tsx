@@ -53,7 +53,7 @@ function posts() {
 async function renderScreen(install: StoreStatus = SERVING, onApplied = mock(() => {})) {
   let view!: ReturnType<typeof render>;
   await act(async () => {
-    view = render(<ProviderInstallScreen bundledVersions={{}} install={install} onApplied={onApplied} />);
+    view = render(<ProviderInstallScreen changes={0} bundledVersions={{}} install={install} onApplied={onApplied} />);
   });
   await waitFor(() => expect(view.getAllByTestId("provider-catalog-row").length).toBe(1));
   return { ...view, onApplied };
@@ -79,7 +79,12 @@ describe("ProviderInstallScreen", () => {
     const bundledInSet = [{ name, setVersion: "0.1.7", bundledVersion: "0.1.6", bundledIsOlder: true }];
     await act(async () => {
       view = render(
-        <ProviderInstallScreen bundledVersions={{}} install={{ ...SERVING, bundledInSet }} onApplied={() => {}} />,
+        <ProviderInstallScreen
+          changes={0}
+          bundledVersions={{}}
+          install={{ ...SERVING, bundledInSet }}
+          onApplied={() => {}}
+        />,
       );
     });
     expect(view.getByRole("region", { name: "Studio ships these packages now" })).not.toBeNull();

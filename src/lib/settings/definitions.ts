@@ -340,7 +340,7 @@ const DEFINITIONS = {
   LIBREDB_ENABLED_PROVIDERS: {
     group: "policy",
     label: "Enabled engines",
-    help: "The engines this server uses; unset, every engine.",
+    help: "The engines this server uses; unset, those an administrator chose under Admin, Engines, or every engine.",
     class: "public",
   },
   AUTH_SESSION_TTL_SECONDS: {
@@ -780,7 +780,7 @@ const DEFINITIONS = {
   LIBREDB_PROVIDER_INSTALL: {
     group: "providers",
     label: "Install from Admin",
-    help: "Whether administrators may install provider packages on the Provider packages page.",
+    help: "Whether administrators may install provider packages under Admin, Engines.",
     class: "public",
   },
   LIBREDB_PROVIDER_INSTALL_DIR: {

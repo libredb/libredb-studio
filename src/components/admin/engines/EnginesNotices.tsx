@@ -16,9 +16,8 @@ const TONES: Readonly<Record<TonedText["tone"], string>> = { warning: WARNING, d
 function Box({ className, label, lines }: { className: string; label: string; lines: readonly string[] }) {
   return (
     <section aria-label={label} className={cn(BOX, className)}>
-      {/* By place: two lines can have the same words. */}
-      {lines.map((line, index) => (
-        <p key={index}>{line}</p>
+      {lines.map((line) => (
+        <p key={line}>{line}</p>
       ))}
     </section>
   );

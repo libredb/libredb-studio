@@ -10,12 +10,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { useReturnFocus } from "@/hooks/use-return-focus";
 
-/** Asks before Admin is left while something typed on Settings is not saved. */
+/** Asks before Admin is left while something typed or ticked there is not saved. */
 export function LeaveConfirm({
+  what,
   action,
   onLeave,
   onStay,
 }: {
+  /** What is not saved, as the sentence starts. */
+  what: string;
   /** What leaving does, as its button says it. */
   action: string;
   onLeave: () => void;
@@ -28,7 +31,7 @@ export function LeaveConfirm({
         <AlertDialogHeader>
           <AlertDialogTitle className="text-fg">Leave Admin?</AlertDialogTitle>
           <AlertDialogDescription className="text-fg-tertiary">
-            What you typed on Settings is not saved and will be lost.
+            {`${what} is not saved and will be lost.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

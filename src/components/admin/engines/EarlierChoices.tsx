@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { Engines } from "@/hooks/use-engines";
 import { engineTotal } from "@/lib/provider-install/engine-counts";
-import type { EnginesAnswer } from "@/lib/provider-install/engines-answer-types";
 import { EnginesConfirm } from "./EnginesConfirm";
 import { EnginesOutcome } from "./EnginesNotices";
 import { canGoBackTo, changeOfGoingBack } from "./engines-model";
