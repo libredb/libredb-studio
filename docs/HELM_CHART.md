@@ -82,6 +82,7 @@ Most non-sensitive configuration reaches the container through a ConfigMap:
 | `OIDC_*` | `config.oidc*` | When `authProvider=oidc`; `OIDC_USER_ROLES`, `OIDC_PROMPT`, `OIDC_AUTO_REDIRECT` and `OIDC_LOGOUT_HINT` only when set |
 | `AUTH_SESSION_TTL_SECONDS` | `config.sessionTtlSeconds` | When set |
 | `STORAGE_POSTGRES_SCHEMA` | `config.storagePostgresSchema` | When non-empty |
+| `LIBREDB_ENABLED_PROVIDERS` | `config.enabledEngines` ([section 18](#18-engines-in-use)) | When it names an engine |
 | `GOVERNANCE_*` | `governance.*` (section 11) | When `governance.enabled` |
 
 `extraEnv` renders into the container's `env:` list, which wins over the ConfigMap's `envFrom`, so it overrides any row; overriding `PORT` that way leaves the `http` port and the probes on `service.targetPort`, and the pod never becomes ready.
@@ -299,6 +300,8 @@ A derived image or a volume installed once needs no registry at start ([PROVIDER
 
 **NetworkPolicy.** The init container reads `https://registry.npmjs.org` on TCP 443, which the chart's policy already allows to every address; a cluster whose own policies narrow egress must allow it.
 
+With `config.enabledEngines` set, a package none of whose engines it names is installed and not loaded (section 18).
+
 `tests/unit/helm-chart-providers-install.test.ts` pins these rules.
 `providers.install` and `providers.screen` (section 17) exclude each other.
 
@@ -342,7 +345,37 @@ Every pod start, an eviction, a drain or a scale-out included, installs the desi
 
 **NetworkPolicy.** Studio's container reads `https://registry.npmjs.org` on TCP 443, which the chart's policy already allows, as in section 16.
 
+With `config.enabledEngines` set, a package none of whose engines it names is installed and not loaded (section 18).
+
 `tests/unit/helm-chart-providers-screen.test.ts` pins these rules.
+
+### 18. Engines in use
+
+`config.enabledEngines` names the engines an install uses, as connection type ids separated by commas, and the ConfigMap carries it as `LIBREDB_ENABLED_PROVIDERS` ([PROVIDER_HOST.md](PROVIDER_HOST.md#choosing-the-engines)).
+The default chart keeps connections in the browser, so its server has no store in which an administrator could save a choice, and the values are the place to make it.
+
+- Empty, blank, or commas and spaces alone write nothing, so the install renders as it did before the value existed.
+  Every engine is then in use, or with server storage the ones an administrator chose under Admin, Engines.
+- Any other text is written as given.
+  The chart knows no engine: the server skips an id it does not know and names it in the log and on the admin page, and when it knows none of them it refuses every connection.
+- Another list changes `checksum/config`, which rolls the pods (section 7), and no annotation of its own is needed.
+- While the value is set, Admin, Engines is read-only.
+- It needs an application image after 2.9.0.
+  An earlier one refuses connections of the other engines but still loads and shows them, and one id it does not know refuses every connection.
+  The chart does not refuse an older `image.tag`.
+
+**Render guard.** `enabledEnginesGuard` in `_helpers.tpl` fails the render when an `extraEnv` entry `LIBREDB_ENABLED_PROVIDERS` stands beside the value, since the entry would win over the ConfigMap and leave the value without effect.
+The entry alone keeps working.
+
+**Other values.** The chart compares the list with none of them:
+
+- `providers.install` and `providers.screen`: a package none of whose engines is named is not loaded, and the log and Admin, Engines name its engines as not in use.
+- `governance.allowedEngines`: it decides which governed connections Studio admits, and of those the ones of an engine not in use are left out.
+- `seedConnections` and `discovery.kubernetes`: a seed connection of an engine not in use is listed as not in use, and a discovered database of one is skipped with that reason.
+
+A `LibreDBStudio` resource takes the same value under `spec.config`.
+
+`tests/unit/helm-chart-enabled-engines.test.ts` pins these rules.
 
 ## Versioning
 
