@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Fragment, useState } from "react";
 import { Users, Skull, Activity, Clock, LoaderCircle } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -28,6 +28,7 @@ import {
 } from "@/lib/db/types";
 import { sessionActivityFigure } from "@/lib/session-activity";
 import { PanelUnavailable } from "../PanelUnavailable";
+import { SessionSender, SessionSenderLine, SessionSenderNotice } from "../SessionSender";
 
 interface SessionsTabProps {
   data: MonitoringData | null;
@@ -58,6 +59,8 @@ export function SessionsTab({ data, loading, onKillSession, isAdmin = true, labe
   const sessions = data?.activeSessions ?? [];
   // The route refuses `kill` to a non-admin and to every engine that does not declare it (#1424).
   const offersTerminate = isAdmin && offersSessionTermination(capabilities);
+  // A list in which no statement names its sender looks as if there were no such column.
+  const namesSenders = sessions.some((session) => session.sender !== undefined);
 
   // A panel whose read failed is absent from the payload with its own message under
   // `errors`, and that is a different fact from an empty answer: rendering it as data
@@ -192,6 +195,7 @@ export function SessionsTab({ data, loading, onKillSession, isAdmin = true, labe
                     <TableHead className="text-xs w-[60px]">PID</TableHead>
                     <TableHead className="text-xs">User</TableHead>
                     <TableHead className="text-xs">State</TableHead>
+                    {namesSenders && <TableHead className="text-xs hidden lg:table-cell">Sender</TableHead>}
                     <TableHead className="text-xs hidden md:table-cell">Query</TableHead>
                     <TableHead className="text-xs">Time</TableHead>
                     <TableHead className="text-xs hidden lg:table-cell">Wait</TableHead>
@@ -200,73 +204,87 @@ export function SessionsTab({ data, loading, onKillSession, isAdmin = true, labe
                 </TableHeader>
                 <TableBody>
                   {sessions.map((session) => (
-                    <TableRow key={session.pid}>
-                      <TableCell className="font-mono text-xs sm:text-xs py-2">{session.pid}</TableCell>
-                      <TableCell className="py-2">
-                        <div className="flex flex-col">
-                          <span className="font-medium text-xs truncate max-w-[60px] sm:max-w-[100px]">
-                            {session.user}
-                          </span>
-                          {session.applicationName && (
-                            <span className="text-xs text-muted-foreground truncate max-w-[60px] sm:max-w-[100px] hidden sm:block">
-                              {session.applicationName}
+                    <Fragment key={session.pid}>
+                      <TableRow className={session.sender && "max-lg:border-b-0"}>
+                        <TableCell className="font-mono text-xs sm:text-xs py-2">{session.pid}</TableCell>
+                        <TableCell className="py-2">
+                          <div className="flex flex-col">
+                            <span className="font-medium text-xs truncate max-w-[60px] sm:max-w-[100px]">
+                              {session.user}
                             </span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="py-2">{getStateBadge(session.state)}</TableCell>
-                      <TableCell className="font-mono text-xs hidden md:table-cell py-2">
-                        <TooltipProvider>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <div className="max-w-[150px] lg:max-w-[250px] truncate cursor-help">
-                                {session.query || "-"}
-                              </div>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom" className="max-w-lg">
-                              <pre className="text-xs whitespace-pre-wrap">{session.query || "No query"}</pre>
-                            </TooltipContent>
-                          </Tooltip>
-                        </TooltipProvider>
-                      </TableCell>
-                      <TableCell className="py-2">
-                        <Badge
-                          variant={
-                            session.durationMs > 60000
-                              ? "destructive"
-                              : session.durationMs > 10000
-                                ? "outline"
-                                : "secondary"
-                          }
-                          className="text-xs sm:text-xs"
-                        >
-                          {session.duration}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground hidden lg:table-cell py-2">
-                        {session.waitEventType ? `${session.waitEventType}` : "-"}
-                      </TableCell>
-                      <TableCell className="text-right py-2">
-                        {offersTerminate && session.terminable !== false ? (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-6 w-6 sm:h-8 sm:w-8 text-destructive hover:text-destructive hover:bg-destructive/10 dark:hover:bg-destructive/10"
-                            onClick={() => handleKillClick(session)}
-                            aria-label={`Terminate session ${session.pid}`}
-                            disabled={killingPid === session.pid}
-                          >
-                            {killingPid === session.pid ? (
-                              <LoaderCircle strokeWidth={1.5} className="h-3 w-3 sm:h-4 sm:w-4 animate-spin" />
-                            ) : (
-                              <Skull strokeWidth={1.5} className="h-3 w-3 sm:h-4 sm:w-4" />
+                            {session.applicationName && (
+                              <span className="text-xs text-muted-foreground truncate max-w-[60px] sm:max-w-[100px] hidden sm:block">
+                                {session.applicationName}
+                              </span>
                             )}
-                          </Button>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">-</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="py-2">{getStateBadge(session.state)}</TableCell>
+                        {namesSenders && (
+                          <TableCell className="hidden lg:table-cell py-2">
+                            <SessionSender session={session} />
+                          </TableCell>
                         )}
-                      </TableCell>
-                    </TableRow>
+                        <TableCell className="font-mono text-xs hidden md:table-cell py-2">
+                          <TooltipProvider>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <div className="max-w-[150px] lg:max-w-[250px] truncate cursor-help">
+                                  {session.query || "-"}
+                                </div>
+                              </TooltipTrigger>
+                              <TooltipContent side="bottom" className="max-w-lg">
+                                <pre className="text-xs whitespace-pre-wrap">{session.query || "No query"}</pre>
+                              </TooltipContent>
+                            </Tooltip>
+                          </TooltipProvider>
+                        </TableCell>
+                        <TableCell className="py-2">
+                          <Badge
+                            variant={
+                              session.durationMs > 60000
+                                ? "destructive"
+                                : session.durationMs > 10000
+                                  ? "outline"
+                                  : "secondary"
+                            }
+                            className="text-xs sm:text-xs"
+                          >
+                            {session.duration}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground hidden lg:table-cell py-2">
+                          {session.waitEventType ? `${session.waitEventType}` : "-"}
+                        </TableCell>
+                        <TableCell className="text-right py-2">
+                          {offersTerminate && session.terminable !== false ? (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-6 w-6 sm:h-8 sm:w-8 text-destructive hover:text-destructive hover:bg-destructive/10 dark:hover:bg-destructive/10"
+                              onClick={() => handleKillClick(session)}
+                              aria-label={`Terminate session ${session.pid}`}
+                              disabled={killingPid === session.pid}
+                            >
+                              {killingPid === session.pid ? (
+                                <LoaderCircle strokeWidth={1.5} className="h-3 w-3 sm:h-4 sm:w-4 animate-spin" />
+                              ) : (
+                                <Skull strokeWidth={1.5} className="h-3 w-3 sm:h-4 sm:w-4" />
+                              )}
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">-</span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                      {session.sender && (
+                        <TableRow className="lg:hidden">
+                          <TableCell colSpan={6} className="max-w-0 pt-0 pb-2">
+                            <SessionSenderLine session={session} />
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </Fragment>
                   ))}
                 </TableBody>
               </Table>
@@ -288,6 +306,7 @@ export function SessionsTab({ data, loading, onKillSession, isAdmin = true, labe
               User: <span className="font-medium">{confirmKill?.user}</span>
               <br />
               State: <span className="font-medium">{confirmKill?.state}</span>
+              <SessionSenderNotice session={confirmKill ?? undefined} valueClassName="font-medium" />
               <br />
               <br />
               This action will forcefully end the connection and may cause data loss if the session has uncommitted

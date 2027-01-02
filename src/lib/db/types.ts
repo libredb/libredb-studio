@@ -2846,6 +2846,25 @@ export interface SlowQueryStats {
  */
 export type SessionActivity = "active" | "idle" | "idle-in-transaction" | "waiting" | "other";
 
+/** One thing the comment in a session's statement says, as its writer named it. */
+export interface StatementTag {
+  key: string;
+  value: string;
+}
+
+/**
+ * Who a session's statement says sent it, read by the provider package from a comment of the statement, with a name, a
+ * part or both. Anybody who can send a statement can write any name, so nothing is decided by it.
+ */
+export interface StatementSender {
+  /** The application or the agent. */
+  name?: string;
+  /** The page, the job or the tool. */
+  part?: string;
+  /** What the comment says, in its order: an empty value is left out, and a long one is cut. */
+  tags: readonly StatementTag[];
+}
+
 /**
  * Active session with detailed information
  */
@@ -2863,6 +2882,8 @@ export interface ActiveSessionDetails {
    */
   activity?: SessionActivity;
   query: string;
+  /** Absent where the statement names nobody, or the engine kept only its beginning. */
+  sender?: StatementSender;
   queryStart?: Date;
   duration: string;
   durationMs: number;

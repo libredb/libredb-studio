@@ -1206,6 +1206,69 @@ describe("OperationsTab", () => {
     expect(mockKillSession).not.toHaveBeenCalled();
   });
 
+  // The package reads the sender from the statement's own comment; the card shows it, as text nobody verified.
+  test("a session whose statement names its sender has it on a line of its own, and the others have none", async () => {
+    const tags = [{ key: "application", value: "shop" }];
+    const sender = { name: "shop", part: "orders#show", tags };
+    monitoringOverride = {
+      data: {
+        activeSessions: [
+          { ...defaultSessions[0], sender },
+          { ...defaultSessions[0], pid: 1235, state: "idle", activity: "idle", sender },
+          { ...defaultSessions[0], pid: 1236 },
+        ],
+        tables: defaultTables,
+      },
+    };
+    let renderResult: ReturnType<typeof render>;
+    await act(async () => {
+      renderResult = render(<OperationsTab />);
+    });
+    const { getByText, getByTestId } = renderResult!;
+
+    const rows = Array.from(getByText("1234").closest("tbody")!.querySelectorAll("tr"), (row) => row.textContent ?? "");
+    expect(rows).toHaveLength(5);
+    expect(rows[1]).toStartWith("Sender: shop / orders#show");
+    expect(rows[3]).toStartWith("Sender of last statement: shop / orders#show");
+    expect(rows[4]).toStartWith("1236");
+    expect(getByText("Sessions (3)")).not.toBeNull();
+    expect(getByTestId("operations-session-stat-active").textContent).toBe("2");
+  });
+
+  test("the kill dialog names the sender and the application, and a session without a sender has neither", async () => {
+    const sender = { name: "shop", part: "orders#show", tags: [{ key: "application", value: "shop" }] };
+    monitoringOverride = {
+      data: {
+        activeSessions: [
+          { ...defaultSessions[0], applicationName: "puma", sender },
+          { ...defaultSessions[0], pid: 1235, applicationName: "puma" },
+        ],
+        tables: defaultTables,
+      },
+    };
+    let renderResult: ReturnType<typeof render>;
+    await act(async () => {
+      renderResult = render(<OperationsTab />);
+    });
+    const { getByRole } = renderResult!;
+    const said = async (pid: number): Promise<string> => {
+      await act(async () => {
+        fireEvent.click(getByRole("button", { name: `Terminate session ${pid}` }));
+      });
+      const text = getByRole("alertdialog").textContent ?? "";
+      await act(async () => {
+        fireEvent.click(getByRole("button", { name: "Cancel" }));
+      });
+      return text;
+    };
+
+    expect(await said(1234)).toContain(
+      "State: activeSender: shop / orders#showApplication name: pumaThe statement names its sender itself, and this is " +
+        "not verified. The session may run another statement by now.This action",
+    );
+    expect(await said(1235)).toContain("State: activeThis action will forcefully end the connection");
+  });
+
   // The dialog opens from state, with no AlertDialogTrigger for Radix to return to (#1198).
   test("cancelling the kill dialog puts focus back on the row's kill button", async () => {
     let renderResult: ReturnType<typeof render>;

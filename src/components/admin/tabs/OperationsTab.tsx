@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useEffect } from "react";
+import React, { Fragment, useState, useMemo, useCallback, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { SessionSenderLine, SessionSenderNotice } from "@/components/monitoring/SessionSender";
 import { TypedConfirmDialog } from "@/components/typed-confirm";
 import {
   MaintenanceEntityDialog,
@@ -68,6 +69,7 @@ import { useCatalogs } from "@/hooks/use-catalogs";
 import { catalogOfPath, declaresCatalogSessions } from "@/lib/db/object-kinds";
 import { cellOf } from "@/lib/export/csv";
 import { sessionActivityFigure } from "@/lib/session-activity";
+import { cn } from "@/lib/utils";
 import { CatalogSelect } from "@/components/catalog-select";
 import { ConnectionTypeLabel } from "@/components/connection-type-label";
 import { engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
@@ -1299,59 +1301,70 @@ export function OperationsTab() {
                     </TableHeader>
                     <TableBody>
                       {sessions.map((session) => (
-                        <TableRow key={session.pid} className="group border-hairline hover:bg-fill">
-                          <TableCell className="font-mono text-xs text-fg-tertiary py-2">{session.pid}</TableCell>
-                          <TableCell className="py-2">
-                            <span className="text-xs text-fg-secondary truncate max-w-[80px] block">
-                              {session.user}
-                            </span>
-                          </TableCell>
-                          <TableCell className="py-2">{getStateBadge(session.state)}</TableCell>
-                          <TableCell className="font-mono text-xs text-fg-muted hidden md:table-cell py-2">
-                            <TooltipProvider>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <div className="max-w-[120px] truncate cursor-help">{session.query || "-"}</div>
-                                </TooltipTrigger>
-                                <TooltipContent side="bottom" className="max-w-lg">
-                                  <pre className="text-xs whitespace-pre-wrap">{session.query || "No query"}</pre>
-                                </TooltipContent>
-                              </Tooltip>
-                            </TooltipProvider>
-                          </TableCell>
-                          <TableCell className="py-2">
-                            <Badge
-                              variant={
-                                session.durationMs > 60000
-                                  ? "destructive"
-                                  : session.durationMs > 10000
-                                    ? "outline"
-                                    : "secondary"
-                              }
-                              className="text-[0.625rem]"
-                            >
-                              {session.duration}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-right py-2">
-                            {offersTerminate && session.terminable !== false && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-6 w-6 text-fg-subtle hover:text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 opacity-0 group-hover:opacity-100 transition-all"
-                                onClick={() => handleKillClick(session)}
-                                aria-label={`Terminate session ${session.pid}`}
-                                disabled={killingPid === session.pid}
+                        <Fragment key={session.pid}>
+                          <TableRow
+                            className={cn("group border-hairline hover:bg-fill", session.sender && "border-b-0")}
+                          >
+                            <TableCell className="font-mono text-xs text-fg-tertiary py-2">{session.pid}</TableCell>
+                            <TableCell className="py-2">
+                              <span className="text-xs text-fg-secondary truncate max-w-[80px] block">
+                                {session.user}
+                              </span>
+                            </TableCell>
+                            <TableCell className="py-2">{getStateBadge(session.state)}</TableCell>
+                            <TableCell className="font-mono text-xs text-fg-muted hidden md:table-cell py-2">
+                              <TooltipProvider>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <div className="max-w-[120px] truncate cursor-help">{session.query || "-"}</div>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="bottom" className="max-w-lg">
+                                    <pre className="text-xs whitespace-pre-wrap">{session.query || "No query"}</pre>
+                                  </TooltipContent>
+                                </Tooltip>
+                              </TooltipProvider>
+                            </TableCell>
+                            <TableCell className="py-2">
+                              <Badge
+                                variant={
+                                  session.durationMs > 60000
+                                    ? "destructive"
+                                    : session.durationMs > 10000
+                                      ? "outline"
+                                      : "secondary"
+                                }
+                                className="text-[0.625rem]"
                               >
-                                {killingPid === session.pid ? (
-                                  <LoaderCircle className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <Skull className="h-3 w-3" />
-                                )}
-                              </Button>
-                            )}
-                          </TableCell>
-                        </TableRow>
+                                {session.duration}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="text-right py-2">
+                              {offersTerminate && session.terminable !== false && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-6 w-6 text-fg-subtle hover:text-danger hover:bg-danger-tint/10 dark:hover:bg-danger-tint/10 opacity-0 group-hover:opacity-100 transition-all"
+                                  onClick={() => handleKillClick(session)}
+                                  aria-label={`Terminate session ${session.pid}`}
+                                  disabled={killingPid === session.pid}
+                                >
+                                  {killingPid === session.pid ? (
+                                    <LoaderCircle className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Skull className="h-3 w-3" />
+                                  )}
+                                </Button>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                          {session.sender && (
+                            <TableRow className="border-hairline hover:bg-fill">
+                              <TableCell colSpan={6} className="max-w-0 pt-0 pb-2">
+                                <SessionSenderLine session={session} />
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </Fragment>
                       ))}
                     </TableBody>
                   </Table>
@@ -1418,6 +1431,7 @@ export function OperationsTab() {
               User: <span className="font-medium text-fg-secondary">{confirmKill?.session.user}</span>
               <br />
               State: <span className="font-medium text-fg-secondary">{confirmKill?.session.state}</span>
+              <SessionSenderNotice session={confirmKill?.session} valueClassName="font-medium text-fg-secondary" />
               <br />
               <br />
               This action will forcefully end the connection and may cause data loss if the session has uncommitted

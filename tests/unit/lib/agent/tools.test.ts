@@ -6126,6 +6126,26 @@ describe("control 3.43: inspectOperationsTool, what the engine says about ITSELF
     // Absent optional fields are projected as null rather than dropped, so every row
     // has the shape the declared columns promise.
     expect(stored?.value.rows[0]).toHaveProperty("clientAddr", null);
+    expect(stored?.value.rows[0]).toHaveProperty("statementSender", null);
+  });
+
+  test("a session reading says who each statement names as its sender, in the words of the list", async () => {
+    const sender = { name: "shop", part: "orders#show", tags: [{ key: "application", value: "shop" }] };
+    const sessions = [
+      { ...SESSION, activity: "active", sender },
+      { ...SESSION, pid: 43, state: "idle", activity: "idle", sender },
+    ];
+    const h = curatedHarness({}, { getActiveSessions: mock(async () => sessions) });
+
+    const outcome = await inspectOperationsTool(h.context, { kind: "sessions" });
+
+    if (outcome.kind !== "completed") throw new Error("expected completed");
+    expect(outcome.artifact.summary.columnNames).toContain("statementSender");
+    const stored = h.artifacts.get(outcome.artifact.correlationId, 1_000);
+    expect(stored?.value.rows.map((row) => row.statementSender)).toEqual([
+      "shop / orders#show",
+      "last statement: shop / orders#show",
+    ]);
   });
 
   test("declares its columns even when the engine reports nothing", async () => {
