@@ -721,11 +721,11 @@ describe("control 3.1: resealStore over a connection whose package is on the ser
 
     const one = await messageOver(idle(pkg), sealedBy(ENGINE, "a1"), sealedBy(ENGINE, "a2"), sealedBy("acmefoo", "f1"));
     expect(one).toContain(
-      `acmeaway is on this server and not in use: it has to be in use for this start, named in LIBREDB_ENABLED_PROVIDERS where that list decides, and can be left out again once the store is re-sealed. Start again with STORAGE_ENCRYPTION_RESEAL still set`,
+      `acmeaway is on this server and not in use: it has to be in use for this start. Where LIBREDB_ENABLED_PROVIDERS decides, name it there; otherwise start once without STORAGE_ENCRYPTION_RESEAL and put it in use under Admin, Engines. It can be left out again once the store is re-sealed. Start again with STORAGE_ENCRYPTION_RESEAL still set`,
     );
     const two = await messageOver(idle(pkg, second), sealedBy(ENGINE, "a1"), sealedBy("acmeidle", "i1"));
     expect(two).toContain(
-      `acmeaway, acmeidle are on this server and not in use: they have to be in use for this start, named in LIBREDB_ENABLED_PROVIDERS where that list decides, and can be left out again once the store is re-sealed. Start again with`,
+      `acmeaway, acmeidle are on this server and not in use: they have to be in use for this start. Where LIBREDB_ENABLED_PROVIDERS decides, name them there; otherwise start once without STORAGE_ENCRYPTION_RESEAL and put them in use under Admin, Engines. They can be left out again once the store is re-sealed. Start again with`,
     );
     for (const message of [one, two]) expect(message).toContain(WAY_ON);
 
