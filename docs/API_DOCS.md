@@ -270,7 +270,7 @@ A refusal carries `error` and `reason`, and nothing was saved unless its sentenc
 | 400, 413 | `invalid-body` | The body is not one of the three, or is over 128 KiB | |
 | 400 | `choice-unknown` | A name of `inUse` is neither on this server nor in the newest version, or `add` names no package on this server that can be used | |
 | 400 | `choice-empty` | No engine that can be used would be in use | |
-| 400 | `choice-unchanged` | The newest version is the same, or `add` finds every engine in use | |
+| 400 | `choice-unchanged` | The newest version is the same, or every engine of the package `add` names is in use | |
 | 404 | `choice-version` | There is no such version to go back to | |
 | 409 | `choice-read-only` | `LIBREDB_ENABLED_PROVIDERS`, `GOVERNANCE_SOURCE` or browser storage decides, or the version cannot be read | |
 | 409 | `choice-moved` | `from` is not the newest version | `newest`, with `version`, `author` and `createdAt` |
