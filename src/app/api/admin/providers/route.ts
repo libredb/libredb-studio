@@ -16,7 +16,7 @@ export type ProviderPackagesResponse = {
 };
 
 /**
- * The provider packages the server's boot admitted or refused, each with its directory, its lock entry's name, version
+ * The provider packages the server's boot admitted, left out as not in use or refused, each with its directory, its lock entry's name, version
  * and engine ids, its digest, its state, the code and rule of its refusal, its grant source, the grant members its
  * grants loosen, the reserved engine ids it serves without its lock handing them over and whether it holds a native
  * addon (src/lib/provider-host/package-states.ts). It reads what boot recorded: it runs no package code and changes

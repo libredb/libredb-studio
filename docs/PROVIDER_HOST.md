@@ -82,21 +82,25 @@ The first refusal ends a package's admission, and a refused package is logged on
 | `PROVIDER_LOAD_FAILED` | its import closure leaves the package, or its import throws, passes its deadline or exports no plain record as `default` |
 | `PROVIDER_NATIVE_UNSUPPORTED` | it holds a native addon, or declares one, where Studio admits none |
 | `PROVIDER_RECORD_INVALID` | what it exports differs from its manifest, or fails the SDK's record check |
-| `PROVIDER_CATALOG_CONFLICT` | it states a name another admitted package or Studio itself already holds (below) |
+| `PROVIDER_CATALOG_CONFLICT` | it states a name another package or Studio itself already holds (below) |
 
 Each code has a closed list of rules, `PROVIDER_REFUSAL_RULES` in [`provider-refusals.ts`](../src/lib/provider-host/provider-refusals.ts), and the log line names the rule.
 For a `PROVIDER_CATALOG_CONFLICT` it also names each package that holds the name, unless the package is refused for that name with no other beside it.
 The import is the loader's `loadPackage`, under a 10-second deadline; the deadline cannot stop synchronous code, so a package that hangs at import holds the boot.
+A package none of whose engines is in use (`LIBREDB_ENABLED_PROVIDERS`) is not imported: its files are checked against the lock, its manifest is read and the checks above that need no import are made, and none of its code runs.
+It is refused for the same reasons as when it is loaded; only a fault an import shows, such as an entry that throws, is found when one of its engines is put in use.
 A native addon (a `.node` file) is admitted only in a package of the bundled directory whose manifest declares it as a target's file; in the operator's directory every native addon, and every manifest declaring one, is refused.
 
 ## The engine catalog
 
-Once every package is admitted or refused, boot ([`boot.ts`](../src/lib/provider-host/boot.ts)) runs the catalog's set rules over all admitted packages together.
+Once every package is admitted, left out or refused, boot ([`boot.ts`](../src/lib/provider-host/boot.ts)) runs the catalog's set rules over the admitted and the left out ones together, so a package keeps its names whether or not its engines are in use.
+A left out package whose import would fail keeps them too, since only the import shows that, and another package that states one of them is refused: put its engine in use to see the fault, or take the package out of the directory.
 A package that states an engine id, a fence alias, a query dialect, a tab type, an editor language, a statement language, an MCP tool, a paste scheme or a state directory that another package or Studio's own tables already hold is refused as `PROVIDER_CATALOG_CONFLICT`.
 A bundled package keeps its name, and only the other one is refused; two bundled packages, and two that are not bundled, are both refused.
 Where a bundled package states a query dialect, a tab type or an editor language, only a package that states it otherwise is refused.
-The packages the rules keep are registered, and the server's engine catalog is composed from them and installed before any request is served.
+The admitted packages the rules keep are registered, and the server's engine catalog is composed from them and installed before any request is served.
 A connection's `type` then names an engine that is served, one that is on the server and not in use, one that is unavailable because only refused packages name it (its connections fail naming the refusal codes), or one Studio does not know.
+Of a package left out because none of its engines is in use, the catalog keeps what names its engines, such as their names, compatible products and address prefixes, and how each connection field they declare is stored.
 Of a package that passed its lock entry, has a manifest this Studio accepts and was then refused, the catalog keeps one thing: how each connection field it declares is stored, so its connections can be saved ([Where a sealed value opens](STORAGE.md#where-a-sealed-value-opens)).
 `LIBREDB_ENABLED_PROVIDERS` names the engines in use ([`.env.example`](../.env.example)).
 An engine it leaves out keeps its names and its state directory, and its connections answer 400 `ENGINE_NOT_IN_USE`.
@@ -116,7 +120,7 @@ Where a grant comes from depends on the directory a package was admitted from:
 
 So a grant serves only the artifact its lock entry pins.
 A lock written without `--grants` grants nothing, and each claim an operator's grant loosens is logged at boot by package, engine and claim name.
-Of a package that was not loaded only the grant of how its connection fields are stored is in force, so only that claim is logged.
+Of a package that was not loaded, because it was refused or because none of its engines is in use, only the grant of how its connection fields are stored is in force, so only that claim is logged.
 In a checkout, `bun run providers:key -- --dir <absolute artifact directory>` prints the keys a grant row names a package and its engines by, so nobody hashes a package or a grammar by hand ([`scripts/providers-key.ts`](../scripts/providers-key.ts)).
 
 ## What a package's code is handed

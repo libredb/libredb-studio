@@ -13,6 +13,13 @@ import type { ProviderPackageState } from "@/lib/provider-host/package-states";
 
 const SUCCESS = "bg-success-tint/10 text-success border border-success-tint/20 text-xs";
 const DANGER = "bg-danger-tint/10 text-danger border border-danger-tint/20 text-xs";
+const NEUTRAL = "bg-fill text-fg-muted border border-hairline text-xs";
+
+const STATE_BADGES: Record<ProviderPackageState["state"], { readonly label: string; readonly className: string }> = {
+  admitted: { label: "Admitted", className: SUCCESS },
+  "not-in-use": { label: "Not in use", className: NEUTRAL },
+  refused: { label: "Refused", className: DANGER },
+};
 
 /** What a package the lock's read refused shows where only a verified package has a value. */
 const NOT_VERIFIED = "Not verified";
@@ -33,8 +40,12 @@ const GRANT_SOURCE_LABELS: Record<ProviderPackageState["grantSource"], string> =
   lock: "Lock entry",
 };
 
-/** The grant source and how many grant members its engines' grants loosen, or that none is loosened. */
+/**
+ * The grant source and how many grant members its engines' grants loosen, or that none is loosened; the source alone of
+ * a package that is not in use, whose grants boot did not compare.
+ */
 function grantsSummary(pkg: ProviderPackageState): string {
+  if (pkg.state === "not-in-use") return GRANT_SOURCE_LABELS[pkg.grantSource];
   const loosened = pkg.loosenedClaims.reduce((count, { claims }) => count + claims.length, 0);
   return `${GRANT_SOURCE_LABELS[pkg.grantSource]}, ${loosened === 0 ? "none" : loosened} loosened`;
 }
@@ -55,7 +66,7 @@ function nativeText(nativeAddon: boolean | null): string {
 type Read = ProviderPackagesResponse | { readonly failure: string } | null;
 
 /**
- * The provider packages the server's boot admitted or refused (GET /api/admin/providers): per package its directory
+ * The provider packages the server's boot admitted, left out or refused (GET /api/admin/providers): per package its directory
  * with the registry source of one the provider installer fetched, its lock entry's name, version and engine ids, its
  * digest, its state with each engine id it serves that is reserved for another package, the code and rule of its
  * refusal, its grant source with the grant members its grants loosen, and whether it holds a native addon. Read once:
@@ -109,7 +120,9 @@ export function ProviderPackagesTab() {
     );
   }
 
-  const admitted = read.packages.filter(({ state }) => state === "admitted").length;
+  const countOf = (counted: ProviderPackageState["state"]) =>
+    read.packages.filter(({ state }) => state === counted).length;
+  const unused = countOf("not-in-use");
   const { install } = read;
   return (
     <div className="space-y-10">
@@ -119,7 +132,7 @@ export function ProviderPackagesTab() {
             Provider packages
           </h2>
           <p data-testid="provider-packages-summary" className="text-xs text-fg-muted">
-            {`${admitted} admitted, ${read.packages.length - admitted} refused`}
+            {`${countOf("admitted")} admitted, ${unused === 0 ? "" : `${unused} not in use, `}${countOf("refused")} refused`}
           </p>
         </div>
         <EnginesInUseLines choice={read.choice} packages={read.packages} />
@@ -148,9 +161,7 @@ export function ProviderPackagesTab() {
                   </TableCell>
                   <TableCell className="font-mono text-xs">{pkg.engines.join(", ")}</TableCell>
                   <TableCell>
-                    <Badge className={pkg.state === "admitted" ? SUCCESS : DANGER}>
-                      {pkg.state === "admitted" ? "Admitted" : "Refused"}
-                    </Badge>
+                    <Badge className={STATE_BADGES[pkg.state].className}>{STATE_BADGES[pkg.state].label}</Badge>
                     {pkg.reservedWithoutLine.map(({ engine, reservedFor }) => (
                       <p
                         key={engine}

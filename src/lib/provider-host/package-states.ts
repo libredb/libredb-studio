@@ -1,5 +1,5 @@
 /**
- * The state of each provider package boot admission read, admitted or refused, as an administrator reads it
+ * The state of each provider package boot admission read, admitted, not in use or refused, as an administrator reads it
  * (`GET /api/admin/providers`). Boot (./boot) records it once it installed the server's engine catalog.
  *
  * A state names the package only by what its lock entry gives: its name, version and engine ids, the digest its
@@ -8,8 +8,7 @@
  * grant source boot's one grant rule decides by the directory, the names of the grant members a package engine's
  * grants loosen, never a value, the packages Studio's own file reserves one of its engine ids for (./reserved-engines),
  * and whether the package's verified listing holds a native addon, never a path. So no value read from a package's files
- * is in a state. Nor is whether an engine of it is in use, which is the deployment's choice and not the package's:
- * ./engine-choice holds that.
+ * is in a state. Nor is which engines of an admitted package are in use: ./engine-choice holds that.
  *
  * The record lives in a global under a registered symbol, as ./package-directories keeps its own, so every bundled
  * copy of this module in one process, the instrumentation's and a route's, reads the one record. The module imports
@@ -36,8 +35,9 @@ export interface ProviderPackageState {
   readonly engines: readonly string[];
   /** The digest its lock entry pins, which the lock's read verified; null for a package the lock's read refused. */
   readonly digest: string | null;
-  readonly state: "admitted" | "refused";
-  /** The code and rule it was refused with; null for an admitted package. */
+  /** What became of it: `not-in-use` is a package that was checked and not imported, since none of its engines is in use. */
+  readonly state: "admitted" | "not-in-use" | "refused";
+  /** The code and rule it was refused with; null for any other package. */
   readonly refusal: { readonly code: string; readonly rule: string } | null;
   /** Its lock entry's source: `local`, or `registry` for a package the provider installer fetched and verified. */
   readonly source: "local" | "registry";

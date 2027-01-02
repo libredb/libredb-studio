@@ -10,7 +10,8 @@
  *   offers (`offers`), and who serves it is its `source`;
  * - `unavailable`, for an engine only refused packages name in the providers lock, with the codes they were refused
  *   with, sorted, each once;
- * - `not-in-use`, for an engine of an admitted package that is not in use on this server, with its display name;
+ * - `not-in-use`, for an engine on this server that is not in use, whether or not its package was imported, with its
+ *   display name;
  * - `refused`, for anything else, with `typeIdRefusal`'s own answer, so an absent, malformed or unknown type gets
  *   exactly the refusal it got before any package existed.
  * The admitted packages' ids are disjoint, since the composer's `engine-id` rule refuses a package serving another
@@ -634,7 +635,10 @@ export interface ServerCatalog {
   readonly engines: ReadonlyMap<string, EngineRecord>;
   /** The codes of the refused packages naming each engine no admitted package serves. */
   readonly unavailable: ReadonlyMap<string, readonly string[]>;
-  /** The engines of admitted packages that are not in use, by id, in catalog order. */
+  /**
+   * The engines that are not in use, by id: those of admitted packages, then those of the packages boot left out of the
+   * import, since none of their engines is in use.
+   */
   readonly notInUse: ReadonlyMap<string, UnusedEngine>;
   /**
    * How the connection fields of an engine are stored whose package is on the server and was not loaded, or that is not

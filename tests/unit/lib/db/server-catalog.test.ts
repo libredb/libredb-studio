@@ -55,6 +55,7 @@ import {
   conflictHolders,
   composeServerCatalog,
   declaredSqlTextRequest,
+  type GrantedPackage,
   loosenedClaims,
   moduleMcpToolConflicts,
   type RefusedForCatalog,
@@ -1430,7 +1431,7 @@ describe("the set rules", () => {
 
   /** The refusal of the first conflict of `packages`, as boot words it, and that conflict. */
   const firstRefusal = (packages: readonly AdmittedForCatalog[], register: GrantRegister) => {
-    const conflictsOf = (of: readonly AdmittedForCatalog[]) => catalogConflicts(of, register);
+    const conflictsOf = (of: readonly GrantedPackage[]) => catalogConflicts(of, register);
     const [conflict] = conflictsOf(packages);
     if (conflict === undefined) throw new Error("no package of the set conflicts");
     const holders = conflictHolders(conflict, packages, conflictsOf);
@@ -3959,6 +3960,23 @@ describe("an engine of an admitted package that is not in use", () => {
       composed(pairOf(undefined, bundled), onlyOne).notInUse.get("acmetwo")?.stateDirectory;
     expect(stateOf(true)).toEqual({ name: "acme-pair-state", environment: "ACME_PAIR_ROOT" });
     expect(stateOf(false)).toBeNull();
+  });
+
+  test("is known the same way where its package was not loaded, unless the package was refused", () => {
+    const fields = withDeclaredFields([{ name: "tenantToken", class: "secret", cacheKey: true }]);
+    const { name, version, digest, bundled, manifest } = pairOf(fields);
+    const left: GrantedPackage = { name, version, digest, bundled, manifest };
+    const gone = admittedFor("acme-gone", admittedManifest("acmegone", fields));
+    const refused = [{ name: "acme-gone", version: "1.0.0", engines: ["acmegone"], code: "PROVIDER_LOAD_FAILED" }];
+    const catalog = composeServerCatalog([], refused, STUDIO_GRANT_REGISTER, [left, gone], () => false);
+    const loaded = composed(pairOf(fields), () => false);
+
+    expect([...catalog.engines]).toEqual([]);
+    expect([...catalog.notInUse]).toEqual([...loaded.notInUse]);
+    expect([...catalog.notInUse.keys()]).toEqual(["acmeone", "acmetwo"]);
+    expect([...catalog.unavailable]).toEqual([["acmegone", ["PROVIDER_LOAD_FAILED"]]]);
+    expect([...catalog.unloadedFieldClasses.keys()]).toEqual(["acmeone", "acmetwo", "acmegone"]);
+    expect(catalog.unloadedFieldClasses.get("acmetwo")).toEqual(loaded.unloadedFieldClasses.get("acmetwo"));
   });
 
   test("does not exist where every engine is in use, and changes no record of the others", () => {
