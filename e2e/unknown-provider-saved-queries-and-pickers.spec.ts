@@ -113,13 +113,14 @@ test.describe("a saved query or a picker entry whose type names no provider", ()
     await page.keyboard.press("ControlOrMeta+K");
     const item = page.getByRole("option").filter({ hasText: ACME_STORED.name });
     await expect(item).toBeVisible();
-    await expect(item.getByTitle(unknownTypeSentence(ACME_STORED.connectionType))).toHaveText("Unavailable");
+    const sentence = unknownTypeSentence(ACME_STORED.connectionType);
+    await expect(item.getByTitle(sentence)).toHaveText(`Unavailable: ${sentence}`);
 
     await item.click();
 
     const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Saved query unavailable" });
     await expect(toast).toBeVisible();
-    await expect(toast).toContainText(`${ACME_STORED.name}: ${unknownTypeSentence(ACME_STORED.connectionType)}`);
+    await expect(toast).toContainText(`${ACME_STORED.name}: ${sentence}`);
     await expect(page.locator(".monaco-editor .view-lines").first()).not.toContainText(ACME_STORED.query);
   });
 
