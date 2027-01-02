@@ -1991,6 +1991,72 @@ describe("a pack", () => {
     expect([first.code, first.out, fs.existsSync(none)]).toEqual([3, [NOTHING_KEPT(none)], false]);
   });
 
+  test("a pack that is completed is in the order its reader wants, also when the packages it held stand in the middle", async () => {
+    const MIDDLE = "@libredb/provider-middle";
+    const middle = packageVersion("1.0.0", {
+      "package.json": `${JSON.stringify({ name: MIDDLE, version: "1.0.0", type: "module" })}\n`,
+      ...sessionPackageFiles({ name: MIDDLE, engine: "acmemiddle" }),
+    });
+    const catalogAt = catalogWith("1.3.0", [
+      [ACME, "acmepacked", ACME_VERSION],
+      [MIDDLE, "acmemiddle", middle],
+    ]);
+    const responses = registryResponses([catalogAt], "1.3.0");
+    serve(responses, ACME, [ACME_VERSION], "1.0.0");
+    const set = writeSet(
+      [
+        { name: ACME, version: "1.0.0", integrity: ACME_VERSION.integrity },
+        { name: MIDDLE, version: "1.0.0", integrity: middle.integrity },
+        ...REDIS_SET,
+      ],
+      catalogAt,
+    );
+    const from = writePack({ catalog: packedCatalog(catalogAt), packages: [{ name: MIDDLE, ...packed(middle) }] });
+    const keep = `${fresh("keep")}.json`;
+    const over = channel({ responses, built: [ACME] });
+    const result = await run(["--set", set, "--out", fresh("out"), "--from", from, "--keep", keep], over);
+    expect([result.code, result.err]).toEqual([0, []]);
+    expect(packAt(keep).packages.map(({ name }) => name)).toEqual([ACME, MIDDLE, REDIS]);
+  });
+
+  test("a registry catalog of the version the pack holds but with another integrity is read, and judges when it is newer", async () => {
+    const changed = catalogVersion("1.3.0", fs.readFileSync(path.join(FIXTURES, "catalog-1.3.1.json"), "utf8"));
+    const from = writePack({ catalog: packedCatalog(CATALOG_1_3_0), packages: [] });
+    const over = channel({ responses: registryResponses([changed], "1.3.0") });
+    const set = writeSet([{ name: REDIS, version: "0.1.1" }]);
+    expect((await run(["--set", set, "--out", fresh("out"), "--from", from], over)).err).toEqual([
+      `install-withdrawn: ${REDIS}@0.1.1: the catalog ${CATALOG_PACKAGE}@1.3.0 withdraws this version: superseded by 0.1.4 (advisory none)`,
+      "providers:install wrote nothing to --out",
+    ]);
+    expect(over.reads).toContain(tarballUrl(CATALOG_PACKAGE, "1.3.0"));
+  });
+
+  test("a pack whose archives fit and whose file is over its cap is refused, for an install and for the catalog command", async () => {
+    // A document under its own cap: each 1e20 is 4 bytes as the registry sends it and 21 as the pack states it.
+    const attestations = new TextEncoder().encode(`[${"1e20,".repeat(2_400_000)}1]`);
+    const responses = registryResponses([{ ...CATALOG_1_3_0, attestations }], "1.3.0");
+    const SIZE = (keep: string) =>
+      `install-pack-size: ${keep}: the pack of this set is 51 MiB, over the 48 MiB a pack file has at most`;
+    const keep = `${fresh("keep")}.json`;
+    expect(await keepRedis(keep, channel({ responses }))).toEqual({
+      code: 1,
+      out: [],
+      err: [SIZE(keep), "providers:install wrote nothing to --out"],
+    });
+    const report = `${fresh("report")}.json`;
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await catalog(["--report", report, "--keep", keep], channel({ responses }))).toBe(1);
+    } finally {
+      error.mockRestore();
+    }
+    expect([catalogReportAt(report).outcome, lines(catalogReportAt(report).refusals)]).toEqual([
+      "refused",
+      [SIZE(keep)],
+    ]);
+    expect(fs.existsSync(keep)).toBe(false);
+  });
+
   test("the pack is written before the child admission starts, so a run that is ended there has kept what it fetched", async () => {
     const keep = `${fresh("keep")}.json`;
     const program = `${fresh("admit")}.mjs`;
