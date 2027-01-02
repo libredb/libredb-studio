@@ -299,7 +299,7 @@ The bound is on the reads: the process itself may end later, while a name lookup
 Its exit codes are the install's, 0 meaning the set would be written.
 
 `--report <absolute file>` writes one JSON report of the run, `libredb.provider-install-report/1`, for a trial or an install, written or refused, and for a registry failure or a stop of exit 2 once the command line was read.
-It holds the set's digest, the pinned and newest catalog versions read, each package with its integrity, engines, unpacked size, native and state directory facts, the engines its lock grants nothing (every claim of each at its restrictive value) and its outcome, every refusal as `rule`, `subject` and `sentence`, and the run's start, length and child admission time ([`report.ts`](../src/lib/provider-install/report.ts) is the schema and its strict reader).
+It holds the set's digest, the pinned and newest catalog versions read (with `--from` both may be the pack's), each package with its integrity, engines, unpacked size, native and state directory facts, the engines its lock grants nothing (every claim of each at its restrictive value) and its outcome, every refusal as `rule`, `subject` and `sentence`, and the run's start, length and child admission time ([`report.ts`](../src/lib/provider-install/report.ts) is the schema and its strict reader).
 A package Studio ships has the outcome `bundled` and states `bundledVersion`, the version Studio ships, beside the version the set pins; no other outcome states that member.
 The file must not exist and its parent must be a directory this user may write, checked before anything is fetched; the report is written whole into a new file or the run raises.
 
@@ -310,7 +310,7 @@ A package Studio ships is verified and read there by its manifest, so it holds i
 It runs on the same channels as `providers install` (`npx @libredb/studio providers catalog`, the image's `libredb-studio providers catalog`, `bun run providers:catalog --` in a checkout); exit 0 read, 1 the catalog refused, 2 usage, 3 a registry read failed.
 It takes `--from`, `--offline`, `--keep` and `--registry-seconds` as `providers install` does, reports the newer of the pack's proven catalog and the registry's, and writes a pack that holds the catalog alone.
 
-Measured on 2027-01-02 under Node.js 24.24, three trials of each set with the built module (`dist/providers-install.mjs`) against catalog 1.73.0, first from the public registry and then from the pack a run with `--keep` wrote, with `--offline`, each run under `/usr/bin/time` and all of them under `HEAVY_RUN_MEMORY_MAX=1G heavy` on 2 CPUs.
+Measured on 2027-01-02 under Node.js 24.24, three trials of each set with the built module (`dist/providers-install.mjs`) against catalog 1.73.0, first from the public registry and then from the pack a run with `--keep` wrote, with `--offline`, each run under `/usr/bin/time`, on 2 CPUs and with the process limited to 1 GiB of memory, by which Node.js sizes its heap; without a limit the ten packages peak at 278 to 318 MiB.
 The sets were one package (`postgres`), and the first 2 and 10 installable packages of Studio's own by name (`activemq` to `couchbase`); the bundled directory held every other package this Studio ships.
 Peak memory is GNU time's maximum resident set size, the largest process of the run, its child admission included as a waited child; the admission time is the report's `admissionMs`.
 
@@ -376,7 +376,7 @@ Every copy on one store needs the same installer setting: one without the instal
 
 The child's heap is bounded at 256 MiB and its run at 120 seconds, killed with its process group past that, each more than twice the peak measured over the 38 installable packages of catalog 1.1.0.
 A server that stops while the installer runs kills its process group too.
-Measured on 2026-12-15 under Node.js 24.24 with the built module against the public registry, a bundled directory holding no package, three runs of each set under `HEAVY_RUN_MEMORY_MAX=1G heavy /usr/bin/time -v`, the heap sampled every 5 ms with `v8.getHeapStatistics()`:
+Measured on 2026-12-15 under Node.js 24.24 with the built module against the public registry, a bundled directory holding no package, three runs of each set under `/usr/bin/time -v` with the process limited to 1 GiB of memory, the heap sampled every 5 ms with `v8.getHeapStatistics()`:
 
 | Packages | Heap used, peak (MiB) | Heap committed, peak (MiB) | Wall time (s) | Peak resident memory (MiB) |
 | --- | --- | --- | --- | --- |
