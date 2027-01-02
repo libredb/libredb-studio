@@ -495,6 +495,11 @@ describe("control 0.3: routes that reach a provider require a session", () => {
     "@/lib/passkey/management":
       "passkey registration and management on the caller's own stored account in the app's storage backend; no user database or LLM provider",
     "@/lib/passkey/policy": "passkey limits and constants; data only",
+    "@/lib/provider-install/engines-change":
+      "checks a save of the engines in use and writes it as the next provider set version in the app's storage backend, with an audit event; imports no package code and opens no database or LLM provider",
+    "@/lib/provider-install/engines-dependencies": `the production dependencies of Admin, Engines: the app's storage backend, what boot recorded and the operator's seed sources by id, name and engine, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/server-catalog) for the served engines' names alone; opens no database or LLM provider`,
+    "@/lib/provider-install/engines-screen":
+      "the answer of Admin, Engines over those dependencies: names stored connections by owner, id, name and engine; imports no package code and opens no database or LLM provider",
     "@/lib/provider-install/screen":
       "the provider install screen's answers: the desired provider set and its plans in the app's storage backend, the catalog and the trial through the installer run as a child process; imports no package code and opens no database or LLM provider",
     "@/lib/provider-install/screen-dependencies":

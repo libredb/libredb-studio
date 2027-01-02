@@ -14,7 +14,8 @@ import { bootstrapAuth, forgetAuthSecretOrigins } from "@/lib/auth-bootstrap";
 import { forgetServerCatalog } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { admitProvidersAtBoot } from "@/lib/provider-host/boot";
-import { forgetEngineChoice } from "@/lib/provider-host/engine-choice";
+import { decideEngines, forgetEngineChoice, recordEngineChoice } from "@/lib/provider-host/engine-choice";
+import { providerPackageStates } from "@/lib/provider-host/package-states";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import type { EnginesAnswer } from "@/lib/provider-install/engines-answer-types";
 import { newestSetAtBoot } from "@/lib/provider-install/newest-set";
@@ -33,7 +34,7 @@ mock.module("@/lib/auth", () => ({
   readSession: async () => ({ kind: "authenticated", session: { role: "admin", username: "admin" } }),
 }));
 
-const { GET } = await import("@/app/api/admin/engines/route");
+const { GET, POST } = await import("@/app/api/admin/engines/route");
 
 const KEYS = [
   "STORAGE_PROVIDER",
@@ -172,5 +173,39 @@ describe("GET /api/admin/engines over a real start", () => {
   test("before a start there is nothing to answer from", async () => {
     process.env.STORAGE_PROVIDER = "local";
     expect((await ask()).status).toBe(500);
+  });
+});
+
+describe("POST /api/admin/engines over a real store", () => {
+  const send = (body: unknown) =>
+    POST(new Request("http://localhost:3000/api/admin/engines", { method: "POST", body: JSON.stringify(body) }));
+
+  test("of two saves from one version one is written, and the next start takes its engines", async () => {
+    const { chosen, left, store } = await start();
+    const answers = await Promise.all([chosen, left].map(({ name }) => send({ from: 0, inUse: [name] })));
+    expect(answers.map(({ status }) => status).toSorted((a, b) => a - b)).toEqual([200, 409]);
+    const winner = answers[0]?.status === 200 ? chosen : left;
+    expect(await answers.find(({ status }) => status === 409)?.json()).toMatchObject({
+      reason: "choice-moved",
+      newest: { version: 1, author: "admin" },
+    });
+    expect(await store.listProviderSetVersions()).toHaveLength(1);
+
+    // What the next start decides; that it loads those packages alone is in stored-choice-start.test.ts.
+    const facts = { listed: null, governed: false, browserStorage: false, newest: await newestSetAtBoot(false) };
+    const next = decideEngines(facts)(providerPackageStates());
+    expect(next).toMatchObject({ source: "stored", version: 1, types: [winner.id] });
+    recordEngineChoice(next);
+
+    const body = JSON.parse((await ask()).text) as EnginesAnswer;
+    expect(body).toMatchObject({ running: { source: "stored", version: 1 }, copies: [{ version: 1, waits: false }] });
+    expect(body.rows.filter((row) => row.saved).map((row) => row.package)).toEqual([winner.name]);
+
+    expect((await send({ from: 1, restore: 0 })).status).toBe(200);
+    expect(JSON.parse((await ask()).text)).toMatchObject({
+      newest: 2,
+      history: [{ version: 2, from: 0, engines: 2 }, { version: 1 }],
+      copies: [{ version: 1, waits: true }],
+    });
   });
 });
