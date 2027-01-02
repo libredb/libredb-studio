@@ -307,7 +307,7 @@ A package Studio ships is verified and read there by its manifest, so it holds i
 It runs on the same channels as `providers install` (`npx @libredb/studio providers catalog`, the image's `libredb-studio providers catalog`, `bun run providers:catalog --` in a checkout); exit 0 read, 1 the catalog refused, 2 usage, 3 a registry read failed.
 It takes `--from`, `--offline`, `--keep` and `--registry-seconds` as `providers install` does, reports the newer of the pack's proven catalog and the registry's, and writes a pack that holds the catalog alone.
 
-Measured on 2027-01-02 under Node.js 24.24, three trials of each set with the built module (`dist/providers-install.mjs`) against catalog 1.73.0, first from the public registry and then from the pack a run with `--keep` wrote, with `--offline`, each run under `HEAVY_RUN_MEMORY_MAX=1G heavy /usr/bin/time`.
+Measured on 2027-01-02 under Node.js 24.24, three trials of each set with the built module (`dist/providers-install.mjs`) against catalog 1.73.0, first from the public registry and then from the pack a run with `--keep` wrote, with `--offline`, each run under `/usr/bin/time` and all of them under `HEAVY_RUN_MEMORY_MAX=1G heavy` on 2 CPUs.
 The sets were one package (`postgres`), and the first 2 and 10 installable packages of Studio's own by name (`activemq` to `couchbase`); the bundled directory held every other package this Studio ships.
 Peak memory is GNU time's maximum resident set size, the largest process of the run, its child admission included as a waited child; the admission time is the report's `admissionMs`.
 
