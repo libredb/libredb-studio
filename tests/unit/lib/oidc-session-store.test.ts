@@ -190,4 +190,35 @@ describe("oidc-session-store", () => {
     expect(endOidcSession(KEY.sessionHandle)).toBe(true);
     expect(endOidcSession(KEY.sessionHandle)).toBe(false);
   });
+
+  test("does not resurrect a logged-out session when an in-flight refresh finishes", async () => {
+    storeOidcSession(
+      KEY.sessionHandle,
+      {
+        refreshToken: "rt-1",
+        subject: KEY.subject,
+        issuer: KEY.issuer,
+        expiresAtMs: 200_000,
+        lastCheckedAtMs: 10_000,
+      },
+      10_000,
+    );
+
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const refresh = mock(async () => {
+      await gate;
+      return { kind: "valid" as const, refreshToken: "rt-2" };
+    });
+
+    const pending = checkOidcSession(KEY, { intervalMs: 60_000, nowMs: 80_000, refresh });
+    expect(endOidcSession(KEY.sessionHandle)).toBe(true);
+    release();
+
+    const outcome = await pending;
+    expect(outcome).toEqual({ kind: "missing" });
+    expect(endOidcSession(KEY.sessionHandle)).toBe(false);
+  });
 });

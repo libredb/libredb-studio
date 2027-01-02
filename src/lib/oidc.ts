@@ -134,7 +134,9 @@ export function getOIDCConfig(): OIDCConfig {
 // ─── Discovery (cached) ────────────────────────────────────────────────────
 
 let cachedConfig: client.Configuration | null = null;
+let cachedRefreshConfig: client.Configuration | null = null;
 let cacheExpiry = 0;
+let refreshCacheExpiry = 0;
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
 /**
@@ -160,10 +162,39 @@ export async function discoverProvider(oidcConfig?: OIDCConfig): Promise<client.
   return discovered;
 }
 
+/**
+ * Separate cached Configuration for refresh-token session checks so the 5-second timeout never leaks
+ * onto the shared login/discovery Configuration singleton.
+ */
+async function discoverRefreshProvider(): Promise<client.Configuration> {
+  const now = Date.now();
+  if (cachedRefreshConfig && now < refreshCacheExpiry) {
+    return cachedRefreshConfig;
+  }
+
+  const config = getOIDCConfig();
+  const discovered = await client.discovery(
+    new URL(config.issuer),
+    config.clientId,
+    config.clientSecret,
+    client.ClientSecretPost(config.clientSecret),
+    { timeout: OIDC_REFRESH_TIMEOUT_SECONDS },
+  );
+  if (typeof discovered === "object" && discovered !== null) {
+    (discovered as { timeout?: number }).timeout = OIDC_REFRESH_TIMEOUT_SECONDS;
+  }
+
+  cachedRefreshConfig = discovered;
+  refreshCacheExpiry = now + CACHE_TTL;
+  return discovered;
+}
+
 /** Reset discovery cache (for testing) */
 export function resetDiscoveryCache(): void {
   cachedConfig = null;
+  cachedRefreshConfig = null;
   cacheExpiry = 0;
+  refreshCacheExpiry = 0;
 }
 
 // ─── Authorization URL ─────────────────────────────────────────────────────
@@ -256,10 +287,7 @@ const OIDC_REFRESH_TIMEOUT_SECONDS = 5;
  */
 export async function refreshOidcToken(refreshToken: string, expectedSubject: string): Promise<OidcRefreshResult> {
   try {
-    const config = await discoverProvider();
-    if (typeof config === "object" && config !== null) {
-      (config as { timeout?: number }).timeout = OIDC_REFRESH_TIMEOUT_SECONDS;
-    }
+    const config = await discoverRefreshProvider();
     const tokens = await client.refreshTokenGrant(config, refreshToken);
     const claims = tokens.claims();
     if (claims && typeof claims.sub === "string" && claims.sub !== expectedSubject) {

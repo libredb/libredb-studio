@@ -136,6 +136,10 @@ export async function checkOidcSession(
       return { kind: "revoked" };
     }
 
+    if (sessionRecords.get(key.sessionHandle, key, settledAtMs) === null) {
+      return { kind: "missing" };
+    }
+
     if (result.kind === "provider_unavailable") {
       sessionRecords.store(
         key.sessionHandle,
