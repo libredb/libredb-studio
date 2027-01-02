@@ -18,6 +18,7 @@ import {
   groupOf,
   isObject,
   logProblems,
+  maskingPolicyProblems,
   nullableStringOf,
   objectOf,
   parseConnectionFieldRows,
@@ -484,6 +485,35 @@ describe("collectionProblems", () => {
     expect(collectionProblems({ favorite_connections: ["a", "b"] }, { favorite_connections: ["a"] })).toEqual([
       "favorite_connections: 2 item(s) before, 1 after",
       "favorite_connections: id b is missing",
+    ]);
+  });
+});
+
+describe("maskingPolicyProblems", () => {
+  const rule = { id: "own", name: "own", columnPatterns: ["^secret_"], enabled: true };
+  const released = { enabled: true, patterns: [rule], roleSettings: { user: { canReveal: false } } };
+
+  test("answers nothing for the released rules, with built-in ones beside them", () => {
+    const policy = { ...structuredClone(released), patterns: [{ id: "builtin-email" }, structuredClone(rule)] };
+    expect(maskingPolicyProblems(released, policy)).toEqual([]);
+  });
+
+  test("names a rule the policy lacks", () => {
+    expect(maskingPolicyProblems(released, { ...released, patterns: [{ id: "builtin-email" }] })).toEqual([
+      "masking policy: rule own is missing",
+    ]);
+  });
+
+  test("names masking switched off, a changed rule and a changed role setting", () => {
+    const policy = {
+      enabled: false,
+      patterns: [{ ...rule, enabled: false }],
+      roleSettings: { user: { canReveal: true } },
+    };
+    expect(maskingPolicyProblems(released, policy)).toEqual([
+      "masking policy.enabled: expected true, got false",
+      "masking policy.patterns[own].enabled: expected true, got false",
+      "masking policy.roleSettings.user.canReveal: expected false, got true",
     ]);
   });
 });

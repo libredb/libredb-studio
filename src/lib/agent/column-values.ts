@@ -35,7 +35,7 @@ export type ColumnValuesOutcome = (
 const folded = (name: string): string => name.toUpperCase();
 
 /**
- * The names whose columns are left out: those of the built-in masking rules, and those the asker's own rules name.
+ * The names whose columns are left out: those of the built-in masking rules, and those the question leaves out.
  *
  * They are compared as names and never run as expressions, since a person's expression can stop a server. The built-in
  * rules are plain names, which a test holds.

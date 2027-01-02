@@ -596,7 +596,10 @@ Set `STORAGE_PROVIDER` and restart.
 At each person's first sign-in in a browser that holds local-mode data, Studio reads the account's server data first and then adds what only the browser holds.
 Nothing the server holds is changed or removed: an entry both sides have keeps the server's version, and so does a single setting such as `active_connection_id` or `threshold_config`.
 Display masking is a deployment-wide policy rather than a per-user collection: with a server store it lives in `storage_meta` (`masking_policy`) and is served to every signed-in user from `GET /api/masking-policy` (only administrators may write it via `PUT /api/masking-policy`).
-On the first start after upgrading from an earlier release that kept per-user `masking_config` rows in `user_storage`, Studio adopts the row's patterns and role settings when exactly one admin row exists (and logs that it was adopted) — keeping masking enabled (`enabled: true`) even if the adopted row had it off, because the old toolbar toggle saved into that same row — or starts from `MASKING_POLICY_PATH` / built-in defaults and logs a warning for review when several admin rows exist; the old per-user `masking_config` rows are no longer read.
+On the first start after upgrading from an earlier release that kept per-user `masking_config` rows in `user_storage`, Studio adopts the row's patterns and role settings when exactly one admin row exists, and logs that it was adopted.
+Masking stays on (`enabled: true`) even if the adopted row had it off, because the old toolbar toggle saved into that same row.
+When several admin rows exist, Studio starts from `MASKING_POLICY_PATH` or the built-in defaults and logs a warning for review.
+The old per-user `masking_config` rows are no longer read.
 In `local` mode there is no server-side writable store, so the masking policy is read-only and comes from `MASKING_POLICY_PATH` (YAML or JSON, validated at boot) or the built-in defaults; a user's own on/off toggle preference stays in the browser (`libredb_masking_user_enabled`) and applies only when the policy enables masking and grants that role `canToggle`.
 A connection copied from a seed the account dismissed is not added again.
 A connection the server cannot store, because it does not serve its engine, stays in that browser, and the others move.

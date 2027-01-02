@@ -340,7 +340,7 @@ describe("ConnectionAiAccess", () => {
     expect(refusal()).toBeNull();
     fireEvent.click(screen.getByTestId("connection-ai-access-column-values"));
     const sentence =
-      "No values are sent, because your masking rule Names is a pattern, and only plain column names can be left out.";
+      "No values are sent, because the masking rule Names is a pattern, and only plain column names can be left out.";
     expect(refusal()).toBe(sentence);
     cleanup();
     renderOpen({
