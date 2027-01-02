@@ -73,6 +73,25 @@ describe("useToast", () => {
     expect(mockToastSuccess).toHaveBeenCalledWith("Done", { description: "d", id: "loading-toast" });
   });
 
+  test("a toast with an action stays longer and hands it on, and one that replaces it has none of it", () => {
+    const { result } = renderHook(() => useToast());
+    const action = { label: "Add Acme", onClick: () => {} };
+    act(() => {
+      result.current.toast({ title: "Refused", description: "d", variant: "destructive", id: "pick", action });
+      result.current.toast({ title: "Refused", description: "e", variant: "destructive", id: "pick" });
+      result.current.toast({ title: "Refused", description: "f", variant: "destructive" });
+    });
+
+    const options = mockToastError.mock.calls.map((call) => (call as unknown[])[1]);
+    expect(options).toEqual([
+      { description: "d", id: "pick", action, duration: 10_000, classNames: { actionButton: expect.any(String) } },
+      { description: "e", id: "pick" },
+      { description: "f" },
+    ]);
+    // sonner lays the options of a toast over those of the one it replaces, so an absent button is stated.
+    expect(Object.keys(options[1] as object)).toEqual(expect.arrayContaining(["action", "duration", "classNames"]));
+  });
+
   test("handles missing description", () => {
     const { result } = renderHook(() => useToast());
 

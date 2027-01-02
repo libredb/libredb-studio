@@ -79,6 +79,7 @@ import { useConnectionPulse } from "@/hooks/use-connection-pulse";
 import { useConnectionOrder } from "@/hooks/use-connection-order";
 import { useConnectionGroups } from "@/hooks/use-connection-groups";
 import { useAuth } from "@/hooks/use-auth";
+import { useConnectionPick } from "@/hooks/use-connection-pick";
 import { useConnectionManager } from "@/hooks/use-connection-manager";
 import {
   type RunTabStatement,
@@ -725,8 +726,14 @@ export default function Studio() {
     setIsConnectionModalOpen(true);
   }, []);
 
+  const [connectionSearch, setConnectionSearch] = useState<string>();
+  const handleAddEngine = useCallback((name: string) => {
+    setConnectionSearch(name);
+    setIsConnectionModalOpen(true);
+  }, []);
   const handleAddConnection = useCallback(() => setIsConnectionModalOpen(true), []);
   const closeConnectionModal = useCallback(() => {
+    setConnectionSearch(undefined);
     setIsConnectionModalOpen(false);
     setEditingConnection(null);
   }, []);
@@ -740,6 +747,11 @@ export default function Studio() {
     offering what the server would answer with 403.
   */
   const addConnectionAction = conn.customConnections ? handleAddConnection : undefined;
+  const pickConnection = useConnectionPick({
+    select: conn.setActiveConnection,
+    isAdmin,
+    onAddEngine: conn.customConnections ? handleAddEngine : undefined,
+  });
   const editConnectionAction = conn.customConnections ? handleEditConnection : undefined;
   const duplicateConnectionAction = conn.customConnections ? handleDuplicateConnection : undefined;
 
@@ -1683,7 +1695,7 @@ export default function Studio() {
               <Sidebar
                 connections={conn.connections}
                 activeConnection={conn.activeConnection}
-                onSelectConnection={conn.setActiveConnection}
+                onSelectConnection={pickConnection}
                 onDeleteConnection={requestDeleteConnection}
                 onEditConnection={editConnectionAction}
                 onDuplicateConnection={duplicateConnectionAction}
@@ -1732,7 +1744,7 @@ export default function Studio() {
               transactionActive={txn.transactionActive}
               playgroundMode={txn.playgroundMode}
               editingEnabled={editingEnabled}
-              onSelectConnection={conn.setActiveConnection}
+              onSelectConnection={pickConnection}
               onAddConnection={addConnectionAction}
               onLogout={handleLogout}
               onSaveQuery={openSaveQuery}
@@ -1856,7 +1868,7 @@ export default function Studio() {
                     activeConnection={conn.activeConnection}
                     onSelectConnection={(c) => {
                       // A refused pick (FND-1) leaves the list open, where the refusal was made.
-                      if (conn.setActiveConnection(c)) setActiveMobileTab("editor");
+                      if (pickConnection(c)) setActiveMobileTab("editor");
                     }}
                     onDeleteConnection={requestDeleteConnection}
                     onDuplicateConnection={duplicateConnectionAction}
@@ -2179,6 +2191,7 @@ export default function Studio() {
         editingConnection={editingConnection}
         onCloseConnectionModal={closeConnectionModal}
         isAdmin={isAdmin}
+        connectionSearch={connectionSearch}
         onConnectConnection={handleConnect}
         ownConnections={conn.ownConnections}
         readMasking={readMasking}
@@ -2192,7 +2205,7 @@ export default function Studio() {
         }}
         deleteReturnFocus={deleteConnectionReturnFocus}
         onConfirmDelete={confirmDeleteConnection}
-        onSelectConnection={conn.setActiveConnection}
+        onSelectConnection={pickConnection}
         onTableClick={onTableClick}
         onAddConnection={addConnectionAction}
         onExecuteQuery={handleMobileExecuteQuery}
