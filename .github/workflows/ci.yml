@@ -1063,6 +1063,13 @@ jobs:
   # package, so the job derives a test-only image from the one this commit
   # builds, less two packages, in e2e/fixtures/kind-provider-install/; neither
   # image is pushed. The init container installs the two from the npm registry.
+  #
+  # The cluster then carries config.enabledEngines (#4133), on the image of this
+  # commit with every package in it: an install with browser storage and two
+  # engines named serves these two, `helm upgrade` with another list brings a new
+  # pod that serves the new list, and a LibreDBStudio resource hands the value to
+  # its pod through the operator built from operator/. They share this job since
+  # the image and the cluster are most of its time.
   kind-provider-install:
     name: Kind Provider Install
     # Main only (see the note at the top of this file).
@@ -1076,6 +1083,12 @@ jobs:
       CLUSTER: provider-install
       RELEASE: studio
       DEPLOYMENT: studio-libredb-studio
+      # The release, and its namespace, of the config.enabledEngines steps.
+      ENGINES_RELEASE: engines
+      ENGINES_DEPLOYMENT: engines-libredb-studio
+      OPERATOR_IMAGE: libredb-studio-operator-kind:ci
+      # The namespace of operator/config/default, the only one the operator manages.
+      OPERATOR_NAMESPACE: libredb-studio-operator-system
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
@@ -1120,8 +1133,8 @@ jobs:
         with:
           cluster_name: ${{ env.CLUSTER }}
 
-      - name: Load the test-only image into the cluster
-        run: kind load docker-image "$TEST_IMAGE" --name "$CLUSTER"
+      - name: Load both images into the cluster
+        run: kind load docker-image "$TEST_IMAGE" "$BASE_IMAGE" --name "$CLUSTER"
 
       - name: Install the chart with the two packages in providers.install
         run: |
@@ -1182,7 +1195,112 @@ jobs:
             grep -F 'Read-only file system' touch.err
           done
 
-      - name: Dump the pod on failure
+      # config.storageProvider keeps the chart's default, browser storage. The secrets are set, so the session below
+      # outlives the pod.
+      - name: Install the chart with two engines in config.enabledEngines
+        run: |
+          set -euo pipefail
+          admin_password="$(openssl rand -hex 16)"
+          echo "::add-mask::$admin_password"
+          helm install "$ENGINES_RELEASE" charts/libredb-studio --namespace "$ENGINES_RELEASE" --create-namespace \
+            --set "image.repository=${BASE_IMAGE%:*}" \
+            --set "image.tag=${BASE_IMAGE##*:}" \
+            --set image.pullPolicy=Never \
+            --set 'config.enabledEngines=postgres\,sqlite' \
+            --set "secrets.jwtSecret=$(openssl rand -hex 32)" \
+            --set "secrets.adminPassword=$admin_password" \
+            --wait --timeout 5m
+          pod="$(kubectl get pods -n "$ENGINES_RELEASE" -o jsonpath='{.items[*].metadata.name}')"
+          echo "Studio pod: $pod"
+          test "$(wc -w <<< "$pod")" = "1"
+          echo "ENGINES_POD=$pod" >> "$GITHUB_ENV"
+          kubectl port-forward -n "$ENGINES_RELEASE" --address 127.0.0.1 "pod/$pod" 18081:3000 > port-forward-engines.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null --max-time 5 http://127.0.0.1:18081/api/db/health; then break; fi
+            sleep 2
+          done
+          curl -sf -o /dev/null --max-time 30 -D login-headers.txt -X POST http://127.0.0.1:18081/api/auth/login \
+            -H "Content-Type: application/json" \
+            -d "{\"email\":\"admin@libredb.org\",\"password\":\"$admin_password\"}"
+          cookie="$(grep -i '^set-cookie:' login-headers.txt | sed -E 's/^[Ss]et-[Cc]ookie: *([^;]*).*/\1/' | paste -sd ';' -)"
+          test -n "$cookie"
+          echo "::add-mask::$cookie"
+          echo "ENGINES_COOKIE=$cookie" >> "$GITHUB_ENV"
+          rm login-headers.txt
+
+      # New Connection draws its cards from the `engines` of GET /api/engines and names the others from `notInUse`.
+      - name: The server offers exactly the two engines, and the admin page is read-only
+        run: |
+          set -euo pipefail
+          curl -sf --max-time 30 -H "Cookie: $ENGINES_COOKIE" http://127.0.0.1:18081/api/engines > engines.json
+          jq -c '{engines: [.engines[].id], unavailable, notInUse: (.notInUse | length)}' engines.json
+          jq -e '([.engines[].id] | sort) == ["postgres", "sqlite"] and .unavailable == [] and (.notInUse | length) > 0' engines.json
+          curl -sf --max-time 30 -H "Cookie: $ENGINES_COOKIE" http://127.0.0.1:18081/api/admin/engines > admin-engines.json
+          jq -c '{access, running, unknownNames}' admin-engines.json
+          jq -e '.access.writable == false and .access.reason == "variable" and .running.source == "variable"
+            and .unknownNames == []' admin-engines.json
+
+      - name: helm upgrade with another list brings a new pod that serves it
+        run: |
+          set -euo pipefail
+          helm upgrade "$ENGINES_RELEASE" charts/libredb-studio --namespace "$ENGINES_RELEASE" --reuse-values \
+            --set 'config.enabledEngines=mysql\,redis' --wait --timeout 5m
+          # The old pod lingers while it terminates; wait until only the new one is left.
+          for _ in $(seq 1 60); do
+            pod="$(kubectl get pods -n "$ENGINES_RELEASE" -o jsonpath='{.items[*].metadata.name}')"
+            if [ "$(wc -w <<< "$pod")" = "1" ]; then break; fi
+            sleep 2
+          done
+          echo "Studio pod: $pod, before the upgrade: $ENGINES_POD"
+          test "$(wc -w <<< "$pod")" = "1"
+          test "$pod" != "$ENGINES_POD"
+          # Bound to the new pod, so the answer is its own.
+          kubectl port-forward -n "$ENGINES_RELEASE" --address 127.0.0.1 "pod/$pod" 18082:3000 > port-forward-engines-upgraded.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -sf -o /dev/null --max-time 5 http://127.0.0.1:18082/api/db/health; then break; fi
+            sleep 2
+          done
+          curl -sf --max-time 30 -H "Cookie: $ENGINES_COOKIE" http://127.0.0.1:18082/api/engines > engines-upgraded.json
+          jq -c '[.engines[].id]' engines-upgraded.json
+          jq -e '([.engines[].id] | sort) == ["mysql", "redis"] and .unavailable == []' engines-upgraded.json
+
+      # As operator-release.yml builds it, for the runner's platform alone and never pushed.
+      - name: Build the operator image from operator/ and load it into the cluster
+        run: |
+          set -euo pipefail
+          helm dependency build operator/helm-charts/libredb-studio --skip-refresh
+          docker buildx build --builder default -t "$OPERATOR_IMAGE" operator
+          kind load docker-image "$OPERATOR_IMAGE" --name "$CLUSTER"
+
+      - name: A LibreDBStudio with config.enabledEngines gives its pod the value
+        run: |
+          set -euo pipefail
+          make -C operator deploy "IMG=$OPERATOR_IMAGE"
+          kubectl rollout status deployment/libredb-studio-operator-controller-manager -n "$OPERATOR_NAMESPACE" --timeout=3m
+          kubectl apply -n "$OPERATOR_NAMESPACE" -f - <<EOF
+          apiVersion: studio.libredb.org/v1alpha1
+          kind: LibreDBStudio
+          metadata:
+            name: $ENGINES_RELEASE
+          spec:
+            image:
+              repository: ${BASE_IMAGE%:*}
+              tag: ${BASE_IMAGE##*:}
+              pullPolicy: Never
+            config:
+              enabledEngines: postgres,sqlite
+          EOF
+          # The controller creates the Deployment once it has reconciled the resource.
+          for _ in $(seq 1 60); do
+            if kubectl get "deployment/$ENGINES_DEPLOYMENT" -n "$OPERATOR_NAMESPACE" > /dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          kubectl rollout status "deployment/$ENGINES_DEPLOYMENT" -n "$OPERATOR_NAMESPACE" --timeout=4m
+          value="$(kubectl exec -n "$OPERATOR_NAMESPACE" "deployment/$ENGINES_DEPLOYMENT" -c libredb-studio -- printenv LIBREDB_ENABLED_PROVIDERS)"
+          echo "LIBREDB_ENABLED_PROVIDERS=$value"
+          test "$value" = "postgres,sqlite"
+
+      - name: Dump the pods on failure
         if: failure()
         run: |
           kubectl get pods -o wide || true
@@ -1190,6 +1308,15 @@ jobs:
           kubectl logs -l "app.kubernetes.io/instance=$RELEASE" -c install-providers --tail=-1 || true
           kubectl logs -l "app.kubernetes.io/instance=$RELEASE" -c libredb-studio --tail=-1 || true
           kubectl get events --sort-by=.lastTimestamp || true
+          for namespace in "$ENGINES_RELEASE" "$OPERATOR_NAMESPACE"; do
+            kubectl get pods -n "$namespace" -o wide || true
+            kubectl describe pods -n "$namespace" || true
+            for pod in $(kubectl get pods -n "$namespace" -o jsonpath='{.items[*].metadata.name}'); do
+              kubectl logs "$pod" -n "$namespace" --all-containers --tail=-1 || true
+            done
+            kubectl get events -n "$namespace" --sort-by=.lastTimestamp || true
+          done
+          kubectl get libredbstudios -n "$OPERATOR_NAMESPACE" -o yaml || true
 
   # The provider install screen end to end (#3539): two replicas on a shared
   # Postgres store, the admin installs a first-party package the image does not
