@@ -2135,8 +2135,9 @@ describe("encryptConnections refuses one connection and seals the others", () =>
     expect(
       encryptConnections(OWNER, [{ ...fullConnection(), [field]: sealed() }], "v1-accepted", served, null).detail,
     ).toStartWith(`connections[0] cannot be stored: ${shown} holds a sealed value`);
+    const listed = () => ({ classes: [{ field, class: "secret" as const }], served: true });
     const notText = { ...fullConnection(), [field]: ["listed"] };
-    expect(encryptConnections(OWNER, [notText], "v1-accepted", () => [{ field, class: "secret" }], null).detail).toBe(
+    expect(encryptConnections(OWNER, [notText], "v1-accepted", listed, null).detail).toBe(
       `connections[0] holds a value that is not text at ${shown}; a credential is text.`,
     );
     expect(seal([away({ password: undefined, region: undefined, [field]: "text" })]).detail).toContain(
