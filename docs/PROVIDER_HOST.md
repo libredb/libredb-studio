@@ -229,6 +229,7 @@ The npm launcher and the image name their own bundled providers directory and re
 `--out` must not exist; the installer writes it whole or not at all.
 `--owned-out` states that `--out` and its staging directories belong to this installer alone, such as an init container's emptyDir that no one else writes: an `--out` that exists and a staging directory an earlier run of that `--out` left are then removed before the run, each named on standard output, and the set is installed again.
 Use it only for a directory no one else writes; without it, an existing `--out` and a leftover staging directory are refused.
+Such a directory is made anew by every run that uses it, so its files are not flushed to their storage; without the flag each one is, before `--out` appears.
 
 It reads only `@libredb/provider-*` packages from `https://registry.npmjs.org`, and accepts a version only when every check passes ([`verify.ts`](../src/lib/provider-install/verify.ts)):
 
@@ -251,11 +252,42 @@ No package code runs until every check passed: the installer extracts the packag
 The child is killed after 30 seconds (`install-admission-timeout`), and a staging directory it changed in any way is refused (`install-admission-tampered`).
 Without `--grants` the lock holds no grant, so each package runs with every claim at its restrictive value.
 
-Exit codes: 0 written, printing the set's digest, `--out` and one line per package installed; 1 refused, every refusal printed as `<rule>: <package or path>: <reason>` and nothing written; 2 a command line it cannot read, a report file that exists, a set or trusted root file it cannot read, a trusted root file that is not a Sigstore trusted root, or no bundled providers directory named; 3 a registry read failed, the URL named, with no retry and nothing written.
-A run that has a package to install needs the registry, so an image that installs at start then fails to start while the registry is unreachable; installing at image build time, or once into a volume, needs no registry at start.
+Exit codes: 0 written, printing the set's digest, `--out` and one line per package installed; 1 refused, every refusal printed as `<rule>: <package or path>: <reason>` and nothing written; 2 a command line it cannot read, a report or `--keep` file that exists, a set, trusted root or `--from` file it cannot read, a trusted root file that is not a Sigstore trusted root, or no bundled providers directory named; 3 a registry read failed, the URL named, with no retry and nothing written to `--out`.
+Without a pack (below) a run that has a package to install needs the registry, so an image that installs at start then fails to start while the registry is unreachable; installing at image build time, or once into a volume, needs no registry at start.
 Measured on 2026-12-14 under Node.js 24.24, with a bundled directory holding none of the set, the installer's peak resident memory was 152 MiB for 2 packages, 188 MiB for 10 and 248 MiB for 38, and its child admission's stayed below it in each run.
 
 Set `LIBREDB_PROVIDERS_DIR` to `--out` and restart the server.
+
+### Without the registry, from a pack
+
+A pack is one file that holds what an install read from the registry, so the same set can be installed where the registry cannot be reached.
+Write it on a machine that reaches the registry, then install from it on the other one:
+
+```bash
+npx @libredb/studio providers install --set /srv/set.json --out /srv/providers --keep /srv/pack.json
+npx @libredb/studio providers install --set /srv/set.json --out /srv/providers --from /srv/pack.json --offline
+```
+
+A pack is JSON of the schema `libredb.provider-pack/1` ([`pack.ts`](../src/lib/provider-install/pack.ts)): `catalog`, the catalog package with its `version`, `integrity`, `archive` (the npm tarball in Base64) and `proof` (npm's attestations document of that version), and `packages`, each with its `name`, `version`, `integrity` and `archive`, sorted by name.
+Its archives are 32 MiB together at most and the file 48 MiB; a set over that is refused as `install-pack-size`, and a file that is no pack as `install-pack`.
+
+Nothing in a pack is believed.
+Its catalog is proven again, by its sha512 and its provenance, and a package is used only when the sha512 of its archive is the integrity the set pins; every rule above for a package's row, its withdrawal, its files, its contract, its engine ids, its version and its admission is then applied as to a fetched one.
+A pack does not hold the registry's signature nor the trusted publisher the registry names, since both are in the package's document on the registry, so an install from a pack does not check these two.
+Where no other source is asked, a withdrawal after the pack was written is not known.
+
+`--from <absolute file>` reads a pack, and the registry for the rest:
+
+- When the pack holds every package of the set and a proven catalog with a row of each, the run makes no request.
+- Otherwise the registry's newest catalog is read too, the one with the higher sequence judges every package of the set, and only the packages the pack does not hold are fetched, each named on standard output.
+- When the catalog is not proven, the run says why and reads the registry's catalogs as without a pack.
+
+`--offline`, only beside `--from`, never asks the registry: a catalog that is not proven is refused as `install-pack-catalog`, and a package the pack does not hold as `install-not-kept`.
+
+`--keep <absolute file>` writes a new pack of the newest proven catalog and every package that no rule refused, when something in it came from the registry; the file must not exist.
+It is written before the child admission, and also when a registry read failed, with what was proven until then, so the next run with that file as `--from` asks for the rest alone.
+
+`--registry-seconds <1 to 600>` bounds all registry reads of the run together; once they ran out, the run ends with exit 3 as on any other failed read.
 
 ### Trying a set, and the reports
 
@@ -268,20 +300,27 @@ It holds the set's digest, the pinned and newest catalog versions read, each pac
 A package Studio ships has the outcome `bundled` and states `bundledVersion`, the version Studio ships, beside the version the set pins; no other outcome states that member.
 The file must not exist and its parent must be a directory, checked before anything is fetched; the report is written whole into a new file or the run raises.
 
+The child admission imports the packages of the set alone.
+A package Studio ships is verified and read there by its manifest, so it holds its name, engine ids, aliases, tab types and schemes against the set's packages as on a server, but one that cannot be imported shows only when a server starts.
+
 `providers catalog --report <absolute file> [--sigstore-trusted-root <absolute file>]` fetches the registry's newest `@libredb/provider-catalog`, verifies it with the installer's four checks, and writes `libredb.provider-catalog-report/1`: each package version's catalog row, and whether this Studio could install it, and if not the rules that would refuse it (`install-bundled-name`, `install-bundled-engine`, `install-native`, `install-state-directory`, `install-withdrawn`, `install-contract`).
 It runs on the same channels as `providers install` (`npx @libredb/studio providers catalog`, the image's `libredb-studio providers catalog`, `bun run providers:catalog --` in a checkout); exit 0 read, 1 the catalog refused, 2 usage, 3 a registry read failed.
+It takes `--from`, `--offline`, `--keep` and `--registry-seconds` as `providers install` does, reports the newer of the pack's proven catalog and the registry's, and writes a pack that holds the catalog alone.
 
-Measured on 2026-12-15 under Node.js 24.24, three trials of each set with the built module (`dist/providers-install.mjs`) against the public registry and catalog 1.1.0, a bundled directory holding no package, each run under `HEAVY_RUN_MEMORY_MAX=1G heavy /usr/bin/time -v`.
-The sets were the first 1, 2 and 10 installable packages of the catalog by name at their newest versions (`bigquery` to `firestore`).
-Peak memory is GNU time's maximum resident set size, the largest process of the run, which is the installer itself, its child admission included as a waited child; the admission time is the report's `admissionMs`.
+Measured on 2027-01-02 under Node.js 24.24, three trials of each set with the built module (`dist/providers-install.mjs`) against catalog 1.73.0, first from the public registry and then from the pack a run with `--keep` wrote, with `--offline`, each run under `HEAVY_RUN_MEMORY_MAX=1G heavy /usr/bin/time`.
+The sets were one package (`postgres`), and the first 2 and 10 installable packages of Studio's own by name (`activemq` to `couchbase`); the bundled directory held every other package this Studio ships.
+Peak memory is GNU time's maximum resident set size, the largest process of the run, its child admission included as a waited child; the admission time is the report's `admissionMs`.
 
-| Packages | Peak resident memory (MiB) | Wall time (s) | Child admission (s) |
-| --- | --- | --- | --- |
-| 1 | 138, 136, 138 | 1.13, 1.05, 1.10 | 0.29, 0.29, 0.29 |
-| 2 | 155, 154, 152 | 2.43, 1.48, 1.45 | 0.29, 0.30, 0.30 |
-| 10 | 183, 183, 189 | 8.48, 4.10, 4.05 | 0.37, 0.37, 0.37 |
+| Packages | From | Peak resident memory (MiB) | Wall time (s) | Child admission (s) |
+| --- | --- | --- | --- | --- |
+| 1 | registry | 157, 153, 151 | 1.52, 1.53, 1.55 | 0.49, 0.49, 0.50 |
+| 1 | pack | 144, 142, 145 | 0.69, 0.72, 0.72 | 0.50, 0.50, 0.50 |
+| 2 | registry | 148, 156, 147 | 1.64, 1.74, 1.71 | 0.51, 0.50, 0.50 |
+| 2 | pack | 144, 146, 150 | 0.72, 0.73, 0.72 | 0.52, 0.52, 0.51 |
+| 10 | registry | 185, 177, 187 | 9.95, 3.99, 4.31 | 0.54, 0.54, 0.56 |
+| 10 | pack | 166, 167, 166 | 1.19, 1.15, 1.20 | 0.54, 0.53, 0.55 |
 
-The first run of each set was the slowest, the registry's responses not yet cached on the way.
+The time from the registry is mostly the wait for its answers, which differs from run to run.
 
 ### Installing from the admin screen
 
