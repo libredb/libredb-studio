@@ -55,7 +55,7 @@ The command never reads the lock it replaces, so name the file at every run.
 A row for an id that is not reserved is accepted, so one file serves before and after a release that reserves it.
 
 The server refuses no package for a reservation.
-A package whose lock has no such row, one written by an older release among them, goes on serving; each start logs a warning with the row, and the admin page "Provider packages" shows it, until the lock is written again with the row.
+A package whose lock has no such row, one written by an older release among them, goes on serving; each start logs a warning with the row, and Admin, Engines shows it, until the lock is written again with the row.
 The packages the installer fetches are LibreDB's own, so its lock needs no row.
 
 This keeps another package from quietly becoming the server of a LibreDB engine.
@@ -104,15 +104,60 @@ Of a package left out because none of its engines is in use, the catalog keeps w
 Of a package that passed its lock entry, has a manifest this Studio accepts and was then refused, the catalog keeps one thing: how each connection field it declares is stored, so its connections can be saved ([Where a sealed value opens](STORAGE.md#where-a-sealed-value-opens)).
 `LIBREDB_ENABLED_PROVIDERS` names the engines in use ([`.env.example`](../.env.example)).
 An entry no package names is skipped and named in the log and on the admin page; when no entry is known, every connection is refused.
-Unset, a choice saved in the server store decides, where its newest version holds one; no page saves one yet.
+Unset, the engines an administrator chose under Admin, Engines are in use ([Choosing the engines](#choosing-the-engines)).
 Under `GOVERNANCE_SOURCE`, with browser storage and where nobody chose, every engine is in use.
 An engine that is left out keeps its names and its state directory, and its connections answer 400 `ENGINE_NOT_IN_USE`.
 
-A saved choice is a version of the provider set that says of each package whether it is in use.
-A package it does not name is not in use when Studio ships it, since a later Studio brought it, and in use when it lies in the operator's directory, since the operator put it there.
-When the store does not answer, or its newest version cannot be read, every engine is in use and the log says why at error, so a failure never looks like a choice.
-
 A lock refused as a whole, the bundled one or the operator's, a directory that is set but missing among them, stops the boot with exit 1 and a line naming the lock and the rule, and no catalog is installed.
+
+## Choosing the engines
+
+Studio loads the packages of the engines in use and no others, so a server with few engines starts faster and takes less memory.
+What decides is settled once at the start, by the first of these that holds:
+
+1. `LIBREDB_ENABLED_PROVIDERS` names the engines in use.
+2. Under `GOVERNANCE_SOURCE` every engine is in use, and the page saves nothing.
+3. With browser storage (`STORAGE_PROVIDER` `local`) every engine is in use, since there is no store to keep a choice in.
+4. The newest version of the provider set in the server store, where it holds a choice.
+5. Otherwise every engine is in use.
+
+An administrator makes the choice under Admin, Engines, without the provider installer and without network access.
+Before the first one the page ticks the engines of the connections on the server, those of the samples and the packages of the operator's directory; connections kept in a browser are not counted, because the server does not know them.
+A save takes effect when Studio restarts, and nothing in Studio restarts it.
+Until then the page says what is in use and what the restart changes, and names each running copy that still uses an earlier choice, from the rows the copies write ([Installing from the admin screen](#installing-from-the-admin-screen)).
+Connections of an engine that goes out of use stay saved and open again when it is back; the page names them, by the person who has them, before it saves, and asks as well where a list of connections could not be read.
+A database of an engine not in use that discovery finds is not among the connections the page counts; the admin Overview lists it as skipped.
+A person is shown as the store files their rows: with OIDC or OpenShift sign-in that is `sub:` and an identifier.
+
+A choice is a version of the provider set in the form `libredb.provider-set/2`, which says of each package whether it is in use:
+
+```json
+{
+  "schema": "libredb.provider-set/2",
+  "catalog": null,
+  "packages": [],
+  "choice": [
+    { "package": "@libredb/provider-postgres", "inUse": true },
+    { "package": "@libredb/provider-sqlite", "inUse": false }
+  ]
+}
+```
+
+`packages` and `catalog` are what the installer installs, as in the form without a choice, and a save keeps them.
+A package the choice does not name is not in use when Studio ships it, since a later Studio brought it, and in use when it lies in the operator's directory, since the operator put it there.
+A package it names that is not on the server is skipped; the page and the log name it, and a save keeps its entry.
+An engine whose package was refused at the start cannot be changed on the page.
+Each save is written only over the version the page was drawn from, so of two administrators the second is told who saved first.
+
+Under Earlier choices the page lists the newest 20 versions that changed the engines in use, and goes back to one by writing it as a new version; the packages to install stay those of the newest version that can be read.
+The time before the first version is every engine.
+
+When the store does not answer, or its newest version cannot be read, every engine is in use and the log says why at error, so a failure never looks like a choice.
+While the newest version cannot be read the page offers no ticks and the way back to every listed version that can.
+
+A Studio of 2.9.0 or older does not understand a choice.
+With the installer off it does not read the provider set, and every engine is in use.
+With the installer on it refuses the version and serves the packages it ships, without the ones the installer would have fetched, until the newer Studio runs again.
 
 ## Claims and grants
 
@@ -278,7 +323,7 @@ Measured on 2026-12-15 under Node.js 24.24 with the built module against the pub
 The heap bound covers the installer process alone; its child admission is a process of its own.
 
 The admin screen's routes are listed in [API_DOCS.md](API_DOCS.md); off mode answers each with 409 and the reason the screen is read-only: `install-governance`, `install-local-storage` or `install-switch-off`.
-The screen is the admin dashboard's Provider packages page: in off mode it names that reason and renders no install control; in store mode it shows the verified catalog to plan from, each plan's trial, claims, restart cost and removal warning before it is applied, the rollout per replica, polled every 30 seconds while the page is visible, and the set's history to revert from.
+The screen is the part Provider packages and Provider set of Admin, Engines: in off mode it names that reason and renders no install control; in store mode it shows the verified catalog to plan from, each plan's trial, claims, restart cost and removal warning before it is applied, the rollout per replica, polled every 30 seconds while the page is visible, and the set's history to revert from.
 The catalog route runs the installer's `catalog` command as a child, as the boot runs `install`, and keeps a verified read for five minutes per replica; concurrent readers share one run.
 Its report pins the catalog by version, sequence and integrity, and each row says whether this Studio could install it, with the installer's reasons where not.
 

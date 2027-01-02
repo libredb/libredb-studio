@@ -130,7 +130,7 @@ export function logEngineChoice(
     }
     case "store-unreadable":
       logger.error(
-        "The saved choice of engines could not be read because the server store did not answer, so every engine is in use until Studio restarts",
+        "The saved choice of engines could not be read from the server store, so every engine is in use until Studio restarts",
         undefined,
         { route, attempts: choice.attempts, error: choice.sentence },
       );

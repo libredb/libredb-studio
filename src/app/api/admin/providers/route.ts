@@ -8,7 +8,7 @@ import { SCREEN_DEPENDENCIES } from "@/lib/provider-install/screen-dependencies"
 
 const GET_ROUTE = "GET /api/admin/providers";
 
-/** The body of a 200 answer, which the admin tab "Provider packages" (ProviderPackagesTab) imports. */
+/** The body of a 200 answer, which the part "Provider packages" of Admin, Engines (ProviderPackagesTab) imports. */
 export type ProviderPackagesResponse = {
   packages: readonly ProviderPackageState[];
   choice: EngineChoice | null;

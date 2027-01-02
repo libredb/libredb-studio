@@ -522,16 +522,15 @@ Timestamps outside `storage_meta` and `user_storage` are ISO-8601 text on both e
 
 ### The provider set tables
 
-The provider set is the list of provider packages the whole deployment installs from the npm registry, chosen on the admin screen ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)).
-Every server store creates the tables; local mode has no server store, so the admin screen cannot install there.
+The provider set is the list of provider packages the whole deployment installs from the npm registry ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)) and which engines are in use ([PROVIDER_HOST.md](PROVIDER_HOST.md#choosing-the-engines)), both decided under Admin, Engines.
+Every server store creates the tables; local mode has no server store, so nothing can be installed or chosen there.
 
 - `provider_set_versions` only grows: each apply and each saved choice writes the version above the highest, and the highest is the one the deployment wants.
 - `provider_set_plans` holds candidate sets not yet applied; expired plans are deleted as new ones are written.
 - `provider_replicas` holds one row per server process whose start asked the store, by host name, with what it runs and its state; rows not seen for a day are deleted.
 
 The boot trusts these rows for nothing beyond the names and versions: it reads each document again, refuses a row whose digest is not its document's, and verifies every package as it verifies a set from Helm values.
-A version can also hold a choice of the engines in use ([PROVIDER_HOST.md](PROVIDER_HOST.md#the-engine-catalog)).
-An older Studio with the installer on refuses such a version and serves the packages it ships; with the installer off it does not read these tables.
+A Studio of 2.9.0 or older with the installer on refuses a version that holds a choice and serves the packages it ships; with the installer off it does not read these tables.
 A downgrade leaves the rows in place, and the next upgrade follows the newest version again.
 
 ### The settings tables
@@ -927,7 +926,8 @@ The re-seal refuses, rolls back and stops the start with a banner in these cases
   To retire version 1 anyway, start with `STORAGE_ENCRYPTION_RESEAL=leave-unopened`: those values are left as they are, named, and stay unreadable even once their key is back.
 - A connection of an engine this server does not serve holds a version 1 or unsealed value, since only its engine says which fields are credentials.
   Start again once every engine named is served, or those connections are deleted; `leave-unopened` does not lift this.
-  An engine that is on the server and not in use has to be in use for this start: where `LIBREDB_ENABLED_PROVIDERS` decides, name it there, and take it out again afterwards.
+  An engine that is on the server and not in use has to be in use for this start, and can be left out again afterwards.
+  Where `LIBREDB_ENABLED_PROVIDERS` decides, name it there; otherwise start once without `STORAGE_ENCRYPTION_RESEAL` and put it in use under Admin, Engines.
 - An element of a `connections` row cannot be re-sealed or written back; the banner names the owner and the element.
 - The value of `STORAGE_ENCRYPTION_RESEAL` is not one of `true`, `1`, `on`, `leave-unopened`, `false`, `0`, `off` or empty, `STORAGE_PROVIDER` is `local`, `STORAGE_ENCRYPTION_REQUIRE_V2` is set on a store with no `credential_envelope` row, the server has no usable key, the store cannot be opened, or the backup cannot be written.
 
@@ -983,7 +983,7 @@ A `libredb` store needs none of this: no version that writes version 1 knows it,
 2. Stop every older server, then start the new ones.
    Old and new servers on one store lose credentials: an old server cannot read a `v2` value, and a browser that loaded from it drops that value at its next save.
    On Kubernetes, `kubectl scale deployment <name> --replicas=0`, upgrade, and scale back; the chart's PostgreSQL deployment rolls a new pod before it stops the old one.
-3. Start every server once with `STORAGE_ENCRYPTION_RESEAL=true`, without `STORAGE_ENCRYPTION_REQUIRE_V2`, with every provider package the stored connections need and with their engines in use, named in `LIBREDB_ENABLED_PROVIDERS` where that list is set ([Re-sealing the store](#re-sealing-the-store)).
+3. Start every server once with `STORAGE_ENCRYPTION_RESEAL=true`, without `STORAGE_ENCRYPTION_REQUIRE_V2`, with every provider package the stored connections need and with their engines in use, under Admin, Engines or in `LIBREDB_ENABLED_PROVIDERS` where that list is set ([Re-sealing the store](#re-sealing-the-store)).
 4. Remove `STORAGE_ENCRYPTION_RESEAL`, set `STORAGE_ENCRYPTION_REQUIRE_V2=true`, and restart every server.
    A server reads the store's state once, at its first use, so a server started before the re-seal keeps accepting version 1 until it restarts.
 5. Keep the re-seal's backup as protected as the store until a downgrade is ruled out, since it holds every credential.

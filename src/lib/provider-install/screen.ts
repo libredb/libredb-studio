@@ -18,8 +18,8 @@
  * - `installStatus`: the `install` member of GET /api/admin/providers: off mode with its reason, or store mode with the
  *   desired version, the set this replica serves, its boot install's failure, whether the desired set names no package,
  *   and each package of it that Studio ships, with the version the set pins, the one Studio ships and whether Studio's
- *   is older. A stored set the strict reader refuses names none here: the boot's failure, the catalog and the rollout
- *   answer its rule.
+ *   is older. Of a newest version that cannot be read only the number is answered; the catalog and the rollout answer
+ *   its rule.
  * - `rolloutAnswer`: the desired version, every replica's report with whether it reported in the last ten minutes and
  *   its failed install read from its row (./replica-report.ts), whether a recent replica that has not stopped still
  *   follows another version, and the history for revert. A copy follows no version where the newest one holds neither a
@@ -35,6 +35,7 @@ import { emitAuditEvent } from "@/lib/audit";
 import type { ProviderPackageState } from "@/lib/provider-host/package-states";
 import {
   ProviderSetConflict,
+  ProviderSetRowError,
   type ProviderSetVersionSummary,
   type ProviderSetConflictReason,
   type ProviderSetStore,
@@ -57,7 +58,7 @@ import { installUnavailable } from "./screen-guard";
 import { type CatalogRead, readCatalog, runTrial } from "./screen-runs";
 import { INSTALL_UNAVAILABLE_SENTENCES, type InstallUnavailableReason } from "./screen-sentences";
 import type { SetVersionContent } from "./set";
-import { readStoredSet, type StoredSetRefusal } from "./stored-set";
+import { readStoredSet, refusedPlace, type StoredSetRefusal } from "./stored-set";
 
 /** How long a plan may be applied after it is made. */
 const PLAN_LIFETIME_MS = 15 * 60 * 1000;
@@ -124,10 +125,12 @@ function audit({ action, target, user, details, reason }: AuditFacts): void {
   });
 }
 
-/** The 409 answer for a set the strict reader refuses: `what` and the first rule, and every refusal. */
+/** The 409 answer for a set the strict reader refuses: `what` and the first rule, and every refusal with its sentence. */
 function refusedSet(what: string, refusals: readonly StoredSetRefusal[]): ScreenAnswer {
   const [first] = refusals as [StoredSetRefusal];
-  return refusal(409, first.rule, `${what}: ${first.rule}.`, { refusals });
+  return refusal(409, first.rule, `${what}: ${first.rule}.`, {
+    refusals: refusals.map((each) => ({ ...each, sentence: `the document ${refusedPlace(each)}` })),
+  });
 }
 
 /** A stored set version's set, or the 409 answer naming the rule the strict reader refused it under. */
@@ -137,12 +140,29 @@ function storedSet(row: Pick<ProviderSetVersion, "document" | "digest" | "versio
   return refusedSet(`Set version ${row.version} in the server store is refused`, read);
 }
 
+/**
+ * The row `read` answers, or the 409 of a row this version of Studio does not understand (`ProviderSetRowError`), which
+ * the start refuses under the same rule (./newest-set.ts).
+ */
+async function storedRow(
+  read: () => Promise<ProviderSetVersion | null>,
+): Promise<ProviderSetVersion | null | ScreenAnswer> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!(error instanceof ProviderSetRowError)) throw error;
+    return refusal(409, "set-row", `Set version ${error.version} in the server store is refused: set-row.`, {
+      refusals: [{ rule: "set-row", sentence: error.message }],
+    });
+  }
+}
+
 /** The desired version and its set, null when the store holds none, or the answer refusing it. */
 async function desiredSet(
   store: ProviderSetStore,
 ): Promise<{ version: number; set: SetVersionContent } | null | ScreenAnswer> {
-  const row = await store.readDesiredProviderSet();
-  if (row === null) return null;
+  const row = await storedRow(() => store.readDesiredProviderSet());
+  if (row === null || "status" in row) return row;
   const set = storedSet(row);
   return "status" in set ? set : { version: row.version, set };
 }
@@ -358,10 +378,11 @@ async function revertSet(
   store: ProviderSetStore,
 ): Promise<SetVersionContent | null | ScreenAnswer> {
   if (request.action !== "revert") return null;
-  const row = await store.readProviderSetVersion(request.toVersion);
+  const row = await storedRow(() => store.readProviderSetVersion(request.toVersion));
   if (row === null) {
     return refusal(404, "version-missing", `The server store holds no set version ${request.toVersion}.`);
   }
+  if ("status" in row) return row;
   return storedSet(row);
 }
 
@@ -584,12 +605,30 @@ export async function removalAnswer(
   return applyAnswer(plan, removal, user, route, deps);
 }
 
+/**
+ * Every version, newest first, and the numbers of those whose row this version of Studio does not understand: one such
+ * row keeps nobody from the versions beside it. `newest` is the highest version, 0 for none.
+ */
+async function everyVersion(store: ProviderSetStore, newest: number) {
+  try {
+    return { versions: await store.listProviderSetVersions(), unreadableVersions: [] };
+  } catch (error) {
+    if (!(error instanceof ProviderSetRowError)) throw error;
+    const history = await store.readProviderSetHistory(newest);
+    return {
+      versions: history.flatMap((line) => ("row" in line ? [summaryOf(line.row)] : [])),
+      unreadableVersions: history.flatMap((line) => ("row" in line ? [] : [line.version])),
+    };
+  }
+}
+
 /** GET /api/admin/providers/rollout; see the module's docblock. */
 export async function rolloutAnswer(deps: ScreenDependencies): Promise<ScreenAnswer> {
   const mode = screenConfig();
   if ("answer" in mode) return mode.answer;
   const store = await deps.store();
-  const row = await store.readDesiredProviderSet();
+  const row = await storedRow(() => store.readDesiredProviderSet());
+  if (row !== null && "status" in row) return row;
   let expected: string | null = null;
   if (row !== null) {
     const set = storedSet(row);
@@ -618,7 +657,7 @@ export async function rolloutAnswer(deps: ScreenDependencies): Promise<ScreenAns
       restartRequired: replicas.some(
         (replica) => replica.recent && replica.state !== "stopped" && replica.runningDigest !== expected,
       ),
-      versions: await store.listProviderSetVersions(),
+      ...(await everyVersion(store, row?.version ?? 0)),
     },
   };
 }
@@ -639,12 +678,32 @@ export type InstallStatus =
   | {
       readonly mode: "store";
       readonly desired: ProviderSetVersionSummary | null;
+      /** The newest version where it cannot be read, its row or its document; `desired` is null then. */
+      readonly unreadable?: number;
       readonly served: { readonly version: number; readonly digest: string } | null;
       readonly failure: ProviderInstallFailure | null;
       /** Whether the desired set names no package, so a boot installs nothing for it. */
       readonly desiredIsEmpty: boolean;
       readonly bundledInSet: readonly BundledInSet[];
     };
+
+/** The newest version and what it holds, both null for none, or the number of one that cannot be read. */
+async function newestVersion(
+  store: ProviderSetStore,
+): Promise<
+  | { readonly row: ProviderSetVersion; readonly set: SetVersionContent }
+  | { readonly row: null; readonly set: null; readonly unreadable?: number }
+> {
+  try {
+    const row = await store.readDesiredProviderSet();
+    if (row === null) return { row, set: null };
+    const read = readStoredSet(row);
+    return Array.isArray(read) ? { row: null, set: null, unreadable: row.version } : { row, set: read.set };
+  } catch (error) {
+    if (!(error instanceof ProviderSetRowError)) throw error;
+    return { row: null, set: null, unreadable: error.version };
+  }
+}
 
 /** The `install` member of GET /api/admin/providers; see the module's docblock. */
 export async function installStatus(deps: Pick<ScreenDependencies, "store" | "packageStates">): Promise<InstallStatus> {
@@ -653,17 +712,16 @@ export async function installStatus(deps: Pick<ScreenDependencies, "store" | "pa
   const outcome = providerInstallOutcome();
   if (outcome === null)
     throw new Error("The install status was asked for before the boot install recorded its outcome");
-  const row = await (await deps.store()).readDesiredProviderSet();
-  const read = row === null ? null : readStoredSet(row);
-  const packages = read === null || Array.isArray(read) ? null : read.set.packages;
+  const { row, set, ...unreadable } = await newestVersion(await deps.store());
   const shipped = bundledVersions(deps);
   return {
     mode: "store",
     desired: row === null ? null : summaryOf(row),
+    ...unreadable,
     served: outcome.served === null ? null : { version: outcome.served.version, digest: outcome.served.digest },
     failure: answeredFailure(outcome.failure, providerInstallConfig() as ProviderInstallConfig),
-    desiredIsEmpty: packages?.length === 0,
-    bundledInSet: (packages ?? []).flatMap(({ name, version }) => {
+    desiredIsEmpty: set?.packages.length === 0,
+    bundledInSet: (set?.packages ?? []).flatMap(({ name, version }) => {
       const bundledVersion = shipped.get(name);
       if (bundledVersion === undefined) return [];
       const bundledIsOlder = compareVersions(bundledVersion, version) < 0;

@@ -391,10 +391,38 @@ describe("GET /api/admin/providers", () => {
       expect(
         await installOf(choiceVersion(3, chosen, [{ name, version: "1.0.1", integrity: integrity("S") }])),
       ).toEqual([false, [{ name, setVersion: "1.0.1", bundledVersion: "1.0.0", bundledIsOlder: true }]]);
-      // A stored set the strict reader refuses names nothing here: the boot's failure and the rollout answer its rule.
-      expect(await installOf({ ...setVersion(2, [], "remove"), digest: "0".repeat(64) })).toEqual([false, []]);
     } finally {
       installStore.versions.length = 0;
+      forgetProviderInstallConfig();
+      forgetProviderInstallOutcome();
+    }
+  });
+
+  test.each([
+    ["whose row this version of Studio does not understand", () => void installStore.damaged.add(2)],
+    [
+      "whose document is not its digest's",
+      () => void installStore.versions.splice(0, 1, { ...setVersion(2, []), digest: "0".repeat(64) }),
+    ],
+  ])("in store mode, install names a newest version %s, and answers the packages beside it", async (_what, damage) => {
+    installStore.versions.push(setVersion(2, []));
+    damage();
+    recordProviderInstallConfig({
+      directory: scratch,
+      grantsFile: null,
+      installer: "/opt/i.mjs",
+      bundledDirectory: "/app/p",
+    });
+    recordProviderInstallOutcome({ bootedAt: "", served: null, applied: null, failure: null });
+    try {
+      const res = await GET(request());
+      expect(res.status).toBe(200);
+      const body = await parseResponseJSON<ProviderPackagesResponse>(res);
+      expect(body.packages.length).toBeGreaterThan(0);
+      expect(body.install).toMatchObject({ mode: "store", desired: null, unreadable: 2, bundledInSet: [] });
+    } finally {
+      installStore.versions.length = 0;
+      installStore.damaged.clear();
       forgetProviderInstallConfig();
       forgetProviderInstallOutcome();
     }

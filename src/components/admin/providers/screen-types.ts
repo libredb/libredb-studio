@@ -65,6 +65,8 @@ export interface RolloutAnswer {
   readonly replicas: readonly RolloutReplica[];
   readonly restartRequired: boolean;
   readonly versions: readonly ProviderSetVersionSummary[];
+  /** The versions whose row this version of Studio does not understand. */
+  readonly unreadableVersions: readonly number[];
 }
 
 /** The body of POST /api/admin/providers/plans. */

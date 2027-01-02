@@ -100,9 +100,9 @@ export const SAMPLE_ORDER: readonly string[] = readSampleOrder(sampleOrderFile);
 
 /**
  * Whether a sample is on, one rule for every sample. The listings read it once, at boot, through the admissions
- * `startSampleSeeding` keeps, so what a process offers has one source for its whole life, `LIBREDB_ENABLED_PROVIDERS`
- * included. Off under governance whatever its switch says (docs/GOVERNANCE.md). Off when the enabled set
- * (`LIBREDB_ENABLED_PROVIDERS`, or the VS Code backend's in-process list) does not let the provider factory open its
+ * `startSampleSeeding` keeps, so what a process offers has one source for its whole life, the engines
+ * in use included. Off under governance whatever its switch says (docs/GOVERNANCE.md). Off when the enabled set
+ * (`LIBREDB_ENABLED_PROVIDERS`, the choice saved under Admin, Engines, or the VS Code backend's in-process list) does not let the provider factory open its
  * engine: the factory would refuse every open of it, so the sample could never open; the list is the factory's own
  * reading, and a value the factory refuses as a whole leaves every sample off. Otherwise its switch decides: only the
  * exact value `false` turns it off, except that with the Kubernetes access review on, a sample offered to any role but

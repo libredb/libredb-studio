@@ -123,13 +123,15 @@ function unopenedSentence(unopened: string[]): string {
 }
 
 /**
- * How a start goes on over engines that are on this server and not in use, or nothing where there is none: that they have
- * to be in use comes first, and the list that puts them there is named as one place that decides it.
+ * How a start goes on over engines that are on this server and not in use, or nothing where there is none. Both places
+ * that leave an engine out are named: the list in the environment, and the choice an administrator saves, which needs a
+ * start of its own, since this one has stopped.
  */
 function notInUseSentence(engines: readonly string[]): string {
   if (engines.length === 0) return "";
-  const [are, they] = engines.length === 1 ? ["is", "it has"] : ["are", "they have"];
-  return ` ${engines.join(", ")} ${are} on this server and not in use: ${they} to be in use for this start, named in LIBREDB_ENABLED_PROVIDERS where that list decides, and can be left out again once the store is re-sealed.`;
+  const isOne = engines.length === 1;
+  const [are, they, them] = isOne ? ["is", "it has", "it"] : ["are", "they have", "them"];
+  return ` ${engines.join(", ")} ${are} on this server and not in use: ${they} to be in use for this start. Where LIBREDB_ENABLED_PROVIDERS decides, name ${them} there; otherwise start once without STORAGE_ENCRYPTION_RESEAL and put ${them} in use under Admin, Engines. ${isOne ? "It" : "They"} can be left out again once the store is re-sealed.`;
 }
 
 function unservedSentence(unserved: string[], notInUse: readonly string[]): string {

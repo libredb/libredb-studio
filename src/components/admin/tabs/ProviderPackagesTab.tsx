@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { EnginesInUseLines } from "@/components/admin/providers/EnginesInUseLines";
 import { ProviderInstallScreen } from "@/components/admin/providers/ProviderInstallScreen";
 import { ProviderInstallStatus } from "@/components/admin/providers/ProviderInstallStatus";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +19,12 @@ const STATE_BADGES: Record<ProviderPackageState["state"], { readonly label: stri
   "not-in-use": { label: "Not in use", className: NEUTRAL },
   refused: { label: "Refused", className: DANGER },
 };
+
+function StateBadge({ pkg: { state } }: { pkg: ProviderPackageState }) {
+  return <Badge className={STATE_BADGES[state].className}>{STATE_BADGES[state].label}</Badge>;
+}
+
+const refusalText = ({ code, rule }: NonNullable<ProviderPackageState["refusal"]>) => `${code} (${rule})`;
 
 /** What a package the lock's read refused shows where only a verified package has a value. */
 const NOT_VERIFIED = "Not verified";
@@ -71,13 +76,20 @@ type Read = ProviderPackagesResponse | { readonly failure: string } | null;
  * digest, its state with each engine id it serves that is reserved for another package, the code and rule of its
  * refusal, its grant source with the grant members its grants loosen, and whether it holds a native addon. Read once:
  * boot decides them once per process, and again after a provider set version is applied. A failed read is shown with its status, never as
- * an empty list. Above the table, where the deployment's list decides the engines in use, the lines that say so
- * (`EnginesInUseLines`).
+ * an empty list. Which engines are in use and why is said above it, by the card of the same page (EnginesCard).
  *
  * Below them, the provider install screen (src/components/admin/providers/): in off mode the reason it is read-only,
  * with no install control; in store mode the catalog, the plans, the rollout and the history.
  */
-export function ProviderPackagesTab() {
+export function ProviderPackagesTab({
+  changes,
+  onApplied,
+}: {
+  /** How many choices of engines were saved on the page: each is a version of the set shown here, which is read again. */
+  changes: number;
+  /** A set version was applied here. */
+  onApplied: () => void;
+}) {
   const [read, setRead] = useState<Read>(null);
   const [reload, setReload] = useState(0);
 
@@ -100,7 +112,7 @@ export function ProviderPackagesTab() {
     return () => {
       ignore = true;
     };
-  }, [reload]);
+  }, [reload, changes]);
 
   if (read === null) {
     return (
@@ -135,7 +147,6 @@ export function ProviderPackagesTab() {
             {`${countOf("admitted")} admitted, ${unused === 0 ? "" : `${unused} not in use, `}${countOf("refused")} refused`}
           </p>
         </div>
-        <EnginesInUseLines choice={read.choice} packages={read.packages} />
         <div className="rounded-xl border border-hairline bg-panel overflow-x-auto">
           <Table>
             <TableHeader>
@@ -154,14 +165,21 @@ export function ProviderPackagesTab() {
             <TableBody>
               {read.packages.map((pkg) => (
                 <TableRow key={`${pkg.directory}:${pkg.name}`} data-testid="provider-package-row">
-                  <TableCell className="font-mono text-xs">{pkg.name}</TableCell>
+                  <TableCell className="font-mono text-xs">
+                    {pkg.name}
+                    {/* The columns of these two are out of sight there. */}
+                    <div data-testid="provider-package-narrow" className="mt-1 space-y-1 whitespace-normal sm:hidden">
+                      <StateBadge pkg={pkg} />
+                      {pkg.refusal !== null && <p className="break-words text-danger">{refusalText(pkg.refusal)}</p>}
+                    </div>
+                  </TableCell>
                   <TableCell className="font-mono text-xs">{pkg.version}</TableCell>
                   <TableCell data-testid="provider-package-directory" className="text-xs">
                     {directoryText(pkg)}
                   </TableCell>
                   <TableCell className="font-mono text-xs">{pkg.engines.join(", ")}</TableCell>
-                  <TableCell>
-                    <Badge className={STATE_BADGES[pkg.state].className}>{STATE_BADGES[pkg.state].label}</Badge>
+                  <TableCell data-testid="provider-package-state">
+                    <StateBadge pkg={pkg} />
                     {pkg.reservedWithoutLine.map(({ engine, reservedFor }) => (
                       <p
                         key={engine}
@@ -173,7 +191,7 @@ export function ProviderPackagesTab() {
                     ))}
                   </TableCell>
                   <TableCell data-testid="provider-package-refusal" className="font-mono text-xs">
-                    {pkg.refusal === null ? "" : `${pkg.refusal.code} (${pkg.refusal.rule})`}
+                    {pkg.refusal === null ? "" : refusalText(pkg.refusal)}
                   </TableCell>
                   <TableCell className="text-xs whitespace-normal align-top">
                     <span data-testid="provider-package-grants-summary">{grantsSummary(pkg)}</span>
@@ -216,7 +234,11 @@ export function ProviderPackagesTab() {
                 .map(({ name, version }) => [name, version]),
             )}
             install={install}
-            onApplied={() => setReload((value) => value + 1)}
+            changes={changes}
+            onApplied={() => {
+              setReload((value) => value + 1);
+              onApplied();
+            }}
           />
         ) : (
           <ProviderInstallStatus install={install} revertTarget={null} busy={false} onRevert={() => {}} />

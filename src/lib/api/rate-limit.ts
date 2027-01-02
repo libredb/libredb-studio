@@ -202,11 +202,13 @@ export const BUCKETS: Record<Exclude<RateLimitBucket, "settings" | "anon">, Conf
   //
   // RE-COUNTED 2026-12-27, when db/connection-containers joined: one more direct call site.
   //
-  // FIFTY-SIX route files today, and there are four ways in, which is why one grep under-counts.
-  // Directly, thirty-eight route files that pass bucket: "query" to guardRoute themselves, with one
-  // call site in each but auth/passkey and auth/totp, which have one per method, two
-  // each, so forty call sites: admin/accounts, admin/accounts/[email], admin/discovery,
-  // admin/fleet-health, admin/governance, admin/providers, admin/providers/catalog,
+  // RE-COUNTED 2027-01-02, when admin/engines joined: two more direct call sites, its GET and its POST.
+  //
+  // FIFTY-SEVEN route files today, and there are four ways in, which is why one grep under-counts.
+  // Directly, thirty-nine route files that pass bucket: "query" to guardRoute themselves, with one
+  // call site in each but admin/engines, auth/passkey and auth/totp, which have one per method, two
+  // each, so forty-two call sites: admin/accounts, admin/accounts/[email], admin/discovery,
+  // admin/engines, admin/fleet-health, admin/governance, admin/providers, admin/providers/catalog,
   // admin/providers/packages/[name], admin/providers/plans, admin/providers/plans/[id]/apply,
   // admin/providers/rollout, admin/seed-sources, admin/storage-owners, agent/conversations,
   // agent/conversations/[conversationId], agent/runs (its GET), auth/passkey, auth/totp, db/cancel,
@@ -222,7 +224,7 @@ export const BUCKETS: Record<Exclude<RateLimitBucket, "settings" | "anon">, Conf
   // Through accessAgentRun, which takes the bucket from the route, the four files under
   // agent/runs/[runId]: the run itself (its GET and its DELETE, which is Stop), stream, artifacts and
   // results/[resultId]/read. So grep -rl 'bucket: "query"' src/app/api/ answers
-  // forty-two files. The last one reaches the person's database; the others read the ledger.
+  // forty-three files. The last one reaches the person's database; the others read the ledger.
   // Indirectly, the ELEVEN object routes under db/objects (containers, counts, list, describe,
   // search, inventory, source, content, edit-plan, edit-apply, request), which reach this bucket through
   // handleObjectRequest in object-route.ts and so carry no bucket literal of their own. Counted

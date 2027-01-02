@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { type ReactNode, useRef, useState } from "react";
 import { AdminLink, type AdminWay, AdminWayContext } from "@/components/admin/AdminLink";
 import { type EndedSession, endSession } from "@/components/admin/end-session";
+import { EngineTicksProvider, useEngineTicks } from "@/components/admin/engines/EngineTicks";
 import { LeaveConfirm } from "@/components/admin/settings/LeaveConfirm";
 import { SettingsDraftsProvider, useSettingsDrafts } from "@/components/admin/settings/SettingsDrafts";
 import { useStorageOwners } from "@/components/admin/storage-owners/use-storage-owners";
@@ -36,7 +37,7 @@ const SECTION_NAV: Record<AdminSection, { label: string; icon: typeof LayoutDash
   accounts: { label: "Accounts", icon: Users },
   "storage-owners": { label: "Storage owners", icon: FolderKey },
   audit: { label: "Audit", icon: FileText },
-  providers: { label: "Provider packages", icon: Package },
+  providers: { label: "Engines", icon: Package },
   settings: { label: "Settings", icon: Settings },
 };
 
@@ -44,13 +45,22 @@ interface AdminDashboardProps {
   children: ReactNode;
 }
 
-/** The frame of Admin. It stays while its sections come and go, and so does what is typed on Settings. */
+/** The frame of Admin. It stays while its sections come and go, and so does what is typed or ticked in them. */
 export default function AdminDashboard({ children }: AdminDashboardProps) {
   return (
     <SettingsDraftsProvider>
-      <AdminFrame>{children}</AdminFrame>
+      <EngineTicksProvider>
+        <AdminFrame>{children}</AdminFrame>
+      </EngineTicksProvider>
     </SettingsDraftsProvider>
   );
+}
+
+/** What is not saved, as the question before leaving starts, or null. */
+function unsaved(hasDrafts: boolean, hasTicks: boolean): string | null {
+  if (hasDrafts && hasTicks) return "What you typed on Settings and ticked under Engines";
+  if (hasDrafts) return "What you typed on Settings";
+  return hasTicks ? "What you ticked under Engines" : null;
 }
 
 function AdminFrame({ children }: AdminDashboardProps) {
@@ -62,11 +72,18 @@ function AdminFrame({ children }: AdminDashboardProps) {
   const ownersKept = owners.kind === "ready" || owners.kind === "failed";
   const sections = ADMIN_SECTIONS.filter((section) => section !== "storage-owners" || ownersKept);
 
-  const { drafts, discard } = useSettingsDrafts();
-  const hasDrafts = Object.keys(drafts).length > 0;
+  const settings = useSettingsDrafts();
+  const ticks = useEngineTicks();
+  const hasDrafts = Object.keys(settings.drafts).length > 0;
+  const notSaved = unsaved(hasDrafts, ticks.held !== null);
   const [asked, setAsked] = useState<"editor" | "logout" | null>(null);
   /** Counts what was clicked to go somewhere, so that a late answer about an earlier click opens nothing. */
   const clicks = useRef(0);
+
+  function discard() {
+    settings.discard();
+    ticks.discard();
+  }
 
   function goToEditor() {
     discard();
@@ -115,16 +132,19 @@ function AdminFrame({ children }: AdminDashboardProps) {
     if (click === clicks.current) router.push(adminSectionPath(section));
   }
 
-  /** Leaves Admin, which asks first while something typed on Settings is not saved. */
+  /** Leaves Admin, which asks first while something is not saved. */
   function askToLeave(way: "editor" | "logout") {
     clicks.current++;
-    if (hasDrafts) setAsked(way);
+    if (notSaved !== null) setAsked(way);
     else leave(way);
   }
 
-  /** A link goes by itself while nothing is typed; otherwise it goes the ways above. */
+  /**
+   * A link goes by itself while nothing is typed or ticked; otherwise it goes the ways above. Ticks are quickly made
+   * again, so for them alone a section opens without asking for the session.
+   */
   function takeOver(to: AdminWay): boolean {
-    if (!hasDrafts) return false;
+    if (!hasDrafts && !(to === "editor" && notSaved !== null)) return false;
     if (to === "editor") askToLeave(to);
     else void openSection(to);
     return true;
@@ -133,8 +153,9 @@ function AdminFrame({ children }: AdminDashboardProps) {
   return (
     <AdminWayContext.Provider value={takeOver}>
       <div className="min-h-screen bg-surface flex flex-col">
-        {asked !== null && (
+        {asked !== null && notSaved !== null && (
           <LeaveConfirm
+            what={notSaved}
             action={asked === "editor" ? "Open the editor" : "Log out"}
             onLeave={() => leave(asked)}
             onStay={() => setAsked(null)}
@@ -205,7 +226,8 @@ function AdminFrame({ children }: AdminDashboardProps) {
           </div>
         </div>
 
-        <div className="flex-1 overflow-auto">{children}</div>
+        {/* The bar of Engines sticks to the nearest box that could scroll, which has to be the window. */}
+        <div className={cn("flex-1", activeSection !== "providers" && "overflow-auto")}>{children}</div>
       </div>
     </AdminWayContext.Provider>
   );

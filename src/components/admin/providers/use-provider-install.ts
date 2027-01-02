@@ -18,7 +18,8 @@ import type {
  * `use-accounts.ts`:
  *
  * - reads the verified catalog and the rollout, and polls the rollout every 30 s while the page is visible, never while
- *   it is hidden, reading it at once when the page is shown again (replicas report every 60 s);
+ *   it is hidden, reading it at once when the page is shown again (replicas report every 60 s), and once more for each of
+ *   `changes`, the choices of engines saved beside it;
  * - plans one action and answers the plan, a downgrade the server asks to confirm with the packages it named, a
  *   failure, or a cancellation: `cancelPlan` aborts the request while the server has not answered, and the server,
  *   which aborts a request's signal when its client disconnects, kills the trial's child and stores nothing
@@ -54,7 +55,7 @@ function loadable<T>(read: ScreenRead<T>): Loadable<T> {
   return read.ok ? { kind: "ready", answer: read.body } : { kind: "failed", failure: read.failure };
 }
 
-export function useProviderInstall(enabled: boolean, onApplied: () => void) {
+export function useProviderInstall(enabled: boolean, changes: number, onApplied: () => void) {
   const [catalog, setCatalog] = useState<Loadable<CatalogAnswer>>({ kind: "loading" });
   const [rollout, setRollout] = useState<Loadable<RolloutAnswer>>({ kind: "loading" });
   const [pending, setPending] = useState<{ readonly subject: string; readonly startedAt: number } | null>(null);
@@ -70,10 +71,12 @@ export function useProviderInstall(enabled: boolean, onApplied: () => void) {
   }, []);
 
   useEffect(() => {
-    if (!enabled) return;
-    refreshCatalog();
-    refreshRollout();
-  }, [enabled, refreshCatalog, refreshRollout]);
+    if (enabled) refreshCatalog();
+  }, [enabled, refreshCatalog]);
+
+  useEffect(() => {
+    if (enabled) refreshRollout();
+  }, [enabled, changes, refreshRollout]);
 
   useEffect(() => {
     if (!enabled) return;

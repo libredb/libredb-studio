@@ -981,8 +981,9 @@ export class PostgresStorageProvider implements SealableStorageProvider {
    * One statement of a replica's report, or a rejection once SETTINGS_READ_MS have passed without an answer.
    * query_timeout ends the wait and drops the connection. Without it, a statement that a store took and never answered
    * would be this process's last report, since none is sent while one is out
-   * (src/lib/provider-install/replica-report.ts). A server that comes back may still carry the statement out; the next
-   * report, a minute on, writes over it.
+   * (src/lib/provider-install/replica-report.ts). A server that comes back may still carry the statement out. The next
+   * report, a minute on, writes over it; after a stop none follows, and the row counts as a running copy's until it is
+   * ten minutes old.
    */
   private async writeReport(text: string, values: unknown[]): Promise<QueryResult> {
     this.ensurePool();

@@ -105,10 +105,24 @@ describe("ProviderInstallStatus", () => {
       cleanup();
       return textContent;
     };
-    expect(text(null)).toEndWith("Version 2 holds no package: Studio serves its bundled packages.");
-    // That version may have held packages Studio ships alone, so the sentence claims nothing of what it serves.
+    expect(text(null)).toEndWith("Version 2 installs no package.");
+    // It can hold a choice of engines, so the sentence claims nothing of what is served after the restart.
     expect(text({ version: 1, digest: DIGEST_ONE })).toEndWith(
-      "Version 2 holds no package. This replica still runs version 1 until it restarts, and then serves the bundled packages alone.",
+      "Version 2 installs no package. This replica still runs version 1 until it restarts.",
+    );
+  });
+
+  test("a newest version that cannot be read is named, with where to go back", () => {
+    const { container } = render(
+      <ProviderInstallStatus
+        install={{ mode: "store", desired: null, unreadable: 3, served: null, failure: null, ...NOTHING_MORE }}
+        revertTarget={null}
+        busy={false}
+        onRevert={() => {}}
+      />,
+    );
+    expect(container.textContent).toBe(
+      "Version 3 cannot be read: a newer Studio wrote it, or it was changed by hand. Nothing can be installed over it. Go back to an earlier version under Engines above; while LIBREDB_ENABLED_PROVIDERS is set, remove it first.",
     );
   });
 

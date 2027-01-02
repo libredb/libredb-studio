@@ -75,6 +75,7 @@ export function rolloutAnswer(overrides: Partial<RolloutAnswer> = {}): RolloutAn
     replicas: [replica()],
     restartRequired: false,
     versions: [version(2, { action: "upgrade" }), version(1)],
+    unreadableVersions: [],
     ...overrides,
   };
 }

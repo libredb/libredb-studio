@@ -29,6 +29,25 @@ import { mockRouterPush, mockRouterRefresh, setMockPathname, resetMockPathname }
 import { mockToastError, mockToastSuccess } from "../../helpers/mock-sonner";
 
 const { default: AdminDashboard } = await import("@/components/admin/AdminDashboard");
+const { useEngineTicks } = await import("@/components/admin/engines/EngineTicks");
+const { useSettingsDrafts } = await import("@/components/admin/settings/SettingsDrafts");
+
+/** A section that ticks an engine and types a setting, and says what of it is there. */
+function Unsaved() {
+  const { held, hold } = useEngineTicks();
+  const { drafts, change } = useSettingsDrafts();
+  return (
+    <>
+      <button type="button" onClick={() => hold({ ticks: { "@x/kafka": true }, version: 4, baseline: {} })}>
+        Tick
+      </button>
+      <button type="button" onClick={() => change(() => ({ A_SETTING: "5" }))}>
+        Type
+      </button>
+      <p>{`${Object.keys(held?.ticks ?? {}).length} ticked, ${Object.keys(drafts).length} typed`}</p>
+    </>
+  );
+}
 
 describe("AdminDashboard", () => {
   afterEach(() => {
@@ -76,9 +95,52 @@ describe("AdminDashboard", () => {
     expect(getByText("Security").closest("a")?.getAttribute("href")).toBe("/admin/security");
     expect(getByText("Accounts").closest("a")?.getAttribute("href")).toBe("/admin/accounts");
     expect(getByText("Audit").closest("a")?.getAttribute("href")).toBe("/admin/audit");
-    expect(getByText("Provider packages").closest("a")?.getAttribute("href")).toBe("/admin/providers");
+    expect(getByText("Engines").closest("a")?.getAttribute("href")).toBe("/admin/providers");
     expect(getByText("Settings").closest("a")?.getAttribute("href")).toBe("/admin/settings");
     expect(getByRole("navigation", { name: "Admin sections" })).not.toBeNull();
+  });
+
+  describe("leaving with what is not saved", () => {
+    const TICKED = "What you ticked under Engines is not saved and will be lost.";
+    const TYPED = "What you typed on Settings is not saved and will be lost.";
+    const BOTH = "What you typed on Settings and ticked under Engines is not saved and will be lost.";
+    async function open(...made: string[]) {
+      let view!: ReturnType<typeof render>;
+      await act(async () => {
+        view = render(
+          <AdminDashboard>
+            <Unsaved />
+          </AdminDashboard>,
+        );
+      });
+      for (const name of made) fireEvent.click(view.getByRole("button", { name }));
+      return view;
+    }
+
+    test.each([
+      [["Tick"], TICKED],
+      [["Type"], TYPED],
+      [["Tick", "Type"], BOTH],
+    ])("%j asks first and names it, and leaving lets go of it", async (made, sentence) => {
+      const view = await open(...made);
+      fireEvent.click(view.getByRole("button", { name: "Editor" }));
+      const dialog = view.getByRole("alertdialog", { name: "Leave Admin?" });
+      expect(within(dialog).getByText(sentence)).not.toBeNull();
+      expect(mockRouterPush).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Open the editor" }));
+      expect(mockRouterPush).toHaveBeenCalledWith("/");
+      expect(view.getByText("0 ticked, 0 typed")).not.toBeNull();
+    });
+
+    test("logging out lets go of the ticks, and another section keeps them without a question", async () => {
+      const view = await open("Tick");
+      fireEvent.click(view.getByRole("link", { name: "Audit" }));
+      expect(view.queryByRole("alertdialog")).toBeNull();
+      expect(view.getByText("1 ticked, 0 typed")).not.toBeNull();
+      fireEvent.click(view.getByRole("button", { name: "Logout" }));
+      await act(async () => fireEvent.click(view.getByRole("button", { name: "Log out" })));
+      await waitFor(() => expect(view.getByText("0 ticked, 0 typed")).not.toBeNull());
+    });
   });
 
   test("names each section's link, also where a narrow window hides its label", async () => {

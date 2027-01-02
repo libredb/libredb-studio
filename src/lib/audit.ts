@@ -74,7 +74,9 @@ export type AuditEventType =
    * The deployment's provider set, from the admin install screen (src/lib/provider-install/screen.ts): `plan` for a
    * plan made, its trial run, and `apply` for a plan applied as a new set version or removed by DELETE. `target` is the
    * plan's subject, a package name and version or `version <n>`; `details` is server text, the set action, base or
-   * version and digest. Never a request body, a report, a path, a grant or a connection name.
+   * version and digest. Admin, Engines (src/lib/provider-install/engines-change.ts) records `choose` for a choice of
+   * engines saved, with how many engines are in use as `target`, or for one refused. Never a request body, a report, a
+   * path, a grant or a connection name.
    */
   | "provider_set"
   /**
@@ -126,6 +128,15 @@ export type AuditReason =
   | "provider_plan_expired"
   /** A plan applied over a set version that moved since, or one that is gone. */
   | "provider_set_conflict"
+  // A change on Admin, Engines that was not carried out (`provider_set` events, action `choose`).
+  /** The environment or the storage decides the engines, or a version cannot be read. */
+  | "engine_choice_read_only"
+  /** A body, a name or a choice the page does not take. */
+  | "engine_choice_invalid"
+  /** Another version was saved since the page was read. */
+  | "engine_choice_conflict"
+  /** The server store did not answer, or did not confirm the save. */
+  | "engine_choice_unavailable"
   // A save on Admin, Settings that was not carried out (`settings` events).
   /** This server stores no settings, or its store did not answer or did not confirm the save. */
   | "settings_unavailable"

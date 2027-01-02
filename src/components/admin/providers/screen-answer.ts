@@ -1,11 +1,13 @@
 /**
- * How the provider install screen and Admin, Settings read an answer of their routes: the one place a status, a reason
- * code and a sentence are read. Studio's refusals carry an `error` sentence and, from the screen's routes, a `reason` code
- * (src/lib/provider-install/screen.ts); the screen shows that sentence as written and adds only what to do next.
+ * How the provider install screen, Admin, Engines and Admin, Settings read an answer of their routes: the one place a
+ * status, a reason code and a sentence are read. Studio's refusals carry an `error` sentence and, from the screen's
+ * routes, a `reason` code (src/lib/provider-install/screen.ts); the screen shows that sentence as written and adds only
+ * what to do next.
  *
  * An answer that is not Studio's JSON, such as a proxy's timeout page, is said to come from in front of Studio: a plan
  * request waits up to four minutes (docs/API_DOCS.md), longer than many proxies wait.
  */
+import type { NewestVersion } from "@/lib/provider-install/engines-answer-types";
 import type { CatalogRowReason } from "@/lib/provider-install/report";
 
 /** One refusal a failure carries: a rule, the subject when the installer named one, and its sentence. */
@@ -31,10 +33,12 @@ export interface ScreenFailure {
   readonly installerOutput: readonly string[];
   /** What is wrong with single settings, by name, on a `settings-invalid` refusal. */
   readonly problems?: Readonly<Record<string, string>>;
-  /** Whether a `settings-store-unavailable` refusal is certain that nothing was saved. */
+  /** Whether the refusal of a store that did not answer is certain that nothing was saved. */
   readonly nothingSaved?: boolean;
   /** The version of the stored settings the refusal names. */
   readonly version?: number;
+  /** The version somebody saved first, on a `choice-moved` refusal. */
+  readonly newest?: NewestVersion;
 }
 
 export type ScreenRead<T> =
@@ -77,6 +81,7 @@ export async function readScreenAnswer<T>(response: Response): Promise<ScreenRea
     problems?: Record<string, string>;
     nothingSaved?: boolean;
     version?: number;
+    newest?: NewestVersion;
   };
   if (typeof answer.error !== "string") return { ok: false, failure: notStudios(response.status) };
   return {
@@ -90,6 +95,7 @@ export async function readScreenAnswer<T>(response: Response): Promise<ScreenRea
       problems: answer.problems,
       nothingSaved: answer.nothingSaved,
       version: answer.version,
+      newest: answer.newest,
     }),
   };
 }

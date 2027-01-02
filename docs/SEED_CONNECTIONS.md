@@ -657,6 +657,7 @@ In openshift sign-in mode it is always on, and asks with the person's own token 
 
 A reviewed connection is one that names the Secret its credentials come from; only [Kubernetes discovery](#platform-discovery-kubernetes) sets that, and a seed file cannot.
 It is listed, and opened by any route, only for a session the review allows to `get` that Secret, admins included.
+The admin Overview and Admin, Engines still name it to every administrator, without a host or a credential.
 
 - The review is a SubjectAccessReview with `user` set to the ID token's `sub` and `groups` set to its `groups` claim at sign-in, and nothing else, which is the identity Rancher impersonates on a downstream cluster.
 - It never asserts a group that starts with `system:`: Rancher adds `system:authenticated` and `system:cattle:authenticated` to every request, and asserting them would allow a Rancher user with no role in the cluster.
@@ -794,7 +795,7 @@ While a copy runs, `GET /api/connections/managed` lists the seed id in `pendingS
 A sample is an unmanaged seed, listed once its file exists, which is checked on every request: editable, dismissed for good when deleted, and never visible to an MCP client.
 
 - In [governance mode](#governance-mode) no sample is created or listed, and the boot check refuses an `<ENGINE>_EMBEDDED_SAMPLE` set to anything but `false`.
-- With `LIBREDB_ENABLED_PROVIDERS` set to a list that does not name its engine, it is neither created nor listed.
+- With a choice of engines that leaves its engine out, under Admin, Engines or in `LIBREDB_ENABLED_PROVIDERS`, it is neither created nor listed.
 - Otherwise only the exact value `false` turns it off.
 - With the [Kubernetes access review](#kubernetes-access-review) on, a sample offered to any role but admin is off unless its switch is exactly `true`.
 
@@ -854,7 +855,7 @@ Two problems skip a single connection instead, and discovered connections are al
 
 Its type names no provider this Studio has: the engine of a newer Studio, one not installed here, or a typo.
 Hover the marker, or read the Seed sources card, for the type; correct it, or run a Studio with that provider.
-A connection marked Not in use is of an engine this server has and `LIBREDB_ENABLED_PROVIDERS` leaves out; add its id to the list and restart Studio.
+A connection marked Not in use is of an engine this server has and does not use; an administrator adds it under Admin, Engines, or in `LIBREDB_ENABLED_PROVIDERS` where that is set, and restarts Studio.
 A built-in sample shows Unavailable for the reasons [above](#a-sample-that-could-not-be-created).
 
 ### Credentials not updating after config change

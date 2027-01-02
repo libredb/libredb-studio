@@ -18,9 +18,8 @@ mock.module("@/components/admin/tabs/AuditTab", () => ({
   AuditTab: () => React.createElement("div", { "data-testid": "audit-tab" }, "AuditTab"),
 }));
 
-mock.module("@/components/admin/tabs/ProviderPackagesTab", () => ({
-  ProviderPackagesTab: () =>
-    React.createElement("div", { "data-testid": "provider-packages-tab" }, "ProviderPackagesTab"),
+mock.module("@/components/admin/tabs/EnginesTab", () => ({
+  EnginesTab: () => React.createElement("div", { "data-testid": "engines-tab" }, "EnginesTab"),
 }));
 
 mock.module("@/components/admin/tabs/StorageOwnersTab", () => ({
@@ -88,10 +87,10 @@ describe("Admin section pages", () => {
     expect(getByTestId("storage-owners-tab")).not.toBeNull();
   });
 
-  test("providers page renders ProviderPackagesTab", () => {
+  test("providers page renders EnginesTab", () => {
     const { getByTestId } = render(<AdminProvidersPage />);
     expect(getByTestId("admin-content-providers")).not.toBeNull();
-    expect(getByTestId("provider-packages-tab")).not.toBeNull();
+    expect(getByTestId("engines-tab")).not.toBeNull();
   });
 
   test("settings page renders SettingsTab", () => {

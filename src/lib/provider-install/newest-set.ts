@@ -26,7 +26,7 @@ import {
   type ProviderSetVersion,
   StoreSettingMissingError,
 } from "@/lib/storage/types";
-import { type NewestSet, readStoredSet } from "./stored-set";
+import { type NewestSet, readStoredSet, refusedPlace } from "./stored-set";
 
 /**
  * How long the start waits for the server store: the last attempt, at 31 s, has 4 s to answer. The database the chart
@@ -83,9 +83,9 @@ function newestOf(row: ProviderSetVersion | null): NewestSet {
   if (row === null) return { kind: "none" };
   const read = readStoredSet(row);
   if (!Array.isArray(read)) return { kind: "read", row, content: read.set };
-  const refusals = read.map(({ rule, pointer, problem }) => ({
-    rule,
-    sentence: `stored set version ${row.version} at ${pointer === "" ? "/" : pointer}: ${problem}`,
+  const refusals = read.map((refusal) => ({
+    rule: refusal.rule,
+    sentence: `stored set version ${row.version} ${refusedPlace(refusal)}`,
   }));
   return { kind: "refused", version: row.version, digest: row.digest, refusals };
 }

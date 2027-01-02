@@ -2377,7 +2377,7 @@ describe("the engines a saved choice puts in use", () => {
   const ABSENT = "The saved choice names provider packages this server does not have";
   const NONE = "No engine of the saved choice can be opened, so no connection can be opened";
   const UNREADABLE =
-    "The saved choice of engines could not be read because the server store did not answer, so every engine is in use until Studio restarts";
+    "The saved choice of engines could not be read from the server store, so every engine is in use until Studio restarts";
   const REFUSED = "The newest version of the provider set cannot be read, so every engine is in use";
   const DIGEST = "d".repeat(64);
   const originalStorage = process.env.STORAGE_PROVIDER;

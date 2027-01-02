@@ -20,6 +20,7 @@ describe("ProviderSetHistory", () => {
     const { getAllByTestId, getByRole, queryByRole } = render(
       <ProviderSetHistory
         versions={[version(2, { action: "upgrade" }), version(1)]}
+        unreadableVersions={[]}
         desiredVersion={2}
         busy={false}
         onRevert={onRevert}
@@ -40,6 +41,7 @@ describe("ProviderSetHistory", () => {
     const { getAllByTestId } = render(
       <ProviderSetHistory
         versions={[version(2, { action: "choose" }), version(1, { action: "begin" })]}
+        unreadableVersions={[]}
         desiredVersion={2}
         busy={false}
         onRevert={() => {}}
@@ -51,12 +53,48 @@ describe("ProviderSetHistory", () => {
     expect(actions).toEqual(["Engines", "First list"]);
   });
 
+  test("names the versions that cannot be read, one or several", () => {
+    const text = (unreadableVersions: number[]) => {
+      const { container } = render(
+        <ProviderSetHistory
+          versions={[version(4)]}
+          unreadableVersions={unreadableVersions}
+          desiredVersion={4}
+          busy={false}
+          onRevert={() => {}}
+        />,
+      );
+      const { textContent } = container;
+      cleanup();
+      return textContent;
+    };
+    expect(text([2])).toStartWith("Version 2 cannot be read: a newer Studio wrote it, or it was changed by hand.");
+    expect(text([3, 2, 1])).toStartWith(
+      "Versions 3, 2 and 1 cannot be read: a newer Studio wrote them, or they were changed by hand.",
+    );
+    expect(text([])).not.toContain("cannot be read");
+  });
+
   test("no version applied yet says so; no revert while a plan runs", () => {
     const { container, rerender, getByRole } = render(
-      <ProviderSetHistory versions={[]} desiredVersion={null} busy={false} onRevert={() => {}} />,
+      <ProviderSetHistory
+        versions={[]}
+        unreadableVersions={[]}
+        desiredVersion={null}
+        busy={false}
+        onRevert={() => {}}
+      />,
     );
     expect(container.textContent).toContain("No set version has been applied yet.");
-    rerender(<ProviderSetHistory versions={[version(2), version(1)]} desiredVersion={2} busy onRevert={() => {}} />);
+    rerender(
+      <ProviderSetHistory
+        versions={[version(2), version(1)]}
+        unreadableVersions={[]}
+        desiredVersion={2}
+        busy
+        onRevert={() => {}}
+      />,
+    );
     expect(getByRole("button", { name: "Revert to version 1" }).hasAttribute("disabled")).toBe(true);
   });
 });
