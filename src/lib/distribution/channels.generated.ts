@@ -68,6 +68,7 @@ export const LIVE_CHANNELS: readonly ShowcaseChannel[] = [
   { id: "icestore", label: "IceStore (ZimaOS, CasaOS)", group: "paas" },
   { id: "homelabarr", label: "HomelabARR", group: "paas" },
   { id: "noust", label: "Noust", group: "paas" },
+  { id: "nibrun", label: "nibrun", group: "paas" },
   { id: "xcloud", label: "xCloud", group: "paas" },
   { id: "nodion", label: "Nodion", group: "paas" },
   { id: "dawlify", label: "Dawlify", group: "paas" },

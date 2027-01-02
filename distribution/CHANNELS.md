@@ -9,9 +9,9 @@ Platform counts cover live channels only and count a channel once per platform i
 
 ## Coverage snapshot
 
-**79 channels · 66 live · 12 pending · 1 deprecated**
+**80 channels · 67 live · 12 pending · 1 deprecated**
 
-Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 18 · Kubernetes 6 · Cloud 28**
+Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 18 · Kubernetes 6 · Cloud 29**
 
 | Category | Live | Pending | Deprecated |
 | --- | ---: | ---: | ---: |
@@ -20,7 +20,7 @@ Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 18 ·
 | Kubernetes & operators | 5 | 1 | 0 |
 | Package managers | 7 | 2 | 1 |
 | OS / desktop packages | 4 | 2 | 0 |
-| PaaS catalogs (listed) | 36 | 4 | 0 |
+| PaaS catalogs (listed) | 37 | 4 | 0 |
 | Deploy recipes | 5 | 1 | 0 |
 | Cloud marketplaces | 4 | 2 | 0 |
 
@@ -76,6 +76,7 @@ Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 18 ·
 | [Kubero template catalog](https://www.kubero.dev/templates) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [deploy/kubero/README.md](../deploy/kubero/README.md) |
 | [Levelrail](https://levelrail.com/templates/libredb-studio/) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [LitePod](https://templates.litepod.sh/t/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [nibrun](https://nibrun.com/apps/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Nodion](https://www.nodion.com/en/deploy/libredb-studio/) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Noust](https://noust.dev/recipes#libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [1Panel community store](https://github.com/okxlin/appstore/tree/localApps/apps/libredb-studio) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
