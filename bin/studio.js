@@ -157,13 +157,16 @@ Commands:
                     leftovers first, for a directory no one else writes.
                     [--trial] [--report <absolute file>]: --trial runs every
                     step into a staging directory and removes it, writing
-                    nothing; --report writes a JSON report of the run.
+                    nothing to --out; --report writes a JSON report of the
+                    run.
                     [--from <absolute file>] [--offline]
                     [--keep <absolute file>] [--registry-seconds <seconds>]:
                     --keep writes a pack file of what it read from the
                     registry, --from takes what such a file holds before it
                     asks the registry, --offline never asks it, and
-                    --registry-seconds bounds all its reads together.
+                    --registry-seconds bounds all its reads together: the
+                    run reports when they are over, and the process may end
+                    later while a name lookup or a connection still hangs.
   providers catalog --report <absolute file>
                     [--sigstore-trusted-root <absolute file>]
                     Fetch and verify the registry's newest provider catalog

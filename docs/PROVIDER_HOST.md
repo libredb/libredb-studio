@@ -252,7 +252,7 @@ No package code runs until every check passed: the installer extracts the packag
 The child is killed after 30 seconds (`install-admission-timeout`), and a staging directory it changed in any way is refused (`install-admission-tampered`).
 Without `--grants` the lock holds no grant, so each package runs with every claim at its restrictive value.
 
-Exit codes: 0 written, printing the set's digest, `--out` and one line per package installed; 1 refused, every refusal printed as `<rule>: <package or path>: <reason>` and nothing written; 2 a command line it cannot read, a report or `--keep` file that exists or whose parent is not a directory this user may write, one of the two at `--out`, inside it or at the path of the other, a set, trusted root or `--from` file it cannot read, a trusted root file that is not a Sigstore trusted root, or no bundled providers directory named; 3 a registry read failed, the URL named, with no retry and nothing written to `--out`.
+Exit codes: 0 written, printing the set's digest, `--out` and one line per package installed; 1 refused, every refusal printed as `<rule>: <package or path>: <reason>` and nothing written to `--out`; 2 a command line it cannot read, a report or `--keep` file that exists or whose parent is not a directory this user may write, one of the two at `--out`, inside it or at the path of the other, a set, trusted root or `--from` file it cannot read, a trusted root file that is not a Sigstore trusted root, or no bundled providers directory named; 3 a registry read failed, the URL named, with no retry and nothing written to `--out`, also when a pack was refused before.
 Without a pack (below) a run that has a package to install needs the registry, so an image that installs at start then fails to start while the registry is unreachable; installing at image build time, or once into a volume, needs no registry at start.
 Measured on 2026-12-14 under Node.js 24.24, with a bundled directory holding none of the set, the installer's peak resident memory was 152 MiB for 2 packages, 188 MiB for 10 and 248 MiB for 38, and its child admission's stayed below it in each run.
 
@@ -289,11 +289,12 @@ A pack's catalog older than the one the set pins is used, and one line names bot
 `--keep <absolute file>` writes a new pack of the newest proven catalog and every package that no rule refused, when something in it came from the registry; the file must not exist.
 It is written before the child admission, and also when a registry read failed, with what was proven until then, so the next run with that file as `--from` asks for the rest alone.
 
-`--registry-seconds <1 to 600>` bounds all registry reads of the run together; once they ran out, the run ends with exit 3 as on any other failed read.
+`--registry-seconds <1 to 600>` bounds all registry reads of the run together; once they ran out, the run reports the failed read and its exit code is 3, as for any other.
+The bound is on the reads: the process itself may end later, while a name lookup or a connection still hangs.
 
 ### Trying a set, and the reports
 
-`--trial` runs every step above, the child admission and its tamper check included, into the staging directory and then removes it, so nothing is written.
+`--trial` runs every step above, the child admission and its tamper check included, into the staging directory and then removes it, so nothing is written to `--out`.
 `--out` still names where the set would go and is checked as for an install, and `--owned-out` clears it as for an install.
 Its exit codes are the install's, 0 meaning the set would be written.
 

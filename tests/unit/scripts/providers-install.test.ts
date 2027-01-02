@@ -404,7 +404,7 @@ describe("the command line", () => {
       expect(result).toEqual({
         code: 1,
         out: [],
-        err: [`install-grants: ${grants}: ${sentence}`, "providers:install wrote nothing"],
+        err: [`install-grants: ${grants}: ${sentence}`, "providers:install wrote nothing to --out"],
       });
       expect(over.reads).toEqual([]);
       expect(fs.existsSync(out)).toBe(false);
@@ -439,7 +439,7 @@ describe("the command line", () => {
       `set-shape: ${set}: /packages/0/version is missing-key`,
       `set-shape: ${set}: /packages/0/integrity is missing-key`,
       `install-scope: ${set}: /packages/0/name is outside-scope`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(over.reads).toEqual([]);
   });
@@ -483,7 +483,7 @@ describe("a set that is installed", () => {
     expect(refused.code).toBe(1);
     expect(refused.err).toEqual([
       `install-downgrade: ${REDIS}@0.1.1: the directory it replaces holds 0.1.4; set "downgrade": true on this package to install an older version`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(fs.existsSync(out)).toBe(false);
     const confirmed = await run([
@@ -553,7 +553,7 @@ describe("an owned --out, which only this installer writes", () => {
     const kept = await run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", out]);
     expect(kept.err).toEqual([
       `install-output: ${out}: --out exists, and the installer writes only a directory that does not`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     fs.rmdirSync(out);
     const leftover = path.join(parent, ".providers-install.set-a.4242.tmp");
@@ -561,7 +561,7 @@ describe("an owned --out, which only this installer writes", () => {
     const refused = await run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", out]);
     expect(refused.err).toEqual([
       `install-output: ${leftover}: an earlier run left this staging directory of --out; remove it once no install is writing the parent`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(fs.readdirSync(parent)).toEqual([".providers-install.set-a.4242.tmp"]);
   });
@@ -605,7 +605,7 @@ describe("a set that is refused writes nothing", () => {
       `install-not-in-catalog: ${REDIS}@0.0.0-stage: the catalog @libredb/provider-catalog@1.3.0 holds no row for this version`,
       `install-provenance: ${REDIS}@0.0.0-stage: the registry lists no attestations for this version`,
       `install-trusted-publisher: ${REDIS}@0.0.0-stage: the registry states no GitHub trusted publisher for this version (_npmUser.trustedPublisher.id is undefined)`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(fs.existsSync(out)).toBe(false);
     expect(leftovers(scratch)).toEqual([]);
@@ -623,11 +623,11 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(tampered.code).toBe(1);
     expect(tampered.err[0]).toStartWith(`install-integrity: ${REDIS}@0.1.4: the tarball's sha512 is sha512-`);
-    expect(tampered.err.slice(1)).toEqual(["providers:install wrote nothing"]);
+    expect(tampered.err.slice(1)).toEqual(["providers:install wrote nothing to --out"]);
     const unpublished = await run(["--set", writeSet([{ name: REDIS, version: "0.1.0" }]), "--out", fresh("out")]);
     expect(unpublished.err).toEqual([
       `install-trusted-publisher: ${REDIS}@0.1.0: the registry states no GitHub trusted publisher for this version (_npmUser.trustedPublisher.id is undefined)`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -640,7 +640,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(result.err).toEqual([
       `install-size: ${REDIS}@0.1.4: its tarball is over the ${8 * 1024 * 1024} bytes an installed package may have`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -651,7 +651,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(withdrawn.err).toEqual([
       `install-withdrawn: ${REDIS}@0.1.1: the catalog @libredb/provider-catalog@1.3.1 withdraws this version: superseded by 0.1.4 (advisory none)`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     const rollback = await run(
       ["--set", writeSet([{ name: REDIS, version: "0.1.4" }], CATALOG_1_3_1), "--out", fresh("out")],
@@ -659,7 +659,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(rollback.err).toEqual([
       `install-catalog-rollback: ${CATALOG_PACKAGE}@1.3.1: its sequence 15 is above the sequence 14 of the registry's newest catalog 1.3.0`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -670,7 +670,7 @@ describe("a set that is refused writes nothing", () => {
     expect(pin.err).toHaveLength(3);
     expect(pin.err[0]).toStartWith(`install-integrity: ${CATALOG_PACKAGE}@1.3.0: the tarball's sha512 is`);
     expect(pin.err[1]).toStartWith(`install-registry-signature: ${CATALOG_PACKAGE}@1.3.0: signature 0 by key`);
-    expect(pin.err[2]).toBe("providers:install wrote nothing");
+    expect(pin.err[2]).toBe("providers:install wrote nothing to --out");
     const empty = catalogVersion("1.3.0", "");
     const noFile = await run(
       ["--set", writeSet([{ name: REDIS, version: "0.1.4" }], empty), "--out", fresh("out")],
@@ -678,7 +678,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(noFile.err).toEqual([
       `catalog-shape: ${CATALOG_PACKAGE}@1.3.0: the catalog package holds no catalog.json`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     const shapeless = catalogVersion("1.3.0", '{"schema":"libredb.provider-catalog/1","sequence":0,"packages":{}}');
     const shape = await run(
@@ -687,7 +687,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(shape.err).toEqual([
       `catalog-shape: ${CATALOG_PACKAGE}@1.3.0: /sequence is out-of-range`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -750,7 +750,7 @@ describe("a set that is refused writes nothing", () => {
         1,
         2,
         true,
-        "providers:install wrote nothing",
+        "providers:install wrote nothing to --out",
       ]);
       expect(fs.existsSync(out)).toBe(false);
     }
@@ -775,7 +775,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(latest.err).toEqual([
       `install-catalog-rollback: ${CATALOG_PACKAGE}@1.3.0: the registry names no latest version of the catalog, so its newest withdrawals cannot be read`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -787,7 +787,7 @@ describe("a set that is refused writes nothing", () => {
     );
     expect(byEngine.err).toEqual([
       `install-bundled-engine: ${REDIS}@0.1.4: the bundled package @libredb/provider-keyvalue serves its engine id redis`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -807,13 +807,13 @@ describe("a set that is refused writes nothing", () => {
     expect(result.err).toEqual([
       `install-downgrade: ${previous}: the lock of the directory it replaces cannot be read: PROVIDER_LOCK_INVALID: ${path.join(previous, "providers.lock.json")}: the lock does not exist`,
       `install-output: ${out}: --out exists, and the installer writes only a directory that does not`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     const orphan = path.join(scratch, "no-parent", "out");
     const parent = await run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", orphan]);
     expect(parent.err).toEqual([
       `install-output: ${path.dirname(orphan)}: the parent of --out does not exist`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -937,7 +937,7 @@ describe("a set that names a package Studio ships", () => {
     const result = await run(args, over);
     expect([result.code, over.reads]).toEqual([1, []]);
     expect(result.err[0]).toStartWith("install-downgrade: ");
-    expect(result.err.at(-1)).toBe("providers:install wrote nothing");
+    expect(result.err.at(-1)).toBe("providers:install wrote nothing to --out");
     expect(fs.existsSync(out)).toBe(false);
   });
 
@@ -1006,7 +1006,7 @@ describe("a set that names a package Studio ships", () => {
     expect(result.code).toBe(1);
     expect(result.err).toEqual([
       `install-lock: ${stagingDirectory(out)}: providers:lock: ${grants}: row 1 grants nobody of @libredb/provider-nobody 1.0.0, a package the directory does not hold`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(fs.existsSync(out)).toBe(false);
   });
@@ -1088,7 +1088,7 @@ describe("the child admission", () => {
     expect(result.code).toBe(1);
     expect(result.err).toEqual([
       `install-admission: ${REDIS}@0.1.4: the child admission refused it as PROVIDER_ID_COLLISION (shared-engine)`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(fs.existsSync(out)).toBe(false);
     const lock = plantedAdmission(
@@ -1106,7 +1106,7 @@ describe("the child admission", () => {
     );
     expect(whole.err).toEqual([
       `install-admission: ${BUNDLED}: the child admission refused the bundled lock as PROVIDER_LOCK_INVALID (lock-missing)`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -1159,7 +1159,7 @@ describe("the child admission", () => {
           code: 1,
           err: [
             `install-admission-tampered: ${stagingDirectory(out)}: the child admission changed the staging directory, which holds only what the installer wrote before it ran`,
-            "providers:install wrote nothing",
+            "providers:install wrote nothing to --out",
           ],
         },
       ]);
@@ -1184,7 +1184,7 @@ describe("the child admission", () => {
       code: 1,
       err: [
         `install-admission-timeout: ${program}: the child admission did not end within 500 ms, so it was killed`,
-        "providers:install wrote nothing",
+        "providers:install wrote nothing to --out",
       ],
     });
     expect(fs.existsSync(out)).toBe(false);
@@ -1217,7 +1217,7 @@ describe("the registry", () => {
     expect(result).toEqual({
       code: 3,
       out: [],
-      err: [`providers:install: ${url}: the connection was reset`, "providers:install wrote nothing"],
+      err: [`providers:install: ${url}: the connection was reset`, "providers:install wrote nothing to --out"],
     });
     expect(over.reads.at(-1)).toBe(url);
     expect(fs.existsSync(out)).toBe(false);
@@ -1506,7 +1506,7 @@ describe("a pack", () => {
       err: [
         `install-pack-catalog: ${CATALOG_PACKAGE}@1.1.0: the pack's catalog is not proven (${why}), and --offline asks no registry`,
         `install-not-kept: ${REDIS}@0.1.4: the pack does not hold it with the sha512 the set pins, and --offline asks no registry`,
-        "providers:install wrote nothing",
+        "providers:install wrote nothing to --out",
       ],
     });
     const online = await run(["--set", set, "--out", fresh("out"), "--from", from], channel(registry));
@@ -1523,7 +1523,7 @@ describe("a pack", () => {
     const old = [{ name: REDIS, version: "0.1.1" }];
     const withdrawn = (code: string) =>
       `install-withdrawn: ${REDIS}@0.1.1: the catalog ${CATALOG_PACKAGE}@${code} withdraws this version: superseded by 0.1.4 (advisory none)`;
-    const wrote = "providers:install wrote nothing";
+    const wrote = "providers:install wrote nothing to --out";
     const both = [CATALOG_1_3_0, CATALOG_1_3_1];
     const [newer, older] = [CATALOG_1_3_1, CATALOG_1_3_0].map((catalogAt) => packedCatalog(catalogAt)) as [
       ProviderPack["catalog"],
@@ -1581,7 +1581,7 @@ describe("a pack", () => {
       1,
       [
         `install-withdrawn: ${REDIS}@0.1.1: the catalog ${CATALOG_PACKAGE}@1.3.1 withdraws this version: superseded by 0.1.4 (advisory none)`,
-        "providers:install wrote nothing",
+        "providers:install wrote nothing to --out",
       ],
     ]);
     expect(over.reads).not.toContain(tarballUrl(REDIS, "0.1.1"));
@@ -1615,7 +1615,7 @@ describe("a pack", () => {
     const over = channel({ responses: registryResponses([CATALOG_1_3_0, CATALOG_1_3_1], "1.3.1") });
     expect((await run(["--set", set, "--out", fresh("out"), "--from", from], over)).err).toEqual([
       `install-withdrawn: ${REDIS}@0.1.1: the catalog ${CATALOG_PACKAGE}@1.3.1 withdraws this version: superseded by 0.1.4 (advisory none)`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -1629,7 +1629,7 @@ describe("a pack", () => {
       1,
       [
         `install-not-in-catalog: ${REDIS}@0.1.4: the catalog ${CATALOG_PACKAGE}@1.3.0 holds no row for this version`,
-        "providers:install wrote nothing",
+        "providers:install wrote nothing to --out",
       ],
       [],
     ]);
@@ -1647,7 +1647,7 @@ describe("a pack", () => {
       1,
       [
         `install-catalog-rollback: ${CATALOG_PACKAGE}@1.3.1: the set pins it, and the newest catalog of the registry and the pack is 1.3.0`,
-        "providers:install wrote nothing",
+        "providers:install wrote nothing to --out",
       ],
     ]);
   });
@@ -1658,7 +1658,7 @@ describe("a pack", () => {
     const unproven = { responses: registryResponses([CATALOG_1_3_1], "1.3.1"), verifiedCatalogs: ["1.3.1"] };
     expect((await run(argv(), channel(unproven))).err).toEqual([
       `install-provenance: ${CATALOG_PACKAGE}@1.3.1: the registry lists no attestations for this version`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     const responses = registryResponses([CATALOG_1_3_0], "1.3.0");
     const packument = JSON.parse(new TextDecoder().decode(responses.get(packumentOf(CATALOG_PACKAGE))));
@@ -1666,7 +1666,7 @@ describe("a pack", () => {
     responses.set(packumentOf(CATALOG_PACKAGE), new TextEncoder().encode(JSON.stringify(packument)));
     expect((await run(argv(), channel({ responses }))).err).toEqual([
       `install-catalog-rollback: ${CATALOG_PACKAGE}@1.3.0: the registry names no latest version of the catalog, so its newest withdrawals cannot be read`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -1748,13 +1748,16 @@ describe("a pack", () => {
     expect(await run(argv(huge), over)).toEqual({
       code: 1,
       out: [],
-      err: [`install-pack: ${huge}: it is over the 48 MiB a pack file has at most`, "providers:install wrote nothing"],
+      err: [
+        `install-pack: ${huge}: it is over the 48 MiB a pack file has at most`,
+        "providers:install wrote nothing to --out",
+      ],
     });
     const notJson = `${fresh("pack")}.json`;
     fs.writeFileSync(notJson, "{");
     expect((await run(argv(notJson), over)).err).toEqual([
       `install-pack: ${notJson}:  is not-json`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(over.reads).toEqual([]);
   });
@@ -1800,7 +1803,7 @@ describe("a pack", () => {
       expect(await keepRedis(good.keep, channel(), ["--report", good.report])).toEqual({
         code: 1,
         out: [],
-        err: [refusal(good.keep), "providers:install wrote nothing"],
+        err: [refusal(good.keep), "providers:install wrote nothing to --out"],
       });
     } finally {
       good.write.mockRestore();
@@ -1818,7 +1821,7 @@ describe("a pack", () => {
         err: [
           refusal(cut.keep),
           `providers:install: ${failing}: the connection was reset`,
-          "providers:install wrote nothing",
+          "providers:install wrote nothing to --out",
         ],
       });
     } finally {
@@ -1851,7 +1854,7 @@ describe("a pack", () => {
     };
     expect((await keepRedis(taken, { ...over, fetch })).err).toEqual([
       `install-pack-write: ${taken}: the pack cannot be written (EEXIST)`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
     expect(fs.readFileSync(taken, "utf8")).toBe("another's\n");
   });
@@ -1865,8 +1868,10 @@ describe("a pack", () => {
     expect([result.code, result.err]).toEqual([
       1,
       [
-        expect.stringMatching(/^install-pack-write: .*: the pack cannot be built \(Maximum call stack size exceeded\.?\)$/),
-        "providers:install wrote nothing",
+        expect.stringMatching(
+          /^install-pack-write: .*: the pack cannot be built \(Maximum call stack size exceeded\.?\)$/,
+        ),
+        "providers:install wrote nothing to --out",
       ],
     ]);
     expect(fs.existsSync(keep)).toBe(false);
@@ -1946,7 +1951,7 @@ describe("a pack", () => {
     const beside = `${out}-pack.json`;
     expect((await run([...argv.slice(0, 4), "--keep", beside], over)).err).toEqual([
       `install-output: ${out}: --out exists, and the installer writes only a directory that does not`,
-      "providers:install wrote nothing",
+      "providers:install wrote nothing to --out",
     ]);
   });
 
@@ -1968,7 +1973,7 @@ describe("a pack", () => {
     expect(failed).toEqual({
       code: 3,
       out: [`providers:install: wrote the pack ${keep}: catalog 1.3.0, packages: 1`],
-      err: [`providers:install: ${failing}: the connection was reset`, "providers:install wrote nothing"],
+      err: [`providers:install: ${failing}: the connection was reset`, "providers:install wrote nothing to --out"],
     });
     expect(fs.existsSync(out)).toBe(false);
     expect(packAt(keep).packages.map(({ name }) => name)).toEqual([ACME]);
@@ -2034,7 +2039,7 @@ describe("a pack", () => {
         ["--set", set(), "--out", fresh("out"), "--keep", keep],
         channel({ responses, built: names }),
       );
-      expect(result).toEqual({ code: 1, out: [], err: [SIZE(keep), "providers:install wrote nothing"] });
+      expect(result).toEqual({ code: 1, out: [], err: [SIZE(keep), "providers:install wrote nothing to --out"] });
       expect(fs.existsSync(keep)).toBe(false);
     });
 
@@ -2052,7 +2057,11 @@ describe("a pack", () => {
       const url = packumentOf("@libredb/provider-f");
       expect([result.code, result.err]).toEqual([
         3,
-        [SIZE(keep), `providers:install: ${url}: the registry answered 404`, "providers:install wrote nothing"],
+        [
+          SIZE(keep),
+          `providers:install: ${url}: the registry answered 404`,
+          "providers:install wrote nothing to --out",
+        ],
       ]);
       expect(installReportAt(report).refusals.map(({ rule }) => rule)).toEqual([
         "install-pack-size",
@@ -2107,8 +2116,8 @@ describe("the time all registry reads have together, --registry-seconds", () => 
         code: 3,
         out: [`providers:install: wrote the pack ${keep}: catalog 1.1.0, packages: 0`],
         err: [
-          `providers:install: ${stalled}: the 2 seconds of --registry-seconds ran out`,
-          "providers:install wrote nothing",
+          `providers:install: ${stalled}: the 2 s of --registry-seconds ran out`,
+          "providers:install wrote nothing to --out",
         ],
       });
       expect(installReportAt(report).outcome).toBe("registry-failed");
@@ -2241,7 +2250,7 @@ describe("a trial, --trial", () => {
       channel({ bundled: lockedDirectory([holder]) }),
     );
     const refusal = `install-admission: ${REDIS}@0.1.4: the child admission refused it as PROVIDER_CATALOG_CONFLICT (fence-alias)`;
-    expect([result.code, result.err]).toEqual([1, [refusal, "providers:install wrote nothing"]]);
+    expect([result.code, result.err]).toEqual([1, [refusal, "providers:install wrote nothing to --out"]]);
     const read = installReportAt(report);
     expect([read.outcome, lines(read.refusals), read.packages.map((pkg) => [pkg.name, pkg.outcome])]).toEqual([
       "refused",
@@ -2262,7 +2271,7 @@ describe("a trial, --trial", () => {
       out: [],
       err: [
         `install-output: ${out}: --out exists, and the installer writes only a directory that does not`,
-        "providers:install wrote nothing",
+        "providers:install wrote nothing to --out",
       ],
     });
     const owned = await run(["--set", set, "--out", out, "--trial", "--owned-out"]);
@@ -2345,7 +2354,7 @@ describe("the report, --report", () => {
     expect(read.refusals[0]?.sentence).toStartWith(
       `providers:lock: ${grants}: row 0 grants redis of ${REDIS} 0.1.4 under the digest ${digest}`,
     );
-    expect(result.err.at(-1)).toBe("providers:install wrote nothing");
+    expect(result.err.at(-1)).toBe("providers:install wrote nothing to --out");
     expect(fs.existsSync(out)).toBe(false);
   });
 
@@ -2643,7 +2652,7 @@ describe("the catalog command, providers catalog", () => {
     );
     expect([late.code, late.err[0]]).toEqual([
       3,
-      `providers:catalog: ${packumentOf(CATALOG_PACKAGE)}: the 1 seconds of --registry-seconds ran out`,
+      `providers:catalog: ${packumentOf(CATALOG_PACKAGE)}: the 1 s of --registry-seconds ran out`,
     ]);
   });
 

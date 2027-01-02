@@ -43,28 +43,33 @@
  * sha512 of its archive is the integrity the set pins. A package needs no more: a catalog that is proven states that
  * integrity. What a pack does not hold is the registry's own signature and the trusted publisher, which are in the
  * packument; every rule of step 3 but these two is judged for a held package as for a fetched one. A pack that holds
- * every package and a proven catalog with a row of each, not older than the one the set pins, makes no request. Otherwise the registry's newest catalog is
- * read beside the pack's, the one of the higher sequence judges the whole set, and only the packages the pack does not
- * hold are fetched. Of a pack without a proven catalog the packages still count, and the catalogs are read as in step 2.
- * With `--offline` the registry is never asked, a pack's catalog older than the pin is named, and what the pack does not give is refused: `install-pack-catalog` and
- * `install-not-kept`. A file that is no pack is `install-pack`.
+ * every package and a proven catalog with a row of each, not older than the one the set pins, makes no request.
+ * Otherwise the registry's newest catalog is read beside the pack's, the one of the higher sequence judges the whole
+ * set, and only the packages the pack does not hold are fetched. Of a pack without a proven catalog the packages still
+ * count, and the catalogs are read as in step 2. With `--offline` the registry is never asked, a pack's catalog older
+ * than the pin is named, and what the pack does not give is refused: `install-pack-catalog` and `install-not-kept`. A
+ * file that is no pack is `install-pack`.
  *
  * `--keep <file>` writes the pack of what the run used, the newest proven catalog and each package no rule refused, when
  * something of it came from the registry; otherwise it writes none and says so. It is written also when a registry read
  * failed, with what was proven before, so the next run with it as `--from` goes on from there. A pack over its caps is
- * refused as `install-pack-size`, and one that cannot be built or written as `install-pack-write`. `--registry-seconds <n>` bounds all registry reads of the run together; once they ran
- * out the run ends as on any read that failed.
+ * refused as `install-pack-size`, and one that cannot be built or written as `install-pack-write`.
+ *
+ * `--registry-seconds <n>` bounds all registry reads of the run together; once they ran out the run prints and reports
+ * as on any read that failed. The bound is on the reads and not on the process, which may end later: the runtime waits
+ * at its end for a name lookup that still hangs, and for a connection that is still being made.
  *
  * `--trial` runs steps 1 to 7 alike, the child admission and its tamper check included, and then removes the staging
- * directory instead of step 8, so it writes nothing; `--out` names where the set would go and is checked as for an
- * install, and `--owned-out` clears it as for an install.
+ * directory instead of step 8, so it writes nothing to `--out`, which names where the set would go and is checked as for
+ * an install, and `--owned-out` clears it as for an install.
  *
  * Exit codes: 0 written, or for a trial every step passed, printing the set's digest (`providerSetDigest`: sha256 over
  * the set's JSON, its bundled packages included, with its keys sorted at every level and no whitespace), `--out` and
- * one line per package installed; 1 refused, nothing written; 2 a
- * command line that is not the usage, a report or `--keep` file that exists or whose parent is not a directory this user may write, a bundled
- * providers directory not named, or a set, trusted root or `--from` file that cannot be read; 3 a registry read failed,
- * naming the URL, with no retry and nothing written to `--out`. Any other error is raised with its stack.
+ * one line per package installed; 1 refused, nothing written to `--out`; 2 a command line that is not the usage, a
+ * report or `--keep` file that exists, whose parent is not a directory this user may write, or that is at `--out`,
+ * inside it or at the path of the other, a bundled providers directory not named, or a set, trusted root or `--from`
+ * file that cannot be read; 3 a registry read failed, naming the URL, with no retry and nothing written to `--out`, also
+ * when a pack was refused before. Any other error is raised with its stack.
  *
  * `--report <file>` writes the install report, `libredb.provider-install-report/1`
  * (src/lib/provider-install/report.ts), for every run past the command line and the report file's own check, whatever
@@ -194,6 +199,9 @@ export { USAGE };
 const PREFIX = "providers:install";
 const CATALOG_PREFIX = "providers:catalog";
 
+/** The last line of a run that wrote no `--out`. It may have written a pack and a report. */
+const NOTHING_WRITTEN = `${PREFIX} wrote nothing to --out`;
+
 /** The one registry the installer reads. */
 export const REGISTRY = "https://registry.npmjs.org";
 
@@ -217,8 +225,8 @@ const OWNED_OUT = "--owned-out";
 
 /**
  * The flag of a trial: every step up to and including the child admission and its tamper check runs into the staging
- * directory, which is then removed, so nothing is written but the report; `--out` names where the set would go and is
- * checked as for an install.
+ * directory, which is then removed, so nothing is written but the report and the pack; `--out` names where the set would
+ * go and is checked as for an install.
  */
 const TRIAL = "--trial";
 
@@ -349,7 +357,7 @@ export function catalogArguments(argv: readonly string[]): CatalogArguments | nu
   return { report, trustedRoot: read.values.get("--sigstore-trusted-root") ?? null, ...source };
 }
 
-/** A registry read that failed: the URL and what went wrong. The run exits 3 on it, writing nothing. */
+/** A registry read that failed: the URL and what went wrong. The run exits 3 on it, writing nothing to `--out`. */
 export class RegistryReadError extends Error {
   constructor(
     readonly url: string,
@@ -624,7 +632,7 @@ class Registry {
       return await this.fetch(url, byteLimit, this.signal);
     } catch (error) {
       if (!(error instanceof RegistryReadError) || !this.signal?.aborted) throw error;
-      throw new RegistryReadError(url, `the ${this.seconds} seconds of ${REGISTRY_SECONDS} ran out`);
+      throw new RegistryReadError(url, `the ${this.seconds} s of ${REGISTRY_SECONDS} ran out`);
     }
   }
 
@@ -1685,7 +1693,7 @@ export async function install(argv: readonly string[], channel: InstallChannel):
       code = 2;
     } else if (error instanceof RegistryReadError) {
       console.error(`${PREFIX}: ${error.message}`);
-      console.error(`${PREFIX} wrote nothing`);
+      console.error(NOTHING_WRITTEN);
       record.refusals.push({ rule: "install-registry", subject: error.url, sentence: error.reason });
       outcome = "registry-failed";
       code = 3;
@@ -1708,7 +1716,7 @@ export async function install(argv: readonly string[], channel: InstallChannel):
     };
     writeReportFile(parsed.report, report, readInstallReport);
   }
-  if (code === 1) printRefusals(runRefusals(record), `${PREFIX} wrote nothing`);
+  if (code === 1) printRefusals(runRefusals(record), NOTHING_WRITTEN);
   if (code !== 0) return code;
   console.log(`Set digest ${record.setDigest}`);
   console.log(parsed.trial ? `Trial passed: --out ${parsed.out} would be written` : `Wrote ${parsed.out}`);
