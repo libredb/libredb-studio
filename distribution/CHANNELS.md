@@ -9,9 +9,9 @@ Platform counts cover live channels only and count a channel once per platform i
 
 ## Coverage snapshot
 
-**81 channels · 67 live · 13 pending · 1 deprecated**
+**81 channels · 69 live · 11 pending · 1 deprecated**
 
-Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 18 · Kubernetes 6 · Cloud 29**
+Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 20 · Kubernetes 6 · Cloud 29**
 
 | Category | Live | Pending | Deprecated |
 | --- | ---: | ---: | ---: |
@@ -20,7 +20,7 @@ Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 18 ·
 | Kubernetes & operators | 5 | 1 | 0 |
 | Package managers | 7 | 2 | 1 |
 | OS / desktop packages | 4 | 3 | 0 |
-| PaaS catalogs (listed) | 37 | 4 | 0 |
+| PaaS catalogs (listed) | 39 | 2 | 0 |
 | Deploy recipes | 5 | 1 | 0 |
 | Cloud marketplaces | 4 | 2 | 0 |
 
@@ -60,6 +60,7 @@ Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 18 ·
 | [Desktop app (macOS)](https://github.com/libredb/libredb-studio/releases/latest) | OS / desktop packages | macOS | pending | Automated, every release | [desktop/README.md](../desktop/README.md) |
 | [Open VSX](https://open-vsx.org/extension/libredb/libredb-studio) | OS / desktop packages | Linux, macOS, Windows | pending | Automated, on demand | [vscode-extension/RELEASING.md](../vscode-extension/RELEASING.md) |
 | [Desktop app (Windows)](https://github.com/libredb/libredb-studio/releases/latest) | OS / desktop packages | Windows | pending | Automated, every release | [desktop/README.md](../desktop/README.md) |
+| [Arcane templates](https://registry.getarcane.app/templates/libredb-studio/) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [CapRover auto-connect](https://github.com/caprover/one-click-apps) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [deploy/caprover/README.md](../deploy/caprover/README.md) |
 | [CapRover official](https://github.com/caprover/one-click-apps) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [deploy/caprover/README.md](../deploy/caprover/README.md) |
 | [CasaOS App Store](https://github.com/IceWhaleTech/CasaOS-AppStore) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
@@ -89,6 +90,7 @@ Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 18 ·
 | [Railyard template catalog](https://railyard.run/templates/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Runtipi store](https://github.com/libredb/runtipi-appstore) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Sealos App Store template](https://sealos.io/products/app-store/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
+| [Servera templates](https://github.com/servera-build/servera) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [TrueNAS SCALE apps](https://apps.truenas.com/catalog/libredb-studio_community/) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Umbrel App Store](https://apps.umbrel.com/app/libredb-studio) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Umbrel community store](https://github.com/libredb/umbrel-app-store) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
@@ -98,9 +100,7 @@ Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 18 ·
 | [YunoHost](https://apps.yunohost.org/app/libredb_studio) | PaaS catalogs (listed) | Linux | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Zenith Hosting](https://zenith.hosting/apps/libredb-studio) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [aaPanel app store](https://github.com/aaPanel/appstore) | PaaS catalogs (listed) | Container | pending | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
-| [Arcane templates](https://github.com/getarcaneapp/templates) | PaaS catalogs (listed) | Container | pending | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Portainer app templates](https://github.com/portainer/templates) | PaaS catalogs (listed) | Container | pending | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
-| [Servera templates](https://github.com/servera-build/servera) | PaaS catalogs (listed) | Container | pending | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [DDEV add-on](https://addons.ddev.com/addons/libredb/ddev-libredb-studio) | Deploy recipes | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Dev Container Feature](https://github.com/libredb/devcontainer-features/tree/main/src/libredb-studio) | Deploy recipes | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Fly.io launch config](https://github.com/libredb/libredb-studio/blob/main/fly.toml) | Deploy recipes | Cloud | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |

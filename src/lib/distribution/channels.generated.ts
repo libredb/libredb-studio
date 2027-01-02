@@ -49,6 +49,8 @@ export const LIVE_CHANNELS: readonly ShowcaseChannel[] = [
   { id: "truenas-scale", label: "TrueNAS SCALE apps", group: "paas" },
   { id: "casaos", label: "CasaOS App Store", group: "paas" },
   { id: "okxlin-appstore", label: "1Panel community store", group: "paas" },
+  { id: "arcane", label: "Arcane templates", group: "paas" },
+  { id: "servera", label: "Servera templates", group: "paas" },
   { id: "umbrel", label: "Umbrel App Store", group: "paas" },
   { id: "easypanel", label: "Easypanel template catalog", group: "paas" },
   { id: "portainer-templates-as93", label: "Portainer templates (as93)", group: "paas" },

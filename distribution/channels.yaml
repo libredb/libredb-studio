@@ -1050,7 +1050,7 @@ channels:
   - id: arcane
     name: Arcane template registry (getarcaneapp/templates)
     short_name: Arcane templates
-    status: pending
+    status: live
     category: paas-catalogs
     platforms: [container]
     runtime: channel_supplied
@@ -1062,17 +1062,17 @@ channels:
     links:
       tracking_issue: https://github.com/libredb/libredb-studio/issues/4108
       first_pr: https://github.com/getarcaneapp/templates/pull/224
+      catalog: https://registry.getarcane.app/templates/libredb-studio/
       upstream_repo: https://github.com/getarcaneapp/templates
     pin:
       strategy: none
-      note: getarcaneapp/templates#224 is open since 1 Jan 2027. Their linter wants the `latest` tag, so the template
-        needs no bump after the merge and the pin stays `none`. On merge, flip to live and add the page on
-        registry.getarcane.app as the catalog link.
+      note: Merged on 2 Jan 2027 (getarcaneapp/templates#224). Their linter wants the `latest` tag, so the template
+        needs no bump and there is no version to pin; the version on its page is the template's own.
 
   - id: servera
     name: Servera templates (servera-build/servera)
     short_name: Servera templates
-    status: pending
+    status: live
     category: paas-catalogs
     platforms: [container]
     runtime: channel_supplied
@@ -1087,9 +1087,9 @@ channels:
       upstream_repo: https://github.com/servera-build/servera
     pin:
       strategy: none
-      note: servera-build/servera#294 is open since 1 Jan 2027. The template pins a release, because we publish no
-        major tag. On merge, flip to live and add a remote_file pin on templates/libredb-studio/compose.yaml in
-        that repository.
+      note: Accepted by the maintainer on 2 Jan 2027 (servera-build/servera#294), who merges it after testing it on a
+        server, so the catalog does not show it before that. The template pins a release, because we publish no
+        major tag. On merge, add a remote_file pin on templates/libredb-studio/compose.yaml in that repository.
 
   - id: self-hosted-cookbook
     name: Self-hosted cookbook (tborychowski/self-hosted-cookbook)
