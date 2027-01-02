@@ -10,7 +10,7 @@ import { AGENT_MAX_ATTACHMENTS, type AgentAttachment } from "@/lib/agent/attachm
 import type { AgentContainerCounts, AgentContainerListing } from "@/lib/agent/container-lists";
 import type { AgentColumnValuesRequest } from "@/lib/agent/column-values-request";
 import type { AgentPermission } from "@/lib/agent/types";
-import { isOwnConnectionId } from "@/lib/own-connections/vocabulary";
+import { isOwnConnectionId, storedIdOf } from "@/lib/own-connections/vocabulary";
 import { AGENT_CONTAINERS_KEY_PREFIX } from "@/lib/storage/local-storage";
 import type { StorageFlushResult } from "@/hooks/use-storage-sync";
 import type { ContainerChoice } from "./chosen-containers";
@@ -53,8 +53,11 @@ export interface ConversationSettings {
   readonly place: ConversationPlace | null;
   /** Whether something can be asked there. */
   readonly asks: boolean;
-  /** Sends this browser's pending changes to the server, which opens its own copy of a person's connection. */
-  readonly saveOwnConnections: () => Promise<StorageFlushResult>;
+  /**
+   * Sends this browser's pending changes to the server, which opens its own copy of the connection with this stored id,
+   * and answers the error when that one was not stored.
+   */
+  readonly saveOwnConnections: (connectionId: string) => Promise<StorageFlushResult>;
   /** What a question on `place` asks for of the values of columns, null for none. Read as each question is sent. */
   readonly columnValues: () => AgentColumnValuesRequest | null;
   /** How many levels of schemas or databases a question on `place` can be limited by, 0 where by none. */
@@ -339,7 +342,7 @@ export class ConversationStore {
   /** Saves a person's own connection, which the server opens from its own copy, or answers why it could not. */
   private async saveFirst(place: ConversationPlace): Promise<AgentTurnFailure | null> {
     if (!isOwnConnectionId(place.connectionId)) return null;
-    const saved = await this.settings.saveOwnConnections();
+    const saved = await this.settings.saveOwnConnections(storedIdOf(place.connectionId));
     return saved.ok ? null : failureOfCause("not-saved", saved.error);
   }
 

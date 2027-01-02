@@ -27,6 +27,7 @@ import {
   type TypeIdRefusal,
 } from "@/lib/db/errors";
 import { quoteTypeId } from "@/lib/db/type-id";
+import type { RefusedConnection } from "@/lib/storage/types";
 
 export interface ApiErrorResponse {
   error: string;
@@ -48,6 +49,8 @@ export interface ApiErrorResponse {
    * carries only when the driver reported one and the error's text was not withheld.
    */
   sqlState?: string;
+  /** On a 422 `CONNECTIONS_PARTLY_STORED` only: the connections of the saved list the store did not take. */
+  refused?: readonly RefusedConnection[];
 }
 
 /** The log line a caller writes for a database error: `error` lines also carry the error itself. */

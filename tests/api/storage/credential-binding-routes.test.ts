@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -35,7 +35,13 @@ const { closeStorageProvider } = await import("@/lib/storage/factory");
 const { resetStorageEncryptionKey } = await import("@/lib/storage/encryption");
 const { CREDENTIAL_ENVELOPE_KEY, STORED_CONNECTIONS_UNREADABLE_SENTENCE } = await import("@/lib/storage/types");
 
-const KEYS = ["STORAGE_PROVIDER", "STORAGE_SQLITE_PATH", "JWT_SECRET", "STORAGE_ENCRYPTION_KEY"] as const;
+const KEYS = [
+  "STORAGE_PROVIDER",
+  "STORAGE_SQLITE_PATH",
+  "STORAGE_LIBREDB_PATH",
+  "JWT_SECRET",
+  "STORAGE_ENCRYPTION_KEY",
+] as const;
 const saved: Record<string, string | undefined> = {};
 const dir = mkdtempSync(join(tmpdir(), "libredb-binding-routes-"));
 const path = join(dir, "store.db");
@@ -141,7 +147,7 @@ describe("the storage routes seal for the session's place", () => {
     expect([after.host, after.password]).toEqual(["replica.internal", secret]);
   });
 
-  test("a v1 or v2 envelope the store does not hold there, sent as a password through PUT, is refused with a 400 naming the field, and nothing is stored", async () => {
+  test("a v1 or v2 envelope the store does not hold there, sent as a password through PUT, is refused with a 422 naming the field, and is not stored", async () => {
     await put([connection(randomUUID(), { id: "elsewhere" })]);
     const foreignV2 = storedPassword("alice@example.com");
     // A version 1 envelope that opens under the store's key: the write must refuse it, never open it.
@@ -150,12 +156,13 @@ describe("the storage routes seal for the session's place", () => {
     for (const text of [foreignV2, versionOne]) {
       // oxlint-disable-next-line no-await-in-loop -- one write and one store read per value, in order.
       const response = await putResponse([connection(text)]);
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(422);
       // oxlint-disable-next-line no-await-in-loop -- the body of the response just answered.
       expect(((await response.json()) as { error: string }).error).toBe(
-        "connections[0] cannot be stored: password holds a sealed value that is not the one the store holds there for this connection. Read the connection list again, or enter it again.",
+        '"Orders" was not stored on the server: its saved values cannot be used (password). Edit the connection and enter them again.',
       );
-      expect(storedPassword("alice@example.com")).toBe(foreignV2);
+      // oxlint-disable-next-line no-await-in-loop -- the store after the write just answered.
+      expect((await get()).connections).toEqual([]);
     }
   });
 
@@ -178,30 +185,42 @@ describe("the storage routes seal for the session's place", () => {
     expect("password" in read).toBe(false);
   });
 
-  test("a connection that cannot be sealed for its place is refused through PUT with a 400 naming its index, and nothing is stored", async () => {
+  test("a connection that cannot be sealed for its place is refused through PUT, by its id when it has one of its own and with the whole list when it does not", async () => {
     const kept = randomUUID();
     await put([connection(kept)]);
-    const before = storedPassword("alice@example.com");
+    let before = storedPassword("alice@example.com");
     let deep: unknown = "db.internal";
     for (let level = 0; level < 100; level++) deep = { inner: deep };
 
-    for (const [record, message] of [
+    for (const [record, message, paths] of [
       [
         connection(randomUUID(), { sshTunnel: { password: [randomUUID()] } }),
         "connections[1] holds a value that is not text at sshTunnel.password",
+        "sshTunnel.password",
       ],
-      [connection(randomUUID(), { host: deep }), "connections[1] cannot be stored"],
+      [connection(randomUUID(), { host: deep }), "connections[1] cannot be stored", "host"],
     ] as const) {
       // oxlint-disable-next-line no-await-in-loop -- one request and one store read per case, in order.
-      const response = await putResponse([connection(kept), record]);
-      expect(response.status).toBe(400);
+      const whole = await putResponse([connection(kept), record]);
+      expect(whole.status).toBe(400);
       // oxlint-disable-next-line no-await-in-loop -- the body of the response just answered.
-      expect(((await response.json()) as { error: string }).error).toContain(message);
+      expect(((await whole.json()) as { error: string }).error).toContain(message);
       expect(storedPassword("alice@example.com")).toBe(before);
+
+      // oxlint-disable-next-line no-await-in-loop -- the same list, the refused connection now with an id of its own.
+      const partly = await putResponse([connection(kept, { name: `Orders ${paths}` }), { ...record, id: "c2" }]);
+      expect(partly.status).toBe(422);
+      // oxlint-disable-next-line no-await-in-loop -- the body of the response just answered.
+      expect(((await partly.json()) as { error: string }).error).toContain(`cannot be used (${paths})`);
+      // oxlint-disable-next-line no-await-in-loop -- the store after the write just answered.
+      expect((await get()).connections?.map(({ name }) => name)).toEqual([`Orders ${paths}`]);
+      // oxlint-disable-next-line no-await-in-loop -- back to the list the next case starts from.
+      await put([connection(kept)]);
+      before = storedPassword("alice@example.com");
     }
   });
 
-  test("a connection nested deeper than JSON.stringify can write is refused through PUT with a 400, and nothing is stored", async () => {
+  test("a connection nested deeper than JSON.stringify can write is refused through PUT, and the store keeps what it held of it", async () => {
     const kept = randomUUID();
     await put([connection(kept)]);
     const before = storedPassword("alice@example.com");
@@ -211,10 +230,10 @@ describe("the storage routes seal for the session's place", () => {
       `${"[".repeat(depth)}"db.internal"${"]".repeat(depth)}`,
     );
 
-    const response = await putBody(`{"data":[${JSON.stringify(connection(kept))},${record}]}`);
+    const response = await putBody(`{"data":[${record}]}`);
 
-    expect(response.status).toBe(400);
-    expect(((await response.json()) as { error: string }).error).toContain("connections[1] cannot be stored");
+    expect(response.status).toBe(422);
+    expect(((await response.json()) as { error: string }).error).toStartWith('"Orders" was not changed on the server');
     expect(storedPassword("alice@example.com")).toBe(before);
   }, 60_000);
 });
@@ -401,7 +420,7 @@ describe("a sealed value a client hands back through PUT", () => {
     expect(storedRow()).not.toContain('"v1:');
   });
 
-  test("a list read while an engine is away, saved after another client moved the store on, is refused with a 400 naming the connection and its fields, and nothing is stored", async () => {
+  test("a list read while an engine is away, saved after another client moved the store on, is refused with a 422 naming the connection and its fields, and the store keeps its version", async () => {
     const core = versionOneRecord("core", "postgres");
     const away = versionOneRecord("away", AWAY);
     putRow([core.record, away.record]);
@@ -409,14 +428,86 @@ describe("a sealed value a client hands back through PUT", () => {
     const stale = (await get()).connections ?? [];
     serve([AWAY]);
     expect(await put((await get()).connections)).toBe(200);
-    const before = storedRow();
+    const before = JSON.parse(storedRow()) as unknown[];
 
     const response = await putResponse(stale);
 
-    expect(response.status).toBe(400);
-    expect(((await response.json()) as { error: string }).error).toBe(
-      "connections[1] cannot be stored: password, sshTunnel.password hold sealed values that are not the ones the store holds there for this connection. Read the connection list again, or enter them again.",
-    );
-    expect(storedRow()).toBe(before);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      refused: [
+        {
+          id: "away",
+          reason: "sealed-value",
+          stored: true,
+          message:
+            '"away" was not changed on the server: its saved values cannot be used (password, sshTunnel.password). The server keeps the version it has. Edit the connection and enter them again, or load the page again to take the server\'s version.',
+        },
+      ],
+    });
+    expect((JSON.parse(storedRow()) as unknown[])[1]).toEqual(before[1]);
   });
 });
+
+describe.each(["sqlite", "libredb"] as const)(
+  "a list with a connection this server cannot store, over the %s store",
+  (kind) => {
+    const storeDir = join(dir, `partly-${kind}`);
+
+    beforeAll(async () => {
+      await closeStorageProvider();
+      mkdirSync(storeDir);
+      process.env.STORAGE_PROVIDER = kind;
+      process.env.STORAGE_SQLITE_PATH = join(storeDir, "store.db");
+      process.env.STORAGE_LIBREDB_PATH = join(storeDir, "store.libredb");
+    });
+
+    beforeEach(() => {
+      session = { username: "dave@example.com", role: "user" };
+    });
+
+    /** Every byte the store wrote, its journals among them. */
+    const storeText = () =>
+      readdirSync(storeDir, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => readFileSync(join(entry.parentPath, entry.name), "latin1"))
+        .join("");
+
+    test("the others are stored, the answer names it, and no typed value of it reaches the store", async () => {
+      const secret = randomUUID();
+      const typed = randomUUID();
+      const region = `region-${randomUUID()}`;
+
+      const response = await putResponse([
+        connection(secret),
+        connection(typed, { id: "s31", name: "Archive", type: "acmeaway", region }),
+      ]);
+
+      expect(response.status).toBe(422);
+      const message =
+        '"Archive" was not stored on the server: this server does not serve its engine acmeaway. It stays in this browser and is sent again each time Studio opens, so it is stored once the server serves that engine.';
+      expect(await response.json()).toEqual({
+        error: message,
+        code: "CONNECTIONS_PARTLY_STORED",
+        statusCode: 422,
+        refused: [{ id: "s31", reason: "engine-unserved", stored: false, message }],
+      });
+      expect((await get()).connections).toEqual([connection(secret)]);
+      for (const value of [secret, typed, region]) expect(storeText()).not.toContain(value);
+    });
+
+    test("a refused change keeps the stored record as it is while the rest of the list changes", async () => {
+      // A record of an engine nothing here serves that holds no text only its engine could classify.
+      const stored = { id: "s31", name: "Archive", type: "acmeaway", bucketCount: 3 };
+      expect(await put([connection("first"), stored])).toBe(200);
+
+      const response = await putResponse([
+        { ...stored, name: "Renamed", password: randomUUID() },
+        connection("second"),
+      ]);
+
+      expect(response.status).toBe(422);
+      expect(await response.json()).toMatchObject({ refused: [{ id: "s31", stored: true }] });
+      expect((await get()).connections).toEqual([stored, connection("second")]);
+    });
+  },
+);

@@ -308,6 +308,7 @@ mock.module("@/hooks/use-storage-sync", () => ({
     syncError: null,
     hold: null,
     refusedKeys: [],
+    refusedConnections: [],
     checkHold: async () => {},
     flush: mockStorageFlush,
     ...storageSyncOverride,
@@ -809,6 +810,14 @@ describe("Studio", () => {
     storageSyncOverride = { refusedKeys: ["ada@example.com"] };
     const { getByTestId } = render(<Studio />);
     expect(getByTestId("storage-owner-refused").textContent).toContain("belongs to another account");
+  });
+
+  test("names a connection the server did not store, above the editor, and not as an error of the whole list", () => {
+    const message = '"Archive" was not stored on the server: this server does not serve its engine acmeaway.';
+    storageSyncOverride = { refusedConnections: [{ id: "s31", reason: "engine-unserved", stored: false, message }] };
+    const { getByTestId, queryByTestId } = render(<Studio />);
+    expect(getByTestId("storage-refused-connections").textContent).toBe(message);
+    expect(queryByTestId("storage-sync-error")).toBeNull();
   });
 
   test("shows query toolbar", () => {

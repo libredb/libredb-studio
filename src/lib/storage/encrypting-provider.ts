@@ -5,7 +5,7 @@ import { readStoredSecret, requireStorageEncryptionKey, sealSecret } from "./enc
 import { type AccountFactorField, accountBinding } from "./envelope-binding";
 import { requiresVersionTwo, VERSION_TWO_NOT_RECORDED } from "./envelope-settings";
 import { subjectOwnerKey } from "./owner-key";
-import { StoredConnectionsUnreadable } from "./types";
+import { ConnectionsPartlyStored, StoredConnectionsUnreadable } from "./types";
 import type {
   AccountUpdateOptions,
   ConnectionReadResult,
@@ -19,6 +19,7 @@ import type {
   OwnerRowsMove,
   OmittedSecret,
   OwnerRowsMoveResult,
+  RefusedConnection,
   PasskeyMatch,
   PasskeyRegistrationWrite,
   PasskeyRemovalWrite,
@@ -368,13 +369,26 @@ class CredentialEncryptingProvider implements SealedStorageProvider {
    * store reads in the same transaction it writes in (`SealableStorageProvider.mergeOverStoredConnections`), so no
    * write lands between that read and this one. The write opens a sealed value a client hands back as a read would,
    * so it takes the envelope state initialize read, before the store operation starts: a write before initialize is
-   * refused as a read is.
+   * refused as a read is. A connection that cannot be stored does not keep the others from it: once they are committed,
+   * `ConnectionsPartlyStored` names it.
    */
   private async writeConnections(userId: string, connections: DatabaseConnection[]): Promise<void> {
     const state = this.envelopeState();
-    return this.inner.mergeOverStoredConnections(userId, (stored) =>
-      encryptConnections(userId, connections, state, storedFieldClasses, storedConnectionList(userId, stored)),
-    );
+    let refused: readonly RefusedConnection[] = [];
+    let detail = "";
+    await this.inner.mergeOverStoredConnections(userId, (stored) => {
+      const sealed = encryptConnections(
+        userId,
+        connections,
+        state,
+        storedFieldClasses,
+        storedConnectionList(userId, stored),
+      );
+      refused = sealed.refused;
+      detail = sealed.detail;
+      return sealed.connections;
+    });
+    if (refused.length > 0) throw new ConnectionsPartlyStored(refused, detail);
   }
 
   // Account rows: the password hash is already a KDF output and passes through. The TOTP secret

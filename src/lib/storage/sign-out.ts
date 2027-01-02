@@ -22,6 +22,7 @@ import {
   forgetAgentConversations,
   forgetAgentThread,
   isServerStorageRefused,
+  recordedConnections,
   resetAccountWorkspace,
   unsentCollections,
 } from "./local-storage";
@@ -98,7 +99,8 @@ async function endSession(
  * Server mode: push what is pending, run `signOut`, and once the session is over clear this
  * browser's copy, marked so nothing written to it afterwards reaches the next account.
  * A pending push that did not land keeps the copy (`changesKept`), without `signOut` when the session
- * had already ended; so does whatever else the server has not taken: what another tab recorded, and on
+ * had already ended; so does whatever else the server has not taken: what another tab recorded, a connection it
+ * could not store, and on
  * a page with no sync local-mode data. Local mode, or a storage mode that cannot be read for a copy
  * never bound to a server account (`isServerBoundCopy`), which has nothing to push: only
  * `signOut`, and the agent's last conversation is forgotten. Rejects, before `signOut` runs, when the
@@ -133,7 +135,8 @@ export async function releaseAccountWorkspace(signOut: () => Promise<Response>):
   // local-mode data, and one with a sync does not push what another tab could not, so the copy is
   // kept for this account rather than cleared with them. A copy the server takes nothing from has no
   // such changes: what was made in it stays in this browser until the sign-out, as the notice says.
-  if (unsentCollections().length > 0 && !isServerStorageRefused()) changesKept = true;
+  const unsent = unsentCollections().length > 0 || recordedConnections() !== null;
+  if (unsent && !isServerStorageRefused()) changesKept = true;
   // Local-mode data no page has claimed (the launch page has no gate) stays for the account that signs out.
   if (changesKept && !isServerBoundCopy()) await claimForSignedInAccount();
   const result = await endSession(signOut, sync, changesKept);
