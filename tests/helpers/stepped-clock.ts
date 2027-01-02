@@ -22,6 +22,13 @@ export function steppedClock() {
         timers = timers.filter((each) => each !== timer);
       };
     },
+    /** Stands in for the process's own timers until `restore`, for code that takes no clock. */
+    asTimers(): { readonly restore: () => void } {
+      const { setTimeout: set, clearTimeout: clear } = globalThis;
+      globalThis.setTimeout = ((run: () => void, ms: number) => this.after(ms, run)) as never;
+      globalThis.clearTimeout = ((cancel: () => void) => cancel()) as never;
+      return { restore: () => void Object.assign(globalThis, { setTimeout: set, clearTimeout: clear }) };
+    },
     /** Runs the timers in their order until `promise` settles, and answers it. */
     async until<T>(promise: Promise<T>): Promise<T> {
       const settled = promise.then(

@@ -273,7 +273,7 @@ describe("GET /api/admin/providers", () => {
           nativeAddon: false,
         },
       ],
-      choice: { source: "none" },
+      choice: { source: "browser-storage" },
       install: { mode: "off", unavailable: "install-local-storage" },
     });
   });

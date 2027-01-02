@@ -651,8 +651,8 @@ describe("control 0.6: instrumentation register()", () => {
       await register();
       expect(check).toHaveBeenCalledTimes(1);
       expect(reseal).not.toHaveBeenCalled();
-      // The env preflight reads it once, before admission; the governance start never reads it again.
-      expect(governance).toHaveBeenCalledTimes(1);
+      // The env preflight and the choice of the engines in use each read it once; the governance start never does.
+      expect(governance).toHaveBeenCalledTimes(2);
       expect(banner).not.toHaveBeenCalled();
     } finally {
       check.mockRestore();
@@ -856,18 +856,19 @@ describe("control 0.6: instrumentation register()", () => {
       seeding.mockRestore();
     }
     // After the host core and the boot checks (the governance preflight reads governanceEnabled first), and right
-    // before the governance catalog check, the stored settings and the governance start, which each read it once, the
-    // banner and the samples.
+    // before the choice of the engines in use, which admission reads it for, the governance catalog check, the stored
+    // settings and the governance start, which each read it once, the banner and the samples.
     const admitted = events.indexOf("admit, host core installed");
     expect(admitted).toBeGreaterThan(0);
-    expect(events.slice(admitted, admitted + 5)).toEqual([
+    expect(events.slice(admitted, admitted + 6)).toEqual([
       "admit, host core installed",
+      "governance",
       "governance",
       "governance",
       "governance",
       "banner",
     ]);
-    expect(events.indexOf("samples")).toBeGreaterThan(admitted + 4);
+    expect(events.indexOf("samples")).toBeGreaterThan(admitted + 5);
     // The second register() reaches admission, which reads nothing once a catalog is installed.
     expect(events.filter((event) => event.startsWith("admit")).length).toBe(2);
     expect(serverCatalogInstalled()).toBe(true);

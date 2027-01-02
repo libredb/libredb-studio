@@ -50,7 +50,7 @@ import {
   bootAdmission,
   PROVIDER_IMPORT_DEADLINE_MS,
 } from "@/lib/provider-host/boot";
-import { engineChoice, forgetEngineChoice } from "@/lib/provider-host/engine-choice";
+import { decideEngines, engineChoice, forgetEngineChoice } from "@/lib/provider-host/engine-choice";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { forgetPackageDirectories, packagesInStack } from "@/lib/provider-host/package-directories";
 import { type ProviderPackageState, providerPackageStates } from "@/lib/provider-host/package-states";
@@ -60,6 +60,8 @@ import {
   providerInstallOutcome,
   recordProviderInstallOutcome,
 } from "@/lib/provider-install/install-outcome";
+import type { NewestSet } from "@/lib/provider-install/newest-set";
+import { choiceDocument } from "@/lib/provider-install/set";
 import * as providersLock from "@/lib/provider-host/providers-lock";
 import type { LockEntry } from "@/lib/provider-host/providers-lock-format";
 import {
@@ -2240,7 +2242,7 @@ describe("the engines the server's list puts in use", () => {
     const bundled = freshProviders();
     const [one] = writePackages(bundled, [{}]) as [Written];
     expect(await boot(listed, bundled)).toEqual(QUIET);
-    expect(engineChoice()).toEqual({ source: "none" });
+    expect(engineChoice()).toEqual({ source: "browser-storage" });
     expect([...servedEngines().keys()]).toEqual([one.id]);
     expect([...notInUseEngines().keys()]).toEqual([]);
   });
@@ -2363,6 +2365,207 @@ describe("the engines the server's list puts in use", () => {
     } finally {
       logs.restore();
     }
+  });
+});
+
+describe("the engines a saved choice puts in use", () => {
+  const THROWS = 'throw new Error("planted");';
+  const RAN = Symbol.for("libredb-boot-stored-ran");
+  const ran = () => (globalThis as { [RAN]?: string[] })[RAN] ?? [];
+  const route = "provider-boot";
+  const NEW = "Engines came with this version of Studio and are not in use";
+  const ABSENT = "The saved choice names provider packages this server does not have";
+  const NONE = "No engine of the saved choice can be opened, so no connection can be opened";
+  const UNREADABLE =
+    "The saved choice of engines could not be read because the server store did not answer, so every engine is in use until Studio restarts";
+  const REFUSED = "The newest version of the provider set cannot be read, so every engine is in use";
+  const DIGEST = "d".repeat(64);
+  const originalStorage = process.env.STORAGE_PROVIDER;
+  const originalGovernance = process.env.GOVERNANCE_SOURCE;
+
+  beforeEach(() => {
+    delete (globalThis as { [RAN]?: string[] })[RAN];
+    process.env.STORAGE_PROVIDER = "sqlite";
+  });
+  afterEach(() => {
+    if (originalStorage === undefined) delete process.env.STORAGE_PROVIDER;
+    else process.env.STORAGE_PROVIDER = originalStorage;
+    if (originalGovernance === undefined) delete process.env.GOVERNANCE_SOURCE;
+    else process.env.GOVERNANCE_SOURCE = originalGovernance;
+  });
+
+  /** A package whose entry names itself as it is imported. */
+  function marking(source?: string): Spec {
+    const name = `acme-stored-${randomUUID().slice(0, 8)}`;
+    const edit = `(globalThis[Symbol.for("libredb-boot-stored-ran")] ??= []).push(${JSON.stringify(name)});`;
+    return source === undefined ? { name, edit } : { name, source };
+  }
+
+  /** The newest version, 4, of the store: the packages of `inUse` and not those of `notInUse`. */
+  function stored(inUse: readonly string[], notInUse: readonly string[] = []): NewestSet {
+    const choice = [
+      ...inUse.map((name) => ({ package: name, inUse: true })),
+      ...notInUse.map((name) => ({ package: name, inUse: false })),
+    ];
+    const content = { catalog: null, packages: [], choice };
+    const { document, digest } = choiceDocument(content);
+    const row = { version: 4, digest, author: "admin", subject: "x", createdAt: "t", document };
+    return { kind: "read", row: { ...row, action: "choose" }, content };
+  }
+
+  /** Boots over the directories with what the start read of the store, and answers the lines but each package's own. */
+  async function boot(newest: NewestSet | null, bundled: string, operator: string | null = null) {
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    if (operator === null) delete process.env.LIBREDB_PROVIDERS_DIR;
+    else process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS, newest)).toBe(true);
+      const ours = (call: unknown[]) =>
+        (call.at(-1) as { route?: string }).route === route &&
+        call[0] !== "A provider package was admitted" &&
+        !String(call[0]).startsWith("PROVIDER_");
+      return (["info", "warn", "error"] as const).flatMap((level) =>
+        (logs[level].mock.calls as unknown[][]).filter(ours).map((call) => [level, ...call]),
+      );
+    } finally {
+      logs.restore();
+    }
+  }
+
+  test("loads the package of its entry and the operator's without one, and names what is left out, new or gone", async () => {
+    const [bundled, operator] = [freshProviders(), freshProviders()];
+    const [one, left, fresh] = writePackages(bundled, [marking(), marking(), marking()]) as [Written, Written, Written];
+    const [own, ownLeft] = writePackages(operator, [marking(), marking()]) as [Written, Written];
+    const newest = stored([one.name, "@acme/provider-gone"], [left.name, ownLeft.name, "@acme/provider-away"]);
+
+    const lines = await boot(newest, bundled, operator);
+
+    expect(ran()).toEqual([one.name, own.name]);
+    expect([...servedEngines().keys()]).toEqual([one.id, own.id]);
+    expect([...notInUseEngines().keys()].sort()).toEqual([left.id, fresh.id, ownLeft.id].sort());
+    expect(engineChoice()).toEqual({
+      source: "stored",
+      version: 4,
+      digest: newest.kind === "read" ? newest.row.digest : "",
+      types: [one.id, own.id],
+      newEngines: [fresh.id],
+      absent: ["@acme/provider-gone"],
+    });
+    expect(lines).toEqual([
+      [
+        "info",
+        "Engines in use",
+        { route, source: "stored", version: 4, inUse: [one.id, own.id], notInUse: [...notInUseEngines().keys()] },
+      ],
+      ["info", NEW, { route, version: 4, engines: [fresh.id] }],
+      ["warn", ABSENT, { route, version: 4, packages: ["@acme/provider-gone"] }],
+    ]);
+    expect(servedEngineRefusal(left.id)?.message).toContain("not in use. An administrator can add it.");
+  });
+
+  test("names the engine of a refused package it puts in use, and logs nothing of new or gone ones where there are none", async () => {
+    const bundled = freshProviders();
+    const [one, gone] = writePackages(bundled, [marking(), marking(THROWS)]) as [Written, Written];
+    expect(await boot(stored([one.name, gone.name]), bundled)).toEqual([
+      [
+        "info",
+        "Engines in use",
+        { route, source: "stored", version: 4, inUse: [one.id], notInUse: [], refused: [gone.id] },
+      ],
+    ]);
+    expect(servedBy(gone.id)).toBe("unavailable");
+  });
+
+  test("that leaves no engine to open logs one error in place of the engines in use, and refuses an open by the choice", async () => {
+    const bundled = freshProviders();
+    const [one, gone] = writePackages(bundled, [marking(), marking(THROWS)]) as [Written, Written];
+    expect(await boot(stored([gone.name], [one.name]), bundled)).toEqual([
+      ["error", NONE, undefined, { route, version: 4, packages: [], refused: [gone.id] }],
+    ]);
+
+    forgetServerCatalog();
+    forgetEngineChoice();
+    const away = "@acme/provider-gone";
+    expect(await boot(stored([away], [one.name, gone.name]), bundled)).toEqual([
+      ["warn", ABSENT, { route, version: 4, packages: [away] }],
+      ["error", NONE, undefined, { route, version: 4, packages: [away] }],
+    ]);
+    expect([servedEngines().size, ran()]).toEqual([0, []]);
+    expect(servedEngineRefusal(one.id)?.message).toBe(
+      "No engine of the saved choice is on this server, so no connection can be opened. An administrator chooses the engines under Admin, Engines.",
+    );
+  });
+
+  test("a store that did not answer and a version that cannot be read load every package, and the log and the record say why", async () => {
+    const sentence = "the server store could not be read in 30 s, over 1 attempt: it did not answer";
+    const refusals = [{ rule: "set-digest", sentence: "stored set version 4 at /: value-not-allowed" }];
+    const cases: readonly [NewestSet, unknown, unknown][] = [
+      [
+        { kind: "unreadable", attempts: 1, sentence },
+        { source: "store-unreadable", sentence, attempts: 1 },
+        ["error", UNREADABLE, undefined, { route, attempts: 1, error: sentence }],
+      ],
+      [
+        { kind: "refused", version: 4, digest: DIGEST, refusals },
+        { source: "choice-unreadable", version: 4, digest: DIGEST, refusals },
+        ["error", REFUSED, undefined, { route, version: 4, refusals: [`set-digest: ${refusals[0]?.sentence}`] }],
+      ],
+    ];
+    for (const [newest, choice, line] of cases) {
+      const directory = freshProviders();
+      const written = writePackages(directory, [marking(), marking()]);
+      delete (globalThis as { [RAN]?: string[] })[RAN];
+      forgetServerCatalog();
+      forgetEngineChoice();
+      forgetProvidersDirectory();
+      // oxlint-disable-next-line no-await-in-loop -- one start after the other.
+      expect(await boot(newest, directory)).toEqual([line] as never);
+      expect(ran()).toEqual(written.map(({ name }) => name).sort());
+      expect(engineChoice()).toEqual(choice as never);
+      expect([...servedEngines().keys()].sort()).toEqual(written.map(({ id }) => id).sort());
+    }
+  });
+
+  test("governance and a start that found no version load every package and log nothing", async () => {
+    for (const [governance, newest, source] of [
+      ["postgres", null, "governance"],
+      [undefined, { kind: "none" }, "none"],
+    ] as const) {
+      const bundled = freshProviders();
+      const written = writePackages(bundled, [marking(), marking()]);
+      if (governance === undefined) delete process.env.GOVERNANCE_SOURCE;
+      else process.env.GOVERNANCE_SOURCE = governance;
+      forgetServerCatalog();
+      forgetEngineChoice();
+      forgetProvidersDirectory();
+      // oxlint-disable-next-line no-await-in-loop -- one start after the other.
+      expect(await boot(newest, bundled)).toEqual([]);
+      expect(engineChoice()).toEqual({ source });
+      expect([...servedEngines().keys()].sort()).toEqual(written.map(({ id }) => id).sort());
+    }
+  });
+
+  test("where the installed set's lock is refused, its packages are gone from this server and the choice decides over the rest", async () => {
+    const bundled = freshProviders();
+    const [one, left] = writePackages(bundled, [marking(), marking()]) as [Written, Written];
+    const installed = freshProviders();
+    fs.writeFileSync(path.join(installed, "providers.lock.json"), "{");
+    adoptInstalledProvidersDirectory(installed);
+    const applied = { version: 4, digest: DIGEST };
+    recordProviderInstallOutcome({
+      bootedAt: "2026-12-15T00:00:00.000Z",
+      served: { ...applied, directory: installed },
+      applied,
+      failure: null,
+    });
+    try {
+      await boot(stored([one.name, "@libredb/provider-installed"], [left.name]), bundled);
+    } finally {
+      forgetProviderInstallOutcome();
+    }
+    expect(engineChoice()).toMatchObject({ types: [one.id], absent: ["@libredb/provider-installed"] });
+    expect(ran()).toEqual([one.name]);
   });
 });
 
@@ -2632,7 +2835,7 @@ describe("a package none of whose engines is in use", () => {
         PROVIDER_IMPORT_DEADLINE_MS,
         STUDIO_GRANT_REGISTER,
         MODULE_MCP_TOOLS,
-        listed,
+        decideEngines({ listed, governed: false, browserStorage: false, newest: null }),
       );
       if (!answer.read) throw new Error(answer.refusal.sentence);
       return {

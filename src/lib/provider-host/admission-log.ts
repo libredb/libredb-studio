@@ -9,8 +9,9 @@
  *   lock entry's source, `local` or `registry`, where the admission read a providers directory.
  * - An import that settled after its deadline is logged by its package and its outcome: at warn, or at error with the
  *   value it threw as the logged error; the package stays refused.
- * - The engines in use are logged once, where the deployment's list decided them (`logEngineChoice`), and no line is
- *   logged where every engine is in use.
+ * - The engines in use are logged once, where the deployment's list or a saved choice decided them (`logEngineChoice`).
+ *   Where every engine is in use because the choice could not be read, that is logged at error; where nobody chose, or
+ *   no choice applies, no line is logged.
  */
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
@@ -57,38 +58,93 @@ export function logLateSettle(
   else logger.warn(line, context);
 }
 
+/** The engines of `types` that are served, and, where there is one, the ones whose package was refused. */
+function typesOf(types: readonly string[], catalog: Pick<ServerCatalog, "engines">) {
+  const refused = types.filter((engine) => !catalog.engines.has(engine));
+  return {
+    inUse: types.filter((engine) => catalog.engines.has(engine)),
+    named: refused.length === 0 ? {} : { refused },
+  };
+}
+
 /**
- * Logs what the deployment's list `choice` puts in use of `catalog`: at info the engines in use, the ones that are not,
- * and the named ones whose package was refused, where there is one; at warn the entries no package on this server names;
- * and, where no engine the list names can be opened, one line at error in place of both. Nothing for a choice no list
- * made.
+ * Logs what `choice` puts in use of `catalog`. Of the deployment's list: at info the engines in use, the ones that are
+ * not, and the named ones whose package was refused, where there is one; at warn the entries no package on this server
+ * names; and, where no engine the list names can be opened, one line at error in place of both. Of a saved choice the
+ * same first line with its version, or the error in its place; at info the engines that came with this Studio after the
+ * choice; at warn the packages it puts in use that are not here. At error why a choice could not be read. Nothing for a
+ * choice that puts every engine in use as it should.
  */
 export function logEngineChoice(
   route: string,
   choice: EngineChoice,
   catalog: Pick<ServerCatalog, "engines" | "notInUse">,
 ): void {
-  if (choice.source !== "variable") return;
-  const { types, unknown } = choice;
-  const inUse = types.filter((engine) => catalog.engines.has(engine));
-  const refused = types.filter((engine) => !catalog.engines.has(engine));
-  const named = refused.length === 0 ? {} : { refused };
-  if (inUse.length === 0) {
-    logger.error(
-      "LIBREDB_ENABLED_PROVIDERS names no engine this server has, so no connection can be opened",
-      undefined,
-      { route, unknown, ...named },
-    );
-    return;
-  }
-  logger.info("Engines in use", {
-    route,
-    source: choice.source,
-    inUse,
-    notInUse: [...catalog.notInUse.keys()],
-    ...named,
-  });
-  if (unknown.length > 0) {
-    logger.warn("LIBREDB_ENABLED_PROVIDERS names engines this server does not have", { route, unknown });
+  const notInUse = [...catalog.notInUse.keys()];
+  switch (choice.source) {
+    case "variable": {
+      const { source, types, unknown } = choice;
+      const { inUse, named } = typesOf(types, catalog);
+      if (inUse.length === 0) {
+        logger.error(
+          "LIBREDB_ENABLED_PROVIDERS names no engine this server has, so no connection can be opened",
+          undefined,
+          { route, unknown, ...named },
+        );
+        return;
+      }
+      logger.info("Engines in use", { route, source, inUse, notInUse, ...named });
+      if (unknown.length > 0) {
+        logger.warn("LIBREDB_ENABLED_PROVIDERS names engines this server does not have", { route, unknown });
+      }
+      return;
+    }
+    case "stored": {
+      const { source, version, types, newEngines, absent } = choice;
+      const { inUse, named } = typesOf(types, catalog);
+      if (inUse.length > 0) {
+        logger.info("Engines in use", { route, source, version, inUse, notInUse, ...named });
+      } else {
+        logger.error("No engine of the saved choice can be opened, so no connection can be opened", undefined, {
+          route,
+          version,
+          packages: absent,
+          ...named,
+        });
+      }
+      if (newEngines.length > 0) {
+        logger.info("Engines came with this version of Studio and are not in use", {
+          route,
+          version,
+          engines: newEngines,
+        });
+      }
+      if (absent.length > 0) {
+        logger.warn("The saved choice names provider packages this server does not have", {
+          route,
+          version,
+          packages: absent,
+        });
+      }
+      return;
+    }
+    case "store-unreadable":
+      logger.error(
+        "The saved choice of engines could not be read because the server store did not answer, so every engine is in use until Studio restarts",
+        undefined,
+        { route, attempts: choice.attempts, error: choice.sentence },
+      );
+      return;
+    case "choice-unreadable":
+      logger.error("The newest version of the provider set cannot be read, so every engine is in use", undefined, {
+        route,
+        version: choice.version,
+        refusals: choice.refusals.map(({ rule, sentence }) => `${rule}: ${sentence}`),
+      });
+      return;
+    case "governance":
+    case "browser-storage":
+    case "none":
+      return;
   }
 }
