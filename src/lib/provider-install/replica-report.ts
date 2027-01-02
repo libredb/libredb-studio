@@ -1,20 +1,22 @@
 /**
- * The replica's report in store mode: register() (src/instrumentation.ts) runs `startProviderReplicaReports` once, after
- * boot admission, so the row says what this process serves once admission had its say (./install-outcome.ts).
+ * The replica's report: register() (src/instrumentation.ts) runs `startProviderReplicaReports` once, after boot
+ * admission, where the start asked the server store, so the row says what this process serves once admission had its say.
  *
  * - One row per replica in the server store's `provider_replicas` (docs/STORAGE.md), keyed by the host name: on
  *   a cluster the pod name, so a container restart keeps its row and a new pod is a new row; in a container the
  *   container id unless the runtime names its host. Two hosts that share a name write one row.
- * - The row (`replicaRow`): the set version and digest served, both null for the bundled packages alone; `state`
- *   `serving`, or `install-failed` with `detail` the JSON `{ failedDigest, refusals: [{ rule, sentence }], serving:
- *   "bundled" }`, since a failed install serves the bundled packages alone; when this process booted; when it was last
- *   seen.
- * - At boot the row is written and the rows not seen for 24 hours are pruned; a store that fails either is logged at
- *   error and the boot goes on.
- * - Every 60 s the row is written again with a new `seenAt`, read afresh from the outcome, on a timer that does not
- *   hold the process open; a failing write is logged at warn once per run of failures, and at info when it is written
- *   again.
- * - At shutdown the hook stops the timer, waits for a report still being written, and writes the row once more with
+ * - The row (`replicaRow`): the set version and digest this process follows, what the installer applied
+ *   (./install-outcome.ts) or without an installer the saved choice of engines (src/lib/provider-host/engine-choice.ts),
+ *   both null for neither; `state` `serving`, or `install-failed` with `detail` the JSON `{ failedDigest,
+ *   refusals: [{ rule, sentence }], serving: "bundled" }` for a failed install, and for a store that did not answer and
+ *   a version that cannot be read; when this process booted; when it was last seen.
+ * - Behind the start, which waits for none of it, the row is written and then the rows not seen for 24 hours are pruned;
+ *   a store that fails either is logged at error. After a store that did not answer neither is done, since a locked
+ *   store file would hold the process still once more, and the timer writes the row.
+ * - Every 60 s the row is written again with a new `seenAt`, read afresh from the outcome and the choice, on a timer that
+ *   does not hold the process open; a failing write is logged at warn once per run of failures, and at info when it is
+ *   written again. No two writes of this process are out at once: a tick that finds one still out is skipped.
+ * - At shutdown the hook stops the timer, waits for what is still being written, and writes the row once more with
  *   `state` `stopped`, no detail and `seenAt` the shutdown, keeping the set version and digest it ran, so the rollout
  *   view still lists it and no longer counts it as running. A store that refuses that write is logged at error and the
  *   shutdown goes on. A replica killed without its hooks keeps its last row, which counts as running until it is ten
@@ -22,6 +24,7 @@
  */
 import * as os from "node:os";
 import { logger } from "@/lib/logger";
+import { type EngineChoice, engineChoice } from "@/lib/provider-host/engine-choice";
 import { onShutdown } from "@/lib/shutdown";
 import { getStorageProvider } from "@/lib/storage/factory";
 import type { ProviderSetStore, StoredReplica } from "@/lib/storage/types";
@@ -49,9 +52,9 @@ export interface ReplicaReportDependencies {
   readonly every: (ms: number, tick: () => Promise<void>) => () => void;
 }
 
-/** The server store (the preflight refused store mode without one), the host name, the clock and an unref'd interval. */
+/** The server store (the start reports only where it asked one), the host name, the clock and an unref'd interval. */
 export const REPLICA_REPORT_DEPENDENCIES: ReplicaReportDependencies = {
-  // The preflight refused store mode with STORAGE_PROVIDER local, the only setting that has no server store.
+  // With STORAGE_PROVIDER local, the only setting that has no server store, the start asks none and reports nothing.
   store: async () => (await getStorageProvider()) as ProviderSetStore,
   hostname: () => os.hostname(),
   now: () => new Date(),
@@ -62,13 +65,38 @@ export const REPLICA_REPORT_DEPENDENCIES: ReplicaReportDependencies = {
   },
 };
 
-/** The row of `outcome` for the replica `replica`, seen at `seenAt`. */
-export function replicaRow(outcome: ProviderInstallOutcome, replica: string, seenAt: string): StoredReplica {
-  const { served, failure } = outcome;
+/** The rule of a server store that did not answer the start, as the boot install states it too. */
+const STORE_UNREADABLE = "install-store-unreadable";
+
+/** What a row is read from. */
+export interface ReplicaFacts {
+  /** What the boot install decided, null where no installer runs. */
+  readonly outcome: ProviderInstallOutcome | null;
+  /** What decided the engines in use, null before a boot did. */
+  readonly choice: EngineChoice | null;
+  /** When this process booted, where no boot install says so. */
+  readonly bootedAt: string;
+}
+
+/** Why this process follows no version of the set although it should, or null: the installer's word, else the choice's. */
+function failureOf({ outcome, choice }: ReplicaFacts): ProviderInstallFailure | null {
+  if (outcome !== null) return outcome.failure;
+  if (choice?.source === "store-unreadable") {
+    return { failedDigest: null, refusals: [{ rule: STORE_UNREADABLE, sentence: choice.sentence }] };
+  }
+  if (choice?.source === "choice-unreadable") return { failedDigest: choice.digest, refusals: choice.refusals };
+  return null;
+}
+
+/** The row of `facts` for the replica `replica`, seen at `seenAt`. */
+export function replicaRow(facts: ReplicaFacts, replica: string, seenAt: string): StoredReplica {
+  const { outcome, choice } = facts;
+  const failure = failureOf(facts);
+  const followed = outcome === null ? (choice?.source === "stored" ? choice : null) : outcome.applied;
   return {
     replica,
-    runningVersion: served?.version ?? null,
-    runningDigest: served?.digest ?? null,
+    runningVersion: followed?.version ?? null,
+    runningDigest: followed?.digest ?? null,
     state: failure === null ? "serving" : "install-failed",
     detail:
       failure === null
@@ -78,7 +106,7 @@ export function replicaRow(outcome: ProviderInstallOutcome, replica: string, see
             refusals: failure.refusals,
             serving: "bundled",
           }),
-    bootedAt: outcome.bootedAt,
+    bootedAt: outcome?.bootedAt ?? facts.bootedAt,
     seenAt,
   };
 }
@@ -125,38 +153,32 @@ export function replicaFailure(
   return { failedDigest: detail.failedDigest, refusals: detail.refusals as ProviderInstallFailure["refusals"] };
 }
 
-/** The outcome the boot install recorded; reporting before it is a boot order defect. */
-function recordedOutcome(): ProviderInstallOutcome {
-  const outcome = providerInstallOutcome();
-  if (outcome === null) throw new Error("The replica's report started before the boot install recorded its outcome");
-  return outcome;
-}
-
-/** Writes the row at boot, prunes, and starts the timer; see the module's docblock. */
-export async function startProviderReplicaReports(
-  deps: ReplicaReportDependencies = REPLICA_REPORT_DEPENDENCIES,
-): Promise<void> {
-  recordedOutcome();
+/** Starts the timer and the first write behind the start, and answers at once; see the module's docblock. */
+export function startProviderReplicaReports(deps: ReplicaReportDependencies = REPLICA_REPORT_DEPENDENCIES): void {
   const replica = deps.hostname();
+  const bootedAt = deps.now().toISOString();
+  const facts = (): ReplicaFacts => ({ outcome: providerInstallOutcome(), choice: engineChoice(), bootedAt });
+  const row = () => replicaRow(facts(), replica, deps.now().toISOString());
   const write = async () => {
     const store = await deps.store();
-    await store.reportReplica(replicaRow(recordedOutcome(), replica, deps.now().toISOString()));
+    await store.reportReplica(row());
   };
-  try {
-    await write();
-  } catch (error) {
-    logger.error(WRITE_FAILED, error, { route: ROUTE });
-  }
-  try {
-    const store = await deps.store();
-    const pruned = await store.pruneReplicas(new Date(deps.now().getTime() - REPLICA_PRUNE_AFTER_MS).toISOString());
-    logger.info("Rows of replicas not seen for 24 hours are pruned", { route: ROUTE, pruned });
-  } catch (error) {
-    logger.error("Rows of replicas not seen for 24 hours could not be pruned", error, { route: ROUTE });
-  }
+  const first = async () => {
+    try {
+      await write();
+    } catch (error) {
+      logger.error(WRITE_FAILED, error, { route: ROUTE });
+    }
+    try {
+      const store = await deps.store();
+      const pruned = await store.pruneReplicas(new Date(deps.now().getTime() - REPLICA_PRUNE_AFTER_MS).toISOString());
+      logger.info("Rows of replicas not seen for 24 hours are pruned", { route: ROUTE, pruned });
+    } catch (error) {
+      logger.error("Rows of replicas not seen for 24 hours could not be pruned", error, { route: ROUTE });
+    }
+  };
   let failing = false;
-  let report: Promise<void> = Promise.resolve();
-  const tick = async () => {
+  const again = async () => {
     try {
       await write();
       if (failing) logger.info("The replica's report is written again", { route: ROUTE });
@@ -167,18 +189,24 @@ export async function startProviderReplicaReports(
       failing = true;
     }
   };
-  const stop = deps.every(REPLICA_REPORT_INTERVAL_MS, () => {
-    report = tick();
-    return report;
+  // What is being written, null while nothing is. Both writers catch their own failures, so waiting for it never throws.
+  let out: Promise<void> | null = null;
+  const start = async (writer: () => Promise<void>) => {
+    out = writer();
+    await out;
+    out = null;
+  };
+  const isStoreSilent = failureOf(facts())?.refusals.some(({ rule }) => rule === STORE_UNREADABLE) ?? false;
+  if (!isStoreSilent) void start(first);
+  const stop = deps.every(REPLICA_REPORT_INTERVAL_MS, async () => {
+    if (out === null) await start(again);
   });
   onShutdown("provider-replica-report", async () => {
     stop();
-    // A tick catches its own failure, so this waits without throwing.
-    await report;
+    await out;
     try {
       const store = await deps.store();
-      const row = replicaRow(recordedOutcome(), replica, deps.now().toISOString());
-      await store.reportReplica({ ...row, state: "stopped", detail: null });
+      await store.reportReplica({ ...row(), state: "stopped", detail: null });
     } catch (error) {
       logger.error(STOPPED_WRITE_FAILED, error, { route: ROUTE });
     }

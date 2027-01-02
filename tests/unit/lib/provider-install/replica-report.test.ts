@@ -1,10 +1,12 @@
 /**
- * The replica's report (src/lib/provider-install/replica-report.ts): one row per host name in the store, written at boot
- * from the boot install's outcome, rewritten every 60 s with a new `seenAt`, the rows not seen for 24 hours pruned at
- * boot, and the timer stopped at shutdown. Each case runs against a fake store and an injected timer.
+ * The replica's report (src/lib/provider-install/replica-report.ts): one row per host name in the store, written behind
+ * the start from the boot install's outcome and the choice of the engines in use, rewritten every 60 s with a new
+ * `seenAt`, the rows not seen for 24 hours pruned after the first write, and the timer stopped at shutdown. Each case
+ * runs against a fake store and an injected timer.
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { logger } from "@/lib/logger";
+import { type EngineChoice, forgetEngineChoice, recordEngineChoice } from "@/lib/provider-host/engine-choice";
 import {
   forgetProviderInstallOutcome,
   type ProviderInstallOutcome,
@@ -28,6 +30,7 @@ let logs: { info: ReturnType<typeof spyOn>; warn: ReturnType<typeof spyOn>; erro
 
 beforeEach(() => {
   forgetProviderInstallOutcome();
+  forgetEngineChoice();
   resetShutdownHooks();
   logs = {
     info: spyOn(logger, "info").mockImplementation(() => {}),
@@ -41,6 +44,7 @@ afterEach(() => {
   logs.warn.mockRestore();
   logs.error.mockRestore();
   forgetProviderInstallOutcome();
+  forgetEngineChoice();
   resetShutdownHooks();
 });
 
@@ -48,15 +52,22 @@ afterEach(() => {
 function harness(failing = { on: false }) {
   const rows: StoredReplica[] = [];
   const prunes: string[] = [];
+  /** What the store does, in order, and the wait each of its calls makes first. */
+  const calls: string[] = [];
+  const gate: { held: Promise<void> | null } = { held: null };
   const timer: { every?: number; tick?: () => Promise<void>; stopped: boolean } = { stopped: false };
   let clock = Date.parse(BOOTED) + 5000;
   const deps: ReplicaReportDependencies = {
     store: async () => ({
       async reportReplica(row: StoredReplica) {
+        calls.push(row.state);
+        if (gate.held !== null) await gate.held;
         if (failing.on) throw new Error("store down");
         rows.push(row);
       },
       async pruneReplicas(seenBefore: string) {
+        calls.push("prune");
+        if (gate.held !== null) await gate.held;
         if (failing.on) throw new Error("store down");
         prunes.push(seenBefore);
         return 2;
@@ -72,8 +83,19 @@ function harness(failing = { on: false }) {
       };
     },
   };
-  return { rows, prunes, timer, deps, advance: (ms: number) => (clock += ms) };
+  return { rows, prunes, calls, gate, timer, deps, advance: (ms: number) => (clock += ms) };
 }
+
+/** Lets everything go on that waits for no timer. */
+const settled = () => new Promise<void>((go) => void setImmediate(go));
+
+/** The row of `outcome` where nobody chose engines. */
+const rowOf = (
+  outcome: ProviderInstallOutcome | null,
+  replica: string,
+  seenAt: string,
+  choice: EngineChoice | null = null,
+) => replicaRow({ outcome, choice, bootedAt: BOOTED }, replica, seenAt);
 
 describe("the row", () => {
   test("serving a set: its version and digest, no detail", () => {
@@ -83,7 +105,7 @@ describe("the row", () => {
       applied: { version: 3, digest: DIGEST },
       failure: null,
     };
-    expect(replicaRow(outcome, "h", "2026-12-15T10:01:00.000Z")).toEqual({
+    expect(rowOf(outcome, "h", "2026-12-15T10:01:00.000Z")).toEqual({
       replica: "h",
       runningVersion: 3,
       runningDigest: DIGEST,
@@ -96,7 +118,7 @@ describe("the row", () => {
 
   test("install-failed: no set served, and the detail names the failed digest, each rule and sentence, and the bundled packages served", () => {
     const failure = { failedDigest: DIGEST, refusals: [{ rule: "install-timeout", sentence: "late" }] };
-    const row = replicaRow({ bootedAt: BOOTED, served: null, applied: null, failure }, "h", BOOTED);
+    const row = rowOf({ bootedAt: BOOTED, served: null, applied: null, failure }, "h", BOOTED);
     expect([row.state, row.runningVersion, row.runningDigest]).toEqual(["install-failed", null, null]);
     expect(JSON.parse(row.detail as string)).toEqual({
       failedDigest: DIGEST,
@@ -106,26 +128,84 @@ describe("the row", () => {
   });
 });
 
+describe("the row of a server that runs no installer", () => {
+  const STORED = {
+    source: "stored",
+    version: 5,
+    digest: DIGEST,
+    types: ["acmeone"],
+    newEngines: [],
+    absent: [],
+  } as const;
+  const row = (choice: EngineChoice) => rowOf(null, "h", BOOTED, choice);
+  const serving = { replica: "h", state: "serving", detail: null, bootedAt: BOOTED, seenAt: BOOTED };
+
+  test("names the version of the choice it follows, and none where nobody chose", () => {
+    expect(row(STORED)).toEqual({ ...serving, runningVersion: 5, runningDigest: DIGEST } as never);
+    expect(row({ source: "none" })).toEqual({ ...serving, runningVersion: null, runningDigest: null } as never);
+  });
+
+  test("states a store that did not answer and a version that cannot be read as a failed install does, each with its rule", () => {
+    const sentence = "the server store could not be read in 30 s, over 1 attempt: it did not answer";
+    const refusals = [
+      { rule: "set-shape", sentence: "stored set version 5 at /choice: too-few" },
+      { rule: "set-digest", sentence: "stored set version 5 at /: value-not-allowed" },
+    ];
+    const silent = row({ source: "store-unreadable", sentence, attempts: 1 });
+    const damaged = row({ source: "choice-unreadable", version: 5, digest: DIGEST, refusals });
+    const unread = row({ source: "choice-unreadable", version: 5, digest: null, refusals });
+    for (const each of [silent, damaged, unread]) {
+      expect([each.state, each.runningVersion, each.runningDigest]).toEqual(["install-failed", null, null]);
+      expect(JSON.parse(each.detail as string).serving).toBe("bundled");
+    }
+    expect(replicaFailure(silent)).toEqual({
+      failedDigest: null,
+      refusals: [{ rule: "install-store-unreadable", sentence }],
+    });
+    expect(replicaFailure(damaged)).toEqual({ failedDigest: DIGEST, refusals });
+    expect(replicaFailure(unread)).toEqual({ failedDigest: null, refusals });
+  });
+
+  test("with the installer on the row says what the installer applied, whatever decided the engines", () => {
+    const applied = { version: 6, digest: "b".repeat(64) };
+    const outcome: ProviderInstallOutcome = {
+      bootedAt: "2026-12-15T09:59:00.000Z",
+      served: null,
+      applied,
+      failure: null,
+    };
+    for (const choice of [STORED, { source: "variable", types: ["acmeone"], unknown: [] }] as const) {
+      const read = rowOf(outcome, "h", BOOTED, choice);
+      expect([read.runningVersion, read.runningDigest, read.state]).toEqual([6, applied.digest, "serving"]);
+      expect(read.bootedAt).toBe(outcome.bootedAt);
+    }
+    const failure = { failedDigest: DIGEST, refusals: [{ rule: "install-timeout", sentence: "late" }] };
+    const failed = rowOf({ bootedAt: BOOTED, served: null, applied: null, failure }, "h", BOOTED, STORED);
+    expect([failed.runningVersion, failed.runningDigest, failed.state]).toEqual([null, null, "install-failed"]);
+    expect(replicaFailure(failed)).toEqual(failure);
+  });
+});
+
 describe("the row's failure, read back", () => {
   const failure = { failedDigest: DIGEST, refusals: [{ rule: "install-timeout", sentence: "late" }] };
 
   test("reads back what the writer wrote: the failure of an install-failed row, null for a serving one", () => {
-    expect(replicaFailure(replicaRow({ bootedAt: BOOTED, served: null, applied: null, failure }, "h", BOOTED))).toEqual(
+    expect(replicaFailure(rowOf({ bootedAt: BOOTED, served: null, applied: null, failure }, "h", BOOTED))).toEqual(
       failure,
     );
-    const unread = replicaRow(
+    const unread = rowOf(
       { bootedAt: BOOTED, served: null, applied: null, failure: { failedDigest: null, refusals: [] } },
       "h",
       BOOTED,
     );
     expect(replicaFailure(unread)).toEqual({ failedDigest: null, refusals: [] });
-    const serving = replicaRow({ bootedAt: BOOTED, served: null, applied: null, failure: null }, "h", BOOTED);
+    const serving = rowOf({ bootedAt: BOOTED, served: null, applied: null, failure: null }, "h", BOOTED);
     expect(replicaFailure(serving)).toBeNull();
     expect(replicaFailure({ ...serving, state: "stopped" })).toBeNull();
   });
 
   test("a row whose state and detail disagree, or whose detail is not the writer's form, is raised naming the replica", () => {
-    const row = replicaRow({ bootedAt: BOOTED, served: null, applied: null, failure }, "studio-0", BOOTED);
+    const row = rowOf({ bootedAt: BOOTED, served: null, applied: null, failure }, "studio-0", BOOTED);
     const refused = [
       { ...row, detail: null },
       { ...row, state: "serving" as const },
@@ -148,13 +228,95 @@ describe("the row's failure, read back", () => {
 });
 
 describe("the reports", () => {
-  test("before the boot install recorded an outcome, starting them is a boot order defect", async () => {
-    await expect(startProviderReplicaReports(harness().deps)).rejects.toThrow(
-      "The replica's report started before the boot install recorded its outcome",
-    );
+  const SILENT = { source: "store-unreadable", sentence: "down", attempts: 1 } as const;
+
+  test("starting them waits for no store: a store that never answers holds only what runs behind the start", async () => {
+    recordEngineChoice({ source: "none" });
+    const h = harness();
+    h.gate.held = new Promise(() => {});
+    expect(startProviderReplicaReports(h.deps)).toBeUndefined();
+    expect(h.timer.every).toBe(REPLICA_REPORT_INTERVAL_MS);
+    await settled();
+    expect([h.calls, h.rows]).toEqual([["serving"], []]);
   });
 
-  test("at boot: the row is written, rows unseen for 24 hours are pruned, and a timer of 60 s rewrites it with a new seenAt, read afresh", async () => {
+  test("the first write comes before the prune, and a tick that finds either still out is skipped", async () => {
+    recordEngineChoice({ source: "none" });
+    const h = harness();
+    let release = () => {};
+    const hold = () => {
+      h.gate.held = new Promise<void>((resolve) => void (release = resolve));
+    };
+    hold();
+    startProviderReplicaReports(h.deps);
+    await settled();
+    await h.timer.tick?.();
+    expect(h.calls).toEqual(["serving"]);
+    const first = release;
+    hold();
+    first();
+    await settled();
+    await h.timer.tick?.();
+    expect(h.calls).toEqual(["serving", "prune"]);
+    h.gate.held = null;
+    release();
+    await settled();
+    await h.timer.tick?.();
+    expect(h.calls).toEqual(["serving", "prune", "serving"]);
+  });
+
+  test("after a store that did not answer the start writes and prunes nothing, and the timer writes the row", async () => {
+    const failure = { failedDigest: null, refusals: [{ rule: "install-store-unreadable", sentence: "down" }] };
+    const starts: readonly (() => void)[] = [
+      () => recordEngineChoice(SILENT),
+      // The installer asked the same store, where the variable decides the engines.
+      () => {
+        recordEngineChoice({ source: "variable", types: ["acmeone"], unknown: [] });
+        recordProviderInstallOutcome({ bootedAt: BOOTED, served: null, applied: null, failure });
+      },
+    ];
+    for (const record of starts) {
+      forgetProviderInstallOutcome();
+      record();
+      const h = harness();
+      startProviderReplicaReports(h.deps);
+      // oxlint-disable-next-line no-await-in-loop -- one start after the other.
+      await settled();
+      expect(h.calls).toEqual([]);
+      // oxlint-disable-next-line no-await-in-loop -- as above.
+      await h.timer.tick?.();
+      expect(h.calls).toEqual(["install-failed"]);
+      expect(replicaFailure(h.rows[0] as StoredReplica)).toEqual(failure);
+    }
+  });
+
+  test("without the installer the row was booted when the reports began", async () => {
+    recordEngineChoice({ source: "none" });
+    const h = harness();
+    startProviderReplicaReports(h.deps);
+    h.advance(60_000);
+    await settled();
+    await h.timer.tick?.();
+    expect(h.rows.map(({ bootedAt }) => bootedAt)).toEqual(["2026-12-15T10:00:05.000Z", "2026-12-15T10:00:05.000Z"]);
+  });
+
+  test("the shutdown waits for the first write and its prune before it writes the row as stopped", async () => {
+    recordEngineChoice({ source: "none" });
+    const h = harness();
+    let release = () => {};
+    h.gate.held = new Promise<void>((resolve) => void (release = resolve));
+    startProviderReplicaReports(h.deps);
+    await settled();
+    const shutdown = runShutdownHooks();
+    await settled();
+    expect([h.calls, h.timer.stopped]).toEqual([["serving"], true]);
+    h.gate.held = null;
+    release();
+    await shutdown;
+    expect(h.calls).toEqual(["serving", "prune", "stopped"]);
+  });
+
+  test("behind the start the row is written, rows unseen for 24 hours are pruned, and a timer of 60 s rewrites it with a new seenAt, read afresh", async () => {
     recordProviderInstallOutcome({
       bootedAt: BOOTED,
       served: { version: 1, digest: DIGEST, directory: "/x" },
@@ -162,7 +324,8 @@ describe("the reports", () => {
       failure: null,
     });
     const h = harness();
-    await startProviderReplicaReports(h.deps);
+    startProviderReplicaReports(h.deps);
+    await settled();
     expect(h.rows.map((row) => [row.replica, row.state, row.runningVersion, row.seenAt])).toEqual([
       ["studio-7d9f-abcde", "serving", 1, "2026-12-15T10:00:05.000Z"],
     ]);
@@ -193,7 +356,8 @@ describe("the reports", () => {
     recordProviderInstallOutcome({ bootedAt: BOOTED, served: null, applied: null, failure: null });
     const failing = { on: true };
     const h = harness(failing);
-    await startProviderReplicaReports(h.deps);
+    startProviderReplicaReports(h.deps);
+    await settled();
     expect(logs.error.mock.calls.map(([message]: unknown[]) => message)).toEqual([
       "The replica's report could not be written to the server store; the next report, in 60 s, tries again",
       "Rows of replicas not seen for 24 hours could not be pruned",
@@ -223,7 +387,8 @@ describe("the reports", () => {
       failure: null,
     });
     const h = harness();
-    await startProviderReplicaReports(h.deps);
+    startProviderReplicaReports(h.deps);
+    await settled();
     expect(h.timer.stopped).toBe(false);
     h.advance(30_000);
     await runShutdownHooks();
@@ -250,7 +415,8 @@ describe("the reports", () => {
       failure: { failedDigest: DIGEST, refusals: [{ rule: "install-timeout", sentence: "late" }] },
     });
     const h = harness();
-    await startProviderReplicaReports(h.deps);
+    startProviderReplicaReports(h.deps);
+    await settled();
     await runShutdownHooks();
     const stopped = h.rows.at(-1) as StoredReplica;
     expect([stopped.state, stopped.detail]).toEqual(["stopped", null]);
@@ -277,7 +443,8 @@ describe("the reports", () => {
         };
       },
     };
-    await startProviderReplicaReports(h.deps);
+    startProviderReplicaReports(h.deps);
+    await settled();
     let release = () => {};
     gate.held = new Promise<void>((resolve) => {
       release = resolve;
@@ -295,7 +462,8 @@ describe("the reports", () => {
     recordProviderInstallOutcome({ bootedAt: BOOTED, served: null, applied: null, failure: null });
     const failing = { on: false };
     const h = harness(failing);
-    await startProviderReplicaReports(h.deps);
+    startProviderReplicaReports(h.deps);
+    await settled();
     failing.on = true;
     const outcome = await runShutdownHooks();
     expect(outcome).toEqual({ cut: [], failed: [] });

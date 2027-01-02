@@ -171,7 +171,7 @@ export async function register(): Promise<void> {
   // adopted set: this replica's row in the server store, rewritten every 60 s until shutdown.
   if (providerInstall !== null) {
     const { startProviderReplicaReports } = await import("@/lib/provider-install/replica-report");
-    await startProviderReplicaReports();
+    startProviderReplicaReports();
   }
 
   // Governance catalog check (docs/GOVERNANCE.md#boot-checks): with GOVERNANCE_SOURCE set, refuse an allowed engine the

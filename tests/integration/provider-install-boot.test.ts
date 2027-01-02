@@ -26,6 +26,7 @@ import { providerSetDigest } from "@/lib/provider-install/set";
 import { resetShutdownHooks, runShutdownHooks } from "@/lib/shutdown";
 import { closeStorageProvider, getStorageProvider } from "@/lib/storage/factory";
 import { removeScratch, scratchDirectory, writeLock } from "../helpers/provider-artifacts";
+import { reportedReplicas } from "../helpers/replica-rows";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..");
 const STUB = path.join(ROOT, "tests", "fixtures", "provider-install-boot", "copy-installer.mjs");
@@ -103,9 +104,9 @@ describe("store mode's boot over a real SQLite store and a real installer child"
       expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
       const served = serverEngine("prometheus");
       expect(served.kind === "served" ? served.engine.source.name : served.kind).toBe("@libredb/provider-prometheus");
-      await startProviderReplicaReports();
+      startProviderReplicaReports();
       expect(
-        (await store.listReplicas()).map((row) => [row.replica, row.state, row.runningVersion, row.runningDigest]),
+        (await reportedReplicas(store)).map((row) => [row.replica, row.state, row.runningVersion, row.runningDigest]),
       ).toEqual([[os.hostname(), "serving", 1, digest]]);
       await runShutdownHooks();
 

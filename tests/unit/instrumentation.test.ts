@@ -769,7 +769,7 @@ describe("control 0.6: instrumentation register()", () => {
       events.push("admit");
       return await original(moduleMcpTools);
     });
-    const reports = spyOn(replicaReport, "startProviderReplicaReports").mockImplementation(async () => {
+    const reports = spyOn(replicaReport, "startProviderReplicaReports").mockImplementation(() => {
       events.push(`reports, catalog ${serverCatalogInstalled() ? "installed" : "absent"}`);
     });
     const check = spyOn(governancePreflight, "verifyGovernanceCatalogAtBoot").mockImplementation(() => {
