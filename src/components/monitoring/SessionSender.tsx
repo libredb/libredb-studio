@@ -1,7 +1,7 @@
 import React from "react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ActiveSessionDetails } from "@/lib/db/types";
-import { runsItsStatement, senderLabel, senderText } from "@/lib/session-activity";
+import { runsItsStatement, senderLabel } from "@/lib/session-activity";
 import { cn } from "@/lib/utils";
 
 interface SessionSenderProps {
@@ -46,15 +46,19 @@ export function SessionSender({ session }: SessionSenderProps) {
   );
 }
 
+/** What a sender is said to be where no column title says it. */
+function senderTitle(session: ActiveSessionDetails): string {
+  return runsItsStatement(session) ? "Sender: " : "Sender of last statement: ";
+}
+
 /** The same on one line, for a row of its own under the session where the list has no room for a column. */
 export function SessionSenderLine({ session }: SessionSenderProps) {
-  const text = senderText(session);
-  if (text === undefined) return null;
+  if (session.sender === undefined) return null;
   return (
     <WithTags session={session}>
       <div className="truncate text-xs text-muted-foreground cursor-help">
-        <span className="sr-only">Sender: </span>
-        {text}
+        {senderTitle(session)}
+        {senderLabel(session.sender)}
       </div>
     </WithTags>
   );
@@ -76,7 +80,7 @@ export function SessionSenderNotice({
   return (
     <>
       <br />
-      {runsItsStatement(session) ? "Sender: " : "Sender of its last statement: "}
+      {senderTitle(session)}
       <span className={cn("break-words", valueClassName)}>{senderLabel(session.sender)}</span>
       {session.applicationName && (
         <>

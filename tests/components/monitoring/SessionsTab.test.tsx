@@ -556,6 +556,8 @@ describe("who sent a session's statement", () => {
     expect(named?.[3]).toStartWith("support-agentread_order");
     expect(line).toHaveLength(1);
     expect(line?.[0]).toStartWith("Sender: support-agent / read_order");
+    // The line has no column title above it, so what it is has to be read by everybody.
+    expect(container.querySelector("tbody .sr-only")).toBeNull();
     expect(unnamed).toHaveLength(8);
     expect(unnamed?.[3]).toBe("");
   });
@@ -564,7 +566,7 @@ describe("who sent a session's statement", () => {
     const { container } = list(session(1, { state: "idle", activity: "idle", sender: shop }));
     const [cells, line] = rowTexts(container);
     expect(cells?.[3]).toStartWith("last statementWarehouseShopNightlyReportJob");
-    expect(line?.[0]).toStartWith("Sender: last statement: WarehouseShop / NightlyReportJob");
+    expect(line?.[0]).toStartWith("Sender of last statement: WarehouseShop / NightlyReportJob");
   });
 
   test("every tag is listed as it was written, with the words that nobody verified it", () => {
@@ -606,7 +608,7 @@ describe("who sent a session's statement", () => {
   test("the dialog of an idle session names the sender of its last statement, and no application where there is none", () => {
     const view = list(session(1, { state: "idle", activity: "idle", sender: shop }));
     const said = dialogText(view, 1);
-    expect(said).toContain("State: idleSender of its last statement: WarehouseShop / NightlyReportJobThe statement");
+    expect(said).toContain("State: idleSender of last statement: WarehouseShop / NightlyReportJobThe statement");
     expect(said).not.toContain("Application name");
   });
 

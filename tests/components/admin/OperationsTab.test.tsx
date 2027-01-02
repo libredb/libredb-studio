@@ -1229,7 +1229,7 @@ describe("OperationsTab", () => {
     const rows = Array.from(getByText("1234").closest("tbody")!.querySelectorAll("tr"), (row) => row.textContent ?? "");
     expect(rows).toHaveLength(5);
     expect(rows[1]).toStartWith("Sender: shop / orders#show");
-    expect(rows[3]).toStartWith("Sender: last statement: shop / orders#show");
+    expect(rows[3]).toStartWith("Sender of last statement: shop / orders#show");
     expect(rows[4]).toStartWith("1236");
     expect(getByText("Sessions (3)")).not.toBeNull();
     expect(getByTestId("operations-session-stat-active").textContent).toBe("2");
