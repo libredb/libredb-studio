@@ -8,7 +8,7 @@ interface SessionSenderProps {
   session: ActiveSessionDetails;
 }
 
-/** `children` with everything the statement's comment says behind it, one tag a line as it was written. */
+/** `children` with what the statement's comment says behind it, one tag a line. */
 function WithTags({ session, children }: SessionSenderProps & { children: React.ReactElement }) {
   const tags = session.sender?.tags.map(({ key, value }) => `${key}: ${value}`) ?? [];
   return (

@@ -2861,7 +2861,7 @@ export interface StatementSender {
   name?: string;
   /** The page, the job or the tool. */
   part?: string;
-  /** Everything the comment says, in its order. */
+  /** What the comment says, in its order: an empty value is left out, and a long one is cut. */
   tags: readonly StatementTag[];
 }
 
