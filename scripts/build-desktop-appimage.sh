@@ -314,7 +314,8 @@ if [ "$DEB_ONLY" != "true" ]; then
 
   # ----------------------------------------------------------------------------
   # The bundler's image is repacked before it ships, for two defects that only
-  # show on a machine other than the build host.
+  # show on a machine other than the build host, and a third that shows on every
+  # one.
   #
   # Host-only library (issue #1222). linuxdeploy copies libwayland-client from
   # the build host into usr/lib, and AppRun.wrapped puts that directory ahead of
@@ -340,6 +341,13 @@ if [ "$DEB_ONLY" != "true" ]; then
   # AppImageHub's review CI uses - and AppRun cannot exec AppRun.wrapped. The app
   # dies with a bare "Permission denied" and never opens a window.
   #
+  # Provider packages. linuxdeploy writes a run path into the ELF files it finds
+  # in the AppDir, the native files of the bundled provider packages included,
+  # and their lock pins every byte. The server refuses such a package at start
+  # (PROVIDER_DIGEST_MISMATCH), so its engine could not be used in the AppImage.
+  # The staged directory is the one the lock was written over, and it goes back
+  # whole.
+  #
   # The repack reuses the ORIGINAL runtime bytes and the original squashfs
   # parameters rather than calling appimagetool again: the runtime is what
   # decides whether the AppImage mounts on the user's machine at all, and
@@ -351,6 +359,10 @@ if [ "$DEB_ONLY" != "true" ]; then
   (cd "$PERM_DIR" && "$BUILT" --appimage-extract > /dev/null)
   echo "==> Host library: removing the bundled libwayland-client"
   rm -f "$PERM_DIR"/squashfs-root/usr/lib/libwayland-client.so.*
+  echo "==> Provider packages: putting the staged directory back"
+  APPDIR_PROVIDERS="$PERM_DIR/squashfs-root/usr/lib/libredb-studio-desktop/payload/providers"
+  rm -rf "$APPDIR_PROVIDERS"
+  cp -R "$STAGE_PAYLOAD/providers" "$APPDIR_PROVIDERS"
   if node "$ROOT_DIR/scripts/check-appimage-perms.mjs" "$PERM_DIR/squashfs-root"; then
     echo "==> Permissions: the bundler left every file world-readable"
   else
@@ -560,6 +572,15 @@ if [ "$RUN_SMOKE" = "true" ]; then
     exit 1
   fi
   echo "==> Smoke: both built-in samples copied"
+
+  # At each start the server checks every provider package against the lock, in
+  # use or not, and leaves out one that fails. Its engine is then missing on the
+  # user's machine, and only this log says why.
+  if grep -E 'PROVIDER_[A-Z_]+: ' "$WORK_DIR/server.log" >&2; then
+    echo "Smoke test FAILED: the server refused the provider packages above" >&2
+    exit 1
+  fi
+  echo "==> Smoke: the server refused no provider package"
 fi
 
 echo "==> Done: $OUT_DIR/$ASSET"
