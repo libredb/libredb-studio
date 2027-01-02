@@ -81,9 +81,9 @@
  *
  * The catalog command, `catalog`, fetches the registry's newest catalog and verifies it with the install's own
  * functions, then writes the catalog report, `libredb.provider-catalog-report/1`, each row with the install rules that
- * would refuse it here: exit 0 read, 1 refused, 2 usage, 3 a registry read failed. It takes `--from`, `--offline`,
- * `--keep` and `--registry-seconds` as an install does: it reports the newer of the pack's proven catalog and the
- * registry's, and its pack holds no package.
+ * would refuse it here: exit 0 read, 1 refused, or read and its pack not written, 2 usage, 3 a registry read failed. It
+ * takes `--from`, `--offline`, `--keep` and `--registry-seconds` as an install does: it reports the newer of the pack's
+ * proven catalog and the registry's, and its pack holds no package.
  *
  * Fetching goes through one function of the channel (`InstallChannel.fetch`), `registryFetch` on every channel, so the
  * tests run offline on recorded responses. Each package is read at three fixed URLs of https://registry.npmjs.org,
@@ -1815,11 +1815,6 @@ async function readNewestCatalog(
     found.refusals.push(...read.refusals.map(packageRefusal));
     return 1;
   }
-  const refusal = parsed.keep === null ? null : keepPack(CATALOG_PREFIX, parsed.keep, used);
-  if (refusal !== null) {
-    found.refusals.push(refusal);
-    return 1;
-  }
   const { version, integrity } = read.catalog;
   found.catalog = { version, sequence: read.catalog.catalog.sequence, integrity };
   for (const [name, versions] of Object.entries(read.catalog.catalog.packages)) {
@@ -1828,15 +1823,19 @@ async function readNewestCatalog(
       found.rows.push({ name, version, row, installable: reasons.length === 0, reasons });
     }
   }
-  return 0;
+  const refusal = parsed.keep === null ? null : keepPack(CATALOG_PREFIX, parsed.keep, used);
+  if (refusal === null) return 0;
+  found.refusals.push(refusal);
+  return 1;
 }
 
 /**
  * The catalog command, `providers catalog --report <file>`: fetches the registry's newest catalog and verifies it as an
  * install does, then writes the catalog report (src/lib/provider-install/report.ts), each row with whether this Studio
- * could install it and, if not, the rules that would refuse it. Exit codes: 0 read, 1 the catalog refused, 2 a command
- * line it cannot read, a report or `--keep` file it cannot write or no bundled providers directory named, 3 a registry
- * read failed; the report is written for each but a command line it cannot read and a report file it cannot write.
+ * could install it and, if not, the rules that would refuse it. Exit codes: 0 read, 1 the catalog refused, or read and
+ * its pack not written, 2 a command line it cannot read, a report or `--keep` file it cannot write or no bundled
+ * providers directory named, 3 a registry read failed; the report is written for each but a command line it cannot read
+ * and a report file it cannot write.
  */
 export async function catalog(argv: readonly string[], channel: InstallChannel): Promise<number> {
   const parsed = catalogArguments(argv);
@@ -1887,7 +1886,13 @@ export async function catalog(argv: readonly string[], channel: InstallChannel):
     timing: { startedAt, durationMs: since(started) },
   };
   writeReportFile(parsed.report, report, readCatalogReport);
-  if (code === 1) printRefusals(found.refusals, `${CATALOG_PREFIX} read no catalog`);
+  if (code === 1) {
+    const last =
+      found.catalog === null
+        ? "read no catalog"
+        : `read and proved the catalog ${found.catalog.version}, and wrote no pack of it`;
+    printRefusals(found.refusals, `${CATALOG_PREFIX} ${last}`);
+  }
   if (code !== 0) return code;
   console.log(`Catalog ${CATALOG_PACKAGE}@${found.catalog?.version} sequence ${found.catalog?.sequence}`);
   for (const row of found.rows) {

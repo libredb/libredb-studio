@@ -152,7 +152,8 @@ Commands:
                     [--sigstore-trusted-root <absolute file>] [--owned-out]
                     Fetch the provider set's packages from the npm registry,
                     verify each, and write them with their lock into the new
-                    directory --out, or write nothing. It starts no server.
+                    directory --out, or write nothing to --out. It starts no
+                    server.
                     --owned-out removes an earlier run's --out and staging
                     leftovers first, for a directory no one else writes.
                     [--trial] [--report <absolute file>]: --trial runs every

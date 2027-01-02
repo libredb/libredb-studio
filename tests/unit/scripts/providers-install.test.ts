@@ -2094,16 +2094,24 @@ describe("a pack", () => {
       err: [SIZE(keep), "providers:install wrote nothing to --out"],
     });
     const report = `${fresh("report")}.json`;
-    const error = spyOn(console, "error").mockImplementation(() => {});
+    const errors: unknown[] = [];
+    const error = spyOn(console, "error").mockImplementation((line: unknown) => {
+      errors.push(line);
+    });
     try {
       expect(await catalog(["--report", report, "--keep", keep], channel({ responses }))).toBe(1);
     } finally {
       error.mockRestore();
     }
-    expect([catalogReportAt(report).outcome, lines(catalogReportAt(report).refusals)]).toEqual([
-      "refused",
-      [SIZE(keep)],
+    // The catalog was read and proven, so the report states it and its rows.
+    expect(errors).toEqual([
+      SIZE(keep),
+      "providers:catalog read and proved the catalog 1.3.0, and wrote no pack of it",
     ]);
+    const read = catalogReportAt(report);
+    expect([read.outcome, lines(read.refusals)]).toEqual(["refused", [SIZE(keep)]]);
+    expect(read.catalog).toEqual({ version: "1.3.0", sequence: 14, integrity: CATALOG_1_3_0.integrity });
+    expect(read.rows.length).toBeGreaterThan(0);
     expect(fs.existsSync(keep)).toBe(false);
   });
 
