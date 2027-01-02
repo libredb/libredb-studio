@@ -75,8 +75,9 @@
  * (src/lib/provider-install/report.ts), for every run past the command line and the report file's own check, whatever
  * its exit code: the set's digest, the catalog versions read, each package with what its files state and its outcome,
  * every refusal as printed, and the run's timing. The file must not exist and its parent must be a directory this user
- * may write, checked before anything else is read; the report is read back by the server's own reader and written whole
- * into a new file (a temporary file linked to it), and a report that cannot be written is raised, never ignored.
+ * may write, checked before anything else is read; the report is read back by the server's own reader, written whole
+ * into a temporary file beside it and renamed into its place, where it replaces what came to stand there during the run,
+ * and a report that cannot be written is raised, never ignored.
  *
  * The catalog command, `catalog`, fetches the registry's newest catalog and verifies it with the install's own
  * functions, then writes the catalog report, `libredb.provider-catalog-report/1`, each row with the install rules that
@@ -877,9 +878,9 @@ function keepPack(prefix: string, file: string, used: UsedPackages): RunRefusal 
 
 /**
  * Writes `bytes` to the new file `file`, opened to create it (`wx`) and synced, and removes what it began when that
- * fails. A report is linked into its place instead (`writeWholeFile`), since whoever waits for one must never read half
- * of it. A pack needs no link, which not every file system a pack is carried on has: the run alone writes it, and one
- * cut short because the run was killed is refused by its own reader.
+ * fails. A report is renamed into its place instead (`writeWholeFile`), since whoever waits for one must never read half
+ * of it. Nobody waits for a pack, one cut short because the run was killed is refused by its own reader, and a rename
+ * would replace a file that appeared during the run.
  */
 function writePackFile(file: string, bytes: Uint8Array): void {
   const descriptor = fs.openSync(file, "wx", 0o644);
@@ -1616,7 +1617,7 @@ function outputFilesProblem(files: {
 }
 
 /**
- * Writes `document` to the new file `file` (`writeWholeFile`). The document is first read back by `read`, the server's
+ * Writes `document` to `file` (`writeWholeFile`). The document is first read back by `read`, the server's
  * own reader, and one it refuses is raised, as is any failure to write, so a report is never lost silently.
  */
 function writeReportFile(
@@ -1635,17 +1636,20 @@ function writeReportFile(
 }
 
 /**
- * Writes `bytes` to the new file `file` whole or not at all: into a temporary file beside it, opened to create it
- * (`wx`), synced, then linked to `file`, which fails on a file that exists, and the temporary file removed.
+ * Writes `bytes` to `file` whole or not at all: into a temporary file beside it, opened to create it (`wx`), synced and
+ * renamed to `file`, and removed when that fails. That `file` does not exist is checked when the run starts
+ * (`newFileProblem`); what stands there by now is replaced, since a rename that refuses it needs a hard link, which not
+ * every file system has.
  */
 function writeWholeFile(file: string, bytes: Uint8Array): void {
   const temporary = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
   const descriptor = fs.openSync(temporary, "wx", 0o644);
   try {
     writeSynced(descriptor, bytes);
-    fs.linkSync(temporary, file);
-  } finally {
+    fs.renameSync(temporary, file);
+  } catch (error) {
     fs.rmSync(temporary, { force: true });
+    throw error;
   }
 }
 

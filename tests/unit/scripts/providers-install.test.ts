@@ -1834,16 +1834,18 @@ describe("a pack", () => {
     ]);
   });
 
-  test("a --keep file needs no hard link, and one that appeared during the run is refused and kept", async () => {
+  test("a --keep and a --report file need no hard link, and a pack that appeared during the run is refused and kept", async () => {
     const keep = `${fresh("keep")}.json`;
+    const report = `${fresh("report")}.json`;
     const link = spyOn(fs, "linkSync").mockImplementation(() => {
       throw Object.assign(new Error("planted EPERM"), { code: "EPERM" });
     });
     try {
-      expect((await keepRedis(keep)).code).toBe(0);
+      expect((await keepRedis(keep, channel(), ["--report", report])).code).toBe(0);
     } finally {
       link.mockRestore();
     }
+    expect(installReportAt(report).outcome).toBe("written");
     expect(packAt(keep).packages).toEqual([packedRedis("0.1.4")]);
 
     const taken = `${fresh("keep")}.json`;
@@ -2512,7 +2514,9 @@ describe("the report, --report", () => {
     const parent = fresh("report");
     fs.mkdirSync(parent);
     const report = path.join(parent, "report.json");
-    const link = spyOn(fs, "linkSync").mockImplementationOnce(() => {
+    const real = fs.renameSync;
+    const rename = spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (to !== report) return real(from, to);
       throw Object.assign(new Error("planted EXDEV"), { code: "EXDEV" });
     });
     try {
@@ -2520,9 +2524,36 @@ describe("the report, --report", () => {
         run(["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", fresh("out"), "--report", report]),
       ).rejects.toThrow("planted EXDEV");
     } finally {
-      link.mockRestore();
+      rename.mockRestore();
     }
     expect(fs.readdirSync(parent)).toEqual([]);
+  });
+
+  test("the report appears whole in its place, and replaces what came to stand there during the run", async () => {
+    const parent = fresh("report");
+    fs.mkdirSync(parent);
+    const report = path.join(parent, "report.json");
+    const over = channel();
+    const fetch: RegistryFetch = (url, byteLimit) => {
+      fs.writeFileSync(report, "another's\n");
+      return over.fetch(url, byteLimit);
+    };
+    const seen: string[] = [];
+    const real = fs.fsyncSync;
+    const sync = spyOn(fs, "fsyncSync").mockImplementation((descriptor) => {
+      if (fs.readdirSync(parent).length > 1) seen.push(fs.readFileSync(report, "utf8"));
+      real(descriptor);
+    });
+    try {
+      const argv = ["--set", writeSet([{ name: REDIS, version: "0.1.4" }]), "--out", fresh("out"), "--report", report];
+      expect((await run(argv, { ...over, fetch })).code).toBe(0);
+    } finally {
+      sync.mockRestore();
+    }
+    // The one sync beside the report is that of its temporary file, and the old file still stood whole.
+    expect(seen).toEqual(["another's\n"]);
+    expect(fs.readdirSync(parent)).toEqual(["report.json"]);
+    expect(installReportAt(report).outcome).toBe("written");
   });
 });
 

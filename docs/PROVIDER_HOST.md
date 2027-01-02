@@ -301,7 +301,8 @@ Its exit codes are the install's, 0 meaning the set would be written.
 `--report <absolute file>` writes one JSON report of the run, `libredb.provider-install-report/1`, for a trial or an install, written or refused, and for a registry failure or a stop of exit 2 once the command line was read.
 It holds the set's digest, the pinned and newest catalog versions read (with `--from` both may be the pack's), each package with its integrity, engines, unpacked size, native and state directory facts, the engines its lock grants nothing (every claim of each at its restrictive value) and its outcome, every refusal as `rule`, `subject` and `sentence`, and the run's start, length and child admission time ([`report.ts`](../src/lib/provider-install/report.ts) is the schema and its strict reader).
 A package Studio ships has the outcome `bundled` and states `bundledVersion`, the version Studio ships, beside the version the set pins; no other outcome states that member.
-The file must not exist and its parent must be a directory this user may write, checked before anything is fetched; the report is written whole into a new file or the run raises.
+The file must not exist and its parent must be a directory this user may write, checked before anything is fetched.
+The report is written whole into a temporary file beside it and renamed into its place, where it replaces what came to stand there during the run; a report that cannot be written ends the run with the error.
 
 The child admission imports the packages of the set alone.
 A package Studio ships is verified and read there by its manifest, so it holds its name, engine ids, aliases, tab types and schemes against the set's packages as on a server, but one that cannot be imported shows only when a server starts.
