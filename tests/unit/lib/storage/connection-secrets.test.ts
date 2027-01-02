@@ -1762,12 +1762,12 @@ describe("a stored connection of an engine that is not served keeps what the sto
     const keepsItSecret = OTHERS["a field that was readable is secret"];
     const [typedVault] = JSON.parse(bytes([vault({ route: undefined, token: undefined, password: undefined })]));
     const stored = [typedVault];
-    const withPassword = { ...typedVault, password: randomUUID() };
+    const edited = { ...typedVault, password: randomUUID() };
 
     const read = open(V1.away, stored, "v1-accepted");
     expect(read).toEqual({ connections: stored, omitted: away("region") as never });
     expect(save(V1.away, read.connections, stored, "v1-accepted")).toMatchObject({ connections: stored, refused: [] });
-    expect(save(V1.away, [withPassword], stored, "v1-accepted")).toMatchObject({
+    expect(save(V1.away, [edited], stored, "v1-accepted")).toMatchObject({
       connections: stored,
       refused: [{ id: "v1", reason: "engine-unserved", stored: true }],
     });
@@ -1787,9 +1787,9 @@ describe("a stored connection of an engine that is not served keeps what the sto
       ["", "v1-accepted"],
       ["eu-1", "v1-retired"],
     ] as const) {
-      const written = save(V1.away, [{ ...withPassword, region }], [{ ...typedVault, region }], state);
+      const written = save(V1.away, [{ ...edited, region }], [{ ...typedVault, region }], state);
       expect(written.refused).toEqual([]);
-      expect(open(V1.served, written.connections)).toEqual({ connections: [{ ...withPassword, region }], omitted: [] });
+      expect(open(V1.served, written.connections)).toEqual({ connections: [{ ...edited, region }], omitted: [] });
     }
   });
 
