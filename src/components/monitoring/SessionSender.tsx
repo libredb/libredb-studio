@@ -8,7 +8,7 @@ interface SessionSenderProps {
   session: ActiveSessionDetails;
 }
 
-/** `children` with what the statement's comment says behind it, one tag a line. */
+/** `children` with what the statement's comment says behind it, one tag a line, and that nobody verified it below. */
 function WithTags({ session, children }: SessionSenderProps & { children: React.ReactElement }) {
   const tags = session.sender?.tags.map(({ key, value }) => `${key}: ${value}`) ?? [];
   return (
@@ -16,9 +16,8 @@ function WithTags({ session, children }: SessionSenderProps & { children: React.
       <Tooltip>
         <TooltipTrigger asChild>{children}</TooltipTrigger>
         <TooltipContent side="bottom" className="max-w-lg">
-          <pre className="text-xs whitespace-pre-wrap break-words">
-            {[...tags, "", "Written in the statement by its sender. Not verified."].join("\n")}
-          </pre>
+          <pre className="max-h-60 overflow-y-auto text-xs whitespace-pre-wrap break-words">{tags.join("\n")}</pre>
+          <p className="mt-2 font-mono text-xs">Written in the statement by its sender. Not verified.</p>
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
@@ -67,7 +66,8 @@ export function SessionSenderLine({ session }: SessionSenderProps) {
 /**
  * The lines on the sender in the dialog that ends a session, behind its state; nothing for a session without one.
  * Anybody who can send a statement can write any name into it, and a pool gives one session to several senders in turn,
- * so the dialog says both before the session is ended.
+ * so the dialog says both before the session is ended. A name breaks inside a word, since the dialog's buttons are as
+ * wide as its widest line and a long word would carry them off the screen.
  */
 export function SessionSenderNotice({
   session,
@@ -81,11 +81,12 @@ export function SessionSenderNotice({
     <>
       <br />
       {senderTitle(session)}
-      <span className={cn("break-words", valueClassName)}>{senderLabel(session.sender)}</span>
+      <span className={cn("[overflow-wrap:anywhere]", valueClassName)}>{senderLabel(session.sender)}</span>
       {session.applicationName && (
         <>
           <br />
-          Application name: <span className={cn("break-words", valueClassName)}>{session.applicationName}</span>
+          Application name:{" "}
+          <span className={cn("[overflow-wrap:anywhere]", valueClassName)}>{session.applicationName}</span>
         </>
       )}
       <br />

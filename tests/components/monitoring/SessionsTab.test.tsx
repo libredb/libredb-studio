@@ -4,7 +4,7 @@ import "../../helpers/mock-navigation";
 
 import { mock, describe, test, expect, afterEach } from "bun:test";
 import React from "react";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { SessionsTab } from "@/components/monitoring/tabs/SessionsTab";
 import type { ActiveSessionDetails, MonitoringData, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { publishedEngine } from "../../helpers/planted-client-catalog";
@@ -562,6 +562,21 @@ describe("who sent a session's statement", () => {
     expect(unnamed?.[3]).toBe("");
   });
 
+  test("a sender in any row draws the column, not only one in the first", () => {
+    const { queryByText, container } = list(session(1), session(2, { sender: agent }));
+    expect(queryByText("Sender")).not.toBeNull();
+    expect(rowTexts(container).map((cells) => cells.length)).toEqual([8, 8, 1]);
+  });
+
+  test("the column is drawn from the lg width on, and the line only below it", () => {
+    const { getByText, container } = list(session(1, { sender: agent }));
+    const [row, line] = Array.from(container.querySelectorAll("tbody tr"));
+    for (const cell of [getByText("Sender"), row?.querySelectorAll("td")[3]]) {
+      expect(cell?.className.split(" ")).toEqual(expect.arrayContaining(["hidden", "lg:table-cell"]));
+    }
+    expect(line?.className.split(" ")).toContain("lg:hidden");
+  });
+
   test("an idle session says that the sender is its last statement's, in the column and on the line", () => {
     const { container } = list(session(1, { state: "idle", activity: "idle", sender: shop }));
     const [cells, line] = rowTexts(container);
@@ -572,11 +587,22 @@ describe("who sent a session's statement", () => {
   test("every tag is listed as it was written, with the words that nobody verified it", () => {
     const { container } = list(session(1, { sender: agent }));
     const said =
-      "client.agent.id: support-agent\ntool.name: read_order\ntrace_id: 0af7651916cd43dd\n\n" +
+      "client.agent.id: support-agent\ntool.name: read_order\ntrace_id: 0af7651916cd43dd" +
       "Written in the statement by its sender. Not verified.";
     const [cells, line] = rowTexts(container);
     expect(cells?.[3]).toEndWith(said);
     expect(line?.[0]).toEndWith(said);
+  });
+
+  // A statement may hold 32 tags of 128 characters, which fill more than a screen.
+  test("the words that nobody verified it stand below the tags' own scrolled box", () => {
+    const { container } = list(session(1, { sender: agent }));
+    const boxes = Array.from(container.querySelectorAll("pre")).filter((box) => box.textContent?.includes("trace_id"));
+    expect(boxes).toHaveLength(2);
+    for (const box of boxes) {
+      expect(box.textContent).not.toContain("Not verified.");
+      expect(box.className).toContain("overflow-y-auto");
+    }
   });
 
   test("a value with markup in it is text", () => {
@@ -603,6 +629,17 @@ describe("who sent a session's statement", () => {
         "The statement names its sender itself, and this is not verified. " +
         "The session may run another statement by now.This action",
     );
+  });
+
+  // A name has no blank to break at, and the dialog's buttons are as wide as its widest line.
+  test("the dialog breaks a long sender and a long application name inside a word", () => {
+    const view = list(
+      session(1, { applicationName: "a".repeat(63), sender: { part: "J".repeat(128), tags: shop.tags } }),
+    );
+    dialogText(view, 1);
+    for (const long of ["J".repeat(128), "a".repeat(63)]) {
+      expect(within(view.getByRole("alertdialog")).getByText(long).className).toContain("[overflow-wrap:anywhere]");
+    }
   });
 
   test("the dialog of an idle session names the sender of its last statement, and no application where there is none", () => {
