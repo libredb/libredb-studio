@@ -305,6 +305,35 @@ describe("reading an artifact's paths", () => {
     }
   });
 
+  test("a file is read into room for the file and not for its cap", () => {
+    const file = path.join(freshDirectory(), "file.json");
+    fs.writeFileSync(file, "{}");
+    const allocations = spyOn(Buffer, "alloc");
+    try {
+      expect<unknown>(readBoundedFile(file, 1024 * 1024)).toEqual({ ok: true, bytes: Buffer.from("{}") });
+      expect(allocations.mock.calls.filter(([size]) => size > 1024)).toEqual([]);
+    } finally {
+      allocations.mockRestore();
+    }
+  });
+
+  test.each([
+    ["grew since its size was read", 1],
+    ["has no size, as one of /proc", 0],
+  ])("a file that %s is read to its end, and refused over its cap", (_what, size) => {
+    const file = path.join(freshDirectory(), "file.json");
+    fs.writeFileSync(file, '{"a": 1}');
+    const real = fs.fstatSync;
+    const stat = spyOn(fs, "fstatSync").mockImplementation(((fd: number) =>
+      Object.assign(real(fd), { size })) as never);
+    try {
+      expect<unknown>(readBoundedFile(file, 8)).toEqual({ ok: true, bytes: Buffer.from('{"a": 1}') });
+      expect<unknown>(readBoundedFile(file, 7)).toEqual({ ok: false, failure: "over-cap" });
+    } finally {
+      stat.mockRestore();
+    }
+  });
+
   test("a file read that fails after its open is unreadable with its errno code, and any other error is raised", () => {
     const file = path.join(freshDirectory(), "file.json");
     fs.writeFileSync(file, "{}");
