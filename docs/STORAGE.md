@@ -55,7 +55,8 @@ STORAGE_SQLITE_PATH=/var/lib/libredb/storage.db   # optional, default ./data/lib
 ```
 
 When it opens the store, Studio creates the directory and the file, turns on WAL mode, turns foreign keys on and checks that they are on, and creates the tables ([Manual Table Creation](#manual-table-creation)).
-It opens the store at every start to read the stored settings, and at the first storage request where those are not used ([The settings tables](#the-settings-tables)).
+It opens the store at every start, before the provider packages are read, unless the provider installer is off and `LIBREDB_ENABLED_PROVIDERS` or `GOVERNANCE_SOURCE` is set.
+There it opens it to read the stored settings, or at the first storage request where those are not used ([The settings tables](#the-settings-tables)).
 The directory must be writable by the Studio process.
 
 In a container, put the file on a volume, or it is lost when the container is replaced:
@@ -87,7 +88,8 @@ STORAGE_LIBREDB_PATH=/var/lib/libredb/storage.libredb   # optional, default libr
 ```
 
 When it opens the store, Studio creates the directory and the file; there are no tables to create.
-It opens the store at every start to read the stored settings, and at the first storage request where those are not used ([The settings tables](#the-settings-tables)).
+It opens the store at every start, before the provider packages are read, unless the provider installer is off and `LIBREDB_ENABLED_PROVIDERS` or `GOVERNANCE_SOURCE` is set.
+There it opens it to read the stored settings, or at the first storage request where those are not used ([The settings tables](#the-settings-tables)).
 The directory must be writable by the Studio process.
 In a container, put it on a volume as for [SQLite](#sqlite).
 The generated `auth-bootstrap.json` and the sample databases stay in the directory of `STORAGE_SQLITE_PATH`, wherever the store is.
@@ -133,7 +135,8 @@ STORAGE_POSTGRES_URL=postgresql://libredb:secret@db.example.com:5432/libredb?ssl
 
 `STORAGE_POSTGRES_URL` has no default: without it the first storage request fails with `STORAGE_POSTGRES_URL is required when STORAGE_PROVIDER=postgres`.
 The database must exist; Studio creates the tables in it when it opens the store, with `CREATE TABLE IF NOT EXISTS` on every start.
-It opens the store at every start to read the stored settings, and at the first storage request where those are not used ([The settings tables](#the-settings-tables)).
+It opens the store at every start, before the provider packages are read, unless the provider installer is off and `LIBREDB_ENABLED_PROVIDERS` or `GOVERNANCE_SOURCE` is set.
+There it opens it to read the stored settings, or at the first storage request where those are not used ([The settings tables](#the-settings-tables)).
 Studio keeps a pool of up to five connections for each of its parts that opens the store, so one server can hold more than five.
 A pooled connection the server drops while idle costs one log line and is opened again at the next request.
 
@@ -522,12 +525,14 @@ Timestamps outside `storage_meta` and `user_storage` are ISO-8601 text on both e
 The provider set is the list of provider packages the whole deployment installs from the npm registry, chosen on the admin screen ([PROVIDER_HOST.md](PROVIDER_HOST.md#installing-from-the-admin-screen)).
 Every server store creates the tables; local mode has no server store, so the admin screen cannot install there.
 
-- `provider_set_versions` only grows: each apply writes the version above the highest, and the highest is the set the deployment wants.
+- `provider_set_versions` only grows: each apply and each saved choice writes the version above the highest, and the highest is the one the deployment wants.
 - `provider_set_plans` holds candidate sets not yet applied; expired plans are deleted as new ones are written.
-- `provider_replicas` holds one row per server process, by host name, with what it runs and its state; rows not seen for a day are deleted.
+- `provider_replicas` holds one row per server process whose start asked the store, by host name, with what it runs and its state; rows not seen for a day are deleted.
 
 The boot trusts these rows for nothing beyond the names and versions: it reads each document again, refuses a row whose digest is not its document's, and verifies every package as it verifies a set from Helm values.
-An older Studio does not read these tables, so a downgrade leaves the rows in place and the next upgrade installs the stored set again.
+A version can also hold a choice of the engines in use ([PROVIDER_HOST.md](PROVIDER_HOST.md#the-engine-catalog)).
+An older Studio with the installer on refuses such a version and serves the packages it ships; with the installer off it does not read these tables.
+A downgrade leaves the rows in place, and the next upgrade follows the newest version again.
 
 ### The settings tables
 
