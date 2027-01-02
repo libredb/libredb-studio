@@ -2498,7 +2498,7 @@ describe("the engines a saved choice puts in use", () => {
   });
 
   test("a store that did not answer and a version that cannot be read load every package, and the log and the record say why", async () => {
-    const sentence = "the server store could not be read in 30 s, over 1 attempt: it did not answer";
+    const sentence = "the server store could not be read in 35 s, over 1 attempt: it did not answer";
     const refusals = [{ rule: "set-digest", sentence: "stored set version 4 at /: value-not-allowed" }];
     const cases: readonly [NewestSet, unknown, unknown][] = [
       [

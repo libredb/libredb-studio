@@ -6,7 +6,7 @@
  * - The start waits for the store for `STORE_WAIT_MS` in all, since pods of a fresh install can start before the store
  *   accepts connections. One timer, armed before the first attempt, ends the wait, a read that never settles included.
  * - An attempt that fails is logged at warn with its number and error and repeated after a wait that doubles from 1 s up
- *   to 8 s: attempts at 0, 1, 3, 7, 15 and 23 s. None starts once the timer fired.
+ *   to 8 s: attempts at 0, 1, 3, 7, 15, 23 and 31 s. None starts once the timer fired.
  * - An attempt still out when the timer fires is left alone: what it answers later is not taken, and its failure is
  *   nobody's. A store file another process keeps locked blocks this process inside its driver, so there the timer fires
  *   when the driver gives up.
@@ -23,11 +23,13 @@ import { ProviderSetRowError, type ProviderSetStore, type ProviderSetVersion } f
 import { type NewestSet, readStoredSet } from "./stored-set";
 
 /**
- * How long the start waits for the server store. It fits the chart's startup budget, 60 s, and with the install screen
- * on 180 s at least (docs/HELM_CHART.md, "17. Provider install screen"): this wait, 30 s, plus the installer's deadline,
- * `INSTALLER_DEADLINE_MS` (120 s), is 150 s, which leaves 30 s of the budget for the rest of the server's boot.
+ * How long the start waits for the server store: the last attempt, at 31 s, has 4 s to answer. The database the chart
+ * brings took 23 to 30 s to accept connections beside a fresh Studio (CI's `Kind Provider Screen`), so a last attempt at
+ * 23 s is too early. It fits the chart's startup budget, 60 s, and with the install screen on 180 s at least
+ * (docs/HELM_CHART.md, "17. Provider install screen"): this wait, 35 s, plus the installer's deadline,
+ * `INSTALLER_DEADLINE_MS` (120 s), is 155 s, which leaves 25 s of the budget for the rest of the server's boot.
  */
-export const STORE_WAIT_MS = 30_000;
+export const STORE_WAIT_MS = 35_000;
 const FIRST_PAUSE_MS = 1000;
 const LONGEST_PAUSE_MS = 8000;
 

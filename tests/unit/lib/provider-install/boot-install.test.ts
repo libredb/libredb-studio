@@ -543,8 +543,8 @@ describe("install-failed, explicit, the bundled packages served alone", () => {
     const earlier = path.join(mine, `set-${"1".repeat(64)}`);
     fs.mkdirSync(earlier, { recursive: true });
     const runner = installingRunner();
-    const sentence = "the server store could not be read in 30 s, over 6 attempts: connect ECONNREFUSED";
-    await installStoredProviderSetAtBoot(config, { kind: "unreadable", attempts: 6, sentence }, deps(runner));
+    const sentence = "the server store could not be read in 35 s, over 7 attempts: connect ECONNREFUSED";
+    await installStoredProviderSetAtBoot(config, { kind: "unreadable", attempts: 7, sentence }, deps(runner));
     expect(runner.requests).toEqual([]);
     expect(providerInstallOutcome()).toEqual({
       bootedAt: NOW.toISOString(),

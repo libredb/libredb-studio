@@ -146,7 +146,7 @@ describe("the row of a server that runs no installer", () => {
   });
 
   test("states a store that did not answer and a version that cannot be read as a failed install does, each with its rule", () => {
-    const sentence = "the server store could not be read in 30 s, over 1 attempt: it did not answer";
+    const sentence = "the server store could not be read in 35 s, over 1 attempt: it did not answer";
     const refusals = [
       { rule: "set-shape", sentence: "stored set version 5 at /choice: too-few" },
       { rule: "set-digest", sentence: "stored set version 5 at /: value-not-allowed" },

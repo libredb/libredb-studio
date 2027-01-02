@@ -136,7 +136,7 @@ describe("a start over a saved choice", () => {
 });
 
 describe("a start over a store that never answers", () => {
-  test("goes on after 30 seconds with every package, waits for nothing after that, and asks the store no more", async () => {
+  test("goes on after 35 seconds with every package, waits for nothing after that, and asks the store no more", async () => {
     const { directory, chosen, left } = twoPackages();
     Object.assign(process.env, { STORAGE_PROVIDER: "postgres", LIBREDB_BUNDLED_PROVIDERS_DIR: directory });
     const store = spyOn(factory, "getStorageProvider").mockImplementation(() => new Promise(() => {}));
@@ -144,7 +144,7 @@ describe("a start over a store that never answers", () => {
     const timers = clock.asTimers();
     try {
       const newest = await clock.until(newestSetAtBoot(false));
-      expect([clock.seconds(), clock.waiting(), store.mock.calls.length]).toEqual([30, 0, 1]);
+      expect([clock.seconds(), clock.waiting(), store.mock.calls.length]).toEqual([35, 0, 1]);
       // From here on the process's own timers run: the import deadline of a package is the only one the start sets.
       timers.restore();
       expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS, newest)).toBe(true);

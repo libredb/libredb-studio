@@ -1,6 +1,6 @@
 /**
  * The one wait of the start for the server store (src/lib/provider-install/newest-set.ts): what the newest version of
- * the provider set is, asked for 30 seconds in all. The clock is stepped (tests/helpers/stepped-clock.ts); the last
+ * the provider set is, asked for 35 seconds in all. The clock is stepped (tests/helpers/stepped-clock.ts); the last
  * block asks a real PostgreSQL driver and a real SQLite store.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
@@ -71,47 +71,47 @@ describe("how long the start waits", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  test("a store that refuses is asked at 0, 1, 3, 7, 15 and 23 seconds, each failure is logged, and the wait ends at 30", async () => {
+  test("a store that refuses is asked at 0, 1, 3, 7, 15, 23 and 31 seconds, each failure is logged, and the wait ends at 35", async () => {
     const { newest, startedAt, seconds, waiting } = await waited(refuse);
     expect(newest).toEqual({
       kind: "unreadable",
-      attempts: 6,
-      sentence: "the server store could not be read in 30 s, over 6 attempts: connect ECONNREFUSED",
+      attempts: 7,
+      sentence: "the server store could not be read in 35 s, over 7 attempts: connect ECONNREFUSED",
     });
-    expect(STORE_WAIT_MS).toBe(30_000);
-    expect([startedAt, seconds, waiting]).toEqual([[0, 1, 3, 7, 15, 23], 30, 0]);
+    expect(STORE_WAIT_MS).toBe(35_000);
+    expect([startedAt, seconds, waiting]).toEqual([[0, 1, 3, 7, 15, 23, 31], 35, 0]);
     expect(warn.mock.calls).toEqual(
-      [1, 2, 3, 4, 5, 6].map((attempt) => [
+      [1, 2, 3, 4, 5, 6, 7].map((attempt) => [
         "The server store could not be read at start",
         { route: "provider-boot", attempt, error: "connect ECONNREFUSED" },
       ]),
     );
   });
 
-  test("a store that never answers is asked once and given up at 30 seconds", async () => {
+  test("a store that never answers is asked once and given up at 35 seconds", async () => {
     const { newest, startedAt, seconds, waiting } = await waited(hang);
     expect(newest).toEqual({
       kind: "unreadable",
       attempts: 1,
-      sentence: "the server store could not be read in 30 s, over 1 attempt: it did not answer",
+      sentence: "the server store could not be read in 35 s, over 1 attempt: it did not answer",
     });
-    expect([startedAt, seconds, waiting]).toEqual([[0], 30, 0]);
+    expect([startedAt, seconds, waiting]).toEqual([[0], 35, 0]);
   });
 
   test("a store that cannot even be opened in time is given up the same way", async () => {
     const clock = steppedClock();
     const newest = await clock.until(readNewestSet({ store: hang, after: clock.after }));
     expect(newest).toMatchObject({ kind: "unreadable", attempts: 1 });
-    expect([clock.seconds(), clock.waiting()]).toEqual([30, 0]);
+    expect([clock.seconds(), clock.waiting()]).toEqual([35, 0]);
   });
 
-  test("two refusals and then silence end at 30 seconds, naming the last error", async () => {
+  test("two refusals and then silence end at 35 seconds, naming the last error", async () => {
     const { newest, startedAt, seconds, waiting } = await waited((_, attempt) => (attempt < 3 ? refuse() : hang()));
     expect(newest).toMatchObject({
       attempts: 3,
-      sentence: "the server store could not be read in 30 s, over 3 attempts: connect ECONNREFUSED",
+      sentence: "the server store could not be read in 35 s, over 3 attempts: connect ECONNREFUSED",
     });
-    expect([startedAt, seconds, waiting]).toEqual([[0, 1, 3], 30, 0]);
+    expect([startedAt, seconds, waiting]).toEqual([[0, 1, 3], 35, 0]);
   });
 
   test("two refusals and then an answer end with the answer", async () => {
@@ -119,15 +119,15 @@ describe("how long the start waits", () => {
     expect([newest.kind, seconds, waiting]).toEqual(["none", 3, 0]);
   });
 
-  test("an answer after 29 seconds is taken", async () => {
+  test("an answer after 34 seconds is taken", async () => {
     const row = setVersionFromRow(columns(CHOICE.document));
     const { newest, seconds, waiting } = await waited(
-      (clock) => new Promise((answer) => clock.after(29_000, () => answer(row))),
+      (clock) => new Promise((answer) => clock.after(34_000, () => answer(row))),
     );
-    expect([newest.kind, seconds, waiting]).toEqual(["read", 29, 0]);
+    expect([newest.kind, seconds, waiting]).toEqual(["read", 34, 0]);
   });
 
-  test("an answer after the 30 seconds is not taken, and a failure after them is nobody's unhandled rejection", async () => {
+  test("an answer after the 35 seconds is not taken, and a failure after them is nobody's unhandled rejection", async () => {
     const unhandled: unknown[] = [];
     const record = (error: unknown) => unhandled.push(error);
     process.on("unhandledRejection", record);
@@ -135,7 +135,7 @@ describe("how long the start waits", () => {
       for (const late of [null, new Error("late")]) {
         // oxlint-disable-next-line no-await-in-loop -- one wait after the other.
         const { newest, clock, waiting } = await waited(
-          (at) => new Promise((answer, fail) => at.after(31_000, () => (late === null ? answer(late) : fail(late)))),
+          (at) => new Promise((answer, fail) => at.after(36_000, () => (late === null ? answer(late) : fail(late)))),
         );
         expect([newest.kind, waiting]).toEqual(["unreadable", 1]);
         // The one timer left is the store's own: it answers now.
@@ -151,18 +151,18 @@ describe("how long the start waits", () => {
     }
   });
 
-  test("a locked store file, whose driver blocks the process for 5 seconds, is not asked again once 30 seconds passed", async () => {
+  test("a locked store file, whose driver blocks the process for 5 seconds, is not asked again once 35 seconds passed", async () => {
     const { newest, startedAt, seconds, waiting } = await waited(async (clock) => {
       clock.block(5000);
       throw new Error("database is locked");
     });
     expect(newest).toMatchObject({ kind: "unreadable", attempts: 4 });
-    expect([startedAt, seconds, waiting]).toEqual([[0, 6, 13, 22], 30, 0]);
+    expect([startedAt, seconds, waiting]).toEqual([[0, 6, 13, 22], 35, 0]);
   });
 
   test("a store that rejects with no error names what it rejected with", async () => {
     const { newest } = await waited(() => Promise.reject("gone"));
-    expect(newest).toMatchObject({ sentence: "the server store could not be read in 30 s, over 6 attempts: gone" });
+    expect(newest).toMatchObject({ sentence: "the server store could not be read in 35 s, over 7 attempts: gone" });
   });
 });
 
@@ -282,7 +282,7 @@ describe("at start, over a real driver", () => {
     expect(newest).toEqual({
       kind: "unreadable",
       attempts: 3,
-      sentence: "the server store could not be read in 30 s, over 3 attempts: connect ECONNREFUSED 127.0.0.1:1",
+      sentence: "the server store could not be read in 35 s, over 3 attempts: connect ECONNREFUSED 127.0.0.1:1",
     });
     expect(warn.mock.calls.map(([, context]: unknown[]) => (context as { error: string }).error)).toEqual([
       "connect ECONNREFUSED 127.0.0.1:1",

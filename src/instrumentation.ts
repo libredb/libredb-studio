@@ -162,7 +162,7 @@ export async function register(): Promise<void> {
   // this replica's own directory, never one an earlier boot left. A failed install is the explicit install-failed
   // state, logged at error, and the replica serves the bundled packages alone; it never stops the boot.
   // First the newest version of the provider set (src/lib/provider-install/newest-set.ts), read once for the installer
-  // and for the choice of the engines in use, null where neither needs it. It waits for the store 30 seconds in all, and
+  // and for the choice of the engines in use, null where neither needs it. It waits for the store 35 seconds in all, and
   // nothing after it waits for that store: admission asks it nothing, and the report below runs behind the start.
   const { newestSetAtBoot } = await import("@/lib/provider-install/newest-set");
   let newest: NewestSet | null;

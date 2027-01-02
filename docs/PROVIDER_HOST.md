@@ -246,11 +246,11 @@ The rollout still asks for a restart after that removal, because the page compar
 A desired set that names no package installs nothing, and the screen says so instead of asking for a restart to install it.
 
 The pods of a fresh install can start before the store accepts connections, as they do beside the chart's bundled PostgreSQL, so the boot waits for the store before it gives up on it.
-The start waits for the store for 30 seconds in all, a read that hangs included: attempts at 0, 1, 3, 7, 15 and 23 seconds.
+The start waits for the store for 35 seconds in all, a read that hangs included: attempts at 0, 1, 3, 7, 15, 23 and 31 seconds.
 Each failed read is logged at warn with its attempt and error.
 After that every engine is in use, and with the installer on the failure is `install-store-unreadable`, naming the bound, the attempts and the last error.
 A version that was read and cannot be understood is not asked for again.
-The bound fits the chart's startup budget with the screen on, at least 180 seconds: the 30-second wait plus the installer's 120-second deadline is 150 seconds, which leaves 30 seconds for the rest of the server's boot.
+The bound fits the chart's startup budget with the screen on, at least 180 seconds: the 35-second wait plus the installer's 120-second deadline is 155 seconds, which leaves 25 seconds for the rest of the server's boot.
 The start does not wait for the replica's own report, and after a store that did not answer the first one is written 60 seconds later.
 
 A boot that cannot install the desired set does not stop: it is the explicit state `install-failed`, logged at error with the failed digest and each rule and sentence, and the replica serves the bundled packages alone.
