@@ -22,7 +22,8 @@
  *   answer its rule.
  * - `rolloutAnswer`: the desired version, every replica's report with whether it reported in the last ten minutes and
  *   its failed install read from its row (./replica-report.ts), whether a recent replica that has not stopped still
- *   runs another set, and the history for revert. A stopped row is listed and never requires a restart; the restart
+ *   follows another version, and the history for revert. A copy follows no version where the newest one holds neither a
+ *   package nor a choice, and where there is none. A stopped row is listed and never requires a restart; the restart
  *   cost counts the recent replicas that have not stopped.
  *
  * The stored set and the stored report are read strictly, as boot reads them: a set version or plan whose document is
@@ -380,10 +381,6 @@ export async function planAnswer(
   const store = await deps.store();
   const desired = await desiredSet(store);
   if (desired !== null && "status" in desired) return desired;
-  if (desired !== null && desired.set.choice !== null) {
-    const sentence = `Set version ${desired.version} chooses which engines are in use, and a plan over it would drop that choice.`;
-    return refusal(409, "set-choice", sentence);
-  }
   const revertTo = await revertSet(request, store);
   if (revertTo !== null && "status" in revertTo) return revertTo;
   const unrunnable = installerRefusal(mode.config, deps);
@@ -403,7 +400,7 @@ export async function planAnswer(
     return refusal(status, reason, error, extra);
   }
   const removal = await removalOf(candidate, catalog, store, bundledNames, deps);
-  const trial = await runTrial(mode.config, candidate.document, deps, signal);
+  const trial = await runTrial(mode.config, candidate.trial.document, deps, signal);
   if (trial.kind === "busy") {
     return refusal(409, "trial-running", "A trial is running on this replica; plan again once it has ended.");
   }
@@ -592,7 +589,7 @@ export async function rolloutAnswer(deps: ScreenDependencies): Promise<ScreenAns
     const set = storedSet(row);
     if ("status" in set) return set;
     // The reader admitted the row, so its digest is its document's.
-    expected = set.packages.length === 0 ? null : row.digest;
+    expected = set.packages.length === 0 && set.choice === null ? null : row.digest;
   }
   const now = deps.now().getTime();
   // Each row's failure is read back from its detail, which is answered no further.

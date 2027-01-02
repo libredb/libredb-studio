@@ -311,7 +311,7 @@ export function readSetVersion(bytes: Uint8Array): SetVersionContent | SetRefusa
 }
 
 /** A document as the store keeps it, two spaces to a level and a newline at the end, and its digest. */
-interface WrittenDocument {
+export interface WrittenDocument {
   readonly document: string;
   readonly digest: string;
 }

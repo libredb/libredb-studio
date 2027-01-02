@@ -12,7 +12,7 @@ import * as realAuth from "@/lib/auth";
 import type { InstallerChildRequest, InstallerChildRun } from "@/lib/provider-install/installer-child";
 import { CATALOG_REPORT_SCHEMA, INSTALL_REPORT_SCHEMA } from "@/lib/provider-install/report";
 import type { ScreenDependencies } from "@/lib/provider-install/screen";
-import { providerSetDigest } from "@/lib/provider-install/set";
+import { choiceDocument, type EngineEntry, providerSetDigest } from "@/lib/provider-install/set";
 import {
   ProviderSetConflict,
   type ProviderSetSave,
@@ -164,6 +164,17 @@ export function setVersion(
     subject: packages[0] === undefined ? "none" : `${packages[0].name}@${packages[0].version}`,
     createdAt: "2026-12-15T09:00:00.000Z",
   };
+}
+
+/** A stored version at `version` that holds the choice `entries` and pins `packages`. */
+export function choiceVersion(
+  version: number,
+  choice: readonly EngineEntry[],
+  packages: { name: string; version: string; integrity: string }[] = [],
+): ProviderSetVersion {
+  const pinned = packages.map((pkg) => ({ ...pkg, downgrade: false }));
+  const catalog = packages.length === 0 ? null : { version: "1.3.0", integrity: integrity("O") };
+  return { ...setVersion(version, packages, "choose"), ...choiceDocument({ catalog, packages: pinned, choice }) };
 }
 
 /** An in-memory `ProviderSetStore` with the real stores' compare and set; `connections` its stored connections. */
