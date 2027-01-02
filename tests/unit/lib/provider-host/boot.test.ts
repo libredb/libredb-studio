@@ -60,7 +60,7 @@ import {
   providerInstallOutcome,
   recordProviderInstallOutcome,
 } from "@/lib/provider-install/install-outcome";
-import type { NewestSet } from "@/lib/provider-install/newest-set";
+import type { NewestSet } from "@/lib/provider-install/stored-set";
 import { choiceDocument } from "@/lib/provider-install/set";
 import * as providersLock from "@/lib/provider-host/providers-lock";
 import type { LockEntry } from "@/lib/provider-host/providers-lock-format";

@@ -7,7 +7,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { logger } from "@/lib/logger";
-import { type NewestSet, newestSetAtBoot, readNewestSet, STORE_WAIT_MS } from "@/lib/provider-install/newest-set";
+import { newestSetAtBoot, readNewestSet, STORE_WAIT_MS } from "@/lib/provider-install/newest-set";
+import type { NewestSet } from "@/lib/provider-install/stored-set";
 import { choiceDocument, providerSetDigest } from "@/lib/provider-install/set";
 import { closeStorageProvider, getStorageProvider } from "@/lib/storage/factory";
 import { setVersionFromRow } from "@/lib/storage/provider-set-row";

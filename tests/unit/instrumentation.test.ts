@@ -24,6 +24,7 @@ import * as providersDir from "@/lib/provider-host/providers-dir";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import * as bootInstall from "@/lib/provider-install/boot-install";
 import * as newestSet from "@/lib/provider-install/newest-set";
+import type { NewestSet } from "@/lib/provider-install/stored-set";
 import * as replicaReport from "@/lib/provider-install/replica-report";
 import * as resealAtBoot from "@/lib/storage/reseal-at-boot";
 import * as maskingPolicyService from "@/lib/masking-policy-service";
@@ -828,14 +829,14 @@ describe("control 0.6: instrumentation register()", () => {
   });
 
   /** The steps of a start with the installer off, each a stand-in but admission, and what each was asked. */
-  async function startWithoutInstaller(answer: newestSet.NewestSet | null) {
+  async function startWithoutInstaller(answer: NewestSet | null) {
     const events: string[] = [];
     const original = boot.admitProvidersAtBoot;
     const spies = [
       spyOn(newestSet, "newestSetAtBoot").mockImplementation(async (isInstallerOn) => {
         events.push(`newest set, installer ${isInstallerOn ? "on" : "off"}`);
         // Null is an answer with the installer off alone.
-        return answer as newestSet.NewestSet;
+        return answer as NewestSet;
       }),
       spyOn(bootInstall, "installStoredProviderSetAtBoot").mockImplementation(async () => {
         events.push("install");

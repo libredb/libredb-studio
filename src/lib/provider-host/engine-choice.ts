@@ -15,8 +15,8 @@
  * it, apart from the route handlers, which read it. A process that runs no server boot (the published library) has none.
  */
 
-import type { NewestSet } from "@/lib/provider-install/newest-set";
 import type { EngineEntry } from "@/lib/provider-install/set";
+import type { NewestSet } from "@/lib/provider-install/stored-set";
 
 /** Why the engines in use are the ones in use, decided once at boot. */
 export type EngineChoice =

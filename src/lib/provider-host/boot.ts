@@ -151,7 +151,7 @@ import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import { governanceEnabled } from "@/lib/governance/config";
 import { logger } from "@/lib/logger";
 import { refuseInstalledSet } from "@/lib/provider-install/install-outcome";
-import type { NewestSet } from "@/lib/provider-install/newest-set";
+import type { NewestSet } from "@/lib/provider-install/stored-set";
 import { getStorageProviderType } from "@/lib/storage/provider-type";
 import * as admission from "./admission";
 import { PROVIDER_IMPORT_DEADLINE_MS } from "./admission-record";

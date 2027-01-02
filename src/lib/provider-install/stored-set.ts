@@ -6,6 +6,7 @@
  * package of an admitted set is then verified by the installer exactly as a set from values is.
  * Pure: it reads no file, fetches nothing and runs nothing.
  */
+import type { ProviderSetVersion } from "@/lib/storage/types";
 import { documentRefusal, type DocumentRefusal } from "./document-forms";
 import { providerSetDigest, readSetVersion, type SetRule, type SetVersionContent } from "./set";
 
@@ -19,6 +20,25 @@ export interface StoredSet {
   readonly set: SetVersionContent;
   readonly digest: string;
 }
+
+/**
+ * What the start learned of the newest version (./newest-set.ts). It stands here because a module of the published
+ * package names it in a type (src/lib/provider-host/engine-choice.ts), and ./newest-set.ts reaches the server store,
+ * which the package's declarations may not (tests/unit/governance-package-boundary.test.ts).
+ */
+export type NewestSet =
+  /** The store answered and holds none. */
+  | { readonly kind: "none" }
+  | { readonly kind: "read"; readonly row: ProviderSetVersion; readonly content: SetVersionContent }
+  /** The store answered with a row that cannot be read. `digest` is the row's, null for a row refused before it. */
+  | {
+      readonly kind: "refused";
+      readonly version: number;
+      readonly digest: string | null;
+      readonly refusals: readonly { readonly rule: string; readonly sentence: string }[];
+    }
+  /** The store did not answer within the start's wait. */
+  | { readonly kind: "unreadable"; readonly attempts: number; readonly sentence: string };
 
 /**
  * The set of a stored row, or every refusal. Text that is not well-formed Unicode is refused as `not-json` at the root

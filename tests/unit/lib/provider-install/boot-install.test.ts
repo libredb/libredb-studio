@@ -27,7 +27,7 @@ import {
 } from "@/lib/provider-install/install-outcome";
 import type { InstallerChildRequest, InstallerChildRun } from "@/lib/provider-install/installer-child";
 import { INSTALL_REPORT_SCHEMA } from "@/lib/provider-install/report";
-import type { NewestSet } from "@/lib/provider-install/newest-set";
+import type { NewestSet } from "@/lib/provider-install/stored-set";
 import { choiceDocument, providerSetDigest } from "@/lib/provider-install/set";
 import { readStoredSet } from "@/lib/provider-install/stored-set";
 import type { ProviderSetVersion } from "@/lib/storage/types";

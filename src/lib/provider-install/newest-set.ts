@@ -20,9 +20,7 @@ import { logger } from "@/lib/logger";
 import { getStorageProvider } from "@/lib/storage/factory";
 import { getStorageProviderType } from "@/lib/storage/provider-type";
 import { ProviderSetRowError, type ProviderSetStore, type ProviderSetVersion } from "@/lib/storage/types";
-import type { InstallRefusalLine } from "./install-outcome";
-import type { SetVersionContent } from "./set";
-import { readStoredSet } from "./stored-set";
+import { type NewestSet, readStoredSet } from "./stored-set";
 
 /**
  * How long the start waits for the server store. It fits the chart's startup budget, 60 s, and with the install screen
@@ -34,21 +32,6 @@ const FIRST_PAUSE_MS = 1000;
 const LONGEST_PAUSE_MS = 8000;
 
 const ROUTE = "provider-boot";
-
-/** What the start learned of the newest version. */
-export type NewestSet =
-  /** The store answered and holds none. */
-  | { readonly kind: "none" }
-  | { readonly kind: "read"; readonly row: ProviderSetVersion; readonly content: SetVersionContent }
-  /** The store answered with a row that cannot be read. `digest` is the row's, null for a row refused before it. */
-  | {
-      readonly kind: "refused";
-      readonly version: number;
-      readonly digest: string | null;
-      readonly refusals: readonly InstallRefusalLine[];
-    }
-  /** The store did not answer in `STORE_WAIT_MS`. */
-  | { readonly kind: "unreadable"; readonly attempts: number; readonly sentence: string };
 
 /** What the wait reads and runs; the start passes `NEWEST_SET_DEPENDENCIES`, a test its stand-ins. */
 export interface NewestSetDependencies {

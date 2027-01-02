@@ -54,9 +54,9 @@ import {
   installerEnvironment,
   runInstallerChild,
 } from "./installer-child";
-import type { NewestSet } from "./newest-set";
 import { type InstallReportPackage, readInstallReport } from "./report";
 import { installDocument } from "./set";
+import type { NewestSet } from "./stored-set";
 
 /** What the preflight checked in store mode: every path absolute and present. */
 export interface ProviderInstallConfig {

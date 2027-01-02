@@ -26,7 +26,7 @@
  * (src/lib/provider-host/declared-samples.ts), which boot never waits for: a
  * sample whose copy fails is logged once and listed unavailable.
  */
-import type { NewestSet } from "@/lib/provider-install/newest-set";
+import type { NewestSet } from "@/lib/provider-install/stored-set";
 
 export async function register(): Promise<void> {
   // Node.js server runtime only (skip the edge runtime).

@@ -13,7 +13,7 @@ import {
   type PackageOnServer,
   recordEngineChoice,
 } from "@/lib/provider-host/engine-choice";
-import type { NewestSet } from "@/lib/provider-install/newest-set";
+import type { NewestSet } from "@/lib/provider-install/stored-set";
 import type { EngineEntry } from "@/lib/provider-install/set";
 
 afterEach(() => forgetEngineChoice());
