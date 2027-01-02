@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { forgetStorageLocation } from "@/lib/data-dir";
 import { logger } from "@/lib/logger";
+import * as createdBy from "@/lib/storage/created-by";
 import { ACCOUNTS, PASSKEY_USERS, STORAGE_META, USER_STORAGE } from "@/lib/storage/document-tables";
 import { LibreDBStorageProvider } from "@/lib/storage/providers/libredb";
 import {
@@ -321,6 +322,21 @@ describe("LibreDB storage: the envelope state", () => {
     }
   });
 
+  test("a start that ends between the two rows leaves neither", async () => {
+    const file = `${store.file}.fresh`;
+    const stopped = spyOn(createdBy, "creatingVersion").mockImplementation(() => {
+      throw new Error("stopped");
+    });
+    const ended = new LibreDBStorageProvider(file);
+    try {
+      await expect(ended.initialize()).rejects.toThrow("stopped");
+    } finally {
+      stopped.mockRestore();
+      await ended.close();
+    }
+    expect(insideStore(file, (tx) => STORAGE_META.rows(tx))).toEqual([]);
+  });
+
   test("a store of a version that wrote no created_by row gets none", async () => {
     insideStore(store.file, (tx) => STORAGE_META.delete(tx, "created_by"));
     await provider.close();
@@ -375,7 +391,7 @@ describe("LibreDB storage: the re-seal", () => {
 
   test("hands over every connections row and every account, replaces those two columns alone and retires version 1", async () => {
     const seen: string[] = [];
-    const [rows, accounts] = everything();
+    const [rows, accounts, meta] = everything();
     const result = await provider.rewriteStoredCredentials(
       rewrite({
         connections: (owner, data) => {
@@ -404,6 +420,7 @@ describe("LibreDB storage: the re-seal", () => {
     const [ada, , bob] = rows as { data: string }[];
     expect(everything()[0]).toEqual([{ ...ada, data: '[{"id":"c1","password":"new"}]' }, rows[1], bob] as never);
     expect(everything()[1]).toEqual([{ ...accounts[0], totp_secret: "new" }] as never);
+    expect(everything()[2]).toEqual([...meta, expect.objectContaining({ key: "credential_envelope" })] as never);
     expect(await provider.readEnvelopeState()).toBe("v1-retired");
   });
 

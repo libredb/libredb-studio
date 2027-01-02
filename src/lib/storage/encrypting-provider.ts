@@ -93,8 +93,8 @@ export const V1_ACCEPTED_WARNING =
 
 /**
  * Logged once per process, at initialize, when the store records version 1 as retired and STORAGE_ENCRYPTION_REQUIRE_V2
- * is not set. A store created from nothing records the same row a re-seal writes, and nothing tells the two apart, so
- * the line names no re-seal step: with STORAGE_ENCRYPTION_RESEAL set, the boot step logs its own removal line
+ * is not set. A store created from nothing records the same row a re-seal writes, and this line does not tell the two
+ * apart, so it names no re-seal step: with STORAGE_ENCRYPTION_RESEAL set, the boot step logs its own removal line
  * (./reseal-at-boot.ts).
  */
 export const RETIRED_IN_STORE_WARNING =

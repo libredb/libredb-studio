@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import Database from "better-sqlite3";
 import { logger } from "@/lib/logger";
+import * as createdBy from "@/lib/storage/created-by";
 import { RETIRED_IN_STORE_WARNING, withCredentialEncryption } from "@/lib/storage/encrypting-provider";
 import { SQLiteStorageProvider } from "@/lib/storage/providers/sqlite";
 import { type StoredAccount, type StoredCredentialRewrite, StoredConnectionsUnreadable } from "@/lib/storage/types";
@@ -150,6 +151,25 @@ describe("SQLiteStorageProvider credential envelope", () => {
     await withStudioVersion("9.8.7", () => Promise.all(both.map((each) => each.initialize())));
     await Promise.all(both.map((each) => each.close()));
     expect(meta(fresh).map((row) => (row as { key: string }).key)).toEqual(["credential_envelope", "created_by"]);
+  });
+
+  test("a start that ends between the two rows leaves no store, and the next one creates it", async () => {
+    const fresh = join(dir, "fresh.db");
+    const stopped = spyOn(createdBy, "creatingVersion").mockImplementation(() => {
+      throw new Error("stopped");
+    });
+    const ended = new SQLiteStorageProvider(fresh);
+    try {
+      await expect(ended.initialize()).rejects.toThrow("stopped");
+    } finally {
+      stopped.mockRestore();
+      await ended.close();
+    }
+    expect(raw((db) => db.prepare("SELECT name FROM sqlite_master").all(), fresh)).toEqual([]);
+    const next = new SQLiteStorageProvider(fresh);
+    await withStudioVersion("9.8.7", () => next.initialize());
+    await next.close();
+    expect(meta(fresh)).toHaveLength(2);
   });
 
   test("a store of a version that wrote no created_by row gets none", async () => {

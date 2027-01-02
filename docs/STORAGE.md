@@ -284,7 +284,7 @@ A store created this way holds no `created_by` row, and no `credential_envelope`
 | `storage_owner_claims` | Whose the rows filed under an earlier key are ([The owner claims table](#the-owner-claims-table)) |
 | `settings_versions`, `settings_secrets` | The deployment's settings ([The settings tables](#the-settings-tables)) |
 
-Studio writes `created_by` once, together with the tables, because a store cannot be asked afterwards how old it is; a store that an earlier version created has no such row, and nothing reads it.
+Studio writes `created_by` once, together with the tables, because a store cannot be asked afterwards how old it is; a store that 2.9.0 or an older version created has no such row, and nothing reads it.
 
 ### SQLite tables
 
