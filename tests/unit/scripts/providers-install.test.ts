@@ -222,6 +222,10 @@ describe("the command line", () => {
       ownedOut: false,
       trial: false,
       report: null,
+      from: null,
+      offline: false,
+      keep: null,
+      registrySeconds: null,
     });
     expect(
       installArguments([
@@ -237,6 +241,12 @@ describe("the command line", () => {
         "--owned-out",
         "--trial",
         "--report=/r.json",
+        "--offline",
+        "--from=/p.json",
+        "--keep",
+        "/k.json",
+        "--registry-seconds",
+        "600",
       ]),
     ).toEqual({
       set,
@@ -247,7 +257,12 @@ describe("the command line", () => {
       ownedOut: true,
       trial: true,
       report: "/r.json",
+      from: "/p.json",
+      offline: true,
+      keep: "/k.json",
+      registrySeconds: 600,
     });
+    expect(installArguments(["--set", set, "--out", "/o", "--registry-seconds=1"])?.registrySeconds).toBe(1);
     for (const argv of [
       [],
       ["--set", set],
@@ -262,6 +277,20 @@ describe("the command line", () => {
       ["--set", set, "--out", "/o", "--trial=yes"],
       ["--set", set, "--out", "/o", "--report", "r.json"],
       ["--set", set, "--out", "/o", "--report"],
+      ["--set", set, "--out", "/o", "--offline"],
+      ["--set", set, "--out", "/o", "--from", "/p", "--offline", "--offline"],
+      ["--set", set, "--out", "/o", "--from", "p.json"],
+      ["--set", set, "--out", "/o", "--keep", "k.json"],
+      ["--set", set, "--out", "/o", "--keep", "/k", "--keep", "/k"],
+      ...["0", "601", "1000", "01", "1.5", "-1", "1e2", "", "/1", "60s"].map((seconds) => [
+        "--set",
+        set,
+        "--out",
+        "/o",
+        `--registry-seconds=${seconds}`,
+      ]),
+      ["--set", set, "--out", "/o", "--registry-seconds"],
+      ["--set", set, "--out", "/o", "--no-admission"],
     ]) {
       expect([argv, installArguments(argv)]).toEqual([argv, null]);
     }
@@ -283,10 +312,10 @@ describe("the command line", () => {
   test("the usage lists both subcommands of every channel", () => {
     expect(USAGE).toContain("libredb-studio providers lock --dir <absolute directory>");
     expect(USAGE).toContain(
-      "libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out] [--trial] [--report <absolute file>]",
+      "libredb-studio providers install --set <absolute file> --out <absolute directory> [--grants <absolute file>] [--previous <absolute directory>] [--sigstore-trusted-root <absolute file>] [--owned-out] [--trial] [--report <absolute file>] [--from <absolute file>] [--offline] [--keep <absolute file>] [--registry-seconds <seconds>]",
     );
     expect(USAGE).toContain(
-      "libredb-studio providers catalog --report <absolute file> [--sigstore-trusted-root <absolute file>]",
+      "libredb-studio providers catalog --report <absolute file> [--sigstore-trusted-root <absolute file>] [--from <absolute file>] [--offline] [--keep <absolute file>] [--registry-seconds <seconds>]",
     );
     expect(USAGE).toContain("bun run providers:install --");
     expect(USAGE).toContain("bun run providers:catalog --");
@@ -1629,6 +1658,8 @@ describe("the catalog command, providers catalog", () => {
       ["--report", "r.json"],
       ["--report", "/r", "--report", "/r"],
       ["--out", "/o"],
+      ["--report", "/r", "--offline"],
+      ["--report", "/r", "--registry-seconds", "0"],
     ]) {
       // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
       expect([argv, await catalogRun(argv)]).toEqual([argv, { code: 2, out: [], err: [USAGE] }]);

@@ -183,11 +183,31 @@ const OWNED_OUT = "--owned-out";
  */
 const TRIAL = "--trial";
 
-/** The flags that take no value, each at most once. */
-const SWITCHES = [OWNED_OUT, TRIAL] as const;
+/** The flag that keeps the run from the registry: what `--from` does not hold or does not prove is refused. */
+const OFFLINE = "--offline";
+
+/** The flag that bounds all registry reads of the run together, in whole seconds. */
+const REGISTRY_SECONDS = "--registry-seconds";
+const REGISTRY_SECONDS_FORM = /^[1-9][0-9]{0,2}$/;
+const REGISTRY_SECONDS_MAX = 600;
+
+/** The flags of both commands that say where packages come from and where they are kept, `OFFLINE` beside them. */
+const SOURCE_FLAGS = ["--from", "--keep", REGISTRY_SECONDS] as const;
+
+/** Where a run takes packages from, and where it keeps them. */
+interface SourceArguments {
+  /** The pack file of `--from`, used before the registry, or null. */
+  readonly from: string | null;
+  /** Whether the registry is never asked. */
+  readonly offline: boolean;
+  /** The pack file of `--keep`, written with what the run used, or null. */
+  readonly keep: string | null;
+  /** How long all registry reads of the run may take together, in seconds, or null for no bound. */
+  readonly registrySeconds: number | null;
+}
 
 /** What the arguments name. */
-export interface InstallArguments {
+export interface InstallArguments extends SourceArguments {
   readonly set: string;
   readonly out: string;
   readonly grants: string | null;
@@ -199,16 +219,24 @@ export interface InstallArguments {
   readonly report: string | null;
 }
 
+/** The flags a command line names with their values, and its switches. */
+interface FlagValues {
+  readonly values: ReadonlyMap<string, string>;
+  readonly switched: ReadonlySet<string>;
+}
+
+/** Whether `value` is one `flag` takes: whole seconds within the bound for `REGISTRY_SECONDS`, else an absolute path. */
+function takesValue(flag: string, value: string): boolean {
+  if (flag !== REGISTRY_SECONDS) return path.isAbsolute(value);
+  return REGISTRY_SECONDS_FORM.test(value) && Number(value) <= REGISTRY_SECONDS_MAX;
+}
+
 /**
  * The values of `flags` and the switches of `switches` the arguments name, or null when they name a flag of neither,
- * one twice, or a flag without an absolute value, as `--flag <value>` or `--flag=<value>`, in any order; a switch takes
+ * one twice, or a flag without a value it takes, as `--flag <value>` or `--flag=<value>`, in any order; a switch takes
  * no value.
  */
-function flagValues(
-  argv: readonly string[],
-  flags: readonly string[],
-  switches: readonly string[],
-): { readonly values: ReadonlyMap<string, string>; readonly switched: ReadonlySet<string> } | null {
+function flagValues(argv: readonly string[], flags: readonly string[], switches: readonly string[]): FlagValues | null {
   const values = new Map<string, string>();
   const switched = new Set<string>();
   for (let index = 0; index < argv.length; index += 1) {
@@ -227,42 +255,59 @@ function flagValues(
     } else {
       value = argument.slice(flag.length + 1);
     }
-    if (value === undefined || !path.isAbsolute(value)) return null;
+    if (value === undefined || !takesValue(flag, value)) return null;
     values.set(flag, value);
   }
   return { values, switched };
 }
 
+/** The source arguments of a command line, or null for an `--offline` without a `--from`, which could install nothing. */
+function sourceArguments({ values, switched }: FlagValues): SourceArguments | null {
+  const from = values.get("--from") ?? null;
+  const offline = switched.has(OFFLINE);
+  if (offline && from === null) return null;
+  const seconds = values.get(REGISTRY_SECONDS);
+  return {
+    from,
+    offline,
+    keep: values.get("--keep") ?? null,
+    registrySeconds: seconds === undefined ? null : Number(seconds),
+  };
+}
+
 /**
- * The paths the arguments name, or null when they are not one `--set` and one `--out` and at most one of each other
- * flag, each with an absolute value, as `--flag <value>` or `--flag=<value>`, in any order, and at most one
- * `--owned-out` and one `--trial`, which take no value.
+ * What the arguments name, or null when they are not one `--set` and one `--out` and at most one of each other flag,
+ * each with an absolute value but `--registry-seconds`, as `--flag <value>` or `--flag=<value>`, in any order, and at
+ * most one each of `--owned-out`, `--trial` and `--offline`, which take no value, the last only beside `--from`.
  */
 export function installArguments(argv: readonly string[]): InstallArguments | null {
-  const read = flagValues(argv, FLAGS, SWITCHES);
-  if (read === null) return null;
+  const read = flagValues(argv, [...FLAGS, ...SOURCE_FLAGS], [OWNED_OUT, TRIAL, OFFLINE]);
+  const source = read === null ? null : sourceArguments(read);
+  if (read === null || source === null) return null;
   const [set, out, grants, previous, trustedRoot, report] = FLAGS.map((flag) => read.values.get(flag) ?? null);
   if (set === null || out === null) return null;
   const ownedOut = read.switched.has(OWNED_OUT);
   const trial = read.switched.has(TRIAL);
-  return { set, out, grants, previous, trustedRoot, ownedOut, trial, report } as InstallArguments;
+  return { set, out, grants, previous, trustedRoot, ownedOut, trial, report, ...source } as InstallArguments;
 }
 
 /** What the catalog command's arguments name. */
-export interface CatalogArguments {
+export interface CatalogArguments extends SourceArguments {
   readonly report: string;
   readonly trustedRoot: string | null;
 }
 
 /**
- * The paths the catalog command's arguments name, or null when they are not one absolute `--report` and at most one
- * absolute `--sigstore-trusted-root`, in either order, each as `--flag <value>` or `--flag=<value>`.
+ * What the catalog command's arguments name, or null when they are not one absolute `--report`, at most one absolute
+ * `--sigstore-trusted-root` and the source arguments of an install, in any order, each as `--flag <value>` or
+ * `--flag=<value>`.
  */
 export function catalogArguments(argv: readonly string[]): CatalogArguments | null {
-  const read = flagValues(argv, ["--report", "--sigstore-trusted-root"], []);
+  const read = flagValues(argv, ["--report", "--sigstore-trusted-root", ...SOURCE_FLAGS], [OFFLINE]);
+  const source = read === null ? null : sourceArguments(read);
   const report = read?.values.get("--report");
-  if (read === null || report === undefined) return null;
-  return { report, trustedRoot: read.values.get("--sigstore-trusted-root") ?? null };
+  if (read === null || source === null || report === undefined) return null;
+  return { report, trustedRoot: read.values.get("--sigstore-trusted-root") ?? null, ...source };
 }
 
 /** A registry read that failed: the URL and what went wrong. The run exits 3 on it, writing nothing. */
