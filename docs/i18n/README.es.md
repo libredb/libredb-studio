@@ -37,7 +37,7 @@
 
 LibreDB Studio es un IDE de bases de datos para equipos que funciona en el navegador y se despliega junto a tus bases de datos: como contenedor, como chart de Helm, como operador de OpenShift, como plantilla de un clic en tu PaaS o como biblioteca dentro de tu propio producto.
 Studio llega a cada base de datos desde dentro de su red, así que ningún puerto de base de datos tiene que quedar expuesto a internet.
-Cada motor se integra como un paquete de proveedor, de modo que el mismo explorador, el mismo editor y la misma cuadrícula de resultados funcionan con bases de datos SQL y NoSQL, brokers de mensajes, almacenamiento de objetos, almacenes de registros, directorios y protocolos industriales.
+Cada motor se integra como un paquete de proveedor, de modo que el mismo explorador, el mismo editor y la misma cuadrícula de resultados funcionan con bases de datos SQL y NoSQL, brokers de mensajes, almacenamiento de objetos, almacenes de registros, directorios, servidores de historias clínicas y protocolos industriales.
 El inicio de sesión único, los roles, el registro de auditoría y las funciones de IA se incluyen todos bajo la licencia MIT.
 
 LibreDB Studio aparece en los listados del proyecto PostgreSQL y en las páginas de documentación o de ecosistema de Oracle, MySQL, Redis, ClickHouse, MariaDB, DuckDB y [muchos otros proyectos](../LISTINGS.md).

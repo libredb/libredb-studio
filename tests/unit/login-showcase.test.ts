@@ -248,6 +248,8 @@ describe("the login showcase", () => {
       // page that are no database, broker or device.
       "salesforce",
       "googlesheets",
+      // Last, behind the two: the servers of health records, a name the team of a hospital or an insurer knows.
+      "fhir",
     ]);
     expect([...order].sort()).toEqual(
       shippedEngines()
