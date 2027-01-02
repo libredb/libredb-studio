@@ -27,6 +27,7 @@
         "@libredb/provider-elasticsearch": "0.1.23",
         "@libredb/provider-etcd": "0.2.15",
         "@libredb/provider-exasol": "0.1.3",
+        "@libredb/provider-fhir": "0.1.0",
         "@libredb/provider-firebird": "0.2.21",
         "@libredb/provider-firestore": "0.1.24",
         "@libredb/provider-gnmi": "0.1.8",
@@ -157,6 +158,8 @@
     "@libredb/provider-etcd": ["@libredb/provider-etcd@0.2.15", "", {}, "sha512-wH8DyOIQcnF1YAdGq5E7v8j0FfJ2vfhSkETbKMDuRJGvzPcwbnhaYyxS04N9VX+FPdo75oKx9uXVg8HxQcUwtQ=="],
 
     "@libredb/provider-exasol": ["@libredb/provider-exasol@0.1.3", "", {}, "sha512-rBqPihuub8DzkY1r4ORXkd7LyxfgNKEDQ2KHw1PZqBGMPQPwpim2Knt1lIctomcRUi2b1TSsDC6t1iAkYUuRcA=="],
+
+    "@libredb/provider-fhir": ["@libredb/provider-fhir@0.1.0", "", {}, "sha512-7eBFIB64FDIZAWdAR6HNuJ24WK5KQMOVLIUQJCD2rb8+bRJkurq2ML7jxMdNj61dwWudCbg0YEiSXomPLGAVgA=="],
 
     "@libredb/provider-firebird": ["@libredb/provider-firebird@0.2.21", "", {}, "sha512-f5WAB+1iC3Hzrd13EIsRHPjZV/a4xrFqgOrgzfHw5bWBkMFd88auP3azP8oN6uxDPwr21Su252aijSPtlg5Z0A=="],
 
