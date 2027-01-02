@@ -20,6 +20,7 @@
         "@libredb/provider-databend": "0.1.22",
         "@libredb/provider-databricks": "0.1.5",
         "@libredb/provider-db2": "0.1.23",
+        "@libredb/provider-dicomweb": "0.1.0",
         "@libredb/provider-dremio": "0.1.4",
         "@libredb/provider-druid": "0.2.5",
         "@libredb/provider-duckdb": "0.3.7",
@@ -144,6 +145,8 @@
     "@libredb/provider-databricks": ["@libredb/provider-databricks@0.1.5", "", {}, "sha512-ryRwTUQX2f29u75nM+hwMrBNuv4p/N9fk2aKLHBas7bGRrZvPqfwjPRP5nzNoBtJZ+6sxheDLgQnkPUzEgm3QQ=="],
 
     "@libredb/provider-db2": ["@libredb/provider-db2@0.1.23", "", { "optionalDependencies": { "db2-node": "1.0.27" } }, "sha512-mZJImG5Yheh3XyMQmHUhJj2IsM8mJeidRTdN3k71osDC9gsUMzwOtbt6e9iB4Bj2p0OzoEXE/IFfmVP76w6Wdw=="],
+
+    "@libredb/provider-dicomweb": ["@libredb/provider-dicomweb@0.1.0", "", {}, "sha512-5GVl+5oE59ZtjW/AwftS7bN6TUZYHiabv3WZuR1DqS63HItNnbn7OaG1Xq3eGoMJvJAzhegghAIlfm6kXJWaxg=="],
 
     "@libredb/provider-dremio": ["@libredb/provider-dremio@0.1.4", "", {}, "sha512-uH1/+kazCbwu80rPhfDCGBlGb+5vXFKc3cRumqLybhHeZqFezv9543N42EZH0Y/HS3gDufaaJT0V5yH/5arwrA=="],
 

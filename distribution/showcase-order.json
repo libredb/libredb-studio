@@ -95,6 +95,7 @@
     "chirpstack",
     "salesforce",
     "googlesheets",
-    "fhir"
+    "fhir",
+    "dicomweb"
   ]
 }

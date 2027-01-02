@@ -1,5 +1,5 @@
 {
-  "catalog": "1.70.0",
+  "catalog": "1.72.0",
   "prefix": "@libredb/provider-",
   "packages": {
     "activemq": [
@@ -50,6 +50,9 @@
     ],
     "db2": [
       "db2"
+    ],
+    "dicomweb": [
+      "dicomweb"
     ],
     "dremio": [
       "dremio"
