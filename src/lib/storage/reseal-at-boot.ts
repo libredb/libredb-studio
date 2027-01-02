@@ -16,8 +16,9 @@
  * STORAGE_PROVIDER=local, which has no server store. A re-seal that does not complete refuses the boot with the error,
  * among them a re-seal that refuses to retire version 1 (./reseal.ts, `ResealRefused`): over version 1 values the key
  * in use does not open, unless it is `leave-unopened`, and, whatever it is, over values of connections whose engine
- * this server does not serve. The error's message names stored connections by text a stored record chose (an id, a
- * type, a field name), so the banner writes it as the logger writes a value, in one line (`sanitizeLogValue`).
+ * this server does not serve, one that is on it and not in use among them. The error's message names stored connections
+ * by text a stored record chose (an id, a type, a field name), so the banner writes it as the logger writes a value, in
+ * one line (`sanitizeLogValue`).
  * The banner does not claim the store is unchanged: a failure inside the transaction rolls back, but a connection lost
  * at the commit cannot tell this process whether the commit happened, so it says to start again with the variable set,
  * which reports the store's state.

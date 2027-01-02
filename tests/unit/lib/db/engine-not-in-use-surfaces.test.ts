@@ -259,6 +259,7 @@ describe("the readers of the catalog in Studio's source", () => {
       "lib/catalog/served-client-catalog.ts": "no operator field, as for every engine without a record",
       "lib/db/stored-field-classes.ts": "the classes its manifest declares (unloadedFieldClasses)",
       "lib/governance/admission.ts": "PROVIDER_UNKNOWN, a row no user is offered",
+      "lib/storage/reseal.ts": "names it in the refusal as on this server and not in use",
     };
     expect(filesOfSource(/\bserverEngine\(/)).toEqual(Object.keys(readers));
   });
