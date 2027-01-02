@@ -10,16 +10,19 @@ It requires VS Code 1.123 or later.
 
 ![Add Connection asking for the database engine](https://raw.githubusercontent.com/libredb/libredb-studio/main/vscode-extension/media/screenshots/add-connection.png)
 
-## What is new in 0.6
+## What is new in 0.8
 
-- Oracle and Firebird join **Add Connection**.
-- Running a statement that changes or removes data asks first, as the web editor does.
-- A connection may carry `"environment": "production"`, which asks you to type its name before such a statement runs.
-- The engines ship as LibreDB Studio's provider packages inside the extension, so the download grows from 3.8 MB to 7.4 MB.
-- Saved connections and stored secrets are read as they are, with nothing to enter again.
-- OPC UA keeps its client certificate, its key and its trusted server certificates in VS Code's storage for the extension, which an update keeps.
-  At the first start after this update they are copied from the previous version's folder, so a server that trusted the old client certificate still trusts it.
-  Setting `LIBREDB_OPCUA_PKI_ROOT` still places them elsewhere.
+- **Add Connection** offers many more engines: cloud databases and warehouses such as Amazon Redshift, Amazon DynamoDB, Databricks and Google Cloud Spanner, search engines such as Apache Solr and Meilisearch, time series and log stores such as QuestDB and Grafana Loki, messaging such as NATS and Apache Pulsar, and others, from SAP HANA and Azure Storage to LDAP and Microsoft Access files.
+  Studio's provider list names them all: https://github.com/libredb/libredb-studio/blob/main/docs/DATABASE_PROVIDERS.md
+- A MySQL or SQL Server connection may leave the database empty, as a PostgreSQL one may.
+- A Prometheus connection takes a tenant and a path prefix, as Grafana Mimir and Cortex use.
+- An S3 connection can allow writes, such as copying or deleting an object, and links that share one object.
+  Both are off unless you allow them in **Add Connection**, and each write asks first.
+- `SELECT ... INTO` now copies every row.
+  In 0.6 the copy stopped one row after the page size, 501 rows by default, so check a table you made that way.
+- The results show the numbers inside a PostgreSQL JSON value with every digit, sort text without regard to case and `item2` before `item10`, and keep the cursor in its place while you type a column filter.
+- The download grows from 7.4 MB to 11.4 MB, since the new engines ship inside the extension.
+- Saved connections and stored secrets open as they are, with nothing to enter again.
 
 ## Engines
 
@@ -71,7 +74,7 @@ Connections live in the `libredb.connections` user setting, without passwords or
 Those stay in VS Code's secret storage on each machine.
 A workspace's `.vscode/settings.json` never adds a connection.
 In Restricted Mode, every connection opens with external file access denied.
-A SQLite database opens only in a trusted workspace, and its file is named by an absolute path.
+A database that is a file on this machine, such as a SQLite or a Microsoft Access one, opens only in a trusted workspace, and its file is named by an absolute path.
 A connection may carry `"environment"` with one of `production`, `staging`, `development`, `local` or `other`; on `production`, every statement that needs a confirmation also asks you to type the connection's name.
 
 ## Settings
@@ -85,6 +88,7 @@ A connection may carry `"environment"` with one of `production`, `staging`, `dev
 - Exporting results.
 - Editor bindings that survive a window reload: after a reload, **Change Connection** binds the editor again.
 - SSL client certificates, a custom certificate authority and SSH tunnels.
+- The web editor's choice to send a password or a key without TLS to a server on another machine: many engines refuse such a connection until it has an SSL mode.
 
 ## How it works
 
