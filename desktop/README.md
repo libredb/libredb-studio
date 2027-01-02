@@ -177,6 +177,9 @@ cd desktop/src-tauri && cargo test
   appimagetool again: the runtime decides whether the image mounts on the user's
   machine at all, so swapping it to fix a file mode would trade this defect for a
   worse one.
+- **The Linux bundler changes native files of the provider packages, and the repack puts the staged ones back.**
+  linuxdeploy writes a run path into ELF files of the AppDir, and the packages' lock pins every byte, so the server refuses a changed package at start and its engine is missing.
+  The `--smoke` run fails when the server refuses a package.
 - **The x64 AppImage is built on the oldest still-supported Ubuntu LTS, and that
   is load-bearing.** An AppImage inherits the glibc of its build machine, so the
   runner label sets the floor for every user: built on 24.04 the bundled
