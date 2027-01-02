@@ -4705,6 +4705,252 @@
       ]
     },
     {
+      "id": "dicomweb",
+      "displayName": "DICOMweb archive",
+      "governable": true,
+      "notGovernable": [],
+      "serverLevelField": null,
+      "tlsModes": [
+        "disable",
+        "require",
+        "verify-system",
+        "verify-ca",
+        "verify-full"
+      ],
+      "definition": [
+        {
+          "path": "host",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Host"
+          },
+          "rules": {
+            "required": "nonEmpty",
+            "host": {
+              "form": "bare"
+            }
+          }
+        },
+        {
+          "path": "port",
+          "domain": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "control": {
+            "kind": "integer",
+            "label": "Port",
+            "default": 8042
+          }
+        },
+        {
+          "path": "apiPath",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Base path"
+          },
+          "rules": {
+            "required": "nonEmpty",
+            "format": {
+              "pattern": "^\\/(?:(?!\\.{1,2}(?:\\/|$))[A-Za-z0-9._~-]+(?:\\/(?!\\.{1,2}(?:\\/|$))[A-Za-z0-9._~-]+)*\\/?)?$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "path": "authMethod",
+          "domain": {
+            "type": "string",
+            "enum": [
+              "none",
+              "basic",
+              "bearer",
+              "oauth"
+            ]
+          },
+          "control": {
+            "kind": "select",
+            "label": "Sign-in",
+            "choices": [
+              {
+                "value": "none",
+                "label": "None"
+              },
+              {
+                "value": "basic",
+                "label": "User and password"
+              },
+              {
+                "value": "bearer",
+                "label": "Bearer token"
+              },
+              {
+                "value": "oauth",
+                "label": "OAuth2 client credentials"
+              }
+            ],
+            "default": "none"
+          }
+        },
+        {
+          "path": "tokenUrl",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Token address",
+            "shownWhen": {
+              "field": "authMethod",
+              "equals": "oauth"
+            }
+          },
+          "rules": {
+            "format": {
+              "pattern": "^https?:\\/\\/[A-Za-z0-9.:\\[\\]-]{1,261}\\/[A-Za-z0-9._~\\/-]{0,1024}$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "path": "oauthScope",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "text",
+            "label": "Scopes",
+            "shownWhen": {
+              "field": "authMethod",
+              "equals": "oauth"
+            }
+          },
+          "rules": {
+            "format": {
+              "pattern": "^[\\x21\\x23-\\x5b\\x5d-\\x7e]+(?: [\\x21\\x23-\\x5b\\x5d-\\x7e]+)*$",
+              "flags": ""
+            }
+          }
+        },
+        {
+          "path": "allowInsecureAuth",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Connect without TLS"
+          }
+        },
+        {
+          "path": "skipObjectScan",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Skip object scan"
+          }
+        },
+        {
+          "path": "ssl.mode",
+          "domain": {
+            "type": "string",
+            "enum": [
+              "disable",
+              "require",
+              "verify-system",
+              "verify-ca",
+              "verify-full"
+            ]
+          },
+          "control": {
+            "kind": "select",
+            "label": "SSL Mode",
+            "choices": [
+              {
+                "value": "disable",
+                "label": "disable"
+              },
+              {
+                "value": "require",
+                "label": "require"
+              },
+              {
+                "value": "verify-system",
+                "label": "verify-system"
+              },
+              {
+                "value": "verify-ca",
+                "label": "verify-ca"
+              },
+              {
+                "value": "verify-full",
+                "label": "verify-full"
+              }
+            ]
+          }
+        },
+        {
+          "path": "ssl.rejectUnauthorized",
+          "domain": {
+            "type": "boolean"
+          },
+          "control": {
+            "kind": "checkbox",
+            "label": "Reject unauthorized certificates"
+          }
+        },
+        {
+          "path": "ssl.caCert",
+          "domain": {
+            "type": "string"
+          },
+          "control": {
+            "kind": "pem",
+            "label": "CA Certificate (PEM)"
+          }
+        }
+      ],
+      "credentials": [
+        {
+          "key": "user",
+          "control": {
+            "kind": "text",
+            "label": "User or client ID"
+          }
+        },
+        {
+          "key": "password",
+          "control": {
+            "kind": "secret",
+            "label": "Password, token or client secret"
+          }
+        },
+        {
+          "key": "sslClientKey",
+          "control": {
+            "kind": "pem",
+            "label": "Client Private Key (PEM)"
+          }
+        },
+        {
+          "key": "sslClientCert",
+          "control": {
+            "kind": "pem",
+            "label": "Client Certificate (PEM)"
+          }
+        }
+      ]
+    },
+    {
       "id": "dremio",
       "displayName": "Dremio",
       "governable": true,

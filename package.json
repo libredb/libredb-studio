@@ -249,7 +249,7 @@
     "@ai-sdk/google": "4.0.139",
     "@ai-sdk/openai": "4.0.134",
     "@arethetypeswrong/cli": "^0.18.5",
-    "@libredb/provider-catalog": "1.70.0",
+    "@libredb/provider-catalog": "1.72.0",
     "@libredb/provider-loader": "file:./src/lib/provider-loader",
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/server": "2.6.0",
