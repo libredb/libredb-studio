@@ -128,6 +128,11 @@ export async function readNewestSet(deps: NewestSetDependencies = NEWEST_SET_DEP
   }
 }
 
+/** Whether something other than the store decides the engines in use. */
+export function isDecidedElsewhere(): boolean {
+  return enabledProvidersListed() !== null || governanceEnabled() || getStorageProviderType() === "local";
+}
+
 /**
  * The newest version for the start, or null where the start does not ask the store: with the installer off when
  * something else decides the engines in use, `LIBREDB_ENABLED_PROVIDERS` or governance, and with browser storage, which
@@ -136,6 +141,5 @@ export async function readNewestSet(deps: NewestSetDependencies = NEWEST_SET_DEP
 export async function newestSetAtBoot(isInstallerOn: true): Promise<NewestSet>;
 export async function newestSetAtBoot(isInstallerOn: boolean): Promise<NewestSet | null>;
 export async function newestSetAtBoot(isInstallerOn: boolean): Promise<NewestSet | null> {
-  const isDecided = enabledProvidersListed() !== null || governanceEnabled() || getStorageProviderType() === "local";
-  return isDecided && !isInstallerOn ? null : readNewestSet();
+  return isDecidedElsewhere() && !isInstallerOn ? null : readNewestSet();
 }

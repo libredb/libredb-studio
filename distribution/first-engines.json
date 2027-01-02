@@ -1,0 +1,11 @@
+{
+  "prefix": "@libredb/provider-",
+  "inUse": [
+    "libredb",
+    "mongodb",
+    "mysql",
+    "postgres",
+    "redis",
+    "sqlite"
+  ]
+}

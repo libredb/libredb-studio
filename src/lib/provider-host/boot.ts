@@ -580,6 +580,25 @@ function refuseBootWithoutDirectory(): false {
 }
 
 /**
+ * The names of the packages the two locks hold, for what the start decides before it opens the store; no file of a
+ * package is read. False after exiting with 1 where admission would: with neither directory set and for a lock refused
+ * as a whole.
+ */
+export function packagesOfLocks(): { readonly [kind in DirectoryKind]: readonly string[] } | false {
+  const directories = { bundled: bundledProvidersDirectory(), operator: providersDirectory() };
+  if (directories.bundled === null && directories.operator === null) return refuseBootWithoutDirectory();
+  const names: Record<DirectoryKind, readonly string[]> = { bundled: [], operator: [] };
+  for (const kind of ["bundled", "operator"] as const) {
+    const directory = directories[kind];
+    if (directory === null) continue;
+    const text = providersLock.readLockText(directory, kind === "bundled");
+    if (!text.read) return refuseBoot(text.refusal, kind);
+    names[kind] = text.entries.map(({ name }) => name);
+  }
+  return names;
+}
+
+/**
  * Admits the bundled and the operator's providers directories' packages once per process, the catalog's set rules reading the module languages'
  * MCP statement tools `moduleMcpTools` and the engines in use decided with `newest`, what the start read of the server
  * store, null where it did not ask, and installs the server's engine catalog; answers false after exiting with 1
