@@ -1246,18 +1246,20 @@ function EmptyState() {
   // The served catalog's external engines, a provider package's included, counted and previewed.
   const engineCatalog = useEngineCatalog();
   const externalEngines = engineCatalog.engines.filter((engine) => engine.client.location === "external");
-  const previewEngineLabels = DB_TYPES_PREVIEW.flatMap((id) => {
-    const engine = engineOf(engineCatalog, id);
-    return engine === null ? [] : [engine.client.displayName];
-  });
-  const hiddenEngineCount = externalEngines.length - previewEngineLabels.length;
-  const dbTypesDescription =
-    previewEngineLabels.join(", ") + (hiddenEngineCount > 0 ? `, +${hiddenEngineCount} more` : "");
+  const picked = DB_TYPES_PREVIEW.flatMap((id) => externalEngines.filter((engine) => engine.id === id));
+  // All of them while they are no more than the preview holds, and the catalog's first where none is hand-picked.
+  const few = externalEngines.length <= DB_TYPES_PREVIEW.length;
+  const previewed = few || picked.length === 0 ? externalEngines.slice(0, DB_TYPES_PREVIEW.length) : picked;
+  const hiddenEngineCount = externalEngines.length - previewed.length;
+  const dbTypesDescription = [
+    ...previewed.map((engine) => engine.client.displayName),
+    ...(hiddenEngineCount > 0 ? [`+${hiddenEngineCount} more`] : []),
+  ].join(", ");
 
   const features = [
     {
       icon: Database,
-      label: `${externalEngines.length} DB Types`,
+      label: `${externalEngines.length} ${externalEngines.length === 1 ? "DB Type" : "DB Types"}`,
       description: dbTypesDescription,
     },
     {
