@@ -99,7 +99,7 @@ export function SeenAfterReload() {
   );
 }
 
-const BOX = "space-y-2 rounded-lg border p-3 text-sm break-words";
+export const BOX = "space-y-2 rounded-lg border p-3 text-sm break-words";
 
 /** What holds for every card: why nothing can be saved, that the store does not answer, and the warnings about it. */
 export function StoreNotices({

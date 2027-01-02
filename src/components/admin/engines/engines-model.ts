@@ -28,7 +28,8 @@ export const isTicked = (answer: EnginesAnswer, ticks: Ticks, row: EngineRow) =>
   ticks[row.package] ?? isTickedAtFirst(answer, row);
 
 /** Whether `row` is in use in the newest version: every one before the first choice. */
-const isInSaved = (answer: EnginesAnswer, row: EngineRow) => answer.saved === null || isTickedAtFirst(answer, row);
+const isInSaved = (answer: EnginesAnswer, row: EngineRow) =>
+  answer.saved === null || isTickedAtFirst({ ...answer, access: { writable: true } }, row);
 
 const canBeUsed = ({ state }: EngineRow) => state !== "refused";
 
@@ -172,3 +173,92 @@ export const unreadLists = ({ connections }: EnginesAnswer): UnreadLists => ({
   owners: connections.unreadable,
   sources: connections.unreadableSources,
 });
+
+/** What a person ticked over one version and did not save. */
+export interface HeldTicks {
+  readonly ticks: Ticks;
+  /** The newest version when the first of them was made. */
+  readonly version: number;
+  /** What was ticked before it, by package. */
+  readonly baseline: Ticks;
+}
+
+const ticksOf = (answer: EnginesAnswer, isOn: (row: EngineRow) => boolean): Ticks =>
+  Object.fromEntries(answer.rows.filter(canBeUsed).map((row) => [row.package, isOn(row)]));
+
+/** Every tick as it is drawn, by package. */
+export const shownTicks = (answer: EnginesAnswer, ticks: Ticks) =>
+  ticksOf(answer, (row) => isTicked(answer, ticks, row));
+
+/** `ticks` held over `answer` from `version` on, or null where they change nothing of it. */
+function heldOver(answer: EnginesAnswer, ticks: Ticks, version: number): HeldTicks | null {
+  const baseline = ticksOf(answer, (row) => isTickedAtFirst(answer, row));
+  const changed = Object.entries(ticks).filter(([name, isOn]) => name in baseline && baseline[name] !== isOn);
+  return changed.length === 0 ? null : { ticks: Object.fromEntries(changed), version, baseline };
+}
+
+/** `held` after `row` was ticked or unticked; a tick that is as it was before counts for nothing. */
+export function withTick(
+  answer: EnginesAnswer,
+  held: HeldTicks | null,
+  row: EngineRow,
+  isOn: boolean,
+): HeldTicks | null {
+  return heldOver(answer, { ...held?.ticks, [row.package]: isOn }, held?.version ?? answer.newest);
+}
+
+/** What is left of the ticks once `after` is their save: those made while it ran. */
+export const ticksAfterSave = (before: EnginesAnswer, ticks: Ticks, after: EnginesAnswer) =>
+  heldOver(after, shownTicks(before, ticks), after.newest);
+
+/**
+ * `held` once `answer` was read. A newer version that changed no tick, such as an install, is the one they stand over
+ * now. Over one that did they stay as they are drawn, under the version they were made over: `hasMoved` says so.
+ */
+export function ticksAfterRead(held: HeldTicks | null, answer: EnginesAnswer): HeldTicks | null {
+  if (held === null || !answer.access.writable) return null;
+  const isSameVersion = answer.newest === held.version;
+  const isUnchanged = answer.rows.every(
+    (row) => (held.baseline[row.package] ?? isTickedAtFirst(answer, row)) === isTickedAtFirst(answer, row),
+  );
+  if (isSameVersion || isUnchanged) return heldOver(answer, held.ticks, answer.newest);
+  return heldOver(answer, { ...held.baseline, ...held.ticks }, held.version);
+}
+
+/** Whether somebody saved another choice after `held` was ticked. */
+export const hasMoved = (held: HeldTicks | null, answer: EnginesAnswer) =>
+  held !== null && held.version !== answer.newest;
+
+/** What a change asks for: the packages to have in use, or the version to go back to. */
+export type EnginesAsk = { readonly inUse: readonly string[] } | { readonly restore: number };
+
+/** Whether the newest version of `answer` is what `ask` over the version `from` writes. */
+export function isSavedAs(answer: EnginesAnswer, from: number, ask: EnginesAsk): boolean {
+  const { newest, saved, rows, history } = answer;
+  if (newest !== from + 1 || saved?.version !== newest) return false;
+  if ("inUse" in ask) return rows.filter(canBeUsed).every((row) => row.saved === ask.inUse.includes(row.package));
+  const [line] = history;
+  return line !== undefined && !("unreadable" in line) && line.from === ask.restore;
+}
+
+/** What going back to `version` changes, 0 being the time before the first, with every engine. */
+export function changeOfGoingBack(answer: EnginesAnswer, version: number): EngineChange {
+  if (version === 0) {
+    const comes = enginesWhere(answer.rows, (row) => canBeUsed(row) && !isInSaved(answer, row));
+    return { comes: ids(comes), goes: [] };
+  }
+  const line = answer.history.find((candidate) => candidate.version === version);
+  return line === undefined || "unreadable" in line ? { comes: [], goes: [] } : line.back;
+}
+
+/** Whether the page offers the way back to `version`: one that can be read and would change the engines in use. */
+export function canGoBackTo(answer: EnginesAnswer, version: number): boolean {
+  const { access, newest } = answer;
+  if (version === newest) return false;
+  const line = answer.history.find((candidate) => candidate.version === version);
+  if (version !== 0 && (line === undefined || "unreadable" in line)) return false;
+  // Nobody can say what an unreadable version has in use, so any way out of it is one.
+  if (!access.writable) return access.reason === "choice-unreadable";
+  const { comes, goes } = changeOfGoingBack(answer, version);
+  return comes.length + goes.length > 0;
+}
