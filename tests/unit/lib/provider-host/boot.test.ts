@@ -2456,6 +2456,39 @@ describe("a package none of whose engines is in use", () => {
     expect([half, left, own, ownLeft].map(({ name }) => names.has(name))).toEqual([true, false, true, false]);
   });
 
+  test("is named at boot where an operator's grant stores a field of it in clear, for that one claim, and a bundled one is not", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const fields = (engine: Record<string, Record<string, unknown>>) =>
+      withDeclaredFields([{ name: "plannedRoute", class: "identity", cacheKey: false }])(engine as EditableEngine);
+    const granted = { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] } as const;
+    const [used] = writePackages(bundled, [marking(), marking({ engine: fields, manifestGrants: granted })]) as [
+      Written,
+    ];
+    const [inClear] = writePackages(operator, [
+      marking({ engine: fields, grants: { ...granted, agentExecution: true } }),
+      marking({ engine: fields }),
+    ]) as [Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    process.env.LIBREDB_ENABLED_PROVIDERS = used.id;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      expect(stateOf(inClear)?.state).toBe("not-in-use");
+      expect(logs.warn.mock.calls.filter(([line]) => line === LOOSENED).map(([, context]) => context)).toEqual([
+        {
+          route: "provider-boot",
+          package: `${inClear.name} 1.0.0`,
+          engine: inClear.id,
+          claim: "connectionFieldClasses",
+        },
+      ]);
+    } finally {
+      logs.restore();
+    }
+  });
+
   test("is imported once its engine is in the list, with nothing else changed", async () => {
     const bundled = freshProviders();
     const [one, other] = writePackages(bundled, [marking(), marking()]) as [Written, Written];
