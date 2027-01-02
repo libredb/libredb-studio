@@ -1587,9 +1587,22 @@ function newFileProblem(file: string, what: "report" | "pack"): string | null {
   }
 }
 
-/** Whether `file` is at `directory` or inside it, by the paths as they are given. */
+/**
+ * Where `file` is, or would be made, with the links on the way followed. A part that is not there, or that cannot be
+ * followed, stays as it is given: the check of each path that comes after says what is wrong with it.
+ */
+function realPlace(file: string): string {
+  try {
+    return fs.realpathSync.native(file);
+  } catch {
+    const parent = path.dirname(file);
+    return parent === file ? file : path.join(realPlace(parent), path.basename(file));
+  }
+}
+
+/** Whether `file` is at `directory` or inside it, wherever links lead to. */
 function isWithin(directory: string, file: string): boolean {
-  const relative = path.relative(directory, file);
+  const relative = path.relative(realPlace(directory), realPlace(file));
   return relative.split(path.sep)[0] !== ".." && !path.isAbsolute(relative);
 }
 
@@ -1615,7 +1628,7 @@ function checkKeepFile(files: {
   if (keep === null) return;
   const problem = outputFileProblem(keep, "pack", out);
   if (problem !== null) throw new InvocationError(keep, problem);
-  if (report !== null && path.resolve(report) === path.resolve(keep)) {
+  if (report !== null && realPlace(report) === realPlace(keep)) {
     throw new InvocationError(report, "--report names the same file as --keep");
   }
 }

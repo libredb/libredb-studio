@@ -1966,6 +1966,45 @@ describe("a pack", () => {
     ]);
   });
 
+  test("the paths of --out, --keep and --report are compared where their links lead, and nothing is removed or fetched", async () => {
+    const over = channel();
+    const parent = fresh("linked");
+    const at = (...names: string[]) => path.join(parent, ...names);
+    fs.mkdirSync(at("real", "out", "in"), { recursive: true });
+    // A junction is the link Windows lets every user make.
+    fs.symlinkSync(at("real"), at("lnk"), "junction");
+    fs.symlinkSync(at("real", "out", "in"), at("deep"), "junction");
+    fs.symlinkSync(at("real", "out"), at("out-link"), "junction");
+    const set = writeSet(REDIS_SET);
+    const pack = "the pack file is at --out or inside it";
+    const report = "the report file is at --out or inside it";
+    const cases = [
+      [at("real", "out"), ["--keep", at("lnk", "out")], `${at("lnk", "out")}: ${pack}`],
+      [at("real", "out"), ["--keep", at("lnk", "out", "p.json")], `${at("lnk", "out", "p.json")}: ${pack}`],
+      [at("real", "out"), ["--keep", at("deep", "p.json")], `${at("deep", "p.json")}: ${pack}`],
+      [at("real", "out"), ["--report", at("lnk", "out", "r.json")], `${at("lnk", "out", "r.json")}: ${report}`],
+      [at("lnk", "out"), ["--report", at("real", "out", "r.json")], `${at("real", "out", "r.json")}: ${report}`],
+      // Nothing is at --out yet: its parent alone is a link.
+      [at("lnk", "new"), ["--keep", at("real", "new")], `${at("real", "new")}: ${pack}`],
+      // --owned-out removes the link, and with it the way to the pack.
+      [at("out-link"), ["--keep", at("out-link", "p.json")], `${at("out-link", "p.json")}: ${pack}`],
+      [
+        at("new"),
+        ["--keep", at("lnk", "x.json"), "--report", at("real", "x.json")],
+        `${at("real", "x.json")}: --report names the same file as --keep`,
+      ],
+    ] as const;
+    for (const [out, flags, problem] of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- each run spies on the console, so they cannot overlap.
+      const result = await run(["--set", set, "--out", out, "--owned-out", ...flags], over);
+      expect([result.code, result.err]).toEqual([2, [`providers:install: ${problem}`]]);
+    }
+    expect(over.reads).toEqual([]);
+    expect(fs.readdirSync(parent).sort()).toEqual(["deep", "lnk", "out-link", "real"]);
+    expect(fs.readdirSync(at("real")).sort()).toEqual(["out", "x.json"]);
+    expect(fs.readdirSync(at("real", "out"))).toEqual(["in"]);
+  });
+
   test("a registry read that fails leaves what was proven before it in --keep, and the next run asks for the rest alone", async () => {
     const catalogAt = catalogWith("1.3.0", [[ACME, "acmepacked", ACME_VERSION]]);
     const responses = registryResponses([catalogAt], "1.3.0");
