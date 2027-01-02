@@ -29,6 +29,11 @@ name: Release Artifacts
 # manifest in packaging/flatpak/ repacks the AppImage too, but only in
 # flatpak-smoke.yml now that the Flathub submission was declined - see that
 # directory's README.
+# The desktop-macos and desktop-windows jobs bundle the same shell for the
+# other two platforms (issue #1008): a signed, notarized .dmg per macOS
+# architecture, and an unsigned NSIS installer for Windows x64. Neither is a
+# hard release gate - no downstream channel resolves them by name yet - so both
+# carry continue-on-error and a failure is visible without holding a release.
 # The sbom job (security programme control 2.2) generates one CycloneDX
 # document from the repository's three lockfiles (bun.lock,
 # packaging/windows/launcher/go.mod, desktop/src-tauri/Cargo.lock) and
@@ -1093,6 +1098,11 @@ jobs:
           path: dist
 
       - name: Build the .dmg, and smoke test the bundled server
+        # Below the job's 45, deliberately. A job that hits its own limit ends
+        # CANCELLED, and a cancelled dependency skips publish-release, leaving
+        # the release a draft; a failed STEP ends the job as failed, which its
+        # continue-on-error absorbs. Notarization is the step that can hang.
+        timeout-minutes: 35
         env:
           VERSION: ${{ needs.guard.outputs.version }}
           ARCH: ${{ matrix.arch }}
@@ -1132,6 +1142,130 @@ jobs:
         # The .dmg plus its .sha256 sidecar, and nothing else, land in
         # dist-desktop/ - the script writes only those two files there.
         run: gh release upload "$TAG" dist-desktop/* --clobber --repo "$GITHUB_REPOSITORY"
+
+  desktop-windows:
+    name: Build desktop installer (windows x64)
+    # Turns the win32 standalone zip into the Windows desktop artifact: the
+    # same Tauri v2 shell the Linux and macOS jobs bundle, with the payload
+    # plus the pinned Node runtime as a sidecar, wrapped in an NSIS installer.
+    # The window itself uses WebView2, which Windows 10 and 11 carry.
+    #
+    # Built on the runner that built its payload: the payload carries x64
+    # native addons and the bundled node is an x64 binary, so the bundle and
+    # its sidecar must come from one architecture.
+    #
+    # NOT a hard release gate, for the same reason desktop-macos is not: no
+    # downstream channel resolves this installer by name yet. Flip it to a
+    # gate in the commit that points winget or Chocolatey at it.
+    #
+    # The installer is UNSIGNED: Windows code signing needs a certificate this
+    # project does not have, and SmartScreen warns on first run until it does.
+    # The build script takes --require-signed for the day it arrives; passing
+    # it now would fail every release.
+    needs: [guard, windows-package, draft]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    permissions:
+      contents: write
+      # SLSA build provenance (issue #123). Users download and run this
+      # installer directly, so a verifiable origin matters as much here as for
+      # the AppImage: those users never see this repo.
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        # Git Bash: keeps the packaging script single-source with the POSIX
+        # desktop jobs.
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+
+      - name: Install dependencies
+        # The bundle writes its own bundled providers directory, which packs
+        # the provider packages from this checkout.
+        uses: ./.github/actions/bun-install
+
+      - name: Setup Rust toolchain
+        # The runner images ship rustup; the Tauri 2.11 dependency tree needs
+        # rustc >= 1.88, which a stale image toolchain may predate.
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc --version
+
+      - name: Download win32 zip
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: standalone-win32-x64
+          path: dist
+
+      - name: Build the installer, and smoke test the installed server
+        # Below the job's 45, for the reason the macOS job gives: a job that
+        # hits its own limit ends CANCELLED and skips publish-release, while a
+        # failed step is absorbed by continue-on-error.
+        timeout-minutes: 35
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        # dist-desktop, never desktop: the latter is the checked-out Tauri
+        # source tree, and the upload glob below would then hand gh the repo's
+        # own README.md and src/ directories.
+        run: |
+          bash scripts/build-desktop-windows.sh dist-desktop \
+            --payload "dist/libredb-studio-standalone-${VERSION}-win32-x64.zip" \
+            --smoke
+
+      - name: Attest the installer
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist-desktop/*-setup.exe
+
+      - name: Upload the installer to the GitHub release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.guard.outputs.version }}
+        # The installer plus its .sha256 sidecar, and nothing else, land in
+        # dist-desktop/ - the script writes only those two files there.
+        #
+        # Read back afterwards: the release is immutable once published, so an
+        # upload that took one file and not the other would ship an installer
+        # nobody can check against a checksum, with no way to add it later.
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" dist-desktop/* --clobber --repo "$GITHUB_REPOSITORY" || true
+          # A read-back that itself fails (API error, rate limit) must not end
+          # the step before the cleanup below: unknown is treated as missing,
+          # so a half-landed pair is taken back either way.
+          ASSETS=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name') || ASSETS=""
+          MISSING=false
+          for file in dist-desktop/*; do
+            if ! printf '%s\n' "$ASSETS" | grep -qxF "$(basename "$file")"; then
+              echo "Upload FAILED: the release carries no $(basename "$file")" >&2
+              MISSING=true
+            fi
+          done
+          if [ "$MISSING" = "true" ]; then
+            # Take back whatever DID land. The release is immutable once
+            # published, so half of a pair is permanent: an installer whose
+            # checksum never arrived is one the documentation tells people to
+            # verify and they cannot. No Windows asset at all is the honest
+            # outcome, and this job is not a release gate.
+            for file in dist-desktop/*; do
+              gh release delete-asset "$TAG" "$(basename "$file")" --yes --repo "$GITHUB_REPOSITORY" || true
+            done
+            exit 1
+          fi
 
   snap:
     name: Build and publish Snap (${{ matrix.arch }})
@@ -1300,7 +1434,7 @@ jobs:
     # npm-publish and docker-build-push are chained explicitly by the
     # dispatch-downstream job below instead.
     name: Verify assets and publish release
-    needs: [guard, publish, sbom, linux-packages, desktop-appimage, snap]
+    needs: [guard, publish, sbom, linux-packages, desktop-appimage, desktop-macos, desktop-windows, snap]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

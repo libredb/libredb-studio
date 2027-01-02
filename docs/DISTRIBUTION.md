@@ -13,7 +13,7 @@ Every channel is listed in [distribution/CHANNELS.md](../distribution/CHANNELS.m
 | [.deb and .rpm](#linux-packages-deb--rpm), [AUR](#arch-linux-aur) | Linux servers under systemd |
 | [Snap](#snap) | Ubuntu and other snapd systems |
 | [Windows](#windows-winget--chocolatey--scoop--portable-zip) | winget, Chocolatey, Scoop or a portable zip |
-| [Desktop app](#desktop-app-appimage-debian-package-flatpark-macos-dmg) | A desktop window instead of a browser tab |
+| [Desktop app](#desktop-app) | A desktop window instead of a browser tab |
 | [VS Code extension](#vs-code-extension-marketplace) | Studio inside VS Code |
 | [One-click platforms](#one-click-platforms) | A hosted platform that deploys the image from a button or template |
 | [App catalogs](#app-catalogs-unraid-sealos) | Unraid, Sealos, Dokku, Google Cloud Marketplace |
@@ -293,11 +293,12 @@ tar -xf .\libredb-studio-standalone-<version>-win32-x64.zip -C libredb-studio
 .\libredb-studio\libredb-studio.exe
 ```
 
-## Desktop app (AppImage, Debian package, FlatPark, macOS .dmg)
+## Desktop app
 
 The desktop app is a window, not a server you open in a browser: a Tauri shell starts the payload on a random loopback port, signs you in and shows the workspace.
-It is built for Linux x64 and arm64 and for macOS x64 and arm64; [desktop/README.md](../desktop/README.md) describes the shell.
-State lives in `~/.local/share/org.libredb.Studio`, or `~/.var/app/org.libredb.Studio/data/org.libredb.Studio` under Flatpak; deleting it resets the app.
+It ships as an AppImage, a Debian package, a Flatpak from FlatPark, a macOS .dmg and a Windows installer.
+It is built for Linux x64 and arm64, macOS x64 and arm64, and Windows x64; [desktop/README.md](../desktop/README.md) describes the shell.
+State lives in `~/.local/share/org.libredb.Studio` on Linux (`~/.var/app/org.libredb.Studio/data/org.libredb.Studio` under Flatpak), in `~/Library/Application Support/org.libredb.Studio` on macOS and in `%APPDATA%\org.libredb.Studio` on Windows; deleting it resets the app.
 
 ```bash
 # AppImage (needs FUSE, or run it with --appimage-extract-and-run)
@@ -314,7 +315,13 @@ flatpak --user install flatpark org.libredb.Studio
 
 # macOS: open the .dmg and drag the app onto Applications
 curl -fLO https://github.com/libredb/libredb-studio/releases/download/<version>/libredb-studio-desktop-<version>-macos-arm64.dmg
+
+# Windows: run the installer (it installs for the current user, no administrator rights)
+curl -fLO https://github.com/libredb/libredb-studio/releases/download/<version>/libredb-studio-desktop-<version>-windows-x64-setup.exe
 ```
+
+The Windows installer is not code signed yet, so SmartScreen warns the first time it runs: choose More info, then Run anyway.
+Check the download against its `.sha256` sidecar before you do.
 
 Each release asset has a `.sha256` sidecar to check with `sha256sum -c`.
 `libredb-studio-desktop_<version>_<arch>.deb` is the app; `libredb-studio_<version>_<arch>.deb` is the server package, and the two can be installed side by side.

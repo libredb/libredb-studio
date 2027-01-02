@@ -81,7 +81,7 @@ Untuk mencobanya tanpa menginstal apa pun, buka [app.libredb.org](https://app.li
 | Snap | `sudo snap install libredb-studio` |
 | winget | `winget install LibreDB.Studio` |
 | Debian, Ubuntu (server) | `sudo dpkg -i libredb-studio_<version>_amd64.deb` dari sebuah [rilis](https://github.com/libredb/libredb-studio/releases); RPM dan arm64 ada di [panduan paket](../DISTRIBUTION.md#linux-packages-deb--rpm) |
-| Aplikasi desktop | AppImage, paket Debian, Flatpak dari FlatPark, atau .dmg macOS, ada di [panduan desktop](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark-macos-dmg) |
+| Aplikasi desktop | AppImage, paket Debian, Flatpak dari FlatPark, .dmg macOS, atau penginstal Windows, ada di [panduan desktop](../DISTRIBUTION.md#desktop-app) |
 | Ekstensi VS Code | `code --install-extension libredb.libredb-studio` |
 
 Setiap kanal, beserta konfigurasi, varian image, dan cara upgrade-nya, ada di [docs/DISTRIBUTION.md](../DISTRIBUTION.md).

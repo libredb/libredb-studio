@@ -47,6 +47,7 @@ const EXPECTED_TIMEOUTS: Record<string, Record<string, number>> = {
     // Higher than the Linux desktop job: the macOS runners compile the Tauri
     // shell from scratch and the .dmg step runs hdiutil twice on a ~100 MB image.
     "desktop-macos": 45,
+    "desktop-windows": 45,
     snap: 30,
     "publish-release": 10,
     "dispatch-downstream": 5,

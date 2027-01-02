@@ -81,7 +81,7 @@ Para experimentar sem instalar nada, abra [app.libredb.org](https://app.libredb.
 | Snap | `sudo snap install libredb-studio` |
 | winget | `winget install LibreDB.Studio` |
 | Debian, Ubuntu (servidor) | `sudo dpkg -i libredb-studio_<version>_amd64.deb` a partir de uma [release](https://github.com/libredb/libredb-studio/releases); RPM e arm64 no [guia de pacotes](../DISTRIBUTION.md#linux-packages-deb--rpm) |
-| App desktop | AppImage, pacote Debian, Flatpak do FlatPark ou um .dmg do macOS, no [guia do app desktop](../DISTRIBUTION.md#desktop-app-appimage-debian-package-flatpark-macos-dmg) |
+| App desktop | AppImage, pacote Debian, Flatpak do FlatPark, um .dmg do macOS ou um instalador do Windows, no [guia do app desktop](../DISTRIBUTION.md#desktop-app) |
 | Extensão do VS Code | `code --install-extension libredb.libredb-studio` |
 
 Todos os canais, com configuração, variantes de imagem e atualizações, estão em [docs/DISTRIBUTION.md](../DISTRIBUTION.md).

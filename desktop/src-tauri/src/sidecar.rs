@@ -134,8 +134,26 @@ pub fn build_command(layout: &Layout, port: u16, storage_db: &Path) -> Command {
     // kernel-level parent-death signal is the only thing that stops the server
     // from outliving the window and holding the storage database open.
     attach_parent_death_signal(&mut command);
+    hide_console_window(&mut command);
     command
 }
+
+/// Keep Windows from opening a console window for the sidecar.
+///
+/// `node.exe` is a console program and the shell is a GUI-subsystem binary, so
+/// Windows allocates a new console for it: a black window beside the app, whose
+/// close button kills the server. Every stream is already piped, so the console
+/// shows nothing and is pure harm.
+#[cfg(windows)]
+pub fn hide_console_window(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    /// `CREATE_NO_WINDOW` from the Win32 process creation flags.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+pub fn hide_console_window(_command: &mut Command) {}
 
 /// Refuse a `LIBREDB_BUNDLED_PROVIDERS_DIR` the shell inherited, the empty value included: only
 /// Studio sets it, and [`build_command`] points it at the payload's own directory. `supervise`
@@ -213,11 +231,20 @@ impl Sidecar {
     /// flight, run its shutdown hooks and close its providers; SIGKILL only
     /// after the grace period. Returns true when the
     /// process was still alive and had to be signalled.
+    ///
+    /// Where no graceful request can be made - Windows, which has no SIGTERM -
+    /// the grace period is skipped rather than waited out. Waiting for an exit
+    /// nothing was ever asked to perform would hold the window open for the
+    /// whole grace period on EVERY close, since this runs from `RunEvent::Exit`.
     pub fn shutdown(&mut self, grace: Duration) -> bool {
         if !self.is_running() {
             return false;
         }
-        terminate(&self.child);
+        if !terminate(&self.child) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            return true;
+        }
         let deadline = Instant::now() + grace;
         while Instant::now() < deadline {
             if !self.is_running() {
@@ -254,18 +281,24 @@ fn drain<R: io::Read + Send + 'static>(reader: R, log: Arc<Mutex<LogTail>>) {
     });
 }
 
+/// Ask the child to exit gracefully. Returns false when this platform offers
+/// no way to ask, in which case the caller must not wait for an answer.
 #[cfg(unix)]
-fn terminate(child: &Child) {
+fn terminate(child: &Child) -> bool {
     // SAFETY: `child` is alive (checked by the caller via try_wait), so its pid
     // has not been recycled, and SIGTERM has no side effects on this process.
     unsafe {
         libc::kill(child.id() as libc::pid_t, libc::SIGTERM);
     }
+    true
 }
 
 #[cfg(not(unix))]
-fn terminate(_child: &Child) {
-    // Windows has no SIGTERM; the shutdown path falls through to kill().
+fn terminate(_child: &Child) -> bool {
+    // Windows has no SIGTERM. A console control event would need the sidecar to
+    // share a console, which it deliberately does not have (see
+    // `hide_console_window`), so there is nothing to ask and the caller kills.
+    false
 }
 
 /// Tie the sidecar's lifetime to the shell process on Linux: if the shell is

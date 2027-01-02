@@ -9,7 +9,7 @@ Platform counts cover live channels only and count a channel once per platform i
 
 ## Coverage snapshot
 
-**80 channels · 67 live · 12 pending · 1 deprecated**
+**81 channels · 67 live · 13 pending · 1 deprecated**
 
 Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 18 · Kubernetes 6 · Cloud 29**
 
@@ -19,7 +19,7 @@ Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 18 ·
 | Containers | 3 | 0 | 0 |
 | Kubernetes & operators | 5 | 1 | 0 |
 | Package managers | 7 | 2 | 1 |
-| OS / desktop packages | 4 | 2 | 0 |
+| OS / desktop packages | 4 | 3 | 0 |
 | PaaS catalogs (listed) | 37 | 4 | 0 |
 | Deploy recipes | 5 | 1 | 0 |
 | Cloud marketplaces | 4 | 2 | 0 |
@@ -59,6 +59,7 @@ Live channels by platform: **Linux 12 · macOS 4 · Windows 6 · Container 18 ·
 | [VS Code extension](https://marketplace.visualstudio.com/items?itemName=libredb.libredb-studio) | OS / desktop packages | Linux, macOS, Windows | live | Automated, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
 | [Desktop app (macOS)](https://github.com/libredb/libredb-studio/releases/latest) | OS / desktop packages | macOS | pending | Automated, every release | [desktop/README.md](../desktop/README.md) |
 | [Open VSX](https://open-vsx.org/extension/libredb/libredb-studio) | OS / desktop packages | Linux, macOS, Windows | pending | Automated, on demand | [vscode-extension/RELEASING.md](../vscode-extension/RELEASING.md) |
+| [Desktop app (Windows)](https://github.com/libredb/libredb-studio/releases/latest) | OS / desktop packages | Windows | pending | Automated, every release | [desktop/README.md](../desktop/README.md) |
 | [CapRover auto-connect](https://github.com/caprover/one-click-apps) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [deploy/caprover/README.md](../deploy/caprover/README.md) |
 | [CapRover official](https://github.com/caprover/one-click-apps) | PaaS catalogs (listed) | Cloud | live | Manual, on demand | [deploy/caprover/README.md](../deploy/caprover/README.md) |
 | [CasaOS App Store](https://github.com/IceWhaleTech/CasaOS-AppStore) | PaaS catalogs (listed) | Container | live | Manual, on demand | [docs/DISTRIBUTION.md](../docs/DISTRIBUTION.md) |
