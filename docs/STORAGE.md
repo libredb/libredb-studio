@@ -610,7 +610,7 @@ When several admin rows exist, Studio starts from `MASKING_POLICY_PATH` or the b
 The old per-user `masking_config` rows are no longer read.
 In `local` mode there is no server-side writable store, so the masking policy is read-only and comes from `MASKING_POLICY_PATH` (YAML or JSON, validated at boot) or the built-in defaults; a user's own on/off toggle preference stays in the browser (`libredb_masking_user_enabled`) and applies only when the policy enables masking and grants that role `canToggle`.
 A connection copied from a seed the account dismissed is not added again.
-The store is new, so the server begins with a few engines in use ([PROVIDER_HOST.md](PROVIDER_HOST.md#the-engines-a-new-server-begins-with)).
+The store is new, so the server begins with a few engines in use ([which ones, and when it does not](PROVIDER_HOST.md#the-engines-a-new-server-begins-with)).
 A connection of another engine moves as well, its password sealed: it is marked Not in use, and opens once an administrator has added its engine under Admin, Engines and Studio has restarted.
 A connection of an engine no package on the server has stays in that browser, and the others move.
 
@@ -627,7 +627,7 @@ An installation of theirs that kept its data in the browser moves as described a
 - `ADMIN_PASSWORD`, `USER_PASSWORD` and the TOTP secrets are read at the first start with an empty store only ([Accounts](#accounts)).
   If the store already existed, for example from the Homebrew service, its passwords count: set `ADMIN_PASSWORD_RESET=true` for one start to apply yours.
 - Keep `JWT_SECRET` the same between starts, or set `STORAGE_ENCRYPTION_KEY`: a new one makes the stored passwords unreadable ([Rotating a key](#rotating-a-key-invalidates-stored-credentials)).
-- The server begins with a few engines in use, and a connection of another one is marked Not in use: add its engine under Admin, Engines and restart Studio.
+- Unless a seed file or discovery is set, the server begins with a few engines in use, and a connection of another one is marked Not in use: add its engine under Admin, Engines and restart Studio.
 - The data directory must be writable, or nobody can sign in.
 - A `STORAGE_ENCRYPTION_KEY` of fewer than 32 characters stops the start.
 
